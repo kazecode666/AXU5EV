@@ -1,66 +1,235 @@
-"""Small, independently selectable plots for live and recorded samples."""
+"""Linked instrument views shared by the trend monitor and trace reader."""
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtWidgets import QGridLayout, QMenu, QToolButton, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QActionGroup
+from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
-from .telemetry import PANELS, SERIES, measured
+from .telemetry import PANELS, SERIES, TICK_HZ, measured
 
 
 class Charts(QWidget):
     def __init__(self):
         super().__init__()
-        layout = QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.grid = QGridLayout()
+        self.grid.setSpacing(6)
+        outer.addLayout(self.grid, 1)
         self.plots, self.curves = [], {}
+        self.markers = []
+        self.frames = []
+        self.rows = ()
+        self.x = np.array([])
         self.last_drawn_time = 0.0
+        self.window = None
+        self.absolute = False
+        self.follow = True
+        self.frequency = TICK_HZ
+        self.selection = QComboBox()
+        self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PANELS):
-            chart = pg.PlotWidget(background="#152331")
-            chart.setMinimumHeight(128)
-            chart.setTitle(title, size="11pt", color="#e4edf6")
-            chart.setLabel("left", units=unit)
-            chart.setLabel("bottom", "PL 时间", units="s")
+            chart = pg.PlotWidget(background="#182837")
+            frame = QFrame(objectName="waveform")
+            inset = QVBoxLayout(frame)
+            inset.setContentsMargins(6, 4, 6, 4)
+            inset.addWidget(chart)
+            self.frames.append(frame)
+            chart.setMinimumHeight(88)
+            for side in ("left", "bottom"):
+                axis = chart.getAxis(side)
+                axis.setTextPen("#c8d6e1")
+                axis.setPen("#597082")
+            chart.setLabel("left", units=unit, color="#c8d6e1")
             chart.getAxis("left").enableAutoSIPrefix(False)
-            chart.showGrid(x=True, y=True, alpha=0.24)
-            chart.addLegend(offset=(8, 4), labelTextColor="#d8e3ee", labelTextSize="9pt")
-            for label, key, _, _, color in series:
-                self.curves[key] = chart.plot(name=label, pen=pg.mkPen(color, width=1.8), connect="finite")
-            row, column = divmod(index, 2)
-            layout.addWidget(chart, row, column, 1, 2 if index == 4 else 1)
-            layout.setRowStretch(row, 1)
+            chart.getAxis("bottom").enableAutoSIPrefix(False)
+            chart.showGrid(x=True, y=True, alpha=0.14)
+            chart.hideButtons()
+            for name, key, _, _, color in series:
+                pen_style = Qt.PenStyle.DashLine if "参考" in name else Qt.PenStyle.SolidLine
+                self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
+                self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
+            chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
+            chart.scene().sigMouseClicked.connect(lambda event, i=index: self.inspect_point(i, event))
+            marker = pg.InfiniteLine(angle=90, pen=pg.mkPen("#91a9ba", style=Qt.PenStyle.DotLine))
+            chart.addItem(marker, ignoreBounds=True)
+            marker.hide()
+            self.markers.append(marker)
             self.plots.append(chart)
-        layout.setColumnStretch(0, 1)
-        layout.setColumnStretch(1, 1)
+        self.stats_bar = QWidget()
+        bar = QHBoxLayout(self.stats_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        self.stats = QLabel()
+        self.stats.setWordWrap(True)
+        bar.addWidget(self.selection)
+        bar.addWidget(self.stats, 1)
+        outer.addWidget(self.stats_bar)
+        self.stats_bar.hide()
+        self.selection.currentIndexChanged.connect(self.update_stats)
+        self.cursor = QLabel()
+        self.cursor.setWordWrap(True)
+        outer.addWidget(self.cursor)
+        self.clear_cursor()
+        self.set_preset((0, 1))
+
+    def manual_view(self, source, axes):
+        left, right = self.plots[source].getViewBox().viewRange()[0]
+        # Axis drags in pyqtgraph may report both mouse-enabled axes.
+        if not axes[0] or (left, right) == self.synced_x:
+            return
+        self.follow = False
+        self.synced_x = left, right
+        for index in self.indices:
+            if index != source:
+                self.plots[index].setXRange(left, right, padding=0)
+        self.update_stats()
+
+    def set_preset(self, indices):
+        self.indices = indices
+        for frame in self.frames:
+            self.grid.removeWidget(frame)
+            frame.hide()
+        for pos, index in enumerate(indices):
+            frame = self.frames[index]
+            row, col = divmod(pos, 2) if len(indices) > 2 else (pos, 0)
+            self.grid.addWidget(frame, row, col, 1, 2 if len(indices) <= 2 or index == 4 else 1)
+            frame.show()
+        self.update_titles()
+        self.restore()
+
+    def update_titles(self):
+        for chart, (title, _, series) in zip(self.plots, PANELS):
+            legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
+                               for name, key, _, _, color in series if self.curves[key].isVisible())
+            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}', size="10pt", color="#dae5ed")
+            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color="#c8d6e1")
 
     def channel_button(self):
         button = QToolButton()
-        button.setText("曲线通道")
+        button.setText("波形设置")
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(button)
+        presets = QActionGroup(menu)
+        for title, indices in (("电流监视", (0, 1)), ("三相电流", (0,)), ("dq 电流", (1,)),
+                               ("速度与位置", (3, 2)), ("五图总览", tuple(range(5)))):
+            action = menu.addAction(title)
+            presets.addAction(action)
+            action.setCheckable(True)
+            action.setChecked(indices == self.indices)
+            action.triggered.connect(lambda _, selected=indices: self.set_preset(selected))
+        menu.addSeparator()
+        channels = menu.addMenu("显示通道")
         for title, _, series in PANELS:
-            group = menu.addMenu(title)
-            for label, key, *_ in series:
-                action = group.addAction(label)
+            group = channels.addMenu(title)
+            for name, key, *_ in series:
+                action = group.addAction(name)
                 action.setCheckable(True)
                 action.setChecked(True)
                 action.toggled.connect(self.curves[key].setVisible)
+                action.toggled.connect(self.update_titles)
+        pl = menu.addAction("原 PL 时间 (s)")
+        pl.setCheckable(True)
+        pl.toggled.connect(self.set_timebase)
+        stats = menu.addAction("当前视野统计")
+        stats.setCheckable(True)
+        stats.toggled.connect(self.stats_bar.setVisible)
+        stats.toggled.connect(self.update_stats)
+        menu.addAction("恢复视野", self.restore)
         button.setMenu(menu)
         return button
 
+    def set_timebase(self, absolute):
+        self.absolute = absolute
+        self.follow = True
+        self.update_titles()
+        self.clear_cursor()
+        self.show_rows(self.rows, self.window)
+
+    def clear_cursor(self):
+        self.cursor.clear()
+        self.cursor.hide()
+        for marker in self.markers:
+            marker.hide()
+
+    def inspect_point(self, index, event):
+        view = self.plots[index].getViewBox()
+        if event.button() != Qt.MouseButton.LeftButton or not view.sceneBoundingRect().contains(event.scenePos()) or not self.rows:
+            return
+        target = view.mapSceneToView(event.scenePos()).x()
+        if target < self.x.min() or target > self.x.max():
+            self.clear_cursor()
+            return
+        nearest = int(np.abs(self.x - target).argmin())
+        sample = self.rows[nearest][1]
+        title, unit, series = PANELS[index]
+        parts = []
+        for line in series:
+            if self.curves[line[1]].isVisible():
+                value = measured(sample, line)
+                parts.append(f"{line[0]} {value:.5g} {unit}" if value is not None else f"{line[0]} —")
+        for marker in self.markers:
+            marker.setPos(self.x[nearest])
+            marker.show()
+        self.cursor.setText(f"{title}　{self.x[nearest]:.6f} s　" + "　".join(parts))
+        self.cursor.show()
+
     def show_rows(self, rows, window=None):
-        x = np.array([time for time, _ in rows], dtype=float)
-        self.last_drawn_time = float(x[-1]) if len(x) else 0.0
+        self.rows = tuple(rows)
+        self.window = window
+        self.x = np.array([time for time, _ in self.rows], dtype=float)
+        if self.absolute and self.rows:
+            # Gap markers share the timestamp of the preceding sample.
+            tick = 0
+            for index, (_, sample) in enumerate(self.rows):
+                if sample:
+                    tick = sample["tick"]
+                self.x[index] = tick / self.frequency
+        self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
         for line in SERIES:
-            data = np.array([measured(sample, line) for _, sample in rows], dtype=float)
-            self.curves[line[1]].setData(x, data, connect="finite")
-        if window is not None:
-            self.set_window(window)
+            data = np.array([measured(sample, line) for _, sample in self.rows], dtype=float)
+            self.curves[line[1]].setData(self.x, data, connect="finite")
+        if self.follow:
+            self.apply_range()
+        self.update_stats()
+        if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
+            self.clear_cursor()
+
+    def restore(self):
+        self.follow = True
+        for plot in self.plots:
+            plot.enableAutoRange(axis=pg.ViewBox.YAxis)
+        self.apply_range()
+        self.clear_cursor()
+        self.update_stats()
+
+    def apply_range(self):
+        if self.window is not None:
+            right = max(self.window, self.last_drawn_time)
+            left = right - self.window
+        elif self.x.size:
+            left, right = float(self.x.min()), float(self.x.max())
+            if left == right:
+                left, right = left - 0.001, right + 0.001
         else:
-            for plot in self.plots:
-                plot.enableAutoRange(axis=pg.ViewBox.XAxis)
+            left, right = 0., 1.
+        self.synced_x = left, right
+        for plot in self.plots:
+            plot.setXRange(left, right, padding=0)
 
     def set_window(self, seconds):
-        right = max(seconds, self.last_drawn_time)
-        for plot in self.plots:
-            plot.setXRange(right - seconds, right, padding=0)
+        self.window = seconds
+        self.restore()
+
+    def update_stats(self):
+        if self.stats_bar.isHidden():
+            return
+        left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
+        curve = self.curves[self.selection.currentData()]
+        data = curve.yData
+        values = data[(self.x >= left) & (self.x <= right) & np.isfinite(data)] if data is not None else []
+        result = f"{left:.4g} 至 {right:.4g} s　有效 {len(values)}"
+        if len(values):
+            result += (f"　均值 {values.mean():.4g}　总体 σ {values.std():.4g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
+                       f"　峰峰 {np.ptp(values):.4g}　最小 {values.min():.4g}　最大 {values.max():.4g}")
+        self.stats.setText(result)

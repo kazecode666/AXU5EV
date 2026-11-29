@@ -87,30 +87,41 @@ class Timeline:
         self.rows = deque(maxlen=1000)
         self.elapsed_ticks = 0
         self.last_tick = None
+        self.last_id = None
 
     def interrupt(self):
         if self.rows and self.rows[-1][1] is not None:
             self.rows.append((self.rows[-1][0], None))
 
     def append(self, sample):
+        """Return True when this sample starts a new tick epoch."""
+        restarted = False
         tick = sample["tick"]
+        sample_id = sample.get("sample_id")
         if self.last_tick is not None:
             delta = (tick - self.last_tick) & TICK_MASK
             if not delta:
-                return
+                return False
             if delta > TICK_MASK // 2:
+                restarted = True
                 self.rows.clear()
                 self.elapsed_ticks = 0
             else:
-                if delta > self.gap * self.frequency:
+                id_mismatch = False
+                if self.last_id is not None and sample_id is not None:
+                    frames, remainder = divmod(delta, 5000)
+                    id_mismatch = remainder != 0 or (sample_id - self.last_id - frames * 500) % 2**32 != 0
+                if delta > self.gap * self.frequency or id_mismatch or tick < self.last_tick:
                     self.interrupt()
                 self.elapsed_ticks += delta
         self.rows.append((self.elapsed_ticks / self.frequency, sample))
+        self.last_id = sample_id
         self.last_tick = tick
         if self.window is not None:
             cutoff = (self.elapsed_ticks - self.window * self.frequency) / self.frequency
             while self.rows[0][0] < cutoff:
                 self.rows.popleft()
+        return restarted
 
 
 def load_record(path):
