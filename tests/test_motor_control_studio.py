@@ -205,6 +205,10 @@ class StudioTests(unittest.TestCase):
                 window.gain_b.setText("65536")
                 window.gain_button.click()
                 until(lambda: "已暂存" in window.notice.text())
+                self.assertIn("-65536 / 65536", window.gain_status.text())
+                window.cal_read.click()
+                until(lambda: window.diagnostics.raw.rowCount() == 80)
+                self.assertIn("OTR", window.cal_snapshot.text())
                 self.action(window, Action.CALIBRATE)
                 self.assertFalse(window.control["armed"])
                 close_path = self.output / "motor_control_REAL_IO_close_trend.csv"
@@ -279,6 +283,39 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((row["position_mm [mm]"], row["position_mm_valid"]), ("", "0"))
         self.assertEqual(row["ud_v [V]"], "8")
         self.assertEqual(row["speed_mm_s [mm/s]"], "-2")
+
+    def test_visible_statistics_timebase_and_gaps(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        charts = window.charts
+        charts.stats_bar.show()
+        timeline = Timeline()
+        start = 500_000_000
+        base = {"current_valid": True, "groups": 2}
+        for i, value in enumerate((1, 3, None, 9)):
+            sample = dict(base, tick=start + i * 5_000_000, sample_id=i * 500_000, ia_a=value)
+            timeline.append(sample)
+            timeline.append(sample)
+        self.assertEqual(len(timeline.rows), 4)
+        charts.show_rows(timeline.rows, 10)
+        for expected in ("有效 3", "均值 4.333", "总体 σ 3.399", "RMS 5.508", "峰峰 8", "最小 1", "最大 9"):
+            self.assertIn(expected, charts.stats.text())
+        charts.set_timebase(True)
+        self.assertEqual(charts.x.tolist(), [10., 10.1, 10.2, 10.3])
+        charts.plots[1].setXRange(10.05, 10.25, padding=0)
+        charts.manual_view(1)
+        charts.show_rows(timeline.rows, 10)
+        self.assertIn("有效 1", charts.stats.text())
+        self.assertIn("均值 3", charts.stats.text())
+        charts.set_window(20)
+        self.assertIn("有效 3", charts.stats.text())
+        timeline.append(dict(sample, tick=sample["tick"] + 5000, sample_id=2))
+        self.assertIsNone(timeline.rows[-2][1])
+        timeline.append(dict(sample, tick=5000))
+        self.assertEqual(len(timeline.rows), 1)
+        for i in range(1800):
+            timeline.append({"tick": 10000 + i*5000})
+        self.assertEqual(len(timeline.rows), 1000)
 
     def test_preparation_script_offline(self):
         from tkinter import Tcl

@@ -45,8 +45,9 @@ class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
         self.setWindowTitle("AXU5EV Motor Control Studio")
-        self.resize(1390, 880)
-        self.setMinimumSize(1000, 720)
+        area = self.screen().availableGeometry()
+        self.resize(min(1390, area.width() - 24), min(880, area.height() - 56))
+        self.setMinimumSize(900, 570)
         self.demo_port = demo_port
         self.worker = None
         self.closing = False
@@ -87,7 +88,10 @@ class Studio(QMainWindow):
         layout.setContentsMargins(13, 8, 13, 9)
         title = label("AXU5EV Motor Control Studio", "title")
         title.setWordWrap(False)
-        layout.addWidget(title, 0, 0, 1, 4)
+        layout.addWidget(title, 0, 0)
+        self.live_state = label("运行状态未知", "detail")
+        self.live_state.setWordWrap(False)
+        layout.addWidget(self.live_state, 0, 1, 1, 3)
         bar = QHBoxLayout()
         bar.addStretch()
         self.host = QLineEdit(host)
@@ -107,9 +111,9 @@ class Studio(QMainWindow):
             bar.addWidget(widget)
         layout.addLayout(bar, 0, 4)
         self.profile_badge = label("未连接", "badge")
-        layout.addWidget(self.profile_badge, 1, 0, 1, 3)
+        layout.addWidget(self.profile_badge, 1, 0)
         self.identity_line = label("离线回环 · 模拟 PL" if self.demo_port else "等待读取候选身份")
-        layout.addWidget(self.identity_line, 1, 3, 1, 2)
+        layout.addWidget(self.identity_line, 1, 1, 1, 4)
         layout.setColumnStretch(4, 1)
         return panel
 
@@ -126,7 +130,11 @@ class Studio(QMainWindow):
         self.running = label("等待控制状态")
         self.frame_receipt = label("等待帧回读")
         state_layout.addWidget(self.running)
+        details = QCheckBox("帧回执详情")
+        state_layout.addWidget(details)
         state_layout.addWidget(self.frame_receipt)
+        self.frame_receipt.hide()
+        details.toggled.connect(self.frame_receipt.setVisible)
         controls.addWidget(state)
         commands = QGroupBox("模式与给定")
         command_layout = QVBoxLayout(commands)
@@ -164,7 +172,13 @@ class Studio(QMainWindow):
         for field in (self.gain_a, self.gain_b, self.gain_button):
             gains.addWidget(field)
         setup_layout.addLayout(gains)
-        setup_layout.addWidget(label("REAL 两路有符号 Q24 增益。零电流时提交校准。"))
+        setup_layout.addWidget(label("REAL 增益 (A/count) = 有符号 Q24 ÷ 2²⁴。校准将请求打开 J16 共享缓冲，须满足 R03 首板条件并确认零流。"))
+        self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
+        setup_layout.addWidget(self.gain_status)
+        self.cal_read = button("读取 ADC 反馈快照", lambda: self.send("request", "diagnostics"))
+        setup_layout.addWidget(self.cal_read)
+        self.cal_snapshot = label("等待手动读取 · Ic = −(Ia + Ib)")
+        setup_layout.addWidget(self.cal_snapshot)
         setup_layout.addLayout(self.action_grid((Action.CALIBRATE, Action.ALIGN_RESET, Action.PI_RESET,
                                                  Action.DRIVER_RESET)))
         phase = QHBoxLayout()
@@ -181,8 +195,8 @@ class Studio(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(left)
-        scroll.setMinimumWidth(390)
-        scroll.setMaximumWidth(450)
+        scroll.setMinimumWidth(320)
+        scroll.setMaximumWidth(360)
         layout.addWidget(scroll)
 
         trend = QWidget()
@@ -209,6 +223,8 @@ class Studio(QMainWindow):
         self.start_trend_button = button("开始保存趋势", self.choose_trend_file)
         self.stop_trend_button = button("停止保存趋势", self.stop_trend)
         self.trend_status = label("PC 趋势 CSV · 未保存")
+        locate = button("反馈标定", lambda: scroll.ensureWidgetVisible(self.cal_snapshot))
+        recording_bar.addWidget(locate)
         recording_bar.addWidget(self.start_trend_button)
         recording_bar.addWidget(self.stop_trend_button)
         recording_bar.addWidget(self.trend_status, 1)
@@ -246,6 +262,7 @@ class Studio(QMainWindow):
             return
         self.control, self.latest = {}, {}
         self.timeline = Timeline(window=max(TREND_WINDOWS))
+        self.charts.follow = True
         self.charts.show_rows((), self.trend_window.currentData())
         self.requested.setText("尚未提交请求")
         self.receipt.setText("等待命令回执")
@@ -274,6 +291,10 @@ class Studio(QMainWindow):
         self.timeline.interrupt()
         self.redraw = True
         self.profile_badge.setText("已断开")
+        self.live_state.setText("运行状态未知")
+        self.cal_snapshot.setText("会话已断开 · 重新读取反馈快照")
+        self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
+        self.diagnostics.stamp.setText("会话已断开 · 等待重新读取")
         self.profile_badge.setProperty("online", False)
         self.profile_badge.style().unpolish(self.profile_badge)
         self.profile_badge.style().polish(self.profile_badge)
@@ -306,6 +327,7 @@ class Studio(QMainWindow):
         self.host.setEnabled(self.worker is None)
         self.port.setEnabled(self.worker is None)
         self.diagnostics.read.setEnabled(connected)
+        self.cal_read.setEnabled(connected)
         self.start_trend_button.setEnabled(connected and self.trend_file is None)
         self.stop_trend_button.setEnabled(self.trend_file is not None)
         draft = Mode(self.mode.currentData())
@@ -345,6 +367,8 @@ class Studio(QMainWindow):
             revision = self.control.get("confirmed_revision", 0)
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
         self.requested.setText(f"请求 {action.name} / {mode.name} / 版本 {revision}" + (f"\n{detail}" if detail else ""))
+        if action == Action.STOP:
+            self.report("STOP 已排队，等待固件回执。")
         self.send("command", action, mode, revision, values)
 
     def send_gains(self):
@@ -380,6 +404,8 @@ class Studio(QMainWindow):
             self.receipt.setText(f"{action.name} · {decision} · 固件请求 {reply['firmware_request_id']}\n"
                                  f"已接受版本 {reply['accepted_revision'] or '—'}")
             self.update_status(reply)
+            if action == Action.STOP:
+                self.report(f"STOP · {decision}，实际运行状态见帧回读。")
         elif topic == "sample":
             self.latest = data
             self.timeline.append(data)
@@ -391,9 +417,12 @@ class Studio(QMainWindow):
         elif topic == "sample_gap":
             self.timeline.interrupt()
             self.redraw = True
+            self.latest = {}
+            self.live_state.setText("运行状态未知")
+            self.sample_line.setText("暂无可用样本")
             self.frame_receipt.setText("暂无可用快照")
         elif topic == "diagnostics":
-            self.diagnostics.update_snapshot(data)
+            self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
             self.report(f"已读取诊断快照 {data['sequence']}。")
         elif topic == "trace":
             self.records.update_trace(data)
@@ -406,9 +435,14 @@ class Studio(QMainWindow):
             self.records.finish_download(None)
             self.report(f"记录传输未完成：{data}")
         elif topic == "calibration-gains":
+            a, b = data
+            self.gain_status.setText(f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）· 已应用值无回读")
             self.report("已暂存实测 Q24 增益。零电流时显式提交零偏校准。")
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
+            if data == "NO_DIAGNOSTICS":
+                self.diagnostics.stamp.setText("快照不可用 · 上次读数已过期")
+                self.cal_snapshot.setText("快照不可用 · 请重新读取")
 
     def update_status(self, status):
         self.control = status
@@ -422,8 +456,10 @@ class Studio(QMainWindow):
 
     def update_frame(self, sample):
         if not sample["groups"] & 1:
+            self.live_state.setText("运行状态未知")
             self.frame_receipt.setText("PS 未匹配 · 模型消费、COMMIT 和 P0 回读暂不可用")
             return
+        self.live_state.setText(f"{MODES.get(sample['mode'], '未知')}　·　故障 0x{sample['fault']:X}")
         adopted = f"{sample['p0_version']} → {sample['p0_target']}" if sample["p0_valid"] else "—"
         committed = (f"{sample['accepted_version']} → {sample['accepted_target']}" if sample["commit_accepted"]
                      else f"未确认（结果 {sample['commit_result']}）")

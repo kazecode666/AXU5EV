@@ -1,5 +1,6 @@
 """Recording, low-rate diagnostics, and candidate preparation tabs."""
 
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -72,7 +73,7 @@ class Records(QWidget):
         files.addWidget(self.charts.channel_button())
         files.addStretch()
         layout.addLayout(files)
-        self.file_state = label("打开实验记录以回看")
+        self.file_state = label("本地回看 · 打开 NDJSON 后可在波形设置中查看统计")
         layout.addWidget(self.file_state)
         layout.addWidget(self.charts, 1)
         self.set_connected(False)
@@ -139,7 +140,10 @@ class Records(QWidget):
         timeline = Timeline(frequency=info["pl_ticks_hz"], gap=0.03)
         for row in rows:
             timeline.append(row)
+        self.charts.frequency = info["pl_ticks_hz"]
+        self.charts.follow = True
         self.charts.show_rows(timeline.rows)
+        self.charts.restore()
         profile = PROFILES.get(info.get("hardware_profile"), "未知候选")
         self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
         self.export.setEnabled(True)
@@ -186,10 +190,15 @@ class Diagnostics(QWidget):
         self.read = button("读取诊断快照", lambda: send("request", "diagnostics"), "primary")
         self.read.setEnabled(False)
         controls.addWidget(self.read)
-        controls.addWidget(label("单次读取 · RTL 逻辑状态与控制请求分列"))
+        self.stamp = label("等待手动读取")
+        self.stamp.setWordWrap(False)
+        controls.addWidget(self.stamp)
         controls.addStretch()
         layout.addLayout(controls)
-        self.summary = table(("项目", "快照读数"))
+        self.summary = table(("分组", "项目", "快照读数"))
+        self.summary.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary.verticalHeader().setDefaultSectionSize(25)
         layout.addWidget(self.summary, 1)
         raw = QCheckBox("展开 80 个原始字")
         layout.addWidget(raw)
@@ -202,22 +211,39 @@ class Diagnostics(QWidget):
         word = data["words"]
         quality = word[2]
         calibrated = ("完成" if quality & 32 else "未完成", "完成" if quality & 64 else "未完成")
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.stamp.setText(f"上次手动快照　{stamp}　·　序号 {data['sequence']}")
+        raw = f"{word[6]} / {word[7]}"
+        offsets = f"{signed32(word[11])/65536:.3f} / {signed32(word[12])/65536:.3f}"
+        otr = f"{(quality >> 3) & 1} / {(quality >> 4) & 1}"
+        counts = f"{word[13]} / {word[14]}"
+        valid = (quality & 0x1ff) == 0xe7
+        foc_matched = (word[41] & 6) == 2 and word[42:45] == word[3:6]
+        angle = signed32(word[52]) + word[51] / 2**32
+        electrical = f"{angle:.5f} rad" if foc_matched else "无同帧参考"
+        currents = " / ".join(f"{signed32(w)/2**24:.4f}" for w in word[8:11]) if valid else "无效"
         rows(self.summary, [
-            ("诊断序号 / 实时采样 ID / tick", f"{data['sequence']} / {data['rt_sample_id']} / {data['rt_tick']}"),
-            ("ADC A / B 原码", f"{word[6]} / {word[7]}"),
-            ("ADC A / B 零偏（码值）", f"{signed32(word[11]) / 65536:.4f} / {signed32(word[12]) / 65536:.4f}"),
-            ("ADC 标定 A / B / 版本", f"{calibrated[0]} / {calibrated[1]} / {word[15]}"),
-            ("QEP 计数 / Z 计数 / 非法计数", f"{signed32(word[16])} / {signed32(word[17])} / {word[20]}"),
-            ("PWM 采用序号 / 比较值 / 一致性",
+            ("PS–PL", "诊断序号 / 实时采样 ID / tick", f"{data['sequence']} / {data['rt_sample_id']} / {data['rt_tick']}"),
+            ("ADC", "ADC A / B 原码", f"{word[6]} / {word[7]}"),
+            ("ADC", "ADC A / B 零偏（码值）", f"{signed32(word[11]) / 65536:.4f} / {signed32(word[12]) / 65536:.4f}"),
+            ("ADC", "ADC A / B OTR · 累积计数", f"{otr}　·　{counts}"),
+            ("ADC", "ADC Ia / Ib / Ic 重构 (A)", currents),
+            ("ADC", "ADC 标定 A / B / 版本", f"{calibrated[0]} / {calibrated[1]} / {word[15]}"),
+            ("QEP", "QEP 计数 / Z 计数 / 非法计数", f"{signed32(word[16])} / {signed32(word[17])} / {word[20]}"),
+            ("FOC", "FOC 电角度 / 参考版本", f"{electrical} / {word[45] if foc_matched else '—'}"),
+            ("PWM", "PWM 采用序号 / 比较值 / 一致性",
              f"{data['pwm_adopted_sequence']} / {data['pwm_compare']} / {'有效' if data['pwm_receipt_coherent'] else '无效'}"),
-            ("PWM 周期 / 死区寄存器字（只读）", f"{data['pwm_period']} / 0x{data['pwm_deadtime']:08X}"),
-            ("实时故障 / STOP 原因", f"0x{data['rt_fault']:08X} / {data['stop_reason']}"),
-            ("实时 CTRL_EN / 驱动请求字", f"{data['rt_ctrl_enable']} / 0x{data['rt_drive_flags']:08X}"),
-            ("RTL 最终输出逻辑（word 78[11:7]）", f"0x{(word[78] >> 7) & 31:02X}"),
-            ("IRQ / 精确 ACK / Overrun", f"{data['irq_frames']} / {data['exact_ack_count']} / {data['overruns']}"),
-            ("COMMIT / 拒绝", f"{data['commits']} / {data['rejects']}"),
+            ("PWM", "PWM 周期 / 死区寄存器字（只读）", f"{data['pwm_period']} / 0x{data['pwm_deadtime']:08X}"),
+            ("R5", "实时故障 / STOP 原因", f"0x{data['rt_fault']:08X} / {data['stop_reason']}"),
+            ("驱动 IO", "实时 CTRL_EN / 驱动请求字", f"{data['rt_ctrl_enable']} / 0x{data['rt_drive_flags']:08X}"),
+            ("驱动 IO", "RTL 最终输出逻辑（word 78[11:7]）", f"0x{(word[78] >> 7) & 31:02X}"),
+            ("R5", "IRQ / 精确 ACK / Overrun", f"{data['irq_frames']} / {data['exact_ack_count']} / {data['overruns']}"),
+            ("PS–PL", "COMMIT / 拒绝", f"{data['commits']} / {data['rejects']}"),
         ])
         rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(word)])
+        return (f"{stamp} 快照 #{data['sequence']}　A / B 原码 {raw}，零偏 {offsets} count\n"
+                f"OTR {otr} · 累积 {counts} · {' / '.join(calibrated)} · 版本 {word[15]}\n"
+                f"Ia / Ib / Ic（重构） {currents} A")
 
 
 class Preparation(QWidget):

@@ -65,7 +65,12 @@ class Connection(QThread):
                                 continue
                             data = client.request(verb, *params)
                             topic = "trace" if verb.startswith("trace-") else verb
-                            self.event.emit(topic, data)
+                            if verb == "calibration-gains":
+                                if not data.get("staged"):
+                                    raise RequestError("增益暂存未确认")
+                                self.event.emit(topic, params)
+                            else:
+                                self.event.emit(topic, data)
                         elif kind == "download":
                             if transfer is None:
                                 transfer = client.download_steps(args[0])
