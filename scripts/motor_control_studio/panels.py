@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
     QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -164,6 +165,7 @@ class Records(QWidget):
 def table(headers):
     widget = QTableWidget(0, len(headers))
     widget.setHorizontalHeaderLabels(headers)
+    widget.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     widget.verticalHeader().hide()
     widget.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     widget.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -182,6 +184,17 @@ def signed32(value):
     return value - (1 << 32) if value & 0x80000000 else value
 
 
+def feedback_table(caption, values=None, currents="—"):
+    labels = ("原码 / count", "零偏 / count", "OTR", "校准计数", "状态")
+    if values is None:
+        values = [("—", "—")] * len(labels)
+    cells = "".join(f"<tr><td>{name}</td><td>{a}</td><td>{b}</td></tr>"
+                    for name, (a, b) in zip(labels, values))
+    return (f"{caption}<table cellspacing='1' width='100%'>"
+            f"<tr><td></td><td><b>A</b></td><td><b>B</b></td></tr>{cells}</table>"
+            f"Ia / Ib / Ic（重构）　{currents} A")
+
+
 class Diagnostics(QWidget):
     def __init__(self, send):
         super().__init__()
@@ -196,7 +209,7 @@ class Diagnostics(QWidget):
         controls.addStretch()
         layout.addLayout(controls)
         self.summary = table(("分组", "项目", "快照读数"))
-        self.summary.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.summary.horizontalHeader().setMinimumSectionSize(80)
         self.summary.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.summary.verticalHeader().setDefaultSectionSize(25)
         layout.addWidget(self.summary, 1)
@@ -213,7 +226,7 @@ class Diagnostics(QWidget):
         calibrated = ("完成" if quality & 32 else "未完成", "完成" if quality & 64 else "未完成")
         stamp = datetime.now().strftime("%H:%M:%S")
         self.stamp.setText(f"上次手动快照　{stamp}　·　序号 {data['sequence']}")
-        raw = f"{word[6]} / {word[7]}"
+        stamp_line = f"{stamp}　快照 #{data['sequence']}　·　版本 {word[15]}"
         offsets = f"{signed32(word[11])/65536:.3f} / {signed32(word[12])/65536:.3f}"
         otr = f"{(quality >> 3) & 1} / {(quality >> 4) & 1}"
         counts = f"{word[13]} / {word[14]}"
@@ -225,7 +238,7 @@ class Diagnostics(QWidget):
         rows(self.summary, [
             ("PS–PL", "诊断序号 / 实时采样 ID / tick", f"{data['sequence']} / {data['rt_sample_id']} / {data['rt_tick']}"),
             ("ADC", "ADC A / B 原码", f"{word[6]} / {word[7]}"),
-            ("ADC", "ADC A / B 零偏（码值）", f"{signed32(word[11]) / 65536:.4f} / {signed32(word[12]) / 65536:.4f}"),
+            ("ADC", "ADC A / B 零偏（码值）", offsets),
             ("ADC", "ADC A / B OTR · 累积计数", f"{otr}　·　{counts}"),
             ("ADC", "ADC Ia / Ib / Ic 重构 (A)", currents),
             ("ADC", "ADC 标定 A / B / 版本", f"{calibrated[0]} / {calibrated[1]} / {word[15]}"),
@@ -241,9 +254,13 @@ class Diagnostics(QWidget):
             ("PS–PL", "COMMIT / 拒绝", f"{data['commits']} / {data['rejects']}"),
         ])
         rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(word)])
-        return (f"{stamp} 快照 #{data['sequence']}　A / B 原码 {raw}，零偏 {offsets} count\n"
-                f"OTR {otr} · 累积 {counts} · {' / '.join(calibrated)} · 版本 {word[15]}\n"
-                f"Ia / Ib / Ic（重构） {currents} A")
+        return feedback_table(stamp_line, (
+            (word[6], word[7]),
+            tuple(f"{signed32(w)/65536:.3f}" for w in word[11:13]),
+            ((quality >> 3) & 1, (quality >> 4) & 1),
+            (word[13], word[14]),
+            calibrated,
+        ), currents)
 
 
 class Preparation(QWidget):

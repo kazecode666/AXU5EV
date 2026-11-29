@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from scripts.motor_control_client import Action, Mode
 
 from .charts import Charts
-from .panels import Diagnostics, Preparation, Records, button, label
+from .panels import Diagnostics, Preparation, Records, button, feedback_table, label
 from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
 
@@ -111,9 +111,14 @@ class Studio(QMainWindow):
             bar.addWidget(widget)
         layout.addLayout(bar, 0, 4)
         self.profile_badge = label("未连接", "badge")
-        layout.addWidget(self.profile_badge, 1, 0)
-        self.identity_line = label("离线回环 · 模拟 PL" if self.demo_port else "等待读取候选身份")
-        layout.addWidget(self.identity_line, 1, 1, 1, 4)
+        badges = QHBoxLayout()
+        if self.demo_port:
+            badges.addWidget(label("离线回环 · 模拟 PL", "demo"))
+        badges.addWidget(self.profile_badge)
+        self.identity_line = label("等待读取候选身份")
+        badges.addWidget(self.identity_line, 1)
+        self.profile_badge.setWordWrap(False)
+        layout.addLayout(badges, 1, 0, 1, 5)
         layout.setColumnStretch(4, 1)
         return panel
 
@@ -172,12 +177,14 @@ class Studio(QMainWindow):
         for field in (self.gain_a, self.gain_b, self.gain_button):
             gains.addWidget(field)
         setup_layout.addLayout(gains)
-        setup_layout.addWidget(label("REAL 增益 (A/count) = 有符号 Q24 ÷ 2²⁴。校准将请求打开 J16 共享缓冲，须满足 R03 首板条件并确认零流。"))
+        hint = label("REAL R03 须 J16 空置、真实零流。校准将请求打开共享缓冲。")
+        hint.setToolTip("确认独立参考与 A/B 实测增益。A/count = 有符号 Q24 ÷ 2²⁴。详见 R03 首板步骤。")
+        setup_layout.addWidget(hint)
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
         setup_layout.addWidget(self.gain_status)
         self.cal_read = button("读取 ADC 反馈快照", lambda: self.send("request", "diagnostics"))
         setup_layout.addWidget(self.cal_read)
-        self.cal_snapshot = label("等待手动读取 · Ic = −(Ia + Ib)")
+        self.cal_snapshot = label(feedback_table("等待手动读取"))
         setup_layout.addWidget(self.cal_snapshot)
         setup_layout.addLayout(self.action_grid((Action.CALIBRATE, Action.ALIGN_RESET, Action.PI_RESET,
                                                  Action.DRIVER_RESET)))
@@ -223,7 +230,7 @@ class Studio(QMainWindow):
         self.start_trend_button = button("开始保存趋势", self.choose_trend_file)
         self.stop_trend_button = button("停止保存趋势", self.stop_trend)
         self.trend_status = label("PC 趋势 CSV · 未保存")
-        locate = button("反馈标定", lambda: scroll.ensureWidgetVisible(self.cal_snapshot))
+        locate = button("反馈标定", lambda: scroll.verticalScrollBar().setValue(setup.y()))
         recording_bar.addWidget(locate)
         recording_bar.addWidget(self.start_trend_button)
         recording_bar.addWidget(self.stop_trend_button)
@@ -292,13 +299,13 @@ class Studio(QMainWindow):
         self.redraw = True
         self.profile_badge.setText("已断开")
         self.live_state.setText("运行状态未知")
-        self.cal_snapshot.setText("会话已断开 · 重新读取反馈快照")
+        self.cal_snapshot.setText(feedback_table("会话已断开 · 重新读取反馈快照"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
         self.diagnostics.stamp.setText("会话已断开 · 等待重新读取")
         self.profile_badge.setProperty("online", False)
         self.profile_badge.style().unpolish(self.profile_badge)
         self.profile_badge.style().polish(self.profile_badge)
-        self.identity_line.setText("离线回环 · 模拟 PL" if self.demo_port else "候选身份待重新读取")
+        self.identity_line.setText("候选身份待重新读取")
         self.sample_line.setText("实时趋势 · 会话已中断")
         self.frame_receipt.setText("帧回读已中断")
         self.running.setText("控制状态待重新读取")
@@ -389,7 +396,6 @@ class Studio(QMainWindow):
             self.profile_badge.style().unpolish(self.profile_badge)
             self.profile_badge.style().polish(self.profile_badge)
             self.identity_line.setText(
-                ("离线回环 · 模拟 PL ｜ " if self.demo_port else "") +
                 f"GEM3 TCP · 协议 {data['protocol']} · schema {data['schema']} · Mode {data['hardware_profile']} · "
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X} · {data['link_mbps']} Mb/s")
             self.report("已连接。命令需显式提交。")
@@ -408,7 +414,10 @@ class Studio(QMainWindow):
                 self.report(f"STOP · {decision}，实际运行状态见帧回读。")
         elif topic == "sample":
             self.latest = data
-            self.timeline.append(data)
+            if self.timeline.append(data):
+                # Invalidate the previous epoch even while drawing is paused.
+                self.charts.show_rows((), self.trend_window.currentData())
+                self.charts.restore()
             self.save_trend_sample(data)
             self.redraw = True
             self.sample_line.setText(f"趋势 10 Hz ｜ ID {data['sample_id']} ｜ tick {data['tick']} ｜"
@@ -442,7 +451,7 @@ class Studio(QMainWindow):
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
                 self.diagnostics.stamp.setText("快照不可用 · 上次读数已过期")
-                self.cal_snapshot.setText("快照不可用 · 请重新读取")
+                self.cal_snapshot.setText(feedback_table("快照不可用 · 请重新读取"))
 
     def update_status(self, status):
         self.control = status

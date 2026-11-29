@@ -94,13 +94,16 @@ class Timeline:
             self.rows.append((self.rows[-1][0], None))
 
     def append(self, sample):
+        """Return True when this sample starts a new tick epoch."""
+        restarted = False
         tick = sample["tick"]
         sample_id = sample.get("sample_id")
         if self.last_tick is not None:
             delta = (tick - self.last_tick) & TICK_MASK
             if not delta:
-                return
+                return False
             if delta > TICK_MASK // 2:
+                restarted = True
                 self.rows.clear()
                 self.elapsed_ticks = 0
             else:
@@ -118,6 +121,7 @@ class Timeline:
             cutoff = (self.elapsed_ticks - self.window * self.frequency) / self.frequency
             while self.rows[0][0] < cutoff:
                 self.rows.popleft()
+        return restarted
 
 
 def load_record(path):

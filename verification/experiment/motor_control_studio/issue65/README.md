@@ -25,3 +25,15 @@
 | 板卡连接、JTAG、ARM、真实反馈、功率运动、Vivado/Vitis/SDF | `NOT_RUN` |
 
 显示缓存按既有 60 s / 1000 条上限保留，长时原始数据继续使用趋势 CSV。保持约 10 Hz 默认轮询。本次交付单游标、现有 NDJSON 回看与当前视窗统计。双游标差值、趋势 CSV 回读、诊断历史差分、图像导出、记录旁车及更高轮询率留作可选后续。
+
+## PR66 R1 修订验证
+
+审查基线为 `a09a920f34db9b383aa31a88756e833dbc57be50`。在 Windows 原生 Qt 上，先用鼠标在 10–20 s 手动视野点选 15 s，再暂停绘图并输入倒退的 tick，旧版在“游标应已隐藏”的断言处失败。修订后旧游标和统计立即清空，继续绘图后视野回到 0–20 s，新段统计为 N=1、均值 −3。另一项定向测试覆盖 uint64 正常回绕、缺帧和单独缩放纵轴时的横轴跟随。
+
+`tests/test_motor_control_studio.py` 8/8 PASS（Windows Qt，20.807 s），含 SELFTEST、REAL 本机 C 回环及原有 STOP、暂停记录、候选准备检查。本轮实板验证为 `NOT_RUN`。
+
+| Windows 回环实际窗口 | R1 审查时 | 修订后 |
+| --- | --- | --- |
+| SELFTEST · CURRENT，默认双图 | [原实时页](selftest-after.png) | [实时页](r1-selftest.png) |
+| REAL · IDLE，125% 标定快照 | [原标定区](real-calibration-125pct.png) | [反馈标定定位后](r1-calibration-125pct.png) |
+| REAL · IDLE，单次诊断 | [原诊断表](real-diagnostics-after.png) | [诊断表](r1-diagnostics.png) |

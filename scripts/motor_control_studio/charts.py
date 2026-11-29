@@ -4,7 +4,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from .telemetry import PANELS, SERIES, TICK_HZ, measured
 
@@ -19,6 +19,7 @@ class Charts(QWidget):
         outer.addLayout(self.grid, 1)
         self.plots, self.curves = [], {}
         self.markers = []
+        self.frames = []
         self.rows = ()
         self.x = np.array([])
         self.last_drawn_time = 0.0
@@ -30,8 +31,17 @@ class Charts(QWidget):
         self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PANELS):
             chart = pg.PlotWidget(background="#182837")
-            chart.setMinimumHeight(96)
-            chart.setLabel("left", units=unit)
+            frame = QFrame(objectName="waveform")
+            inset = QVBoxLayout(frame)
+            inset.setContentsMargins(6, 4, 6, 4)
+            inset.addWidget(chart)
+            self.frames.append(frame)
+            chart.setMinimumHeight(88)
+            for side in ("left", "bottom"):
+                axis = chart.getAxis(side)
+                axis.setTextPen("#c8d6e1")
+                axis.setPen("#597082")
+            chart.setLabel("left", units=unit, color="#c8d6e1")
             chart.getAxis("left").enableAutoSIPrefix(False)
             chart.getAxis("bottom").enableAutoSIPrefix(False)
             chart.showGrid(x=True, y=True, alpha=0.14)
@@ -40,7 +50,7 @@ class Charts(QWidget):
                 pen_style = Qt.PenStyle.DashLine if "参考" in name else Qt.PenStyle.SolidLine
                 self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
                 self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
-            chart.getViewBox().sigRangeChangedManually.connect(lambda _, i=index: self.manual_view(i))
+            chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
             chart.scene().sigMouseClicked.connect(lambda event, i=index: self.inspect_point(i, event))
             marker = pg.InfiniteLine(angle=90, pen=pg.mkPen("#91a9ba", style=Qt.PenStyle.DotLine))
             chart.addItem(marker, ignoreBounds=True)
@@ -63,9 +73,13 @@ class Charts(QWidget):
         self.clear_cursor()
         self.set_preset((0, 1))
 
-    def manual_view(self, source):
-        self.follow = False
+    def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
+        # Axis drags in pyqtgraph may report both mouse-enabled axes.
+        if not axes[0] or (left, right) == self.synced_x:
+            return
+        self.follow = False
+        self.synced_x = left, right
         for index in self.indices:
             if index != source:
                 self.plots[index].setXRange(left, right, padding=0)
@@ -73,23 +87,23 @@ class Charts(QWidget):
 
     def set_preset(self, indices):
         self.indices = indices
-        for chart in self.plots:
-            self.grid.removeWidget(chart)
-            chart.hide()
+        for frame in self.frames:
+            self.grid.removeWidget(frame)
+            frame.hide()
         for pos, index in enumerate(indices):
-            chart = self.plots[index]
+            frame = self.frames[index]
             row, col = divmod(pos, 2) if len(indices) > 2 else (pos, 0)
-            self.grid.addWidget(chart, row, col, 1, 2 if len(indices) <= 2 or index == 4 else 1)
-            chart.show()
+            self.grid.addWidget(frame, row, col, 1, 2 if len(indices) <= 2 or index == 4 else 1)
+            frame.show()
         self.update_titles()
         self.restore()
 
     def update_titles(self):
         for chart, (title, _, series) in zip(self.plots, PANELS):
-            legend = "　".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
+            legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
                                for name, key, _, _, color in series if self.curves[key].isVisible())
-            chart.setTitle(f'{title}　 {legend}', size="10pt", color="#dae5ed")
-            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s")
+            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}', size="10pt", color="#dae5ed")
+            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color="#c8d6e1")
 
     def channel_button(self):
         button = QToolButton()
@@ -133,6 +147,7 @@ class Charts(QWidget):
         self.show_rows(self.rows, self.window)
 
     def clear_cursor(self):
+        self.cursor.clear()
         self.cursor.hide()
         for marker in self.markers:
             marker.hide()
@@ -177,7 +192,7 @@ class Charts(QWidget):
         if self.follow:
             self.apply_range()
         self.update_stats()
-        if not self.rows or (not self.cursor.isHidden() and self.markers[0].value() < self.x[0]):
+        if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
 
     def restore(self):
@@ -198,6 +213,7 @@ class Charts(QWidget):
                 left, right = left - 0.001, right + 0.001
         else:
             left, right = 0., 1.
+        self.synced_x = left, right
         for plot in self.plots:
             plot.setXRange(left, right, padding=0)
 

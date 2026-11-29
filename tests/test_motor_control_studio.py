@@ -18,9 +18,10 @@ from test_motor_control_ethernet import Loopback, ROOT, build_fixture
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from scripts.motor_control_client import Action, Mode
 from scripts.motor_control_studio.prepare import Candidate
@@ -93,7 +94,7 @@ class StudioTests(unittest.TestCase):
             board.reply_hook = watch
             window = self.setup_window(board)
             try:
-                self.assertIn("离线回环", window.identity_line.text())
+                self.assertIn("离线回环", window.findChild(QLabel, "demo").text())
                 self.assertEqual(window.identity["hardware_profile"], 1)
                 self.assertFalse(window.control["armed"])
                 self.assertFalse(any("decision" in reply for reply in responded))
@@ -303,7 +304,7 @@ class StudioTests(unittest.TestCase):
         charts.set_timebase(True)
         self.assertEqual(charts.x.tolist(), [10., 10.1, 10.2, 10.3])
         charts.plots[1].setXRange(10.05, 10.25, padding=0)
-        charts.manual_view(1)
+        charts.manual_view(1, (True, True))
         charts.show_rows(timeline.rows, 10)
         self.assertIn("有效 1", charts.stats.text())
         self.assertIn("均值 3", charts.stats.text())
@@ -316,6 +317,57 @@ class StudioTests(unittest.TestCase):
         for i in range(1800):
             timeline.append({"tick": 10000 + i*5000})
         self.assertEqual(len(timeline.rows), 1000)
+
+    def test_tick_restart_discards_cursor_manual_view_and_statistics(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        charts = window.charts
+        charts.stats_bar.show()
+        base = {"groups": 2, "current_valid": True, "sample_id": 0}
+        for second in (0, 15, 20):
+            window.on_event("sample", dict(base, tick=(second + 1)*50_000_000, ia_a=12))
+        window.draw_trend()
+        plot = charts.plots[0]
+        plot.setXRange(10, 20, padding=0)
+        charts.manual_view(0, (True, True))
+        QTest.qWait(100)
+        center = plot.mapFromScene(plot.getViewBox().sceneBoundingRect().center())
+        QTest.mouseClick(plot.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        self.assertIn("15.000000", charts.cursor.text())
+        self.assertFalse(charts.cursor.isHidden())
+        window.pause_draw.setChecked(True)
+        window.on_event("sample", dict(base, tick=5000, ia_a=-3))
+        self.assertTrue(charts.cursor.isHidden())
+        self.assertTrue(all(not marker.isVisible() for marker in charts.markers))
+        self.assertTrue(charts.follow)
+        self.assertIn("有效 0", charts.stats.text())
+        window.pause_draw.setChecked(False)
+        window.draw_trend()
+        self.assertEqual(plot.getViewBox().viewRange()[0], [0, 20])
+        self.assertIn("有效 1", charts.stats.text())
+        self.assertIn("均值 -3", charts.stats.text())
+
+    def test_wrap_gap_and_vertical_zoom_preserve_horizontal_view(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        timeline, charts = window.timeline, window.charts
+        sample = {"groups": 2, "ia_a": 1, "current_valid": True}
+        self.assertFalse(timeline.append(dict(sample, tick=2**64 - 5000)))
+        self.assertFalse(timeline.append(dict(sample, tick=0)))
+        self.assertFalse(timeline.append(dict(sample, tick=50_000_000)))
+        self.assertAlmostEqual(timeline.rows[-1][0], 1.0001)
+        self.assertEqual(sum(row is None for _, row in timeline.rows), 2)
+        charts.show_rows(timeline.rows, 10)
+        view = charts.plots[0].getViewBox()
+        view.setYRange(-2, 2, padding=0)
+        for axes in ((False, True), (True, True)):
+            view.sigRangeChangedManually.emit(axes)
+            self.assertTrue(charts.follow)
+        self.assertFalse(timeline.append(dict(sample, tick=600_000_000)))
+        charts.show_rows(timeline.rows, 10)
+        self.assertAlmostEqual(view.viewRange()[0][1], 12.0001)
+        self.assertEqual(view.viewRange()[1], [-2, 2])
 
     def test_preparation_script_offline(self):
         from tkinter import Tcl
