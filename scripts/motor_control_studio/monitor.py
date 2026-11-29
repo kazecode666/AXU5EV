@@ -2,7 +2,7 @@
 
 from time import monotonic
 
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QSizePolicy
 
 from .telemetry import SERIES, measured
 
@@ -30,6 +30,9 @@ class FeedbackStrip(QFrame):
         for col, (title, key, unit) in enumerate(self.fields, 1):
             grid.addWidget(QLabel(f"{title}  /  {unit}", objectName="measureName"), 0, col)
             value = QLabel("—", objectName="measureValue")
+            value.ensurePolished()
+            value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            value.setMinimumWidth(value.fontMetrics().horizontalAdvance("-1.2345e+308") + 2)
             value.setAccessibleName(title)
             grid.addWidget(value, 1, col)
             grid.setColumnStretch(col, 1)
@@ -56,7 +59,10 @@ class FeedbackStrip(QFrame):
         self.setToolTip("在线 sample · 按同帧有效组及通道有效位显示")
         for key, value in self.values.items():
             reading = measured(sample, self.series[key])
-            value.setText("—" if reading is None else f"{reading:.4f}")
+            digits = "—" if reading is None else f"{reading:.4f}"
+            if len(digits) > 12:
+                digits = f"{reading:.4e}"
+            value.setText(digits)
 
     def expire(self):
         if self.received is not None and monotonic() - self.received >= self.stale_seconds:

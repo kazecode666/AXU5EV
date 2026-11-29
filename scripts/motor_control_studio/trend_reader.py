@@ -23,7 +23,10 @@ def read_page(path, start, limit=400):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         tick_key = "pl_tick [50 MHz ticks]"
         header = next(csv.reader([stream.readline(8192)]))
-        required = {tick_key, "sample_id", "groups", *TREND_FLAGS, *TREND_COLUMNS}
+        flags = (*TREND_FLAGS, *(key + "_valid" for _, key, *_ in SERIES))
+        required = {tick_key, "sample_id", "groups", *flags, *TREND_COLUMNS}
+        if len(header) != len(set(header)):
+            raise ValueError("趋势 CSV 存在重复列名")
         if not required.issubset(header):
             raise ValueError("需要 Studio 的 PC 趋势 CSV（含 tick、有效位和带单位的通道）")
         if start.offset:
@@ -48,9 +51,12 @@ def read_page(path, start, limit=400):
                 return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
                                                        timeline.last_id, start.segment)
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
+            for flag in flags:
+                if row[flag] not in ("0", "1"):
+                    raise ValueError(f"趋势 CSV 的 {flag} 必须为 0 或 1")
             for flag in TREND_FLAGS:
                 sample[flag] = row[flag] == "1"
             for series, col in zip(SERIES, TREND_COLUMNS):
                 key = series[1]
-                sample[key] = float(row[col]) if row[col] and row.get(key+"_valid", "1") == "1" else None
+                sample[key] = float(row[col]) if row[col] and row[key+"_valid"] == "1" else None
             timeline.append(sample)

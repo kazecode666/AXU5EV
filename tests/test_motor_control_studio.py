@@ -456,6 +456,58 @@ class StudioTests(unittest.TestCase):
         self.assertAlmostEqual(records.charts.x[0], .04)
         self.assertIsNone(window.worker)
 
+    def test_monitor_width_across_signed_readings(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.resize(1080, 570)
+        window.show()
+        QTest.qWait(50)
+        cells = window.monitor.values
+        geometry = [v.geometry() for v in cells.values()]
+        for tick, value in enumerate((0., -127.9999, 2147483.647, -1e300), 1):
+            window.monitor.update_sample(dict(tick=tick, groups=11, current_valid=True,
+                                              position_valid=True, speed_valid=True,
+                                              **dict.fromkeys(cells, value)))
+            QApplication.processEvents()
+            self.assertEqual([v.geometry() for v in cells.values()], geometry)
+            for cell in cells.values():
+                self.assertLessEqual(cell.fontMetrics().horizontalAdvance(cell.text()), cell.width())
+
+    def test_csv_channel_schema(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        records = window.records
+        path = self.output / "schema.csv"
+        trend = TrendCsv(path)
+        trend.append(dict(tick=5000, sample_id=500, groups=8, current_valid=False,
+                          position_valid=False, speed_valid=False, id_a=2.5))
+        trend.close()
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            header, row = list(csv.reader(stream))
+        def load(names, values):
+            with path.open("w", encoding="utf-8-sig", newline="") as stream:
+                csv.writer(stream).writerows((names, values))
+            records.open_record(path)
+            until(lambda: records.csv_job is None)
+        load(header, row)
+        self.assertFalse(records.charts.dq_empty)
+        original = records.charts.rows
+        flag = header.index("id_a_valid")
+        for names, values in (
+            (header[:flag]+header[flag+1:], row[:flag]+row[flag+1:]),
+            (header+[header[flag]], row+["1"]),
+            (header, row[:flag]+["2"]+row[flag+1:]),
+        ):
+            load(names, values)
+            self.assertIn("无法读取", window.notice.text())
+            self.assertIs(records.charts.rows, original)
+            self.assertTrue(records.open_file.isEnabled())
+        row[flag] = "0"
+        load(header, row)
+        self.assertTrue(records.charts.dq_empty)
+        self.assertIsNone(records.charts.rows[0][1]["id_a"])
+        self.assertIsNone(records.charts.rows[0][1]["iq_a"])
+
     def test_gain_preview_and_counter_endpoints(self):
         window = Studio()
         self.addCleanup(self.close_window, window)

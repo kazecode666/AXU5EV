@@ -26,6 +26,8 @@ PR62 的 R02 候选 `.runtime/experiment/final/P61_TIMING_R02`（实测固件 `c
 
 ## Motor Control Studio
 
+PR68 R1 已修订趋势 CSV 有效位校验、小窗口纵轴、dq 空图提示及底栏读数宽度，等待 ChatGPT 最终复审。Windows 125% 下 Studio 回归 13/13 通过。[REAL 回环修订截图](../verification/experiment/motor_control_studio/issue67/r1-real-calibration.png)
+
 [Issue #67](https://github.com/kazecode666/AXU5EV/issues/67) 的 V2.1 已提交 [Draft PR #68](https://github.com/kazecode666/AXU5EV/pull/68)，等待 ChatGPT Review。开发基于 PR66 合并提交 `d82c9614d881a54b9cea64322e1f3ba139ff4e0e`。实现提交 `80e7eb45d01c7b1fdf5aa6836d8aedf84cf84103` 为四页浅色窗口加入七项常驻在线反馈、趋势 CSV 分页回看、记录视野 PNG、ADC 增益换算及手动诊断计数差值。Windows 原生窗口覆盖 SELFTEST 与 REAL 离线回环，Studio 测试 11/11、GEM3 主机回环 4/4 通过，实板与功率运动为 `NOT_RUN`。[Windows 界面对照与验证记录](../verification/experiment/motor_control_studio/issue67/README.md) · [操作说明](../docs/MOTOR_CONTROL_STUDIO_ZH.md)
 
 [Issue #65](https://github.com/kazecode666/AXU5EV/issues/65) 的 [PR #66](https://github.com/kazecode666/AXU5EV/pull/66) 已获 [ChatGPT R2 PASS](https://github.com/kazecode666/AXU5EV/pull/66#pullrequestreview-6101910647) 并合并至 main。Windows Studio 8/8 通过，含 tick 倒退后的游标、手动视野及统计检查。初版实现提交 `693283c0fcc8f07eee1552392058a2a068f3df1c` 在四页签和单 GEM3 worker 上优化了顶部运行状态、帧回执折叠和监视视野。实时及 Trace 页共用波形预设、点选游标、时基切换与有效样本统计；实时页可就地读取 ADC 标定快照。SELFTEST R02 / REAL R03 的准备入口沿用。Windows 原生界面与两套本机 C 回环已检查，新增界面的实板和功率运动为 `NOT_RUN`。操作见[中文说明](../docs/MOTOR_CONTROL_STUDIO_ZH.md)，截图与测试范围见[本次验证](../verification/experiment/motor_control_studio/issue65/README.md)。

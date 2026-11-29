@@ -4,6 +4,8 @@
 
 ## 窗口与操作检查
 
+**PR68 R1 复验**　在 Windows 使用 `QT_QPA_PLATFORM=windows` 和 `QT_SCALE_FACTOR=1.25`，运行下方 Studio 命令，输出目录改为 `.runtime/studio/issue67/r1-suite`。结果 **13/13 PASS**。新增检查覆盖缺少单通道有效列、非法有效位、重复列名、无效但非空的数值、空值、错误后保留原视图，以及底栏七列正负数切换时的位置、宽度与文本容纳。另用本机已有 Studio CSV 读出 3 个独立样本。REAL 回环标定窗口在相同尺寸下可读出 −0.7 和 0.2 A 两个纵轴刻度，dq 空图标明原因；原反馈、给定及曲线取值沿用。[修订前](real-calibration.png) · [修订后 · 125%](r1-real-calibration.png)
+
 基线和 V2.1 均运行在 Windows 桌面，使用项目现有 SELFTEST / REAL 本机 C 服务及模拟 PL。V2.1 截图取自带标题栏的原生窗口。用窗口尺寸和 Qt 缩放模拟常见屏幕的可用空间，未切换物理显示器分辨率。
 
 | 场景 | PR66 | V2.1 | 操作与结果 |

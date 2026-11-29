@@ -19,7 +19,16 @@ class ValueAxis(pg.AxisItem):
             return levels
         spacing, ticks = levels[0]
         label_height = QFontMetrics(self.style["tickFont"] or self.font()).height() + 2
-        step = max(1, int(np.ceil(label_height * abs(maxVal - minVal) / (size * spacing))))
+        units_per_pixel = abs(maxVal - minVal) / size
+        if size < 5 * label_height and size >= 2 * label_height:
+            # Choose two interior, well-separated labels; Qt clips labels at the ends.
+            margin = label_height * units_per_pixel / 2
+            for interval, values in levels:
+                inside = [v for v in values if minVal + margin <= v <= maxVal - margin]
+                if len(inside) >= 2 and inside[-1] - inside[0] >= 2 * margin:
+                    return [(interval, [inside[0], inside[-1]])]
+            return [(spacing / 10, [minVal + margin * 1.25, maxVal - margin * 1.25])]
+        step = max(1, int(np.ceil(label_height * units_per_pixel / spacing)))
         if step > 1:
             return [(spacing * step, ticks[::step])]
         return levels
@@ -44,6 +53,7 @@ class Charts(QWidget):
         self.follow = True
         self.frequency = TICK_HZ
         self.selection = QComboBox()
+        self.dq_empty = True
         self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PANELS):
             chart = pg.PlotWidget(background=PLOT_BG, axisItems={"left": ValueAxis("left")})
@@ -88,6 +98,7 @@ class Charts(QWidget):
         outer.addWidget(self.cursor)
         self.clear_cursor()
         self.set_preset((0, 1))
+        self.plots[1].getAxis("left").setStyle(showValues=False)
 
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
@@ -118,7 +129,8 @@ class Charts(QWidget):
         for chart, (title, _, series) in zip(self.plots, PANELS):
             legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
                                for name, key, _, _, color in series if self.curves[key].isVisible())
-            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}', size="10pt", color=AXIS_TEXT)
+            hint = "　当前无有效 dq 数据" if chart is self.plots[1] and self.dq_empty else ""
+            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}{hint}', size="10pt", color=AXIS_TEXT)
             chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color=AXIS_TEXT)
 
     def channel_button(self):
@@ -204,9 +216,16 @@ class Charts(QWidget):
                     tick = sample["tick"]
                 self.x[index] = tick / self.frequency
         self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
+        dq_empty = True
         for line in SERIES:
             data = np.array([measured(sample, line) for _, sample in self.rows], dtype=float)
             self.curves[line[1]].setData(self.x, data, connect="finite")
+            if line in PANELS[1][2] and np.isfinite(data).any():
+                dq_empty = False
+        if self.dq_empty != dq_empty:
+            self.dq_empty = dq_empty
+            self.plots[1].getAxis("left").setStyle(showValues=not dq_empty)
+            self.update_titles()
         if self.follow:
             self.apply_range()
         self.update_stats()
