@@ -6,6 +6,8 @@ import math
 from collections import deque
 from itertools import islice
 
+from .style import CURVE_COLORS
+
 TICK_HZ = 50_000_000
 TICK_MASK = (1 << 64) - 1
 PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 实际输入 · 功率硬禁"}
@@ -13,27 +15,27 @@ PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 实际输
 # label, field, validity group, optional quality flag, color
 PANELS = (
     ("三相电流", "A", (
-        ("Ia", "ia_a", 2, "current_valid", "#49d7c8"),
-        ("Ib", "ib_a", 2, "current_valid", "#f3b96b"),
-        ("Ic", "ic_a", 2, "current_valid", "#a99af3"),
+        ("Ia", "ia_a", 2, "current_valid", CURVE_COLORS[0]),
+        ("Ib", "ib_a", 2, "current_valid", CURVE_COLORS[1]),
+        ("Ic", "ic_a", 2, "current_valid", CURVE_COLORS[2]),
     )),
     ("dq 电流", "A", (
-        ("Id", "id_a", 8, None, "#49d7c8"),
-        ("Iq", "iq_a", 8, None, "#83adfa"),
-        ("Id 参考", "id_ref_a", 4, None, "#f3b96b"),
-        ("Iq 参考", "iq_ref_a", 4, None, "#a99af3"),
+        ("Id", "id_a", 8, None, CURVE_COLORS[0]),
+        ("Iq", "iq_a", 8, None, CURVE_COLORS[3]),
+        ("Id 参考", "id_ref_a", 4, None, CURVE_COLORS[1]),
+        ("Iq 参考", "iq_ref_a", 4, None, CURVE_COLORS[2]),
     )),
     ("位置", "mm", (
-        ("实际", "position_mm", 1, "position_valid", "#49d7c8"),
-        ("参考", "position_ref_mm", 1, "position_valid", "#f3b96b"),
+        ("实际", "position_mm", 1, "position_valid", CURVE_COLORS[0]),
+        ("参考", "position_ref_mm", 1, "position_valid", CURVE_COLORS[1]),
     )),
     ("速度", "mm/s", (
-        ("实际", "speed_mm_s", 1, "speed_valid", "#49d7c8"),
-        ("参考", "speed_ref_mm_s", 1, "speed_valid", "#f3b96b"),
+        ("实际", "speed_mm_s", 1, "speed_valid", CURVE_COLORS[0]),
+        ("参考", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
     )),
     ("控制器计算电压（非端电压）", "V", (
-        ("Ud", "ud_v", 8, None, "#49d7c8"),
-        ("Uq", "uq_v", 8, None, "#83adfa"),
+        ("Ud", "ud_v", 8, None, CURVE_COLORS[0]),
+        ("Uq", "uq_v", 8, None, CURVE_COLORS[3]),
     )),
 )
 SERIES = tuple(line for _, _, lines in PANELS for line in lines)

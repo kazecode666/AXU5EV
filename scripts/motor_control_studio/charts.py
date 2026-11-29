@@ -3,10 +3,26 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QActionGroup
+from PySide6.QtGui import QActionGroup, QFontMetrics
 from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
+from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
 from .telemetry import PANELS, SERIES, TICK_HZ, measured
+
+
+class ValueAxis(pg.AxisItem):
+    """Keep major tick labels legible when stacked plots have little height."""
+
+    def tickValues(self, minVal, maxVal, size):
+        levels = super().tickValues(minVal, maxVal, size)
+        if not levels or size <= 0 or minVal == maxVal:
+            return levels
+        spacing, ticks = levels[0]
+        label_height = QFontMetrics(self.style["tickFont"] or self.font()).height() + 2
+        step = max(1, int(np.ceil(label_height * abs(maxVal - minVal) / (size * spacing))))
+        if step > 1:
+            return [(spacing * step, ticks[::step])]
+        return levels
 
 
 class Charts(QWidget):
@@ -30,7 +46,7 @@ class Charts(QWidget):
         self.selection = QComboBox()
         self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PANELS):
-            chart = pg.PlotWidget(background="#182837")
+            chart = pg.PlotWidget(background=PLOT_BG, axisItems={"left": ValueAxis("left")})
             frame = QFrame(objectName="waveform")
             inset = QVBoxLayout(frame)
             inset.setContentsMargins(6, 4, 6, 4)
@@ -39,9 +55,9 @@ class Charts(QWidget):
             chart.setMinimumHeight(88)
             for side in ("left", "bottom"):
                 axis = chart.getAxis(side)
-                axis.setTextPen("#c8d6e1")
-                axis.setPen("#597082")
-            chart.setLabel("left", units=unit, color="#c8d6e1")
+                axis.setTextPen(AXIS_TEXT)
+                axis.setPen(AXIS_LINE)
+            chart.setLabel("left", units=unit, color=AXIS_TEXT)
             chart.getAxis("left").enableAutoSIPrefix(False)
             chart.getAxis("bottom").enableAutoSIPrefix(False)
             chart.showGrid(x=True, y=True, alpha=0.14)
@@ -52,7 +68,7 @@ class Charts(QWidget):
                 self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
             chart.scene().sigMouseClicked.connect(lambda event, i=index: self.inspect_point(i, event))
-            marker = pg.InfiniteLine(angle=90, pen=pg.mkPen("#91a9ba", style=Qt.PenStyle.DotLine))
+            marker = pg.InfiniteLine(angle=90, pen=pg.mkPen(CURSOR, style=Qt.PenStyle.DotLine))
             chart.addItem(marker, ignoreBounds=True)
             marker.hide()
             self.markers.append(marker)
@@ -102,12 +118,13 @@ class Charts(QWidget):
         for chart, (title, _, series) in zip(self.plots, PANELS):
             legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
                                for name, key, _, _, color in series if self.curves[key].isVisible())
-            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}', size="10pt", color="#dae5ed")
-            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color="#c8d6e1")
+            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}', size="10pt", color=AXIS_TEXT)
+            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color=AXIS_TEXT)
 
     def channel_button(self):
         button = QToolButton()
-        button.setText("波形设置")
+        button.setText("通道与预设")
+        button.setToolTip("选择波形、通道及相对 / PL 时间；单击曲线区域读取游标")
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(button)
         presets = QActionGroup(menu)
@@ -132,6 +149,7 @@ class Charts(QWidget):
         pl.setCheckable(True)
         pl.toggled.connect(self.set_timebase)
         stats = menu.addAction("当前视野统计")
+        self.stats_action = stats
         stats.setCheckable(True)
         stats.toggled.connect(self.stats_bar.setVisible)
         stats.toggled.connect(self.update_stats)

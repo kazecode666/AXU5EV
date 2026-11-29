@@ -1,0 +1,56 @@
+"""Read one bounded page of the Studio trend CSV on a local file worker."""
+
+import csv
+from dataclasses import dataclass
+
+from .telemetry import SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline
+
+
+@dataclass(frozen=True)
+class PageStart:
+    offset: int = 0
+    tick: int | None = None
+    elapsed: int = 0
+    sample_id: int | None = None
+    segment: int = 1
+
+
+def read_page(path, start, limit=400):
+    timeline = Timeline()
+    timeline.last_tick = start.tick
+    timeline.last_id = start.sample_id
+    timeline.elapsed_ticks = start.elapsed
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        tick_key = "pl_tick [50 MHz ticks]"
+        header = next(csv.reader([stream.readline(8192)]))
+        required = {tick_key, "sample_id", "groups", *TREND_FLAGS, *TREND_COLUMNS}
+        if not required.issubset(header):
+            raise ValueError("需要 Studio 的 PC 趋势 CSV（含 tick、有效位和带单位的通道）")
+        if start.offset:
+            stream.seek(start.offset)
+        for count in range(limit + 1):
+            offset = stream.tell()
+            line = stream.readline(8192)
+            if not line:
+                if count == 0 and start.offset == 0:
+                    raise ValueError("趋势 CSV 没有样本行")
+                return tuple(timeline.rows), None
+            fields = next(csv.reader([line], strict=True))
+            if len(fields) != len(header) or len(line) >= 8192:
+                raise ValueError("趋势 CSV 行长度或列数无效")
+            row = dict(zip(header, fields))
+            tick, sid, groups = (int(row[k]) for k in (tick_key, "sample_id", "groups"))
+            if not (0 <= tick <= TICK_MASK and 0 <= sid < 2**32 and 0 <= groups <= 15):
+                raise ValueError("趋势帧身份或有效组无效")
+            if timeline.last_tick is not None and ((tick - timeline.last_tick) & TICK_MASK) > TICK_MASK // 2:
+                return tuple(timeline.rows), PageStart(offset=offset, segment=start.segment+1)
+            if count == limit:
+                return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
+                                                       timeline.last_id, start.segment)
+            sample = {"tick": tick, "sample_id": sid, "groups": groups}
+            for flag in TREND_FLAGS:
+                sample[flag] = row[flag] == "1"
+            for series, col in zip(SERIES, TREND_COLUMNS):
+                key = series[1]
+                sample[key] = float(row[col]) if row[col] and row.get(key+"_valid", "1") == "1" else None
+            timeline.append(sample)
