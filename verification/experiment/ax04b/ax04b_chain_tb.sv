@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 // Use the build's actual observer, experiment HDL, IRQ/AXI block and PWM bridge.
 // AXI master transactions stand in for R5. No target execution is simulated.
-module ax04b_chain_tb #(parameter integer SELFTEST = 1);
+module ax04b_chain_tb #(parameter integer SELFTEST = 1, parameter integer REAL_QEP = 0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam signed [63:0] RAW_THETA_Q32 = (64'sd27000*64'sd943231700270+64'sd524288) >>> 20;
@@ -12,6 +12,7 @@ module ax04b_chain_tb #(parameter integer SELFTEST = 1);
     always #10 clk=~clk;
     initial begin #5; forever #5 pwm_clk=~pwm_clk; end
     reg rst_n=0, locked=0, erri_n=1, erru_n=1;
+    wire [2:0] abz_pins;
     wire irq, p0, frame_publish, fast_fault, invalidate, inhibit, ref_valid, armed, ctrl_enable;
     wire [31:0] p0_id;
     wire [287:0] frame;
@@ -37,10 +38,10 @@ module ax04b_chain_tb #(parameter integer SELFTEST = 1);
     wire [31:0] rt_rdata;
 
     ax03b3_adc_observer #(.ENCODER_FEEDBACK(1), .TEST_INPUT(SELFTEST), .TEST_ABZ(SELFTEST),
-        .AUTO_CONTROL(1), .AX04B(1), .ENCODER_INITIAL_COUNT(START_COUNT)) adc (
+        .AUTO_CONTROL(1), .AX04B(1), .ENCODER_INITIAL_COUNT(REAL_QEP ? 0 : START_COUNT)) adc (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .adc_data_a_i(12'd2000), .adc_data_b_i(12'd2100), .adc_otr_a_i(1'b0), .adc_otr_b_i(1'b0),
-        .abz_a_i(1'b0), .abz_b_i(1'b0), .abz_z_i(1'b0), .adc_clk_a_o(adc_clock), .pwm_anchor_o(anchor),
+        .abz_a_i(abz_pins[2]), .abz_b_i(abz_pins[1]), .abz_z_i(abz_pins[0]), .adc_clk_a_o(adc_clock), .pwm_anchor_o(anchor),
         .auto_valid_o(auto_valid), .auto_compare_o(auto_compare), .auto_seq_o(auto_seq), .auto_inhibit_o(auto_inhibit),
         .auto_ready_i(auto_ready), .auto_online_i(auto_online), .auto_applied_seq_i(applied_seq),
         .ax04b_locked_i(locked), .ax04b_erri_n_i(erri_n), .ax04b_erru_n_i(erru_n),
@@ -102,7 +103,7 @@ module ax04b_chain_tb #(parameter integer SELFTEST = 1);
         return scaled[42:30];
     endfunction
 
-    always @(posedge clk) if (rst_n) begin
+    always @(posedge clk) if (rst_n && !REAL_QEP) begin
         if (p0) begin
             if (p0_seen) check(phase+1 == 5000 && p0_id-sampled_id == 500 && adc.tick-sampled_tick == 5000,
                 "selected frame identities advance 500/5000");
@@ -268,7 +269,7 @@ module ax04b_chain_tb #(parameter integer SELFTEST = 1);
 
     int offers_before_bad_frame;
     reg [31:0] last_applied;
-    initial begin
+    initial if (!REAL_QEP) begin
         repeat(5) @(negedge clk);
         rst_n=1; locked=1;
         if (!SELFTEST) put(1,'h90,1);
@@ -380,8 +381,230 @@ module ax04b_chain_tb #(parameter integer SELFTEST = 1);
             SELFTEST,checks,initial_irqs,valid_irqs,join_phase,result_phase,confirmation_phase,fixed_captures,normal_captures);
         $finish;
     end
+    generate if (REAL_QEP) begin : real_qep
+`ifdef AX05A_FOC_OBSERVATION
+        initial if (SELFTEST) $fatal(1,"REAL_QEP requires the REAL profile");
+        reg [1:0] qep_ab=2'b11;
+        reg qep_z=1;
+        assign abz_pins={qep_ab,qep_z};
+        integer receiver_checks=0, selected_frames=0, boundary_edges=0;
+        integer positive_steps=0, negative_steps=0, illegal_steps=0, z_events=0;
+        logic [2:0] pin_history [0:2];
+        logic [1:0] model_phase;
+        logic model_ready, model_z, model_z_seen;
+        logic [31:0] model_count, model_illegal, model_z_count;
+        logic [63:0] model_z_tick, model_tick;
+        logic [31:0] selected_count, selected_illegal, selected_z_count;
+        logic [63:0] selected_z_tick, selected_tick;
+        logic [31:0] selected_id, expected_id;
+        logic selected_z_seen, selected_ready;
+
+        function automatic logic [1:0] gray_index(input logic [1:0] ab);
+            return {ab[1], ab[1] ^ ab[0]};
+        endfunction
+
+        // Two identical pin samples, observed after the receiver's two-clock
+        // synchronizer. Decode the Gray ring by index subtraction.
+        always @(posedge clk) begin : qep_scoreboard
+            logic [1:0] index, step;
+            logic [31:0] before_count;
+            if (!rst_n) begin
+                foreach (pin_history[i]) pin_history[i]=0;
+                model_phase=0; model_ready=0; model_z=0; model_z_seen=0;
+                model_count=0; model_illegal=0; model_z_count=0; model_z_tick=0; model_tick=0;
+                expected_id=0;
+            end else begin
+                if (p0) begin
+                    check(p0_id==expected_id && adc.tick==model_tick, "selected P0 id/tick");
+                    selected_id=expected_id; selected_tick=model_tick;
+                    selected_count=model_count; selected_illegal=model_illegal;
+                    selected_z_count=model_z_count; selected_z_tick=model_z_tick;
+                    selected_z_seen=model_z_seen; selected_ready=model_ready;
+                    expected_id+=500;
+                    selected_frames++;
+                end
+                if (frame_publish) begin
+                    check(frame[127:0]=={selected_count,selected_tick,selected_id} &&
+                          frame[159:128]==selected_illegal && frame[160]==selected_ready && !frame[165],
+                          "early bank matches independent P0 scoreboard");
+                    check(adc.frame_z_seen==selected_z_seen && adc.frame_z_count==selected_z_count &&
+                          adc.frame_z_tick==selected_z_tick, "pair_meta carries P0 Z observation");
+                end
+
+                before_count=model_count;
+                if (model_tick>=3 && pin_history[1][2:1]==pin_history[2][2:1]) begin
+                    index=gray_index(pin_history[1][2:1]);
+                    step=index-model_phase;
+                    if (model_ready) begin
+                        case (step)
+                            1: begin model_count++; positive_steps++; end
+                            2: begin model_illegal++; illegal_steps++; end
+                            3: begin model_count--; negative_steps++; end
+                            default: ;
+                        endcase
+                    end
+                    model_phase=index; model_ready=1;
+                end
+                if (model_tick>=3 && pin_history[1][0]==pin_history[2][0]) begin
+                    if (model_tick>3 && !model_z && pin_history[1][0]) begin
+                        model_z_seen=1; model_z_count=model_count; model_z_tick=model_tick;
+                        z_events++;
+                    end
+                    model_z=pin_history[1][0];
+                end
+                if (p0 && model_count!=before_count) boundary_edges++;
+                for (int i=2; i>0; i--) pin_history[i]=pin_history[i-1];
+                pin_history[0]={qep_ab,qep_z};
+                model_tick++;
+                #0.001;
+                check({adc.enc_count,adc.enc_illegal,adc.enc_ready,adc.enc_z_seen,adc.enc_z_count,adc.enc_z_tick}
+                      === {model_count,model_illegal,model_ready,model_z_seen,model_z_count,model_z_tick},
+                      "live count, illegal count, ready and Z latch");
+                check(inhibit && !armed && !ref_valid && pwm_stop && f_reset_n &&
+                      {j16_high,j16_low,pwm_enable,drive_rel,drive_en}==0, "REAL IDLE hardware veto");
+                receiver_checks++;
+            end
+        end
+
+        task automatic qep_drive(input logic [1:0] ab, input logic z, input int phase_ns, dwell);
+            @(negedge clk);
+            #(phase_ns) {qep_ab,qep_z}={ab,z};
+            repeat (dwell) @(negedge clk);
+        endtask
+
+        task automatic qep_snapshot(input logic [1:0] faults);
+            logic [31:0] seq, id, lo, hi, word, count;
+            logic signed [63:0] theta;
+            real expected_theta;
+            integer angle_count;
+            wait (irq);
+            read_rt('h10,seq);
+            read_rt('h30,id); read_rt('h34,lo); read_rt('h38,hi); read_rt('h3c,count);
+            check({count,hi,lo,id}=={selected_count,selected_tick,selected_id}, "early AXI id/tick/count");
+            read_rt('h40,word); check(word==selected_illegal,"early AXI illegal");
+            read_rt('h50,word); check(word=={30'd0,faults},"early AXI ERRI/ERRU");
+            put(1,'h80,seq);
+            wait (adc.snapshot_strobe);
+            repeat (2) @(negedge clk);
+            read_diag(0,word);
+            read_diag(8,word); check(word[0],"snapshot freeze is valid");
+            read_diag(12+2*4,word);
+            check(word[11] && word[10]==selected_z_seen && word[9]==selected_ready, "diagnostic angle and ABZ validity");
+            read_diag(12+3*4,id); read_diag(12+4*4,lo); read_diag(12+5*4,hi);
+            check({hi,lo,id}=={selected_tick,selected_id},"diagnostic identity matches early frame");
+            read_diag(12+16*4,word); check(word==selected_count,"diagnostic count");
+            read_diag(12+17*4,word); check(word==selected_z_count,"diagnostic Z count");
+            read_diag(12+18*4,lo); read_diag(12+19*4,hi);
+            check({hi,lo}==selected_z_tick,"diagnostic Z tick");
+            read_diag(12+20*4,word); check(word==selected_illegal,"diagnostic illegal counter");
+            read_diag(12+32*4,lo); read_diag(12+33*4,hi);
+            theta=$signed({hi,lo});
+            angle_count=$signed(selected_count)%30000;
+            if (angle_count<0) angle_count+=30000;
+            expected_theta=6.283185307179586*angle_count/30000.0;
+            check(theta/4294967296.0 - expected_theta < 1e-8 &&
+                  expected_theta - theta/4294967296.0 < 1e-8, "diagnostic encoder angle at 30000 counts per turn");
+            read_diag(12+39*4,word); check(word==30000,"encoder counts per turn");
+            read_diag(12+78*4,word);
+            check(word[11:6]=={ctrl_pin,5'b10001},"snapshot CTRL_EN, F_Reset_n, power outputs and stop");
+            read_diag(12+79*4,word);
+        endtask
+
+        initial begin : real_qep_sequence
+            repeat (5) @(negedge clk);
+            rst_n=1; locked=1;
+            repeat (20) @(negedge clk);
+            check(adc.enc_ready && adc.enc_count==0 && !adc.enc_z_seen, "static 11 and boot-high Z establish phase");
+            check(!ctrl_pin,"reset leaves shared enable low");
+            // First selected frame is before the synchronizer primes. ACK it before
+            // the first diagnostic angle-valid frame.
+            wait (irq);
+            read_rt('h10,sequence_number); put(1,'h80,sequence_number);
+
+            // Reverse through unsigned zero, then hold for a complete selected frame.
+            qep_drive(2'b01,0,3,8);
+            check(adc.enc_count==32'hffffffff,"reverse wraps to UINT32_MAX");
+            qep_snapshot(2'b11);
+
+            // Full reverse ring with short dwell (8 clocks per edge) and varied phase.
+            qep_drive(2'b00,0,11,8); qep_drive(2'b10,0,4,8);
+            qep_drive(2'b11,0,16,8); qep_drive(2'b01,0,7,8);
+            check(adc.enc_count==32'hfffffffb,"continuous reverse motion");
+            put(1,'h90,1);
+            check(ctrl_pin,"explicit shared buffer request reaches modeled pin");
+            qep_snapshot(2'b00);
+
+            // Simultaneous AB and Z acceptance latches updated count without zeroing.
+            erri_n=0;
+            qep_drive(2'b11,1,5,9);
+            check(adc.enc_count==32'hfffffffc && adc.enc_z_count==32'hfffffffc,"Z latches the simultaneous AB step");
+            qep_snapshot(2'b01);
+
+            erri_n=1; erru_n=0;
+            qep_drive(2'b10,0,12,9);
+            qep_snapshot(2'b10);
+
+            erri_n=0;
+            qep_drive(2'b00,0,6,8); qep_drive(2'b01,0,17,8);
+            qep_drive(2'b11,0,2,8); qep_drive(2'b10,0,14,8);
+            check(adc.enc_count==1,"forward recrosses zero through a full Gray ring");
+            qep_snapshot(2'b11);
+
+            erri_n=1; erru_n=1;
+            // One sampled clock of AB and Z is insufficient for either filter.
+            @(negedge clk); #8; {qep_ab,qep_z}=3'b001;
+            #8; {qep_ab,qep_z}=3'b100;
+            repeat (10) @(negedge clk);
+            check(adc.enc_count==1 && adc.enc_illegal==0 && adc.enc_z_tick==model_z_tick && z_events==1,
+                  "AB and Z one-sample glitches rejected");
+            qep_drive(2'b01,0,9,8);
+            check(adc.enc_count==1 && adc.enc_illegal==1,"double-bit transition flags illegal without motion");
+            qep_snapshot(2'b00);
+
+            // ACCEPT on the exact P0 edge. The selected frame must keep the old count.
+            @(negedge clk);
+            while (!(adc.adc_phase==7 && adc.observe_phase==0)) @(negedge clk);
+            #5; qep_ab=2'b11;
+            qep_snapshot(2'b00);
+            check(selected_count==1 && adc.enc_count==2 && boundary_edges==1,"P0 locks pre-update count");
+            qep_snapshot(2'b00);
+            check(selected_count==2,"next selected frame observes the step");
+            // Hold 1.2 ms (12 actual selected frames), with no additional ABZ edges.
+            repeat (12) begin
+                qep_snapshot(2'b00);
+                check(selected_count==2,"low-rate motion dwell does not accumulate ghost steps");
+            end
+
+            put(1,'h84,1);
+            check(!ctrl_pin && !ctrl_enable,"STOP revokes shared enable");
+            qep_drive(2'b10,0,7,8);
+            qep_snapshot(2'b11);
+            check(selected_count==3 && positive_steps==8 && negative_steps==5 &&
+                  illegal_steps==1 && z_events==1, "expected transition coverage");
+            check(!rt_bvalid && !irq, "IRQ acknowledged and writes complete");
+            put(1,'h90,1);
+            check(ctrl_pin,"reissued shared buffer request is visible before reset");
+            @(negedge clk);
+            rst_n=0;
+            repeat (4) @(negedge clk);
+            {qep_ab,qep_z}=3'b011;
+            rst_n=1;
+            repeat (20) @(negedge clk);
+            check(!ctrl_enable && !ctrl_pin && adc.enc_ready && adc.enc_count==0 &&
+                  adc.enc_illegal==0 && !adc.enc_z_seen, "reset clears enable/observations and primes static 01");
+            $display("AX04B_REAL_QEP PASS checks=%0d live_cycles=%0d selected_frames=%0d forward=%0d reverse=%0d illegal=%0d z=%0d boundary=%0d",
+                checks,receiver_checks,selected_frames,positive_steps,negative_steps,illegal_steps,z_events,boundary_edges);
+            $finish;
+        end
+`else
+        initial $fatal(1,"REAL_QEP requires the R03 diagnostic schema");
+`endif
+    end else begin : static_abz
+        assign abz_pins=3'b0;
+    end endgenerate
+
     initial begin
-        #2_000_000;
+        #(REAL_QEP ? 4_000_000 : 2_000_000);
         $fatal(1,"AX04B chain timeout %s checks=%0d early=%0d/%0d phase=%0d join=%0d result=%0d confirm=%0d captures=%0d/%0d adoptions=%0d irq=%b armed=%b online=%b applied=%0d frame_quality=%h",
             stage,checks,initial_irqs,valid_irqs,phase,join_phase,result_phase,confirmation_phase,
             fixed_captures,normal_captures,adoptions,irq,armed,auto_online,applied_seq,frame[191:160]);
