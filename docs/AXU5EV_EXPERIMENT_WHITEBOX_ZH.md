@@ -8,7 +8,7 @@
 
 IRQ/GIC、原子 AXI、许可撤销与显式恢复的代码绑定及成套构建已经离线完成。**ARM 实际执行、IRQ/COMMIT 实测时延、板内 SELFTEST、真实 IO 和功率运动仍为 NOT_RUN**。两种候选均保持外部功率输出硬禁止，REAL 当前用于后续获授权的真实输入及禁止态检查。PR49 独立验证 J16-MBDL4 接口板，实测范围见[首板静态记录](https://github.com/kazecode666/J16-MBDL4-Module/blob/main/docs/writing/interface_board_static_test_record.md)。
 
-AX-04B 部署使用上述 1.173 R5 生成源和独立的 PL 实机源。其新增控制角模型在同帧选择固定对齐角或编码器角加偏置，PL 通过实时 AXI 接口与 R5 交换冻结反馈及下一帧参考。硬件调度和无功率候选见对应的交付文档。[控制角模型](../simulation/experiment/pl/AXU5EV_Experiment_Control_Angle_HDL.slx) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md) · [交付 B 报告](../coordination/reports/ax04b_hardware_binding.md)
+AX-04B 部署使用上述 1.173 R5 生成源和独立的 PL 实机源。控制角边界在同帧选择固定对齐角或编码器角加偏置，PL 通过实时 AXI 接口与 R5 交换冻结反馈及下一帧参考。硬件调度和无功率候选见对应的交付文档。 [PL 总模型](../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md) · [交付 B 报告](../coordination/reports/ax04b_hardware_binding.md)
 
 ## 1. 入口、执行分工与参数
 
@@ -232,7 +232,7 @@ PR46 的 1.95 生成结果和当时的 `HW_BINDING_PENDING` 仅作为历史交�
 
 ## 6. PL 数值链与 HDL 生成边界
 
-实机方案把位置 P、速度 PI、对齐、行程和参考封装放在 R5，把电流闭环留在 PL。实机主模型提供 PL 反馈入口与参考输出，PL 电流、角度、FOC、比较值四个边界独立生成，AX-04B 另接入可见的控制角选择模型。下面是对接时的数据走向，箭头经过的采样锁存、PS/PL 交换和 PWM 采用边界属于板级集成。
+实机方案把位置 P、速度 PI、对齐、行程和参考封装放在 R5，把电流闭环留在 PL。打开实机入口后，在 PL 总模型中可以直接展开五个算法区。各区内保留原端口类型和采样定义，`axu5ev_experiment('generate_pl')` 从总模型逐区生成，沿用 SystemVerilog 模块名和端口。ADC 捕获、ABZ 解码、帧调度、AXI 及 PWM 门极输出由板级 SystemVerilog 实现。 [PL 总模型](../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) · [生成入口](../simulation/experiment/scripts/axu5ev_experiment_generate_pl.m)
 
 ```text
 双路 ADC 原始码 ──> Current_Preprocess ──> ia / ib / ic、valid、标定状态
@@ -244,10 +244,11 @@ ABZ 解码计数 ─────> Encoder_Angle ──────> 快电角度
 
 | HDL 边界 | 模型与可编辑算法 | 主要输入 | 主要输出 |
 |---|---|---|---|
-| `AX04_Current_Current_Preprocess` | [电流生成壳](../simulation/experiment/pl/AXU5EV_Experiment_Current_HDL.slx)链接[双路标定与电流预处理库](../simulation/experiment/pl/AXU5EV_Experiment_PL_Algorithms.slx) | 采样事件、A/B 原始码、各路捕获有效与 OTR、标定/配置请求、Q16 偏置种子、Q24 增益和版本 | 三相 `int32` Q24 电流，各路 Q16 偏置、样本数和完成位，标定版本、有效、限幅、错误码和结果事件 |
-| `AX04_Angle_Encoder_Angle` | [角度生成壳](../simulation/experiment/pl/AXU5EV_Experiment_Angle_HDL.slx)链接[编码器数值库](../simulation/experiment/pl/AXU5EV_Experiment_Encoder_Components.slx) | 采样事件、`uint32` 已解码计数、就绪、零点计数、相位偏移计数、方向和配置版本 | `int64` Q32 电角度、`uint16` 相位、有效、结果事件和版本 |
-| `AX04_FOC_FOC_DUT` | [独立实机定点 FOC](../simulation/experiment/pl/AXU5EV_Experiment_FOC.slx) | 三相电流及两轴参考为有符号 32 位 Q24，电角度为有符号 40 位 Q32，电角速度为有符号 40 位 Q24，`Vdc` 为无符号 32 位 Q24，另有 `PI_Reset_EN` | 三相 duty 为无符号 32 位 Q30 |
-| `AX04_Duty_Duty_To_Compare` | [比较值模型](../simulation/experiment/pl/AXU5EV_Experiment_Duty_HDL.slx)调用[映射函数](../simulation/experiment/pl/axu5ev_experiment_duty_to_compare.m) | 同组 U/V/W Q30 与采样事件 | 同拍寄存的三个 `uint16` 比较值及结果事件 |
+| `AX04_Current_Current_Preprocess` | `Current_Sampling/Current_Preprocess` | 采样事件、A/B 原始码、各路捕获有效与 OTR、标定/配置请求、Q16 偏置种子、Q24 增益和版本 | 三相 `int32` Q24 电流，各路 Q16 偏置、样本数和完成位，标定版本、有效、限幅、错误码和结果事件 |
+| `AX04_Angle_Encoder_Angle` | `Encoder/Encoder_Angle` | 采样事件、`uint32` 已解码计数、就绪、零点计数、相位偏移计数、方向和配置版本 | `int64` Q32 电角度、`uint16` 相位、有效、结果事件和版本 |
+| `AX04B_Angle_Control_Angle` | `Angle_Selection/Control_Angle` | 编码器角、相位偏置、固定角、固定角使能和测量速度 | 选用的电角度和电角速度 |
+| `AX04_FOC_FOC_DUT` | `FOC/FOC_DUT` | 三相电流及两轴参考为有符号 32 位 Q24，电角度为有符号 40 位 Q32，电角速度为有符号 40 位 Q24，`Vdc` 为无符号 32 位 Q24，另有 `PI_Reset_EN` | 三相 duty 为无符号 32 位 Q30，另有四路 dq 观测 |
+| `AX04_Duty_Duty_To_Compare` | `Duty_Compare/Duty_To_Compare` | 同组 U/V/W Q30 与采样事件 | 同拍寄存的三个 `uint16` 比较值及结果事件 |
 
 ### 双路电流标定与重构
 

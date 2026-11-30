@@ -7,13 +7,11 @@ mkdir(output_dir);
 oldpath=path;folders=Simulink.fileGenControl('getConfig');
 cleanup=onCleanup(@()restore(oldpath,folders)); %#ok<NASGU>
 addpath(fullfile(root,'simulation','experiment','pl'), ...
+    fullfile(root,'simulation','experiment','scripts'), ...
     fullfile(root,'simulation','experiment','parameters'));
 Simulink.fileGenControl('set','CacheFolder',fullfile(output_dir,'cache'), ...
     'CodeGenFolder',fullfile(output_dir,'code'),'createDir',true);
-model='AXU5EV_Experiment_FOC';
-file=fullfile(root,'simulation','experiment','pl',[model '.slx']);
-if ~bdIsLoaded(model),load_system(file);end
-assert(strcmp(get_param(model,'Dirty'),'off'));
+[model,~,close_model]=axu5ev_experiment_pl_boundary('FOC_DUT'); %#ok<NASGU>
 workspace=get_param(model,'ModelWorkspace');
 p=axu5ev_experiment_parameters();
 assert(isequaln(getVariable(workspace,'FOC_Fixed_Config'),p.FOC_Fixed_Config));

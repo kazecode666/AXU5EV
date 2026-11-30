@@ -1,16 +1,16 @@
 function result=axu5ev_experiment_generate_pl(output_dir,generated_dir,selection)
-% Generate the independent experiment HDL boundaries from their saved models.
+% Generate the independent HDL boundaries from the saved PL model.
 % Hardware binding, implementation and board execution belong to AX-04 B.
 root=fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
 pl=fullfile(root,'simulation','experiment','pl');
 parameters=fullfile(root,'simulation','experiment','parameters');
-assert(~isfolder(output_dir),'Choose a new generation directory.');
+assert(~isfolder(output_dir) && ~isfile(output_dir),'Choose a new generation directory.');
 if nargin<2
     [~,name]=fileparts(output_dir);
     generated_dir=fullfile(root,'generated','experiment',name,'pl');
 end
-assert(~isfolder(generated_dir),'Choose a new generated-source version.');
-mkdir(output_dir);mkdir(generated_dir);
+assert(~isfolder(generated_dir) && ~isfile(generated_dir),'Choose a new generated-source version.');
+mkdir(generated_dir);mkdir(output_dir);
 oldpath=path;folders=Simulink.fileGenControl('getConfig');
 cleanup=onCleanup(@()restore(oldpath,folders)); %#ok<NASGU>
 addpath(pl,parameters);
@@ -26,33 +26,19 @@ models={ ...
     'AXU5EV_Experiment_Current_HDL','Current_Preprocess','numeric','AX04_Current_'; ...
     'AXU5EV_Experiment_Angle_HDL','Encoder_Angle','numeric','AX04_Angle_'; ...
     'AXU5EV_Experiment_Duty_HDL','Duty_To_Compare','numeric','AX04_Duty_'; ...
-    'AXU5EV_Experiment_FOC','FOC_DUT','foc','AX04_FOC_'};
+    'AXU5EV_Experiment_FOC','FOC_DUT','foc','AX04_FOC_'; ...
+    'AXU5EV_Experiment_Control_Angle_HDL','Control_Angle','control_angle','AX04B_Angle_'};
 if nargin>=3
-    validatestring(selection,{'foc'});
+    selection=validatestring(selection,{'foc','control_angle'});
     models=models(strcmp(models(:,3),selection),:);
 end
+source='AXU5EV_Experiment_PL_HDL';
+file=fullfile(pl,[source '.slx']);
 records=cell(1,size(models,1));
 all_modules={};all_packages={};
 for index=1:size(models,1)
-    model=models{index,1};
-    file=fullfile(pl,[model '.slx']);
-    if ~bdIsLoaded(model),load_system(file);end
-    assert(strcmp(get_param(model,'FileName'),file) || ...
-        strcmp(strrep(get_param(model,'FileName'),'\','/'),strrep(file,'\','/')), ...
-        'Model resolves outside experiment/pl: %s',model);
-    assert(strcmp(get_param(model,'SimulationStatus'),'stopped'));
-    assert(strcmp(get_param(model,'Dirty'),'off'),'Save reviewed experiment source before generation.');
-    blocks=find_system(model,'SearchDepth',1,'Name',models{index,2});
-    assert(numel(blocks)==1,'Expected exactly one %s boundary.',models{index,2});
-    dut=blocks{1};
-    original=getActiveConfigSet(model);original_name=original.Name;
-    temporary=copy(original);temporary.Name='AX04_PL_Generation';
-    original_dirty=get_param(model,'Dirty');
-    original_hdl=snapshot_hdl(model);
-    attachConfigSet(model,temporary);
-    config_cleanup=onCleanup(@()restore_model( ...
-        model,original_name,temporary.Name,original_dirty,original_hdl)); %#ok<NASGU>
-    setActiveConfigSet(model,temporary.Name);
+    target=models{index,1};
+    [model,dut,boundary_cleanup,source_dut]=axu5ev_experiment_pl_boundary(models{index,2});
     hdlset_param(model,'TargetLanguage','SystemVerilog','ResetType','sync', ...
         'ResetAssertedLevel','active-high','ClockInputPort','clk', ...
         'ClockEnableInputPort','clk_enable','ResetInputPort','reset', ...
@@ -75,7 +61,6 @@ for index=1:size(models,1)
             isequaln(getVariable(workspace,'Ts_ACR'),p.Ts_ACR), ...
             'FOC workspace differs from experiment parameters. Update and save its reviewed parameter snapshot.');
         settings=configure_foc(model,root);
-        pipeline_cleanup=onCleanup(@()restore_pipeline(settings)); %#ok<NASGU>
         for setting_index=1:numel(settings)
             setting=settings(setting_index);
             hdlset_param(setting.path,setting.property,setting.requested);
@@ -84,19 +69,19 @@ for index=1:size(models,1)
         end
     else
         hdlset_param(model,'Oversampling',1,'ClockRatePipelining','off');
-        assert(strcmp(hdlget_param(dut,'DistributedPipelining'),'off'), ...
-            'Numeric single-clock boundary unexpectedly enables distributed pipelining.');
+        hdlset_param(dut,'DistributedPipelining','off');
         settings=struct([]);
     end
     checks=struct([]);
-    if nargin<3
+    if nargin<3 || ~strcmp(selection,'foc')
         checks=checkhdl(dut);
         if ~isempty(checks)
             assert(~any(strcmpi({checks.level},'Error')),'HDL compatibility failed for %s.',model);
         end
     end
-    makehdl(dut,'TargetDirectory',generated_dir);
-    sources=dir(fullfile(generated_dir,model,'*.sv'));
+    build=fullfile(output_dir,'hdl',target);
+    makehdl(dut,'TargetDirectory',build);
+    sources=dir(fullfile(build,model,'*.sv'));
     assert(~isempty(sources),'No generated HDL for %s.',model);
     packages=endsWith({sources.name},'_pkg.sv') | endsWith({sources.name},'_package.sv');
     sources=[sources(packages);sources(~packages)];
@@ -107,15 +92,20 @@ for index=1:size(models,1)
         'Generated package names overlap another experiment boundary.');
     all_modules=[all_modules module_names]; %#ok<AGROW>
     all_packages=[all_packages package_names]; %#ok<AGROW>
-    record=struct('model',model,'source',file,'dut',dut, ...
-        'generated_directory',fullfile(generated_dir,model), ...
+    destination=fullfile(generated_dir,target);
+    mkdir(destination);
+    for k=1:numel(sources)
+        [ok,message]=copyfile(fullfile(sources(k).folder,sources(k).name),destination);
+        assert(ok,'%s',message);
+    end
+    record=struct('model',source,'source',file,'dut',source_dut, ...
+        'generated_directory',destination, ...
         'files',{arrayfun(@(x)x.name,sources,UniformOutput=false)}, ...
         'module_prefix',models{index,4},'module_names',{module_names}, ...
         'package_names',{package_names}, ...
         'checkhdl',checks,'pipeline_settings',settings);
     records{index}=record;
-    if exist('pipeline_cleanup','var'),clear pipeline_cleanup;end
-    clear config_cleanup;
+    clear boundary_cleanup;
 end
 result=struct('status','PASS','models',{records},'generated_directory',generated_dir, ...
     'unique_module_count',numel(all_modules),'unique_package_count',numel(all_packages), ...
@@ -190,12 +180,6 @@ for index=1:numel(settings)
 end
 end
 
-function restore_pipeline(settings)
-for index=1:numel(settings)
-    hdlset_param(settings(index).path,settings(index).property,settings(index).before);
-end
-end
-
 function write_source_list(file,records,root)
 stream=fopen(file,'w');assert(stream>=0);
 cleanup=onCleanup(@()fclose(stream)); %#ok<NASGU>
@@ -210,31 +194,6 @@ for index=1:numel(records)
         fprintf(stream,'generated|%s\n',relative);
     end
 end
-end
-
-function values=snapshot_hdl(model)
-names={'TargetLanguage','ResetType','ResetAssertedLevel','ClockInputPort', ...
-    'ClockEnableInputPort','ResetInputPort','ClockEnableOutputPort','GenerateModel', ...
-    'GenerateValidationModel','Traceability','ResourceReport','OptimizationReport', ...
-    'EnableComments','DateComment','ModulePrefix','HDLSubsystem','TargetDirectory', ...
-    'SynthesisTool','SynthesisToolChipFamily', ...
-    'SynthesisToolDeviceName','SynthesisToolPackageName','SynthesisToolSpeedValue', ...
-    'TargetFrequency','Oversampling','ClockRatePipelining','ClockRatePipelineOutputPorts', ...
-    'BalanceClockRateOutputPorts','TimingControllerArch','MinimizeClockEnables', ...
-    'MinimizeGlobalResets','ShareMultipliers','ShareMultiplyAdds','ShareAtomicSubsystems', ...
-    'ShareMATLABBlocks','MulticyclePathConstraints'};
-values=cell(1,2*numel(names));
-for index=1:numel(names)
-    values{2*index-1}=names{index};
-    values{2*index}=hdlget_param(model,names{index});
-end
-end
-
-function restore_model(model,original_name,temporary_name,original_dirty,original_hdl)
-setActiveConfigSet(model,original_name);
-detachConfigSet(model,temporary_name);
-hdlset_param(model,original_hdl{:});
-set_param(model,'Dirty',original_dirty);
 end
 
 function restore(oldpath,folders)
