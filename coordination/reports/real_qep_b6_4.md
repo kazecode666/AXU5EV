@@ -46,6 +46,20 @@ python verification/experiment/ax04b/run_r5_runtime_test.py --online --cc $cc --
 python tests/test_motor_control_ethernet.py --cc $cc --output .runtime/experiment/ax04b/issue70_tcp_new -v
 ```
 
+## 独立调试候选
+
+`REAL_IO_QEP_DEBUG_R01` 配套文件位于 `.runtime/qep/REAL_IO_QEP_DEBUG_R01`，启动项 `Motor_Control_GEM3_REAL_IO_QEP_Debug_R01`。使用 Vivado/Vitis 2026.1。新候选以 R03 REAL、AX-05A dq 和模型 1.173 为基线，只加入 QEP 观察逻辑并在该候选替换 ILA 探针。将 A/B/Z 另行做两级采样作为输入观察，避免直接把异步输入送入 ILA。该观察路径不馈入计数器和控制路径。控制接收器既有同步器、滤波、计数与角度算法保持原样。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| 综合、布线、导出 | `AX04B_BUILD_PASS REAL`，154,287 个可布线网络全部完成，无路由错误 |
+| 布线后 STA | WNS +1.912 ns、WHS +0.010 ns、WPWS +4.000 ns，时序失败端点和未约束内部端点为 0 |
+| CDC 与管脚 | J16 十六路 LVCMOS33 核对通过。ABZ 现有接收器与独立观察各有三条两级 CDC-3 路径。异步输入例外止于第一级。调试中心仍有四条 CDC-15 警告，最小总线偏斜裕量 +19.515 ns |
+| DRC 与资源 | 0 错误、0 严重警告，保留 R03 已有警告类别。80,901 / 117,120 LUT，94,960 / 234,240 FF，48.5 / 144 BRAM tile，447 / 1,248 DSP |
+| 探针与配套启动 | 单 ILA，四探针为 24/32/32/128 位。HWH 和 LTX 的信号、位宽、时钟连接核对通过。XSA 内嵌 bit 与外部 bit 一致，重新构建的 R5 ELF 和 A53 FSBL 通过 `OFFLINE_STARTUP_CHECK_PASS` |
+
+旧 R03 实例和新 ILA 的 UUID 相同，识别调试候选以成套文件及探针信号和位宽为准。初次 Vivado 集成未发现宏内声明的观察端口，保留失败日志，使用恒零未接线的生产端口定义和全新工程复验。Vitis 首次在长 worktree 路径下遇到 BSP 编译路径限制。将已通过布线后审计的六个配套文件复制到短路径，并逐文件核对内容后重建通过。构建与报告见验证索引。实物运行和采集待现场执行。[验证索引](../../verification/experiment/ax04b/real_qep_b6_4.json) · [启动、触发和停机步骤](../../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)
+
 ## 反馈使能边界
 
 本轮采用既有 CALIBRATE 请求。增加独立软件入口无法分开 U2 和 U3 的物理共使能，还会给冻结固件增加一条使能路径。现场先确认 J2 侧功率 PWM 与 U2 控制线全部断开，再经完整 J15 传感链、有独立电流参考的真实零流及两路实测增益启用。名义 Q24 值仅供换算。缺实测增益时保持 CTRL_EN 为 0，完成独立 VIO 的逐路电平检查并保存结果。正式反馈采集结束后用 STOP，同时回读请求、PL 输出及现场共享 OE。

@@ -18,8 +18,6 @@ from ax02a_build_ttc_characterize import symbols
 
 ROOT=Path(__file__).resolve().parents[1]
 C=json.loads(Path(os.environ.get('MOTOR_CONTROL_CONFIG',ROOT/'firmware/r5/motor_control/build_config.json')).read_text(encoding='utf-8-sig'))
-WS=(ROOT/C['workspace']).resolve()
-XSA=(ROOT/C['xsa']).resolve()
 PROFILE=C.get('profile','Legacy')
 if PROFILE not in ('Legacy','SELFTEST','REAL'):
     raise ValueError('Motor-control profile must be Legacy, SELFTEST or REAL')
@@ -43,6 +41,14 @@ AX05A_DQ=C.get('dq_extension_id')
 QEP_DEBUG=C.get('qep_debug',False)
 if QEP_DEBUG and (PROFILE!='REAL' or not ETHERNET or not AX05A_DQ):
     raise ValueError('QEP debug requires the no-power REAL GEM3/dq profile')
+qep_path=os.environ.get('MOTOR_CONTROL_QEP_CANDIDATE')
+if qep_path and not QEP_DEBUG:
+    raise ValueError('MOTOR_CONTROL_QEP_CANDIDATE only applies to the QEP debug profile')
+QEP_CANDIDATE=Path(qep_path).resolve() if qep_path else None
+if QEP_CANDIDATE and QEP_CANDIDATE.name != 'REAL_IO_QEP_DEBUG_R01':
+    raise ValueError('Use a separate REAL_IO_QEP_DEBUG_R01 candidate directory')
+WS=QEP_CANDIDATE/'vitis' if QEP_CANDIDATE else (ROOT/C['workspace']).resolve()
+XSA=QEP_CANDIDATE/'hardware/ax04b_real.xsa' if QEP_CANDIDATE else (ROOT/C['xsa']).resolve()
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
 if ETHERNET and not AX05A_DQ:
@@ -70,10 +76,10 @@ def ax04b_reused_hardware(files,prepare):
 
 def ax04b_hardware_set(prepare=False):
     """Require one Vivado candidate and compare the actual embedded bit."""
-    bit=(ROOT/C['bitstream']).resolve()
-    ltx=(ROOT/C['ltx']).resolve()
+    bit=XSA.with_suffix('.bit') if QEP_CANDIDATE else (ROOT/C['bitstream']).resolve()
+    ltx=XSA.with_suffix('.ltx') if QEP_CANDIDATE else (ROOT/C['ltx']).resolve()
     stem=f'ax04b_{PROFILE.lower()}'
-    base=ROOT/('.runtime/experiment' if ETHERNET else '.runtime/experiment/ax04b')
+    base=QEP_CANDIDATE or ROOT/('.runtime/experiment' if ETHERNET else '.runtime/experiment/ax04b')
     if not XSA.is_relative_to(base.resolve()) or WS.parent!=XSA.parent.parent:
         raise ValueError('AX04B hardware and workspace must share one isolated candidate directory')
     if (XSA.name,bit.name,ltx.name)!=(stem+'.xsa',stem+'.bit',stem+'.ltx'):

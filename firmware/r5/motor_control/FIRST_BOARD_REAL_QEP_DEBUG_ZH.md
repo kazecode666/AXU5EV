@@ -2,14 +2,14 @@
 
 `REAL_IO_QEP_DEBUG_R01` 采用 REAL/no-power 和 AX-05A dq 观测，复用 R03 的 R5 生成 C。R03 的 ILA 观察定相和 PWM 采用。QEP 候选在编码器接收器的 PL 时钟域配置一个四探针 ILA。8192 个连续采点约为 163.84 µs。
 
-现场使用前，先从本轮验证索引核对布线后 STA、CDC、DRC、LTX 和成套启动检查均通过。实板捕获与功率运动均为 **NOT_RUN**。
+本机通过布线后 STA、CDC、DRC、LTX 和成套启动检查，候选位于 `D:/Project/AXU5EV/.runtime/qep/REAL_IO_QEP_DEBUG_R01`。实板捕获与功率运动均为 **NOT_RUN**。[验证索引](../../../verification/experiment/ax04b/real_qep_b6_4.json)
 
 ## 离线构建
 
-在干净的 #70 检出根目录打开独立 PowerShell。使用 Vivado/Vitis 2026.1，`$vendor` 指向 R03 构建用的 PS BD，保留同目录的 IP 子目录。使用新的候选目录保存所有日志和输出。
+在干净的 #70 检出根目录打开独立 PowerShell。使用 Vivado/Vitis 2026.1，`$vendor` 指向 R03 构建用的 PS BD，保留同目录的 IP 子目录。重建时另选一个短的父目录，保留目录名 `REAL_IO_QEP_DEBUG_R01`。原工作树路径较长时，Vitis 的 BSP 编译可能触发 Windows 路径限制。
 
 ```powershell
-$candidate = Join-Path (Get-Location).Path '.runtime/experiment/ax04b/REAL_IO_QEP_DEBUG_R01'
+$candidate = 'D:/Project/AXU5EV/.runtime/qep/REAL_IO_QEP_DEBUG_R01'
 $vendor = 'D:/Project/AXU5EV/.runtime/ax03b2/vendor_ps/design_1.bd'
 if (Test-Path -LiteralPath $candidate) { throw '候选目录已存在' }
 New-Item -ItemType Directory -Path $candidate
@@ -25,6 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Vivado 构建失败' }
 python verification/experiment/ax04b/qep_ila_audit.py "$candidate/hardware"
 if ($LASTEXITCODE -ne 0) { throw '布线后检查未通过' }
 $env:MOTOR_CONTROL_CONFIG='firmware/r5/motor_control/build_config.gem3.real.qep_debug.r01.json'
+$env:MOTOR_CONTROL_QEP_CANDIDATE=$candidate
 & 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat' -s scripts/motor_control_build.py
 if ($LASTEXITCODE -ne 0) { throw 'Vitis 构建失败' }
 python scripts/motor_control_build.py --check-startup
@@ -55,7 +56,7 @@ Vitis 构建前核对 `AX04B_BUILD_PASS REAL`、setup/hold/pulse width 和路由
 
    核对 PL 下载、隔离解除、复位配置和当前目标回执，再手动 Resume R5。Studio 的默认 REAL 准备入口用 R03，本次启动使用上述独立路径。
 
-2. Hardware Manager 连接已启动的器件，关联本候选 `hardware/ax04b_real.ltx` 后 Refresh。应显示一个 `realtime_ila` 和四组探针。保存候选路径、探针 UUID、连接条件和采点设置。
+2. Hardware Manager 连接已启动的器件，关联本候选 `hardware/ax04b_real.ltx` 后 Refresh。应显示一个 `realtime_ila` 和四组探针。R03 与此候选的核 UUID 相同，需按本候选的 bit/LTX 配套关系以及下表的探针信号和位宽区分。保存候选路径、探针 UUID、连接条件和采点设置。
 
 3. 先立即触发保存静止图。手动移动用 Basic Trigger，分别选择 `probe0[1]` 或 `[2]` 任一边沿，其余位不比较。8192 深度、触发点 2048，触发后约 123 µs，覆盖下一名义 100 µs 的 P0 和配对。正、反转和实物 Z 标记分别采集，Z 用 `probe0[13]` 高电平触发。需要跨多个稀疏边沿时可另存一次 Basic Capture，以 `probe0[16]` P0 为采样限定。限定后的相邻行按 P0 节奏解释。滤波资格判定使用连续采点。
 

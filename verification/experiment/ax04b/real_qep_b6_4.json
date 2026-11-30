@@ -29,7 +29,7 @@
       "illegal_transitions": 1,
       "z_latches": 1,
       "p0_coincident_edges": 1,
-      "summary": ".runtime/experiment/ax04b/issue70_qep_rtl_04/summary.json"
+      "summary": ".runtime/experiment/ax04b/issue70_qep_rtl_final/summary.json"
     },
     "original_real_chain": {
       "status": "PASS",
@@ -78,7 +78,63 @@
     "preflight_log": ".runtime/experiment/ax04b/issue70_work/preflight_155841/vivado.log",
     "full_attempt": ".runtime/experiment/ax04b/QEP_R01_rebuild",
     "earlier_failed_attempt": ".runtime/experiment/ax04b/REAL_IO_QEP_DEBUG_R01",
-    "routed_qualification": "NOT_RUN",
-    "startup": "NOT_RUN"
+    "routed_qualification": "QEP_ILA_ROUTED_REPORTS_PASS",
+    "startup": "OFFLINE_STARTUP_CHECK_PASS",
+    "candidate_path": ".runtime/qep/REAL_IO_QEP_DEBUG_R01",
+    "vivado_build": "AX04B_BUILD_PASS REAL",
+    "routed_report": ".runtime/experiment/ax04b/QEP_R01_rebuild/routed_audit.json",
+    "vitis_build": "MOTOR_CONTROL_R5_BUILD_PASS",
+    "startup_report": ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/startup_validation.json",
+    "launch": "Motor_Control_GEM3_REAL_IO_QEP_Debug_R01",
+    "model_version": "1.173",
+    "xsa_embedded_bit_matches": true,
+    "nominal_qep_clock_hz": 50000000,
+    "probe_widths": [
+      24,
+      32,
+      32,
+      128
+    ],
+    "setup_hold_pulse_width_slack_ns": [
+      1.912,
+      0.01,
+      4.0
+    ],
+    "routing": {
+      "routable nets": 154287,
+      "fully routed nets": 154287,
+      "nets with routing errors": 0
+    },
+    "qep_sync_input_paths": 6,
+    "debug_hub_min_bus_skew_slack_ns": 19.515,
+    "debug_hub_cdc15_warning_count": 4,
+    "drc_warnings": {
+      "DPIP-2": 287,
+      "DPOP-3": 210,
+      "DPOP-4": 302,
+      "PDCN-1569": 3,
+      "REQP-1617": 2,
+      "RTSTAT-10": 1
+    },
+    "resources": {
+      "CLB LUTs": {
+        "used": 80901.0,
+        "available": 117120
+      },
+      "CLB Registers": {
+        "used": 94960.0,
+        "available": 234240
+      },
+      "Block RAM Tile": {
+        "used": 48.5,
+        "available": 144
+      },
+      "DSPs": {
+        "used": 447.0,
+        "available": 1248
+      }
+    },
+    "ila_uuid": "7AE3A892EF9156C397CEF9A000C42F3C",
+    "earlier_vitis_attempt": "CMAKE_WINDOWS_PATH_LIMIT"
   }
 }
