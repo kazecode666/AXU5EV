@@ -25,6 +25,7 @@ QLabel#measureValue { color: #173f4c; font-family: Consolas; font-size: 17px; fo
 QLabel#sectionTitle { color: #244e60; font-size: 15px; font-weight: 600; }
 QLabel#title { font-size: 21px; font-weight: 700; }
 QLabel#muted, QLabel#detail { color: #486177; }
+QLabel#diagValue { color: #173f4c; font-weight: 600; }
 QLabel#badge { padding: 4px 10px; color: #526275; background: #eaf0f4; border-radius: 5px; }
 QLabel#badge[online="true"] { color: #00695d; background: #ddf4ec; }
 QLabel#response { color: #116450; padding: 6px 0; }

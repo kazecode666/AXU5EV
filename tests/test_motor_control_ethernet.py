@@ -23,13 +23,17 @@ from run_r5_runtime_test import BSP, local_main
 
 
 def build_fixture(compiler, output, mode, timing=False):
+    # Windows retains a loaded fixture DLL for the lifetime of the test process.
+    output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
+    output.mkdir()
     firmware = ROOT / "firmware/r5/motor_control/ax04b"
     service = firmware.parent / "ethernet"
     transport = ROOT / "firmware/r5/ethernet"
     generated = ROOT / "generated/experiment/ax04b_r1_01/r5"
+    (output / "ax04b_host_platform.h").write_text(BSP, encoding="utf-8")
     for header in ("ax04b_bsp.h", "xil_cache.h", "xil_exception.h", "xil_io.h",
                    "xil_printf.h", "xparameters.h", "xscugic.h"):
-        (output / header).write_text(BSP, encoding="utf-8")
+        (output / header).write_text('#include "ax04b_host_platform.h"\n', encoding="utf-8")
     main = local_main((firmware / "ax04b_main.c").read_text(encoding="utf-8"))
     (output / "ax04b_main_host.inc").write_text(main, encoding="utf-8")
     binary = output / f"motor_control_{mode}{'_timing' if timing else ''}.dll"
