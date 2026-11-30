@@ -10,7 +10,7 @@ from .telemetry import SERIES, measured
 class FeedbackStrip(QFrame):
     stale_seconds = 0.75
     fields = (
-        ("Ia", "ia_a", "A"), ("Ib", "ib_a", "A"), ("Ic 重构", "ic_a", "A"),
+        ("A 相电流", "ia_a", "A"), ("B 相电流", "ib_a", "A"), ("C 相电流", "ic_a", "A"),
         ("Id", "id_a", "A"), ("Iq", "iq_a", "A"),
         ("实际速度", "speed_mm_s", "mm/s"), ("实际位置", "position_mm", "mm"),
     )
@@ -34,6 +34,8 @@ class FeedbackStrip(QFrame):
             value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             value.setMinimumWidth(value.fontMetrics().horizontalAdvance("-1.2345e+308") + 2)
             value.setAccessibleName(title)
+            if key == "ic_a":
+                value.setToolTip("由两相测得的电流计算，Ic = −(Ia + Ib)。")
             grid.addWidget(value, 1, col)
             grid.setColumnStretch(col, 1)
             self.values[key] = value

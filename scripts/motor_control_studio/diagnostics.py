@@ -15,27 +15,27 @@ from .panels import button, feedback_table, label, rows, table
 
 
 DRIVE_FIELDS = (
-    ("pwm_en", "功率缓冲使能 (PWM_EN)", "冻结 PL 输出，物理管脚和缓冲状态须现场读测"),
-    ("relcon", "继电器控制 (RELCON)", "冻结 PL 输出，不能确认继电器已经吸合"),
-    ("encon", "驱动使能 (ENCON)", "冻结 PL 输出，物理驱动状态待测"),
-    ("f_reset", "驱动复位 (F_Reset_n)", "冻结 PL 输出，低电平表示复位请求"),
+    ("pwm_en", "功率缓冲使能 (PWM_EN)", "读取时记录的 PL 输出。引脚和缓冲状态以现场测量为准。"),
+    ("relcon", "继电器控制 (RELCON)", "读取时记录的 PL 输出。继电器触点状态以实测为准。"),
+    ("encon", "驱动使能 (ENCON)", "读取时记录的 PL 输出。驱动器状态以现场反馈为准。"),
+    ("f_reset", "驱动复位 (F_Reset_n)", "读取时记录的 PL 输出。低电平表示复位请求。"),
     ("ctrl_en", "控制与反馈缓冲 (CTRL_EN)", "同时控制 U2 控制输出和 U3 反馈输入"),
-    ("ctrl_request", "R5 缓冲请求", "本次诊断读取的 I/O 控制寄存器，独立于冻结 PL 输出"),
+    ("ctrl_request", "R5 缓冲请求", "驱动接口的缓冲使能请求，PL 输出另列。"),
     ("pwm_stop", "PWM 快速禁止", "PL 快速禁止逻辑，解除此位不构成输出许可"),
-    ("reference_valid", "参考包有效", "冻结 PL 参考状态"),
-    ("reference", "PL 参考请求项", "冻结参考包的请求位，可与最终输出逻辑不同"),
-    ("r5_reference", "R5 参考请求项", "最近一次 R5 实时帧的参考标志，独立于 PL 冻结回读"),
+    ("reference_valid", "PL 参考值有效性", "本次诊断记录的 PL 参考值状态。"),
+    ("reference", "PL 收到的控制请求", "随 PL 参考值接收的控制标志，受保护逻辑约束。"),
+    ("r5_reference", "R5 发出的控制请求", "取自 R5 最近处理的控制周期。"),
 )
 ENCODER_FIELDS = (
-    ("qep_source", "输入状态", "来自冻结 PL 输出及固件候选身份，物理链路需现场验证"),
-    ("qep_count", "累计计数 (QEP)", "冻结接收器有符号计数，未定义机械原点"),
+    ("qep_source", "输入状态", "根据输入缓冲状态和实验模式判断，物理输入以现场测量为准。"),
+    ("qep_count", "累计计数 (QEP)", "诊断读取时的有符号累计计数。机械原点需另行设定。"),
     ("z_seen", "Z 标记", "编码器接收器锁存的已见标志"),
     ("z_count", "Z 锁存计数", "最近一次接收 Z 边沿锁存的有符号计数"),
     ("z_time", "Z 锁存时间 (PL)", "最近一次接收 Z 边沿锁存的时间，按 50 MHz 转秒"),
-    ("illegal", "非法跳变", "A/B 两位同时变化次数及可比手动快照间增量"),
-    ("encoder_angle", "编码器电角", "冻结数字编码器电角，有效位不能证明物理反馈"),
-    ("position", "位置 · 在线 sample", "PS 组和位置有效位，时效同底栏"),
-    ("speed", "速度 · 在线 sample", "PS 组和速度有效位，时效同底栏"),
+    ("illegal", "非法跳变", "A、B 两相同时变化的累计次数，以及两次可比读数之差。"),
+    ("encoder_angle", "编码器电角", "根据编码器计数换算的电角度，单位为 rad。"),
+    ("position", "在线位置", "来自底栏使用的在线样本。位置读数通过有效性检查后显示。"),
+    ("speed", "在线速度", "来自底栏使用的在线样本。速度读数通过有效性检查后显示。"),
 )
 FAULT_FIELDS = (
     ("fault_summary", "R5 实时帧判定", "故障判定位保留原值，读取自最近实时帧"),
@@ -46,12 +46,12 @@ FAULT_FIELDS = (
 PWM_FIELDS = (
     ("pwm_period", "整载波周期 / 频率", "100 MHz 名义 PWM 时钟，整周期，不含实测时钟误差"),
     ("deadtime", "上管 / 下管开通死区", "分别按 PWM 100 MHz 时钟换算"),
-    ("pwm_adopted", "内部 PWM 采用", "独立 PWM 从机回读，检查完成位与读取前后身份"),
+    ("pwm_adopted", "PWM 比较值生效记录", "读取 PWM 模块的生效编号。读取前后编号一致时显示。"),
     ("pwm_duty", "三相逻辑占空比", "有效比较值 / 半周期，未扣除死区或计入引脚硬禁止"),
-    ("foc_angle", "FOC 控制角", "冻结 FOC 输入角，要求采样 ID 和 tick 同帧匹配"),
+    ("foc_angle", "FOC 控制角", "FOC 运算使用的电角度。控制与反馈须来自同一采样时刻。"),
     ("voltage", "计算电压 Ud / Uq", "FOC 同帧有效的 dq 计算值，实际端电压待测"),
 )
-STALE = "快照不可用 · 请重新读取"
+STALE = "诊断读数不可用，请重新读取"
 
 
 class Diagnostics(QWidget):
@@ -66,11 +66,11 @@ class Diagnostics(QWidget):
         self.counter_cells = {}
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
-        self.read = button("读取诊断快照", lambda: send("request", "diagnostics"), "primary")
+        self.read = button("读取诊断数据", lambda: send("request", "diagnostics"), "primary")
         controls.addWidget(self.read)
         self.stamp = label("等待手动读取")
         controls.addWidget(self.stamp, 1)
-        self.advanced_toggle = QCheckBox("高级诊断 / 原始数据")
+        self.advanced_toggle = QCheckBox("高级诊断")
         controls.addWidget(self.advanced_toggle)
         layout.addLayout(controls)
 
@@ -96,19 +96,20 @@ class Diagnostics(QWidget):
         adc.addWidget(label("B 路"), 0, 2)
         for row, (key, title) in enumerate((
             ("raw", "ADC 原码 / count"), ("offset", "零偏 / count"), ("otr", "本帧超量程 (OTR)"),
-            ("accum", "校准累积 / 样本"), ("cal", "校准状态"),
+            ("accum", "零偏样本数"), ("cal", "零偏标定状态"),
         ), 1):
             adc.addWidget(label(title), row, 0)
             self.field(adc, f"{key}_a", row, 1)
             self.field(adc, f"{key}_b", row, 2)
-        adc.addWidget(label("校准版本"), 6, 0)
+        adc.addWidget(label("标定编号"), 6, 0)
         self.field(adc, "cal_version", 6, 1, span=2)
-        adc.addWidget(label("Ia / Ib / Ic 重构"), 7, 0)
-        self.field(adc, "currents", 7, 1, span=2)
+        adc.addWidget(label("相电流 A / B / C"), 7, 0)
+        self.field(adc, "currents", 7, 1, span=2,
+                   tooltip="A、B 相来自 ADC。C 相按 Ic = −(Ia + Ib) 计算。")
         adc.addWidget(label("查看增益暂存与换算，请转到实时运行 · 反馈标定。"), 8, 0, 1, 3)
         realtime = self.group(grid, 2, 0, "实时控制与通信", (
-            ("rt_frame", "R5 最近实时帧", "R5 诊断读取的最近帧 ID 及 50 MHz PL 时间"),
-            ("frozen_frame", "PL 冻结帧", "同一次手动读取中冻结的帧 ID 及 50 MHz PL 时间"),
+            ("rt_frame", "R5 最近处理的采样", "采样编号与采样时刻。时刻以 PL 上电时钟为基准。"),
+            ("frozen_frame", "PL 诊断读数对应的采样", "本次诊断数据的采样编号和时刻。可与在线反馈来自不同采样。"),
         ))
         for col, title in ((1, "累计"), (2, "增量")):
             realtime.addWidget(label(title), 2, col)
@@ -130,8 +131,8 @@ class Diagnostics(QWidget):
         advanced = QWidget()
         detail = QVBoxLayout(advanced)
         copies = QHBoxLayout()
-        self.copy_raw = button("复制快照及 80 字", self.copy_snapshot)
-        self.copy_reply = button("复制最近命令回执", self.copy_receipt)
+        self.copy_raw = button("复制诊断数据", self.copy_snapshot)
+        self.copy_reply = button("复制命令响应", self.copy_receipt)
         self.copy_raw.setEnabled(False)
         self.copy_reply.setEnabled(False)
         copies.addWidget(self.copy_raw)
@@ -143,7 +144,7 @@ class Diagnostics(QWidget):
         contents.addWidget(self.raw, 1)
         self.raw_detail = QPlainTextEdit()
         self.raw_detail.setReadOnly(True)
-        self.raw_detail.setAccessibleName("快照元数据、身份和命令回执")
+        self.raw_detail.setAccessibleName("设备身份、诊断数据和命令响应")
         contents.addWidget(self.raw_detail, 2)
         detail.addLayout(contents, 1)
         self.stack.addWidget(advanced)
@@ -233,19 +234,19 @@ class Diagnostics(QWidget):
         self.refresh_advanced()
         pairs = tuple(tuple(values[f"{key}_{channel}"] for channel in ("a", "b"))
                       for key in ("raw", "offset", "otr", "accum", "cal"))
-        return feedback_table(f"{self.clock_time}　快照 #{data['sequence']}　·　版本 {words[15]}",
+        return feedback_table(f"{self.clock_time}　读数 #{data['sequence']} · 标定 #{words[15]}",
                               pairs, values["currents"])
 
     def refresh_age(self):
         if self.snapshot is not None:
             age = int(monotonic() - self.received)
-            self.stamp.setText(f"冻结快照 #{self.snapshot['sequence']} · {self.clock_time} · 已过 {age} 秒")
+            self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
 
     def refresh_overview(self):
         profile = self.identity.get("hardware_profile")
-        prefix = "REAL IO 功率硬禁　｜　" if profile == 2 else ""
-        state = {"禁止": "已置位", "未置位": "未置位"}.get(self.fields["pwm_stop"].text())
-        output = f"冻结快照 · PWM 快速禁止{state}" if state else "等待手动读取输出逻辑"
+        prefix = "REAL IO 功率输出禁止　｜　" if profile == 2 else ""
+        state = {"禁止": "有效", "未置位": "未触发"}.get(self.fields["pwm_stop"].text())
+        output = f"读取时 PWM 快速禁止{state}" if state else "待读取驱动输出状态"
         self.overview.setText(prefix + output)
 
     def update_live(self, monitor, sample):

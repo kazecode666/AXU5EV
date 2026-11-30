@@ -34,12 +34,12 @@ def label(text="", name="muted"):
 def capture_summary(data):
     if not data.get("schema"):
         return "尚无捕获记录"
-    state = "采集中" if data.get("active") else "已冻结"
+    state = "采集中" if data.get("active") else "已结束"
     if data.get("full"):
         state += " · 已满"
     if data.get("discontinuous"):
         state += " · 帧身份不连续"
-    return (f"捕获 {data.get('capture_id', '—')} ｜{state} ｜{data['count']} / 256 条 ｜"
+    return (f"记录 #{data.get('capture_id', '—')} ｜{state} ｜{data['count']} / 256 条 ｜"
             f"跳过 {data.get('missed', '—')} ｜重复 {data.get('duplicates', '—')}")
 
 
@@ -60,7 +60,7 @@ class Records(QWidget):
         controls = QHBoxLayout()
         self.start = button("开始记录", lambda: send("request", "trace-start", 15))
         self.refresh = button("读取状态", lambda: send("request", "trace-status"))
-        self.freeze = button("冻结记录", lambda: send("request", "trace-stop"))
+        self.freeze = button("结束记录", lambda: send("request", "trace-stop"))
         self.download = button("下载 NDJSON", self.choose_download, "primary")
         for widget in (self.start, self.refresh, self.freeze, self.download):
             controls.addWidget(widget)
@@ -121,7 +121,7 @@ class Records(QWidget):
         self.update_buttons()
 
     def choose_download(self):
-        path, _ = QFileDialog.getSaveFileName(self, "保存冻结记录", "motor_control_record.ndjson",
+        path, _ = QFileDialog.getSaveFileName(self, "保存实验记录", "motor_control_record.ndjson",
                                               "NDJSON (*.ndjson)")
         if path:
             self.begin_download(Path(path))
@@ -271,14 +271,14 @@ def rows(widget, data):
 
 
 def feedback_table(caption, values=None, currents="—"):
-    labels = ("原码 / count", "零偏 / count", "OTR", "校准计数", "状态")
+    labels = ("原码 / count", "零偏 / count", "OTR", "零偏样本数", "状态")
     if values is None:
         values = [("—", "—")] * len(labels)
     cells = "".join(f"<tr><td>{name}</td><td>{a}</td><td>{b}</td></tr>"
                     for name, (a, b) in zip(labels, values))
     return (f"{caption}<table cellspacing='1' width='100%'>"
             f"<tr><td></td><td><b>A</b></td><td><b>B</b></td></tr>{cells}</table>"
-            f"Ia / Ib / Ic（重构）　{currents}")
+            f"相电流 A / B / C　{currents}")
 
 
 class Preparation(QWidget):

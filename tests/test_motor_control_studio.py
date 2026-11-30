@@ -30,7 +30,7 @@ from scripts.motor_control_studio.diagnostic_values import counter_deltas, snaps
 from scripts.motor_control_studio.prepare import Candidate
 from scripts.motor_control_studio.style import style
 from scripts.motor_control_studio.telemetry import SERIES, Timeline, TrendCsv, load_record, measured
-from scripts.motor_control_studio.window import Studio
+from scripts.motor_control_studio.window import ACTION_NAMES, Studio
 
 
 def until(predicate, seconds=5):
@@ -79,10 +79,10 @@ class StudioTests(unittest.TestCase):
         window.close()
         until(lambda: window.worker is None)
 
-    def action(self, window, action, decision="ACCEPTED"):
+    def action(self, window, action, decision="已接受"):
         self.assertTrue(window.actions[action].isEnabled(), action)
         window.actions[action].click()
-        until(lambda: window.receipt.text().startswith(f"{action.name} · {decision}"))
+        until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
     def test_selftest_widgets_and_stop_during_download(self):
         with Loopback(build_fixture(self.compiler, self.output, 1)) as board:
@@ -119,8 +119,8 @@ class StudioTests(unittest.TestCase):
                 window.refs["iq_a"].setValue(.12)
                 self.action(window, Action.SETPOINT)
                 board.advance(5, 6)
-                until(lambda: window.latest.get("commit_accepted") and "P0" in window.frame_receipt.text())
-                self.assertIn("模型消费版本", window.frame_receipt.text())
+                until(lambda: window.latest.get("commit_accepted") and "PL 当前使用" in window.frame_receipt.text())
+                self.assertIn("控制模型读取给定", window.frame_receipt.text())
                 until(lambda: window.charts.curves["ia_a"].xData is not None
                       and len(window.charts.curves["ia_a"].xData) > 1)
                 self.assertTrue(window.grab().save(str(self.output / "studio_selftest.png")))
@@ -158,7 +158,7 @@ class StudioTests(unittest.TestCase):
                 until(first_batch.is_set)
                 window.actions[Action.STOP].click()
                 release.set()
-                until(lambda: window.receipt.text().startswith("STOP · ACCEPTED"))
+                until(lambda: window.receipt.text().startswith("STOP 停止 · 已接受"))
                 first = next(i for i, reply in enumerate(responded) if "records" in reply)
                 self.assertIn("decision", responded[first + 1])
                 until(lambda: not window.records.downloading)
@@ -203,13 +203,13 @@ class StudioTests(unittest.TestCase):
         with Loopback(build_fixture(self.compiler, self.output, 2)) as board:
             window = self.setup_window(board)
             try:
-                self.assertIn("功率硬禁", window.profile_badge.text())
+                self.assertIn("功率输出禁止", window.profile_badge.text())
                 self.assertFalse(window.latest["groups"] & (4 | 8))
                 self.assertEqual(window.monitor.values["id_a"].text(), "—")
                 window.mode.setCurrentIndex(Mode.CURRENT)
                 for action in (Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START, Action.DRIVER_RESET):
                     self.assertFalse(window.actions[action].isEnabled())
-                self.action(window, Action.CALIBRATE, "NOT_READY")
+                self.action(window, Action.CALIBRATE, "操作条件未满足")
                 window.gain_a.setText("-65536")
                 window.gain_b.setText("65536")
                 window.gain_button.click()
@@ -268,6 +268,9 @@ class StudioTests(unittest.TestCase):
             read_snapshot()
             self.assertEqual((diag.snapshot["words"][78] >> 7) & 31, 0x08)
             self.assertEqual(fields["ctrl_en"](), "关闭")
+            self.assertIn("读取", diag.stamp.text())
+            self.assertEqual(window.monitor.values["ic_a"].accessibleName(), "C 相电流")
+            self.assertIn("Ic = −(Ia + Ib)", window.monitor.values["ic_a"].toolTip())
             self.assertEqual(fields["ctrl_request"](), "未请求")
             self.assertIn("反馈不可判定", fields["erri"]())
             self.assertIn("反馈不可判定", fields["erru"]())
@@ -312,8 +315,8 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(fields["foc_angle"](), "无同帧控制角")
             self.assertEqual(fields["voltage"](), "无有效计算电压")
             self.assertIn("物理反馈未确认", fields["qep_source"]())
-            self.assertIn("功率硬禁", diag.overview.text())
-            self.assertIn("快速禁止已置位", diag.overview.text())
+            self.assertIn("功率输出禁止", diag.overview.text())
+            self.assertIn("快速禁止有效", diag.overview.text())
             capture("real-after-calibration")
             scroll.ensureWidgetVisible(diag.fields["currents"])
             capture("real-after-calibration-feedback")
