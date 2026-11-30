@@ -2,7 +2,7 @@
 param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
-      [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep)
+      [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug)
 $ErrorActionPreference='Stop'
 $axRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if(-not $RunDir){
@@ -47,6 +47,7 @@ $defines=@()
 $generics=@()
 if($BadAdoptionExpectation -and $Suite -ne 'timing-preflight'){throw 'Counterexample is only for timing-preflight'}
 if($Ax05aObservation -and $Suite -ne 'ax04b-chain'){throw 'AX05A observation uses ax04b-chain'}
+if($QepDebug -and -not $RealQep){throw 'QepDebug uses the RealQep stimulus'}
 if($RealQep -and ($Suite -ne 'ax04b-chain' -or $Ax04bMode -ne 'REAL' -or -not $Ax05aObservation)){
  throw 'RealQep requires ax04b-chain, REAL and Ax05aObservation'
 }
@@ -68,6 +69,7 @@ if($Suite -eq 'ax04b-chain'){
  if($Ax05aObservation){$defines+=@('-d','AX05A_FOC_OBSERVATION')}
  if($Ax04bMode -eq 'REAL'){$generics=@('-generic_top','SELFTEST=0')}
  if($RealQep){$generics+=@('-generic_top','REAL_QEP=1')}
+ if($QepDebug){$defines+=@('-d','AX04B_QEP_DEBUG')}
 }elseif($Suite -eq 'ax04b-axi'){
  $sources=@((Join-Path $axRoot 'hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv'),
             (Join-Path $axRoot 'verification/experiment/ax04b/ax04b_realtime_axi_tb.sv'))
@@ -98,7 +100,7 @@ if($marker.Count -ne 1){throw 'New interface simulation did not produce its PASS
 $summary=[ordered]@{status='PASS';scope='ADC_QEP_FOC_PWM';pass_marker=$marker[0];run_dir=$RunDir;board='NOT_RUN';old_pr24_b1_regression='NOT_RUN'}
 if($Suite -eq 'timing-preflight'){$summary.scope='TIMING_TESTBENCH_PREFLIGHT_NOT_SDF'}
 if($Suite -eq 'ax04b-chain'){$summary.scope='AX04B_ADC_IRQ_AXI_FOC_PWM';$summary.mode=$Ax04bMode}
-if($RealQep){$summary.scope='AX04B_REAL_ABZ_DYNAMIC'}
+if($RealQep){$summary.scope='AX04B_REAL_ABZ_DYNAMIC';$summary.qep_debug=[bool]$QepDebug}
 if($Suite -eq 'ax04b-axi'){$summary.scope='AX04B_ATOMIC_FEEDBACK_AND_REFERENCE'}
 [IO.File]::WriteAllText((Join-Path $RunDir 'summary.json'),($summary|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 Write-Output $marker[0]

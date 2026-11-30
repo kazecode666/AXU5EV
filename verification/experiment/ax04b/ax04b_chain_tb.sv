@@ -462,6 +462,18 @@ module ax04b_chain_tb #(parameter integer SELFTEST = 1, parameter integer REAL_Q
                       "live count, illegal count, ready and Z latch");
                 check(inhibit && !armed && !ref_valid && pwm_stop && f_reset_n &&
                       {j16_high,j16_low,pwm_enable,drive_rel,drive_en}==0, "REAL IDLE hardware veto");
+`ifdef AX04B_QEP_DEBUG
+                check(adc.qep_debug_state_o[2:0]===pin_history[1] &&
+                      adc.qep_debug_state_o[5:3]===pin_history[1],
+                      "debug-only pin tap and receiver sync2 both follow the modeled inputs");
+                check(adc.qep_debug_state_o[20:14]===
+                      {rst_n,ctrl_pin,frame_publish,adc.pair_strobe,p0,model_z_seen,model_ready} &&
+                      {adc.qep_debug_count_o,adc.qep_debug_illegal_o,adc.qep_debug_frame_o[127:32]}===
+                      {model_count,model_illegal,model_z_tick,model_z_count},
+                      "ILA packed live counters, flags and event strobes");
+                if (adc.pair_strobe)
+                    check(adc.qep_debug_frame_o[31:0]==selected_count,"ILA packed sampled count");
+`endif
                 receiver_checks++;
             end
         end

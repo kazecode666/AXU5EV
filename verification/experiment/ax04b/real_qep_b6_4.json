@@ -1,0 +1,84 @@
+{
+  "issue": "https://github.com/kazecode666/AXU5EV/issues/70",
+  "r03_build_base": "f077881ea203401cf01c29cd226c85160541559c",
+  "branch_base": "d82c9614d881a54b9cea64322e1f3ba139ff4e0e",
+  "r03_artifact_pair_readback": "PASS",
+  "r03_current_launch_strict_recheck": "FAIL_BITSTREAM_FILE_METADATA",
+  "r03_program_device": false,
+  "field_observation": {
+    "source": "motor_control_REAL_IO_trend_20261130_145428.csv",
+    "rows": 157,
+    "position_valid_rows": 157,
+    "speed_valid_rows": 157,
+    "position_nonzero_rows": 0,
+    "speed_nonzero_rows": 0,
+    "methods": [
+      "Python csv",
+      "MATLAB R2026b Update 1 readtable"
+    ]
+  },
+  "simulink_model_version": "1.173",
+  "rtl": {
+    "dynamic_real": {
+      "status": "PASS",
+      "checks": 646794,
+      "receiver_cycles": 107568,
+      "selected_frames": 23,
+      "forward_edges": 8,
+      "reverse_edges": 5,
+      "illegal_transitions": 1,
+      "z_latches": 1,
+      "p0_coincident_edges": 1,
+      "summary": ".runtime/experiment/ax04b/issue70_qep_rtl_04/summary.json"
+    },
+    "original_real_chain": {
+      "status": "PASS",
+      "checks": 210603,
+      "summary": ".runtime/experiment/ax04b/issue70_real_legacy/summary.json"
+    },
+    "original_ax04b_axi": {
+      "status": "PASS",
+      "checks": 866,
+      "summary": ".runtime/experiment/ax04b/issue70_axi_legacy/summary.json"
+    },
+    "debug_probe_variant": {
+      "status": "PASS",
+      "checks": 861952,
+      "summary": ".runtime/experiment/ax04b/issue70_qep_debug_rtl_02/summary.json"
+    },
+    "original_selftest_chain": {
+      "status": "PASS",
+      "checks": 210599,
+      "summary": ".runtime/experiment/ax04b/issue70_selftest_legacy/summary.json"
+    }
+  },
+  "physical_first_divergence": "UNDETERMINED",
+  "board": {
+    "JTAG_STARTUP": "NOT_RUN",
+    "ARM_EXECUTION": "NOT_RUN",
+    "QEP_DYNAMIC": "NOT_RUN",
+    "POWER_MOTION": "NOT_RUN"
+  },
+  "host": {
+    "online": {
+      "status": "PASS",
+      "scenarios": 7,
+      "model_version": "1.173",
+      "log": ".runtime/experiment/ax04b/issue70_host_02/result.txt"
+    },
+    "gem3": {
+      "status": "PASS",
+      "scenarios": 4,
+      "log": ".runtime/experiment/ax04b/issue70_tcp_01.log"
+    }
+  },
+  "ila": {
+    "candidate": "REAL_IO_QEP_DEBUG_R01",
+    "preflight": "PASS",
+    "preflight_log": ".runtime/experiment/ax04b/issue70_work/preflight_155841/vivado.log",
+    "full_attempt": ".runtime/experiment/ax04b/QEP_R01_rebuild",
+    "earlier_failed_attempt": ".runtime/experiment/ax04b/REAL_IO_QEP_DEBUG_R01",
+    "routed_qualification": "NOT_RUN",
+    "startup": "NOT_RUN"
+  }
+}

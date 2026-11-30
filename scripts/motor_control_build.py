@@ -40,6 +40,9 @@ AX05A=C.get('online_schema')==1
 if AX05A and (not AX04B or APP_ID!=(0x41585205 if ETHERNET else 0x41585204)):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
+QEP_DEBUG=C.get('qep_debug',False)
+if QEP_DEBUG and (PROFILE!='REAL' or not ETHERNET or not AX05A_DQ):
+    raise ValueError('QEP debug requires the no-power REAL GEM3/dq profile')
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
 if ETHERNET and not AX05A_DQ:
@@ -90,13 +93,16 @@ def ax04b_hardware_set(prepare=False):
         source=ax04b_reused_hardware((XSA,bit,ltx,marker),prepare)
     if marker.read_text().strip()!=PROFILE:
         raise ValueError('Vivado integrated another profile')
+    qep_marker=source/'qep_debug_profile.txt'
+    if qep_marker.exists()!=QEP_DEBUG or (QEP_DEBUG and qep_marker.read_text().strip()!='REAL_IO_QEP_DEBUG_R01'):
+        raise ValueError('QEP debug marker differs from the requested candidate')
     debug=json.loads(ltx.read_text(encoding='utf-8'))['ltx_root']['ltx_data']
     ila={core['name'].rsplit('/',1)[-1]:core
          for probe_set in debug for core in probe_set['debug_cores'] if core['type']=='ILA_V3'}
     if set(ila)!={'realtime_ila'}:
         raise ValueError('Expected one combined realtime and PWM probe core')
     pins={pin['name']:pin for pin in ila['realtime_ila']['pins']}
-    widths={'probe0':6,'probe1':32,'probe2':32,'probe3':128}
+    widths={'probe0':24 if QEP_DEBUG else 6,'probe1':32,'probe2':32,'probe3':128}
     if pins.keys()!=widths.keys():
         raise ValueError('Routed LTX probe set differs from the AX04B profile')
     for name,width in widths.items():
@@ -122,6 +128,22 @@ def ax04b_hardware_set(prepare=False):
         settings={'ax04b_realtime_0':{'SELFTEST':test},
                   'adc_observer_0':{'TEST_INPUT':test,'TEST_ABZ':test},
                   'realtime_ila':{'C_DATA_DEPTH':'8192','C_NUM_OF_PROBES':str(len(widths))}}
+        if QEP_DEBUG:
+            settings['adc_observer_0']['ENCODER_FEEDBACK']='1'
+            settings['realtime_ila']['C_EN_STRG_QUAL']='1'
+            for name,width in widths.items():
+                settings['realtime_ila']['C_'+name.upper()+'_WIDTH']=str(width)
+            observer_clock=modules['adc_observer_0'].find("./PORTS/PORT[@NAME='s_axi_aclk']")
+            ila_ports={port.get('NAME'):port.get('SIGNAME')
+                       for port in modules['realtime_ila'].findall('./PORTS/PORT')}
+            if not ila_ports['clk'] or ila_ports['clk']!=observer_clock.get('SIGNAME'):
+                raise ValueError('QEP ILA is not on the encoder receiver clock')
+            signals=('state','count','illegal','frame')
+            for probe,signal in zip(widths,signals):
+                expected='adc_observer_0_qep_debug_'+signal+'_o'
+                if (ila_ports.get(probe)!=expected or
+                    [net['name'] for net in pins[probe]['nets']]!=['design_1_i/'+expected]):
+                    raise ValueError('QEP probe readback mismatch: '+probe)
         for instance,expected in settings.items():
             observed={param.get('NAME'):param.get('VALUE')
                       for param in modules[instance].findall('./PARAMETERS/PARAMETER')}
@@ -283,6 +305,8 @@ def ax04b_check_startup():
         r.update(online_schema=1,dq_extension_id=AX05A_DQ)
     if ETHERNET:
         r.update(check_gem(platform, linked, bsp['irq']))
+    if QEP_DEBUG:
+        r['qep_debug']='REAL_IO_QEP_DEBUG_R01'
     if TIMING:
         if not {'ax04b_timing_observe','__wrap_Xil_DCacheFlushRange',
                 '__wrap_Xil_DCacheInvalidateRange'}.issubset(linked):

@@ -32,6 +32,22 @@ ADC 转换和 R5 调度持续运行，单凭 IRQ/ACK/COMMIT 增量无法定位 A
 .\scripts\motor_control_run_rtl.ps1 -Suite ax04b-axi
 ```
 
-XSim 动态通过 646,794 项检查，107,568 个接收周期、23 个选帧，8 正向步、5 反向步、1 非法事件、1 Z 锁存及 1 次 P0 同边缘。既有 REAL 联接 210,603 项与 AXI 866 项通过。动态套件保留诊断角度与冻结帧的比对，既有联接另检查内部 FOC 控制角选择和 PWM 采用。在这些输入条件下，未复现实验中“FPGA 输入变化而计数始终全零”的现象。实物的第一处失配仍待沿上表逐段观测。
+XSim 动态通过 646,794 项检查，107,568 个接收周期、23 个选帧，8 正向步、5 反向步、1 非法事件、1 Z 锁存及 1 次 P0 同边缘。既有 REAL 联接 210,603 项、SELFTEST 联接 210,599 项与 AXI 866 项通过。动态套件保留诊断角度与冻结帧的比对，既有联接另检查内部 FOC 控制角选择和 PWM 采用。在这些输入条件下，未复现实验中“FPGA 输入变化而计数始终全零”的现象。实物的第一处失配仍待沿上表逐段观测。
+
+开启调试 RTL 的同一刺激通过 861,952 项检查，另核对独立 ABZ 采样副本、接收器 sync2、ILA 总线的计数、Z、控制与选帧事件。运行命令是在动态测试命令上追加 `-QepDebug`。调试候选的现场使用以布线后报告与成套启动验收通过为前提。[调试候选与现场指南](../../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md) · [本轮验证索引](../../verification/experiment/ax04b/real_qep_b6_4.json)
+
+## R5 host 与 GEM3
+
+既有 R5 MMIO host 夹具用原固件和模型 1.173 的生成 C 执行 7 个在线场景。新增 REAL QEP 场景在 IDLE、两路故障置位和电流无效时驱动计数跨零并反转。51 帧历史第一次完整时测得 +10 mm/s，下一段 50 个间隔后得到 −20 mm/s 和 −0.075 mm。逐帧核对 0.001 mm/count。非法计数增量使位置与速度无效，恢复帧重新填充测速历史。在线 API 比对诊断计数、采样 ID/tick、匹配的 PS 业务量，同时验证无合格 FOC 控制帧时编码器角仍可独立读取。同 ID、错一 tick 的快照缺少 PS 组。复用既有 GEM3 C 服务 TCP 回环，4/4 通过。主机角度测试使用固定 Q32 字，30000 count/周期的计算由动态 RTL 套件独立检查。
+
+```powershell
+$cc = 'C:/ProgramData/MATLAB/SupportPackages/R2026b/3P.instrset/mingw_w64.instrset/bin/gcc.exe'
+python verification/experiment/ax04b/run_r5_runtime_test.py --online --cc $cc --output .runtime/experiment/ax04b/issue70_host_new
+python tests/test_motor_control_ethernet.py --cc $cc --output .runtime/experiment/ax04b/issue70_tcp_new -v
+```
+
+## 反馈使能边界
+
+本轮采用既有 CALIBRATE 请求。增加独立软件入口无法分开 U2 和 U3 的物理共使能，还会给冻结固件增加一条使能路径。现场先确认 J2 侧功率 PWM 与 U2 控制线全部断开，再经完整 J15 传感链、有独立电流参考的真实零流及两路实测增益启用。名义 Q24 值仅供换算。缺实测增益时保持 CTRL_EN 为 0，完成独立 VIO 的逐路电平检查并保存结果。正式反馈采集结束后用 STOP，同时回读请求、PL 输出及现场共享 OE。
 
 本轮板上执行、J16 动态、功率运动和动态 SDF 为 `NOT_RUN`。
