@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt, QTimer
@@ -35,12 +34,12 @@ def label(text="", name="muted"):
 def capture_summary(data):
     if not data.get("schema"):
         return "尚无捕获记录"
-    state = "采集中" if data.get("active") else "已冻结"
+    state = "采集中" if data.get("active") else "已结束"
     if data.get("full"):
         state += " · 已满"
     if data.get("discontinuous"):
         state += " · 帧身份不连续"
-    return (f"捕获 {data.get('capture_id', '—')} ｜{state} ｜{data['count']} / 256 条 ｜"
+    return (f"记录 #{data.get('capture_id', '—')} ｜{state} ｜{data['count']} / 256 条 ｜"
             f"跳过 {data.get('missed', '—')} ｜重复 {data.get('duplicates', '—')}")
 
 
@@ -61,7 +60,7 @@ class Records(QWidget):
         controls = QHBoxLayout()
         self.start = button("开始记录", lambda: send("request", "trace-start", 15))
         self.refresh = button("读取状态", lambda: send("request", "trace-status"))
-        self.freeze = button("冻结记录", lambda: send("request", "trace-stop"))
+        self.freeze = button("结束记录", lambda: send("request", "trace-stop"))
         self.download = button("下载 NDJSON", self.choose_download, "primary")
         for widget in (self.start, self.refresh, self.freeze, self.download):
             controls.addWidget(widget)
@@ -122,7 +121,7 @@ class Records(QWidget):
         self.update_buttons()
 
     def choose_download(self):
-        path, _ = QFileDialog.getSaveFileName(self, "保存冻结记录", "motor_control_record.ndjson",
+        path, _ = QFileDialog.getSaveFileName(self, "保存实验记录", "motor_control_record.ndjson",
                                               "NDJSON (*.ndjson)")
         if path:
             self.begin_download(Path(path))
@@ -271,106 +270,15 @@ def rows(widget, data):
             widget.setItem(row, column, QTableWidgetItem(str(value)))
 
 
-def signed32(value):
-    return value - (1 << 32) if value & 0x80000000 else value
-
-
 def feedback_table(caption, values=None, currents="—"):
-    labels = ("原码 / count", "零偏 / count", "OTR", "校准计数", "状态")
+    labels = ("原码 / count", "零偏 / count", "OTR", "零偏样本数", "状态")
     if values is None:
         values = [("—", "—")] * len(labels)
     cells = "".join(f"<tr><td>{name}</td><td>{a}</td><td>{b}</td></tr>"
                     for name, (a, b) in zip(labels, values))
     return (f"{caption}<table cellspacing='1' width='100%'>"
             f"<tr><td></td><td><b>A</b></td><td><b>B</b></td></tr>{cells}</table>"
-            f"Ia / Ib / Ic（重构）　{currents} A")
-
-
-def counter_change(previous, current):
-    if previous is None:
-        return "等待下一次手动快照"
-    ticks = current["rt_tick"] - previous["rt_tick"]
-    frames, remainder = divmod(ticks, 5000)
-    keys = ("irq_frames", "exact_ack_count", "commits", "overruns", "rejects")
-    changes = [current[k] - previous[k] for k in keys]
-    id_step = current["rt_sample_id"] - previous["rt_sample_id"]
-    # Only compare monotonically increasing endpoints corroborated by frame identity.
-    if (frames <= 0 or remainder or id_step != frames * 500 or changes[0] != frames
-            or previous["words"][:2] != current["words"][:2]
-            or any(delta < 0 or delta > frames for delta in changes)):
-        return "端点不可比"
-    return " / ".join(map(str, changes))
-
-
-class Diagnostics(QWidget):
-    def __init__(self, send):
-        super().__init__()
-        layout = QVBoxLayout(self)
-        controls = QHBoxLayout()
-        self.previous = None
-        self.read = button("读取诊断快照", lambda: send("request", "diagnostics"), "primary")
-        self.read.setEnabled(False)
-        controls.addWidget(self.read)
-        self.stamp = label("等待手动读取")
-        self.stamp.setWordWrap(False)
-        controls.addWidget(self.stamp)
-        controls.addStretch()
-        layout.addLayout(controls)
-        self.summary = table(("分组", "项目", "快照读数"))
-        self.summary.horizontalHeader().setMinimumSectionSize(80)
-        self.summary.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.summary.verticalHeader().setDefaultSectionSize(25)
-        layout.addWidget(self.summary, 1)
-        raw = QCheckBox("展开 80 个原始字")
-        layout.addWidget(raw)
-        self.raw = table(("字索引", "无符号值", "十六进制"))
-        self.raw.hide()
-        layout.addWidget(self.raw, 1)
-        raw.toggled.connect(self.raw.setVisible)
-
-    def update_snapshot(self, data):
-        word = data["words"]
-        quality = word[2]
-        calibrated = ("完成" if quality & 32 else "未完成", "完成" if quality & 64 else "未完成")
-        stamp = datetime.now().strftime("%H:%M:%S")
-        self.stamp.setText(f"上次手动快照　{stamp}　·　序号 {data['sequence']}")
-        stamp_line = f"{stamp}　快照 #{data['sequence']}　·　版本 {word[15]}"
-        offsets = f"{signed32(word[11])/65536:.3f} / {signed32(word[12])/65536:.3f}"
-        otr = f"{(quality >> 3) & 1} / {(quality >> 4) & 1}"
-        counts = f"{word[13]} / {word[14]}"
-        valid = (quality & 0x1ff) == 0xe7
-        foc_matched = (word[41] & 6) == 2 and word[42:45] == word[3:6]
-        angle = signed32(word[52]) + word[51] / 2**32
-        electrical = f"{angle:.5f} rad" if foc_matched else "无同帧参考"
-        currents = " / ".join(f"{signed32(w)/2**24:.4f}" for w in word[8:11]) if valid else "无效"
-        rows(self.summary, [
-            ("PS–PL", "诊断序号 / 实时采样 ID / tick", f"{data['sequence']} / {data['rt_sample_id']} / {data['rt_tick']}"),
-            ("ADC", "ADC A / B 原码", f"{word[6]} / {word[7]}"),
-            ("ADC", "ADC A / B 零偏（码值）", offsets),
-            ("ADC", "ADC A / B OTR · 累积计数", f"{otr}　·　{counts}"),
-            ("ADC", "ADC Ia / Ib / Ic 重构 (A)", currents),
-            ("ADC", "ADC 标定 A / B / 版本", f"{calibrated[0]} / {calibrated[1]} / {word[15]}"),
-            ("QEP", "QEP 计数 / Z 计数 / 非法计数", f"{signed32(word[16])} / {signed32(word[17])} / {word[20]}"),
-            ("FOC", "FOC 电角度 / 参考版本", f"{electrical} / {word[45] if foc_matched else '—'}"),
-            ("PWM", "PWM 采用序号 / 比较值 / 一致性",
-             f"{data['pwm_adopted_sequence']} / {data['pwm_compare']} / {'有效' if data['pwm_receipt_coherent'] else '无效'}"),
-            ("PWM", "PWM 周期 / 死区寄存器字（只读）", f"{data['pwm_period']} / 0x{data['pwm_deadtime']:08X}"),
-            ("R5", "实时故障 / STOP 原因", f"0x{data['rt_fault']:08X} / {data['stop_reason']}"),
-            ("驱动 IO", "实时 CTRL_EN / 驱动请求字", f"{data['rt_ctrl_enable']} / 0x{data['rt_drive_flags']:08X}"),
-            ("驱动 IO", "RTL 最终输出逻辑（word 78[11:7]）", f"0x{(word[78] >> 7) & 31:02X}"),
-            ("R5", "IRQ / 精确 ACK / Overrun", f"{data['irq_frames']} / {data['exact_ack_count']} / {data['overruns']}"),
-            ("R5", "较上次 Δ IRQ / ACK / COMMIT / overrun / 拒绝", counter_change(self.previous, data)),
-            ("PS–PL", "COMMIT / 拒绝", f"{data['commits']} / {data['rejects']}"),
-        ])
-        self.previous = data
-        rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(word)])
-        return feedback_table(stamp_line, (
-            (word[6], word[7]),
-            tuple(f"{signed32(w)/65536:.3f}" for w in word[11:13]),
-            ((quality >> 3) & 1, (quality >> 4) & 1),
-            (word[13], word[14]),
-            calibrated,
-        ), currents)
+            f"相电流 A / B / C　{currents}")
 
 
 class Preparation(QWidget):

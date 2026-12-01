@@ -38,6 +38,32 @@
     "selftest": ".runtime/studio/launch_check_01/selftest_no_power.tcl",
     "real": ".runtime/studio/launch_check_01/real_io_no_power.tcl"
   },
+  "studio_v22": {
+    "issue": "kazecode666/AXU5EV#71",
+    "base": "295f9d66cf164decc27b05051cb4e79770aea6ca",
+    "pr_base": "ab34653f7270e72379e640e5de5c6c23a24ea15e",
+    "review": "https://github.com/kazecode666/AXU5EV/issues/71#issuecomment-7303840019",
+    "field_map": "issue71/FIELD_MAP_ZH.md",
+    "windows_review": "issue71/README.md",
+    "windows_qt_100_percent": {
+      "status": "PASS",
+      "tests": 15,
+      "log": ".runtime/studio/issue71/pr-r1-100.log"
+    },
+    "windows_qt_125_percent": {
+      "status": "PASS",
+      "tests": 15,
+      "log": ".runtime/studio/issue71/pr-r1-125.log"
+    },
+    "gem3_c_loopback": {
+      "status": "PASS",
+      "tests": 4,
+      "log": ".runtime/studio/issue71/pr-r1-network.log"
+    },
+    "BOARD_SELFTEST": "NOT_RUN",
+    "REAL_IO": "NOT_RUN",
+    "POWER_MOTION": "NOT_RUN"
+  },
   "JTAG_PROGRAM_AND_RUN": "NOT_RUN",
   "GEM3_PHY_TCP": "NOT_RUN",
   "IRQ_COMMIT_LATENCY_UNDER_NETWORK_LOAD": "NOT_RUN",

@@ -41,6 +41,34 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
     motor_control_record_poll(now_ms);
 }
 
+/* Exercise diagnostic rendering with explicitly selected simulated REAL inputs. */
+EXPORT void fixture_real_diagnostics(unsigned calibrated, unsigned z_seen, unsigned illegal)
+{
+    assert(ax04b_build_mode == AX04B_REAL);
+    pl.feedback.fault = AX04B_ERRI | AX04B_ERRU;
+    pl.feedback.raw_count = (uint32_t)-123;
+    frame(true);
+    observe();
+    observation[2] = (1u << 9) | 7u;
+    observation[6] = 2667u;
+    observation[7] = 2668u;
+    observation[13] = observation[14] = 0u;
+    observation[15] = 0u;
+    observation[16] = pl.feedback.raw_count;
+    observation[17] = (uint32_t)-45;
+    observation[18] = (uint32_t)(pl.feedback.tick - 5000u);
+    observation[19] = (uint32_t)((pl.feedback.tick - 5000u) >> 32);
+    observation[20] = illegal;
+    observation[78] = (pl.io_enable << 11) | (1u << 10) | (1u << 6);
+    if (z_seen) observation[2] |= 1u << 10;
+    if (calibrated) {
+        assert(pl.io_enable);
+        observation[2] |= (1u << 11) | 0xe0u;
+        observation[13] = observation[14] = 1024u;
+        observation[15] = 3u;
+    }
+}
+
 #ifdef AX04B_TIMING
 EXPORT void fixture_reject_late(void)
 {

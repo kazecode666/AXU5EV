@@ -1,0 +1,291 @@
+"""Manual diagnostic snapshot and live feedback view."""
+
+from datetime import datetime
+import json
+from time import monotonic
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QPlainTextEdit,
+    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from .diagnostic_values import COUNTERS, OUTPUT_ALERT, counter_deltas, snapshot_fields
+from .panels import button, feedback_table, label, rows, table
+from .style import set_alert
+
+
+DRIVE_FIELDS = (
+    ("pwm_en", "功率缓冲使能 (PWM_EN)", "读取时记录的 PL 输出。引脚和缓冲状态以现场测量为准。"),
+    ("relcon", "继电器控制 (RELCON)", "读取时记录的 PL 输出。继电器触点状态以实测为准。"),
+    ("encon", "驱动使能 (ENCON)", "读取时记录的 PL 输出。驱动器状态以现场反馈为准。"),
+    ("f_reset", "驱动复位 (F_Reset_n)", "读取时记录的 PL 输出。低电平表示复位请求。"),
+    ("ctrl_en", "控制与反馈缓冲 (CTRL_EN)", "同时控制 U2 控制输出和 U3 反馈输入"),
+    ("ctrl_request", "R5 缓冲请求", "驱动接口的缓冲使能请求，PL 输出另列。"),
+    ("pwm_stop", "PWM 快速禁止", "PL 快速禁止逻辑，解除此位不构成输出许可"),
+    ("reference_valid", "PL 参考值有效性", "本次诊断记录的 PL 参考值状态。"),
+    ("reference", "PL 收到的控制请求", "随 PL 参考值接收的控制标志，受保护逻辑约束。"),
+    ("r5_reference", "R5 发出的控制请求", "取自 R5 最近处理的控制周期。"),
+)
+ENCODER_FIELDS = (
+    ("qep_source", "输入状态", "根据输入缓冲状态和实验模式判断，物理输入以现场测量为准。"),
+    ("qep_count", "累计计数 (QEP)", "诊断读取时的有符号累计计数。机械原点需另行设定。"),
+    ("z_seen", "Z 标记", "编码器接收器锁存的已见标志"),
+    ("z_count", "Z 锁存计数", "最近一次接收 Z 边沿锁存的有符号计数"),
+    ("z_time", "Z 锁存时间 (PL)", "最近一次接收 Z 边沿锁存的时间，按 50 MHz 转秒"),
+    ("illegal", "非法跳变", "A、B 两相同时变化的累计次数，以及两次可比读数之差。"),
+    ("encoder_angle", "编码器电角", "根据编码器计数换算的电角度，单位为 rad。"),
+    ("position", "在线位置", "来自底栏使用的在线样本。位置读数通过有效性检查后显示。"),
+    ("speed", "在线速度", "来自底栏使用的在线样本。速度读数通过有效性检查后显示。"),
+)
+FAULT_FIELDS = (
+    ("fault_summary", "R5 实时帧判定", "故障判定位保留原值，读取自最近实时帧"),
+    ("erri", "驱动故障输入 (ERRI)", "低有效。与 ERRU 独立，实际故障原因须外部证据"),
+    ("erru", "驱动故障输入 (ERRU)", "低有效。缓冲关闭会进入保护判定"),
+    ("stop_reason", "停机原因 (STOP)", "R5 StopReason 回读，可能保留此前的停机原因"),
+)
+PWM_FIELDS = (
+    ("pwm_period", "整载波周期 / 频率", "100 MHz 名义 PWM 时钟，整周期，不含实测时钟误差"),
+    ("deadtime", "上管 / 下管开通死区", "分别按 PWM 100 MHz 时钟换算"),
+    ("pwm_permission", "内部 PWM 使用许可",
+     "独立 PWM 从机读回。总许可与 A/B/C 上、下管许可共同门控。引脚输出以现场测量为准。"),
+    ("pwm_adopted", "PWM 比较值生效记录", "读取 PWM 模块的生效编号。读取前后编号一致时显示。"),
+    ("pwm_duty", "三相逻辑占空比", "有效比较值 / 半周期，未扣除死区或计入引脚硬禁止"),
+    ("foc_angle", "FOC 控制角", "FOC 运算使用的电角度。控制与反馈须来自同一采样时刻。"),
+    ("foc_reference", "FOC 参考值编号", "FOC 同帧捕获的参考传输版本。"),
+    ("voltage", "计算电压 Ud / Uq", "FOC 同帧有效的 dq 计算值，实际端电压待测"),
+)
+STALE = "诊断读数不可用，请重新读取"
+
+
+class Diagnostics(QWidget):
+    def __init__(self, send):
+        super().__init__()
+        self.previous = None
+        self.snapshot = None
+        self.identity = {}
+        self.last_reply = None
+        self.received = None
+        self.output_alert = False
+        self.fields = {}
+        self.counter_cells = {}
+        layout = QVBoxLayout(self)
+        controls = QHBoxLayout()
+        self.read = button("读取诊断数据", lambda: send("request", "diagnostics"), "primary")
+        controls.addWidget(self.read)
+        self.stamp = label("等待手动读取")
+        controls.addWidget(self.stamp, 1)
+        self.advanced_toggle = QCheckBox("高级诊断")
+        controls.addWidget(self.advanced_toggle)
+        layout.addLayout(controls)
+
+        self.overview = label("连接后读取候选身份", "detail")
+        self.overview.setToolTip("PL 逻辑来自上次手动读取。实际引脚和功率状态以现场测量为准。")
+        layout.addWidget(self.overview)
+        self.stack = QStackedWidget()
+        layout.addWidget(self.stack, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        grid = QGridLayout(content)
+        grid.setContentsMargins(0, 0, 6, 0)
+        for col in (0, 1):
+            grid.setColumnStretch(col, 1)
+        drive = self.group(grid, 0, 0, "驱动与输出状态", DRIVE_FIELDS)
+        self.io_hint = label("PL 输出逻辑 · 物理输出待测")
+        drive.addWidget(self.io_hint, len(DRIVE_FIELDS), 0, 1, 2)
+        self.group(grid, 0, 1, "驱动故障", FAULT_FIELDS)
+        self.group(grid, 1, 0, "编码器反馈", ENCODER_FIELDS)
+        adc = self.group(grid, 1, 1, "电流采样与校准", ())
+        adc.setColumnStretch(2, 1)
+        adc.addWidget(label("A 路"), 0, 1)
+        adc.addWidget(label("B 路"), 0, 2)
+        for row, (key, title) in enumerate((
+            ("raw", "ADC 原码 / count"), ("offset", "零偏 / count"), ("otr", "本帧超量程 (OTR)"),
+            ("accum", "零偏样本数"), ("cal", "零偏标定状态"),
+        ), 1):
+            adc.addWidget(label(title), row, 0)
+            self.field(adc, f"{key}_a", row, 1)
+            self.field(adc, f"{key}_b", row, 2)
+        adc.addWidget(label("标定编号"), 6, 0)
+        self.field(adc, "cal_version", 6, 1, span=2)
+        adc.addWidget(label("相电流 A / B / C"), 7, 0)
+        self.field(adc, "currents", 7, 1, span=2,
+                   tooltip="A、B 相来自 ADC。C 相按 Ic = −(Ia + Ib) 计算。")
+        adc.addWidget(label("查看增益暂存与换算，请转到实时运行 · 反馈标定。"), 8, 0, 1, 3)
+        realtime = self.group(grid, 2, 0, "实时控制与通信", (
+            ("rt_frame", "R5 最近处理的采样", "采样编号与采样时刻。时刻以 PL 上电时钟为基准。"),
+            ("frozen_frame", "PL 诊断读数对应的采样", "本次诊断数据的采样编号和时刻。可与在线反馈来自不同采样。"),
+        ))
+        for col, title in ((1, "累计"), (2, "增量")):
+            realtime.addWidget(label(title), 2, col)
+        for row, (key, title, tooltip) in enumerate(COUNTERS, 3):
+            term = label(title)
+            term.setToolTip(tooltip)
+            realtime.addWidget(term, row, 0)
+            total, delta = label("—"), label("—")
+            realtime.addWidget(total, row, 1)
+            realtime.addWidget(delta, row, 2)
+            self.counter_cells[key] = total, delta
+        realtime.addWidget(label("计数对比"), 8, 0)
+        self.field(realtime, "counter_note", 8, 1, span=2)
+        self.group(grid, 2, 1, "PWM 与电压输出", PWM_FIELDS)
+        grid.setRowStretch(3, 1)
+        scroll.setWidget(content)
+        self.stack.addWidget(scroll)
+
+        advanced = QWidget()
+        detail = QVBoxLayout(advanced)
+        copies = QHBoxLayout()
+        self.copy_raw = button("复制诊断数据", self.copy_snapshot)
+        self.copy_reply = button("复制命令响应", self.copy_receipt)
+        self.copy_raw.setEnabled(False)
+        self.copy_reply.setEnabled(False)
+        copies.addWidget(self.copy_raw)
+        copies.addWidget(self.copy_reply)
+        copies.addStretch()
+        detail.addLayout(copies)
+        contents = QHBoxLayout()
+        self.raw = table(("字索引", "无符号值", "十六进制"))
+        contents.addWidget(self.raw, 1)
+        self.raw_detail = QPlainTextEdit()
+        self.raw_detail.setReadOnly(True)
+        self.raw_detail.setAccessibleName("设备身份、诊断数据和命令响应")
+        contents.addWidget(self.raw_detail, 2)
+        detail.addLayout(contents, 1)
+        self.stack.addWidget(advanced)
+        self.advanced_toggle.toggled.connect(lambda shown: self.stack.setCurrentIndex(int(shown)))
+
+    def group(self, grid, row, col, title, terms):
+        frame = QGroupBox(title)
+        inner = QGridLayout(frame)
+        inner.setAlignment(Qt.AlignmentFlag.AlignTop)
+        inner.setVerticalSpacing(4)
+        inner.setColumnStretch(1, 1)
+        grid.addWidget(frame, row, col, Qt.AlignmentFlag.AlignTop)
+        for index, (key, heading, note) in enumerate(terms):
+            term = label(heading)
+            term.setWordWrap(False)
+            term.setToolTip(note)
+            inner.addWidget(term, index, 0)
+            self.field(inner, key, index, 1, tooltip=note)
+        return inner
+
+    def field(self, group, key, row, column, *, span=1, tooltip=""):
+        reading = label("—", "diagValue")
+        reading.setToolTip(tooltip)
+        reading.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        group.addWidget(reading, row, column, 1, span)
+        self.fields[key] = reading
+
+    def set_identity(self, identity):
+        self.identity = identity
+        self.refresh_overview()
+        self.refresh_advanced()
+
+    def set_reply(self, action, reply):
+        self.last_reply = {"action": action.name, "reply": reply}
+        self.copy_reply.setEnabled(True)
+        self.refresh_advanced()
+
+    def clear_session(self):
+        self.identity = {}
+        self.clear_epoch("会话已断开 · 等待重新读取")
+        self.overview.setText("会话已断开")
+
+    def clear_epoch(self, reason):
+        self.last_reply = None
+        self.copy_reply.setEnabled(False)
+        self.fields["position"].setText("—")
+        self.fields["speed"].setText("—")
+        self.clear_snapshot(reason)
+
+    def clear_snapshot(self, reason):
+        self.previous = self.snapshot = self.received = None
+        self.output_alert = False
+        self.stamp.setText(reason)
+        for key, reading in self.fields.items():
+            if key not in ("position", "speed"):
+                reading.setText("—")
+        for pair in self.counter_cells.values():
+            for reading in pair:
+                reading.setText("—")
+        self.io_hint.setText("PL 输出逻辑 · 物理输出待测")
+        self.raw.setRowCount(0)
+        self.copy_raw.setEnabled(False)
+        self.refresh_overview()
+        self.refresh_advanced()
+
+    def update_snapshot(self, data):
+        words = data["words"]
+        if len(words) != 80 or words[:2] != [0x4D435431, 3]:
+            self.clear_snapshot(STALE)
+            return feedback_table(STALE)
+        delta, note = counter_deltas(self.previous, data)
+        values = snapshot_fields(data, self.identity.get("hardware_profile"), self.previous, delta)
+        for key, value in values.items():
+            if key in self.fields:
+                self.fields[key].setText(value)
+        self.io_hint.setText(values["output_warning"])
+        self.output_alert = values["output_alert"]
+        self.fields["counter_note"].setText(note)
+        for index, (key, (total, change)) in enumerate(self.counter_cells.items()):
+            total.setText(str(data[key]))
+            change.setText(f"+{delta[index]}" if delta is not None else "—")
+        self.snapshot = self.previous = data
+        self.received = monotonic()
+        self.clock_time = datetime.now().strftime("%H:%M:%S")
+        self.refresh_age()
+        self.refresh_overview()
+        rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(words)])
+        self.copy_raw.setEnabled(True)
+        self.refresh_advanced()
+        pairs = tuple(tuple(values[f"{key}_{channel}"] for channel in ("a", "b"))
+                      for key in ("raw", "offset", "otr", "accum", "cal"))
+        return feedback_table(f"{self.clock_time}　读数 #{data['sequence']} · 标定 #{words[15]}",
+                              pairs, values["currents"])
+
+    def refresh_age(self):
+        if self.snapshot is not None:
+            age = int(monotonic() - self.received)
+            self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
+
+    def refresh_overview(self):
+        set_alert(self.overview, self.output_alert)
+        if self.output_alert:
+            self.overview.setText(f"上次 PL 读回 · {OUTPUT_ALERT}")
+            return
+        state = {"禁止": "有效", "未置位": "未触发"}.get(self.fields["pwm_stop"].text())
+        if state:
+            message = f"上次 PL 读回 · PWM 快速禁止{state} · 物理输出待测"
+        elif self.snapshot is not None:
+            message = "上次诊断无 PL 输出逻辑回读"
+        else:
+            message = "待读取驱动输出状态"
+        self.overview.setText(message)
+
+    def update_live(self, monitor, sample):
+        for field, key, unit in (("position", "position_mm", "mm"), ("speed", "speed_mm_s", "mm/s")):
+            reading = monitor.values[key].text()
+            value = f"{reading} {unit}" if reading != "—" else "无有效在线反馈"
+            if monitor.received is not None:
+                value += f" · #{sample['sample_id']}"
+            if self.identity.get("hardware_profile") == 2 and reading != "—":
+                value += " · 物理反馈未确认"
+            self.fields[field].setText(value)
+
+    def refresh_advanced(self):
+        metadata = {key: value for key, value in (self.snapshot or {}).items() if key != "words"}
+        self.raw_detail.setPlainText(self.as_json({
+            "identity": self.identity, "diagnostics": metadata, "last_command_receipt": self.last_reply,
+        }))
+
+    @staticmethod
+    def as_json(data):
+        return json.dumps(data, ensure_ascii=False, indent=2)
+
+    def copy_snapshot(self):
+        QApplication.clipboard().setText(self.as_json(self.snapshot))
+
+    def copy_receipt(self):
+        QApplication.clipboard().setText(self.as_json(self.last_reply))

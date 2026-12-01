@@ -25,6 +25,7 @@ QLabel#measureValue { color: #173f4c; font-family: Consolas; font-size: 17px; fo
 QLabel#sectionTitle { color: #244e60; font-size: 15px; font-weight: 600; }
 QLabel#title { font-size: 21px; font-weight: 700; }
 QLabel#muted, QLabel#detail { color: #486177; }
+QLabel#diagValue { color: #173f4c; font-weight: 600; }
 QLabel#badge { padding: 4px 10px; color: #526275; background: #eaf0f4; border-radius: 5px; }
 QLabel#badge[online="true"] { color: #00695d; background: #ddf4ec; }
 QLabel#response { color: #116450; padding: 6px 0; }
@@ -82,6 +83,13 @@ QScrollBar::handle:vertical:hover { background: #8099a7; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 """
+
+
+def set_alert(label, active):
+    if bool(label.property("alert")) != active:
+        label.setProperty("alert", active)
+        label.style().unpolish(label)
+        label.style().polish(label)
 
 
 def style(app):
