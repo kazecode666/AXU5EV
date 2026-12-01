@@ -46,12 +46,12 @@
     "windows_qt_100_percent": {
       "status": "PASS",
       "tests": 15,
-      "log": ".runtime/studio/issue71/final-10.log"
+      "log": ".runtime/studio/issue71/wording-r2-10.log"
     },
     "windows_qt_125_percent": {
       "status": "PASS",
       "tests": 15,
-      "log": ".runtime/studio/issue71/final-125.log"
+      "log": ".runtime/studio/issue71/wording-r2-125.log"
     },
     "gem3_c_loopback": {
       "status": "PASS",

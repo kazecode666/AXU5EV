@@ -1,6 +1,6 @@
 # Studio V2.2 · 系统诊断字段
 
-诊断由一个手动 GEM3 `diagnostics` 请求取得。PL 冻结 80 字、R5 读取最近实时帧和累计计数、独立 PWM 从机回读三者各有时序边界。底栏和标为“在线 sample”的位置速度继续取原有业务轮询。身份以固件 `version` 为准。词义以 [AX-04B 帧合同](../../../../integration/ps_pl/AX04B_INTERFACE.md)、[AX-05A 在线接口](../../../../integration/ps_pl/AX05A_ONLINE_ZH.md)、[驱动接口定义](../../../../references/legacy/PMLSM_Hardware_Interface_Map.md) 和对应 RTL/C 为依据。
+诊断由一个手动 GEM3 `diagnostics` 请求取得。PL 冻结 80 字、R5 读取最近实时帧和累计计数、独立 PWM 从机回读三者各有时序边界。底栏和诊断页的在线位置和速度继续取原有业务轮询。身份以固件 `version` 为准。词义以 [AX-04B 帧合同](../../../../integration/ps_pl/AX04B_INTERFACE.md)、[AX-05A 在线接口](../../../../integration/ps_pl/AX05A_ONLINE_ZH.md)、[驱动接口定义](../../../../references/legacy/PMLSM_Hardware_Interface_Map.md) 和对应 RTL/C 为依据。
 
 | 分区和显示项 | 来源与单位 | 有效性、时效和缺失显示 |
 | --- | --- | --- |
@@ -12,9 +12,9 @@
 | 累计编码器计数、Z 已见、Z 锁存计数和时间、非法跳变 | 冻结 words 16、2[10]、17、18–19、20。位置计数为 signed int32，tick 按 50 MHz 转秒 | 计数来自接收器数字值，word 2[9] 表示接收器就绪。Z 未见时留空锁存值及时间。非法增量要求两个冻结端点帧身份合理、计数单调且 R5 端点可比 |
 | 编码器电角、FOC 控制角 | 冻结 words 32–33 和 51–52，signed Q32 rad | 编码器使用 word 2[11]。FOC 要求 word 41[2:1]=01 且 42–44 与 3–5 同身份。REAL 的数字就绪和角度有效位不代表已验证物理输入 |
 | 位置、速度 | 在线 `sample.position_mm/speed_mm_s`，mm 和 mm/s | PS 组和各自有效位，采用全局栏相同的 0.75 秒、重复 tick、断线与重启规则。显示在线来源，REAL 物理反馈未确认 |
-| ADC A/B 原码、零偏、OTR、校准计数及版本 | 冻结 words 6–7、11–12、2[3:4]、13–14、15。原码 count，零偏 signed Q16 count | 原码按 2[0:1] 分路，零偏按 2[5:6] 校准完成分路。OTR 是该帧状态，协议无累计 OTR 次数。13–14 是校准积累 |
-| Ia、Ib、重构 Ic | 冻结 words 8–10，signed Q24 Apeak | `word2 & 0x1ff == 0xe7`，覆盖成对捕获、两路校准、有效、无 OTR 和无饱和。无效留空 |
-| 实时采样身份和 PL 时间 | `rt_sample_id/rt_tick`，PL 冻结 words 3–5；两处 50 MHz tick 转秒 | 各自分列，R5 未见首帧时显示等待 |
+| ADC A/B 原码、零偏、OTR、零偏样本数及标定编号 | 冻结 words 6–7、11–12、2[3:4]、13–14、15。原码 count，零偏 signed Q16 count | 原码按 2[0:1] 分路，零偏按 2[5:6] 校准完成分路。OTR 是该帧状态，协议无累计 OTR 次数。13–14 是校准积累 |
+| 相电流 A / B / C | 冻结 words 8–10，signed Q24 Apeak | `word2 & 0x1ff == 0xe7`，覆盖成对捕获、两路校准、有效、无 OTR 和无饱和。C 相以 Ic = −(Ia + Ib) 计算。无效留空 |
+| PL 诊断读数对应的采样、R5 最近处理的采样 | `rt_sample_id/rt_tick`，PL 冻结 words 3–5；两处 50 MHz tick 转秒 | 各自分列，R5 未见首帧时显示等待 |
 | IRQ、精确 ACK、COMMIT、overrun、reject | 现有 R5 请求读回 `irq_frames/exact_ack_count/commits/overruns/rejects` | 累计和增量分列。首个端点、身份不同、tick 或计数不单调时增量无效。无独立启动 ID 时无法证明两次手动读取间一定没有重启。overrun 计数新增未应答事件，旧未读银行仍保留 |
 | PWM 周期、上下管开通死区 | 独立 PWM 从机 `pwm_period/pwm_deadtime`；`0x40` 整周期，`0x44` 低/高半字分别为上管/下管，100 MHz 名义时钟 | 无周期读回时留空。有效周期是配置值，与实际功率输出无关 |
 | PWM 比较、采用和逻辑占空比 | 独立 PWM 从机 `pwm_receipt_coherent/pwm_adopted_sequence/pwm_compare` | 回读一致、完成且比较不超半周期才展示。按 `compare/(period/2)` 算死区前的内部逻辑占空比，物理占空比待测 |

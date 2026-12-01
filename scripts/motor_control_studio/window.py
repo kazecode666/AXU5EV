@@ -32,8 +32,8 @@ REFERENCES = {
 }
 REFERENCE_LABELS = {"position_mm": "位置 (mm)", "speed_mm_s": "速度 (mm/s)",
                     "id_a": "Id (A)", "iq_a": "Iq (A)", "fine_phase_rad": "微调角 (rad)"}
-DECISIONS = ("ACCEPTED", "BAD_REQUEST", "OUT_OF_RANGE", "STOP_FIRST", "NOT_READY",
-             "REAL_INHIBITED", "PENDING", "PL_DENIED")
+DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请先停机", "操作条件未满足",
+             "实机模式禁止此操作", "处理中", "PL 拒绝操作")
 REAL_DISABLED = {Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
                  Action.ALIGN_RESET, Action.DRIVER_RESET}
 ACTION_NAMES = {
@@ -152,12 +152,12 @@ class Studio(QMainWindow):
         controls.setContentsMargins(0, 0, 3, 0)
         controls.setSpacing(7)
 
-        state = QGroupBox("固件状态")
+        state = QGroupBox("控制状态")
         state_layout = QVBoxLayout(state)
         self.running = label("等待控制状态")
-        self.frame_receipt = label("等待帧回读")
+        self.frame_receipt = label("等待读取控制状态")
         state_layout.addWidget(self.running)
-        details = QCheckBox("帧回执详情")
+        details = QCheckBox("给定传递详情")
         state_layout.addWidget(details)
         state_layout.addWidget(self.frame_receipt)
         self.frame_receipt.hide()
@@ -185,12 +185,12 @@ class Studio(QMainWindow):
                         Action.START, Action.SETPOINT, Action.ALIGN_START)
         command_layout.addLayout(self.action_grid(main_actions))
         self.requested = label("尚未提交请求")
-        self.receipt = label("等待命令回执", "response")
+        self.receipt = label("等待控制器响应", "response")
         command_layout.addWidget(self.requested)
         command_layout.addWidget(self.receipt)
         controls.addWidget(commands)
 
-        setup = QGroupBox("校准与复位")
+        setup = QGroupBox("标定与复位")
         setup_layout = QVBoxLayout(setup)
         gains = QHBoxLayout()
         self.gain_a = QLineEdit(placeholderText="实测 A 路")
@@ -205,7 +205,7 @@ class Studio(QMainWindow):
         preview = button("A/count ⇄ Q24 换算", self.preview_gains)
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
         setup_layout.addWidget(self.gain_status)
-        self.cal_read = button("读取 ADC 反馈快照", lambda: self.send("request", "diagnostics"))
+        self.cal_read = button("读取 ADC 数据", lambda: self.send("request", "diagnostics"))
         cal_tools = QHBoxLayout()
         cal_tools.addWidget(self.cal_read)
         cal_tools.addWidget(preview)
@@ -307,7 +307,7 @@ class Studio(QMainWindow):
         self.charts.follow = True
         self.charts.show_rows((), self.trend_window.currentData())
         self.requested.setText("尚未提交请求")
-        self.receipt.setText("等待命令回执")
+        self.receipt.setText("等待控制器响应")
         set_alert(self.receipt, False)
         self.monitor.reset_session()
         self.profile_badge.setText("连接中")
@@ -338,7 +338,7 @@ class Studio(QMainWindow):
         self.profile_badge.setText("已断开")
         self.live_state.setText("运行状态未知")
         set_alert(self.live_state, False)
-        self.cal_snapshot.setText(feedback_table("会话已断开 · 重新读取反馈快照"))
+        self.cal_snapshot.setText(feedback_table("会话已断开 · 请重新读取 ADC 数据"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
         self.diagnostics.clear_session()
         self.profile_badge.setProperty("online", False)
@@ -413,9 +413,12 @@ class Studio(QMainWindow):
         if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START):
             revision = self.control.get("confirmed_revision", 0)
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
-        self.requested.setText(f"请求 {action.name} / {mode.name} / 版本 {revision}" + (f"\n{detail}" if detail else ""))
+        heading = ACTION_NAMES[action]
+        if action in (Action.SELECT, Action.SETPOINT, Action.FINE_PHASE):
+            heading += f" · {MODES[mode]}"
+        self.requested.setText(f"已请求{heading}" + (f"\n{detail}" if detail else ""))
         if action == Action.STOP:
-            self.report("STOP 已排队，等待固件回执。")
+            self.report("正在提交停机命令。")
         self.send("command", action, mode, revision, values)
 
     def preview_gains(self):
@@ -457,18 +460,18 @@ class Studio(QMainWindow):
             action, reply = data
             self.diagnostics.set_reply(action, reply)
             index = reply["decision"]
-            decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"DECISION {index}"
+            decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
             set_alert(self.receipt, index != 0)
-            self.receipt.setText(f"{action.name} · {decision} · 固件请求 {reply['firmware_request_id']}\n"
-                                 f"已接受版本 {reply['accepted_revision'] or '—'}")
+            self.receipt.setText(f"{ACTION_NAMES[action]} · {decision}\n"
+                                 f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
             self.update_status(reply)
             if action == Action.STOP:
-                self.report(f"STOP · {decision}，实际运行状态见帧回读。")
+                self.report(f"停机命令{decision}。实际运行状态见窗口顶部。")
         elif topic == "sample":
             self.latest = data
             if self.timeline.append(data):
-                self.diagnostics.clear_epoch("PL 时间重启 · 请重新读取快照")
-                self.cal_snapshot.setText(feedback_table("PL 时间重启 · 请重新读取快照"))
+                self.diagnostics.clear_epoch("采样计时重新开始，请重新读取诊断数据")
+                self.cal_snapshot.setText(feedback_table("采样计时重新开始，请重新读取诊断数据"))
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
@@ -476,12 +479,12 @@ class Studio(QMainWindow):
             self.diagnostics.update_live(self.monitor, data)
             self.save_trend_sample(data)
             self.redraw = True
-            self.sample_line.setText(f"ID {data['sample_id']}  ·  组 0x{data['groups']:X}")
-            self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz）")
+            self.sample_line.setText(f"采样 #{data['sample_id']}")
+            self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz） · 有效组 0x{data['groups']:X}")
             self.update_frame(data)
         elif topic == "sample_gap":
             self.diagnostics.previous = None
-            self.monitor.clear_values("暂无可用快照")
+            self.monitor.clear_values("暂无有效采样")
             self.timeline.interrupt()
             self.redraw = True
             self.latest = {}
@@ -489,17 +492,17 @@ class Studio(QMainWindow):
             self.live_state.setText("运行状态未知")
             set_alert(self.live_state, False)
             self.sample_line.setText("暂无可用样本")
-            self.frame_receipt.setText("暂无可用快照")
+            self.frame_receipt.setText("暂无有效采样")
         elif topic == "diagnostics":
             self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
-            self.report(f"已读取诊断快照 {data['sequence']}。" if self.diagnostics.snapshot else STALE)
+            self.report(f"已读取诊断数据 #{data['sequence']}。" if self.diagnostics.snapshot else STALE)
         elif topic == "trace":
             self.records.update_trace(data)
         elif topic == "progress":
             self.records.update_progress(*data)
         elif topic == "downloaded":
             self.records.finish_download(data)
-            self.report(f"已下载 {data['count']} 条冻结记录。")
+            self.report(f"已下载 {data['count']} 条实验记录。")
         elif topic == "download_error":
             self.records.finish_download(None)
             self.report(f"记录传输未完成：{data}")
@@ -519,7 +522,7 @@ class Studio(QMainWindow):
             self.diagnostics.update_live(self.monitor, self.latest)
             self.live_state.setText("在线状态已过期")
             set_alert(self.live_state, False)
-            self.frame_receipt.setText("在线帧回读已过期")
+            self.frame_receipt.setText("控制读数已过期")
         self.diagnostics.refresh_age()
 
     def update_status(self, status):
@@ -527,32 +530,35 @@ class Studio(QMainWindow):
         mode = MODES.get(status["selected_mode"], "未知")
         ready = "已确认" if status["selection_confirmed"] else "待确认"
         self.running.setText(
-            f"选中 {mode} ｜ {ready}\n选中 / 确认 / 下发版本 "
+            f"已选 {mode} · {ready}\n给定编号（选择 / 确认 / 下发）"
             f"{status['selected_revision']} / {status['confirmed_revision']} / {status['dispatched_revision']}\n"
-            f"ARM {int(status['armed'])} · CLEAR {int(status['clear_confirmed'])} · STOP 待处理 {int(status['stop_pending'])}")
+            f"运行许可{'已授予' if status['armed'] else '未授予'} · "
+            f"故障清除{'已确认' if status['clear_confirmed'] else '未确认'}"
+            + (" · 正在停机" if status['stop_pending'] else ""))
         self.refresh_controls()
 
     def update_frame(self, sample):
         if self.monitor.received is None:
             self.live_state.setText("在线状态已过期")
             set_alert(self.live_state, False)
-            self.frame_receipt.setText("在线帧回读已过期")
+            self.frame_receipt.setText("控制读数已过期")
             return
         if not sample["groups"] & 1:
             self.live_state.setText("运行状态未知")
             set_alert(self.live_state, False)
-            self.frame_receipt.setText("PS 未匹配 · 模型消费、COMMIT 和 P0 回读暂不可用")
+            self.frame_receipt.setText("控制状态与反馈采样时刻未对齐")
             return
         set_alert(self.live_state, bool(sample["fault"]))
         mode = MODES.get(sample["mode"], "未知模式")
         self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'])}")
-        adopted = f"{sample['p0_version']} → {sample['p0_target']}" if sample["p0_valid"] else "—"
-        committed = (f"{sample['accepted_version']} → {sample['accepted_target']}" if sample["commit_accepted"]
+        adopted = f"#{sample['p0_version']} · 采样 #{sample['p0_target']}" if sample["p0_valid"] else "—"
+        committed = (f"#{sample['accepted_version']} · 目标采样 #{sample['accepted_target']}" if sample["commit_accepted"]
                      else f"未确认（结果 {sample['commit_result']}）")
         self.frame_receipt.setText(
             f"运行 {MODES.get(sample['mode'], '未知')} · 对齐状态 {sample['alignment_state']} · 故障 0x{sample['fault']:X}\n"
-            f"模型消费版本 {sample['command_revision']} · Host 回执 {sample['host_receipt_revision']}\n"
-            f"COMMIT 接受 {committed}\n当前 P0 采用 {adopted}")
+            f"控制模型读取给定 #{sample['command_revision']} · 上位机命令 #{sample['host_receipt_revision']}\n"
+            f"PL 接收给定 {committed}\nPL 当前使用 {adopted}")
+        self.frame_receipt.setToolTip("PL 接收依据 COMMIT 应答。当前使用依据 P0 生效记录。")
 
     def resume_drawing(self, paused):
         if not paused:

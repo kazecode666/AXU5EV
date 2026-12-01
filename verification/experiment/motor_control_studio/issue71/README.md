@@ -11,7 +11,7 @@
 | REAL 未标定、缓冲关闭与控制器故障判定 | [底层诊断](../issue67/diagnostics.png) | [驱动状态和故障 · 125%](real-before-calibration-125.png) · [ADC 和编码器 · 125%](real-before-calibration-feedback-125.png) |
 | REAL 标定后、缓冲启用，保持功率输出禁止 | [反馈标定](../issue67/r1-real-calibration.png) | [驱动状态和故障 · 125%](real-after-calibration-125.png) · [ADC 和编码器 · 100%](real-after-calibration-feedback-100.png) |
 | 计数增量、PWM 与无效计算电压 | [底层诊断](../issue67/diagnostics.png) | [计数和 PWM · 125%](real-counters-and-pwm-125.png) |
-| 原始 80 字与回执 | [底层诊断](../issue67/diagnostics.png) | [高级诊断 · 125%](real-advanced-125.png) |
+| 原始 80 字与命令响应 | [底层诊断](../issue67/diagnostics.png) | [高级诊断 · 125%](real-advanced-125.png) |
 
 ## 回归命令
 
@@ -32,10 +32,10 @@ $env:QT_SCALE_FACTOR = '1.25'
 
 | 检查 | 结果 | 本地日志 |
 | --- | --- | --- |
-| Windows Qt 100% Studio | 15/15 PASS | `.runtime/studio/issue71/final-10.log` |
-| Windows Qt 125% Studio | 15/15 PASS | `.runtime/studio/issue71/final-125.log` |
+| Windows Qt 100% Studio | 15/15 PASS | `.runtime/studio/issue71/wording-r2-10.log` |
+| Windows Qt 125% Studio | 15/15 PASS | `.runtime/studio/issue71/wording-r2-125.log` |
 | GEM3 C 主机回环 | 4/4 PASS | `.runtime/studio/issue71/network-final.log` |
 
-- Windows Studio 保留 V2.1 的既有运行、Trace/趋势、全局监视、游标统计、PNG、增益和准备流程。新增 REAL 诊断回环覆盖 0x08/0x18 输出位、0x03 故障、标定前后、负累计计数、未见与已见 Z、非法增量、有效零和无效速度、过期、快照不可用、重启、断线、复制与 STOP。
+- Windows Studio 保留 V2.1 的既有运行、Trace/趋势、全局监视、游标统计、PNG、增益和准备流程。新增 REAL 诊断回环覆盖 0x08/0x18 输出位、0x03 故障、标定前后、负累计计数、未见与已见 Z、非法增量、有效零和无效速度、过期、诊断读数不可用、重启、断线、复制与 STOP。
 - 定向解码夹具覆盖未知 STOP 枚举、异常输出组合、独立请求及输出、跨来源身份不一致、100 MHz 整周期/死区、有效与越界比较读回。
 - GEM3 回环复用真实 C 业务服务和模拟 PL。现场引脚、REAL IO、功率运动、JTAG、Vivado/Vitis 构建、ARM 执行、吞吐与 SDF 均为 `NOT_RUN`。

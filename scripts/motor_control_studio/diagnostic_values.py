@@ -12,8 +12,8 @@ COUNTERS = (
     ("rejects", "参考拒绝", "参考提交被拒绝的累计次数"),
 )
 STOP_REASONS = (
-    "无停机原因", "收到停止命令", "实时快照读取失败", "实时接口合同不符",
-    "实时事件未及时应答", "内部许可撤销", "PL 禁止锁存", "实时反馈无效",
+    "无停机原因", "收到停止命令", "控制反馈读取失败", "控制接口校验失败",
+    "实时事件未及时应答", "运行许可撤销", "PL 保持禁止", "实时反馈无效",
     "重复身份下安全条件变化", "参考包编码失败", "参考提交未确认",
 )
 
@@ -172,7 +172,7 @@ def snapshot_fields(data, profile, previous, deltas):
         pwm_period=f"{1e6 * period / PWM_HZ:.3f} µs　·　{PWM_HZ / period / 1000:.3f} kHz" if period else "—",
         deadtime=f"{1e6 * (deadtime & 0xFFFF) / PWM_HZ:.3f} / {1e6 * (deadtime >> 16) / PWM_HZ:.3f} µs"
         if period else "—",
-        pwm_adopted=f"序号 {data['pwm_adopted_sequence']}" if adopted else "无一致采用回执",
+        pwm_adopted=f"序号 {data['pwm_adopted_sequence']}" if adopted else "未取得有效生效记录",
         pwm_duty=" / ".join(f"{200 * c / period:.2f}%" for c in compare) if adopted else "—",
         voltage=" / ".join(f"{signed32(value) / 2**20:.4f}" for value in words[75:77]) + " V"
         if extended and foc and flag(words[41], 0) else "无有效计算电压",

@@ -10,7 +10,7 @@ from .style import CURVE_COLORS
 
 TICK_HZ = 50_000_000
 TICK_MASK = (1 << 64) - 1
-PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 实际输入 · 功率硬禁"}
+PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 实际输入 · 功率输出禁止"}
 
 # label, field, validity group, optional quality flag, color
 PANELS = (
