@@ -16,7 +16,9 @@ from scripts.motor_control_client import Action, Mode
 from .gains import GainDialog
 from .monitor import FeedbackStrip
 from .charts import Charts
-from .panels import Diagnostics, Preparation, Records, button, feedback_table, label
+from .diagnostic_values import fault_summary
+from .diagnostics import Diagnostics, STALE
+from .panels import Preparation, Records, button, feedback_table, label
 from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
 
@@ -54,7 +56,7 @@ def set_alert(label, active):
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio 2.1")
+        self.setWindowTitle("AXU5EV Motor Control Studio 2.2")
         self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
         self.resize(min(1390, area.width() - 24), min(880, area.height() - 56))
@@ -83,7 +85,7 @@ class Studio(QMainWindow):
         self.records = Records(self.send, self.report)
         self.tabs.addTab(self.records, "实验记录")
         self.diagnostics = Diagnostics(self.send)
-        self.tabs.addTab(self.diagnostics, "底层诊断")
+        self.tabs.addTab(self.diagnostics, "系统诊断")
         self.tabs.addTab(Preparation(), "实验准备")
         layout.addWidget(self.tabs, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
@@ -93,7 +95,7 @@ class Studio(QMainWindow):
         self.setCentralWidget(content)
         self.refresh_controls()
         self.timer = QTimer(self, interval=100)
-        self.timer.timeout.connect(self.monitor.expire)
+        self.timer.timeout.connect(self.refresh_feedback)
         self.timer.timeout.connect(self.draw_trend)
         self.timer.start()
 
@@ -110,8 +112,6 @@ class Studio(QMainWindow):
         brand.addWidget(title)
         layout.addLayout(brand, 0, 0)
         self.live_state = label("运行状态未知", "detail")
-        self.live_state.setWordWrap(False)
-        layout.addWidget(self.live_state, 0, 1, 1, 3)
         bar = QHBoxLayout()
         bar.addStretch()
         self.host = QLineEdit(host)
@@ -135,8 +135,10 @@ class Studio(QMainWindow):
         if self.demo_port:
             badges.addWidget(label("离线回环 · 模拟 PL", "demo"))
         badges.addWidget(self.profile_badge)
+        badges.addWidget(self.live_state, 1)
         self.identity_line = label("等待读取候选身份")
-        badges.addWidget(self.identity_line, 1)
+        self.identity_line.setWordWrap(False)
+        badges.addWidget(self.identity_line)
         self.profile_badge.setWordWrap(False)
         layout.addLayout(badges, 1, 0, 1, 5)
         layout.setColumnStretch(4, 1)
@@ -338,18 +340,18 @@ class Studio(QMainWindow):
         set_alert(self.live_state, False)
         self.cal_snapshot.setText(feedback_table("会话已断开 · 重新读取反馈快照"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
-        self.diagnostics.stamp.setText("会话已断开 · 等待重新读取")
+        self.diagnostics.clear_session()
         self.profile_badge.setProperty("online", False)
         self.profile_badge.style().unpolish(self.profile_badge)
         self.profile_badge.style().polish(self.profile_badge)
         self.identity_line.setText("候选身份待重新读取")
+        self.identity_line.setToolTip("")
+        for key in ("position_mm", "speed_mm_s"):
+            self.monitor.values[key].setToolTip("")
         self.sample_line.setText("实时趋势 · 会话已中断")
         self.frame_receipt.setText("帧回读已中断")
         self.running.setText("控制状态待重新读取")
         self.records.set_connected(False)
-        self.diagnostics.summary.setRowCount(0)
-        self.diagnostics.raw.setRowCount(0)
-        self.diagnostics.previous = None
         self.refresh_controls()
         if self.closing:
             self.close()
@@ -434,13 +436,18 @@ class Studio(QMainWindow):
     def on_event(self, topic, data):
         if topic == "connected":
             self.identity = data
+            self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
             self.profile_badge.setProperty("online", True)
             self.profile_badge.style().unpolish(self.profile_badge)
             self.profile_badge.style().polish(self.profile_badge)
-            self.identity_line.setText(
-                f"GEM3 TCP · 协议 {data['protocol']} · schema {data['schema']} · Mode {data['hardware_profile']} · "
-                f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X} · {data['link_mbps']} Mb/s")
+            self.identity_line.setText(f"GEM3 TCP · {data['link_mbps']} Mb/s")
+            self.identity_line.setToolTip(
+                f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
+                f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
+            if data["hardware_profile"] == 2:
+                for key in ("position_mm", "speed_mm_s"):
+                    self.monitor.values[key].setToolTip("R5 数字反馈 · REAL IO 物理反馈未确认")
             self.report("已连接。命令需显式提交。")
             self.records.set_connected(True)
             self.refresh_controls()
@@ -448,6 +455,7 @@ class Studio(QMainWindow):
             self.update_status(data)
         elif topic == "reply":
             action, reply = data
+            self.diagnostics.set_reply(action, reply)
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"DECISION {index}"
             set_alert(self.receipt, index != 0)
@@ -459,11 +467,13 @@ class Studio(QMainWindow):
         elif topic == "sample":
             self.latest = data
             if self.timeline.append(data):
-                self.diagnostics.previous = None
+                self.diagnostics.clear_epoch("PL 时间重启 · 请重新读取快照")
+                self.cal_snapshot.setText(feedback_table("PL 时间重启 · 请重新读取快照"))
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
             self.monitor.update_sample(data)
+            self.diagnostics.update_live(self.monitor, data)
             self.save_trend_sample(data)
             self.redraw = True
             self.sample_line.setText(f"ID {data['sample_id']}  ·  组 0x{data['groups']:X}")
@@ -475,13 +485,14 @@ class Studio(QMainWindow):
             self.timeline.interrupt()
             self.redraw = True
             self.latest = {}
+            self.diagnostics.update_live(self.monitor, self.latest)
             self.live_state.setText("运行状态未知")
             set_alert(self.live_state, False)
             self.sample_line.setText("暂无可用样本")
             self.frame_receipt.setText("暂无可用快照")
         elif topic == "diagnostics":
             self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
-            self.report(f"已读取诊断快照 {data['sequence']}。")
+            self.report(f"已读取诊断快照 {data['sequence']}。" if self.diagnostics.snapshot else STALE)
         elif topic == "trace":
             self.records.update_trace(data)
         elif topic == "progress":
@@ -499,9 +510,17 @@ class Studio(QMainWindow):
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
-                self.diagnostics.previous = None
-                self.diagnostics.stamp.setText("快照不可用 · 上次读数已过期")
-                self.cal_snapshot.setText(feedback_table("快照不可用 · 请重新读取"))
+                self.diagnostics.clear_snapshot(STALE)
+                self.diagnostics.update_live(self.monitor, self.latest)
+                self.cal_snapshot.setText(feedback_table(STALE))
+
+    def refresh_feedback(self):
+        if self.monitor.expire():
+            self.diagnostics.update_live(self.monitor, self.latest)
+            self.live_state.setText("在线状态已过期")
+            set_alert(self.live_state, False)
+            self.frame_receipt.setText("在线帧回读已过期")
+        self.diagnostics.refresh_age()
 
     def update_status(self, status):
         self.control = status
@@ -514,13 +533,19 @@ class Studio(QMainWindow):
         self.refresh_controls()
 
     def update_frame(self, sample):
+        if self.monitor.received is None:
+            self.live_state.setText("在线状态已过期")
+            set_alert(self.live_state, False)
+            self.frame_receipt.setText("在线帧回读已过期")
+            return
         if not sample["groups"] & 1:
             self.live_state.setText("运行状态未知")
             set_alert(self.live_state, False)
             self.frame_receipt.setText("PS 未匹配 · 模型消费、COMMIT 和 P0 回读暂不可用")
             return
         set_alert(self.live_state, bool(sample["fault"]))
-        self.live_state.setText(f"{MODES.get(sample['mode'], '未知')}　·　故障 0x{sample['fault']:X}")
+        mode = MODES.get(sample["mode"], "未知模式")
+        self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'])}")
         adopted = f"{sample['p0_version']} → {sample['p0_target']}" if sample["p0_valid"] else "—"
         committed = (f"{sample['accepted_version']} → {sample['accepted_target']}" if sample["commit_accepted"]
                      else f"未确认（结果 {sample['commit_result']}）")
