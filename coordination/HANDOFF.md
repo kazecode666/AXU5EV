@@ -12,7 +12,7 @@ PR63 已获限定范围离线复审 **OFFLINE_SCOPED_PASS**，文档收尾待最
 
 ## Issue #70 · B6-4 REAL IO QEP
 
-本地趋势复读为 157 帧位置/速度有效且均为 0。R03 构建确认外部 ABZ 与 J16.12/.13/.14 的引脚约束。REAL 动态 XSim 646,794 项和 R5 host 在线场景 7/7 通过。已有 R03 位流套件保留，当前启动项复查显示 bitstreamFile 元数据与归档启动检查不同。沿 FPGA 输入、同步、计数、锁存帧和业务样本的第一处物理失配仍待现场定位。调试候选 `.runtime/qep/REAL_IO_QEP_DEBUG_R01` 已通过布线后 STA、CDC、LTX 及配套 Vitis 启动检查。实板为 `NOT_RUN`。[排查报告](reports/real_qep_b6_4.md) · [离线结果](../verification/experiment/ax04b/real_qep_b6_4.json) · [ILA 调试指南](../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)
+本地趋势复读为 157 帧位置/速度有效且均为 0。R03 构建确认外部 ABZ 与 J16.12/.13/.14 的引脚约束。REAL 动态 XSim 646,794 项和 R5 host 在线场景 7/7 通过。已有 R03 位流套件保留，当前启动项复查显示 bitstreamFile 元数据与归档启动检查不同。沿 FPGA 输入、同步、计数、锁存帧和业务样本的第一处物理失配仍待现场定位。 R1 的现场入口为 `.runtime/qep/REAL_IO_QEP_DEBUG_R02`。它复用 R01 硬件和平台，只重建 R5 应用。通过默认路径启动检查，支持显式共享反馈使能和 STOP，无需零偏校准。ILA 与在线数据的动态同帧为 `PARTIAL`。调试候选 `.runtime/qep/REAL_IO_QEP_DEBUG_R01` 已通过布线后 STA、CDC、LTX 及配套 Vitis 启动检查。实板为 `NOT_RUN`。[排查报告](reports/real_qep_b6_4.md) · [离线结果](../verification/experiment/ax04b/real_qep_b6_4.json) · [ILA 调试指南](../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)
 
 ## Issue #44 实时性测量
 

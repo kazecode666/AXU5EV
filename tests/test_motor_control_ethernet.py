@@ -22,14 +22,18 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False):
+    if qep:
+        output = output / "qep-feedback"
+        output.mkdir()
     firmware = ROOT / "firmware/r5/motor_control/ax04b"
     service = firmware.parent / "ethernet"
     transport = ROOT / "firmware/r5/ethernet"
     generated = ROOT / "generated/experiment/ax04b_r1_01/r5"
+    (output / "ax04b_host_platform.h").write_text(BSP, encoding="utf-8")
     for header in ("ax04b_bsp.h", "xil_cache.h", "xil_exception.h", "xil_io.h",
                    "xil_printf.h", "xparameters.h", "xscugic.h"):
-        (output / header).write_text(BSP, encoding="utf-8")
+        (output / header).write_text('#include "ax04b_host_platform.h"\n', encoding="utf-8")
     main = local_main((firmware / "ax04b_main.c").read_text(encoding="utf-8"))
     (output / "ax04b_main_host.inc").write_text(main, encoding="utf-8")
     binary = output / f"motor_control_{mode}{'_timing' if timing else ''}.dll"
@@ -45,6 +49,7 @@ def build_fixture(compiler, output, mode, timing=False):
     exports = ["-Wl,--export-all-symbols"] if os.name == "nt" else []
     subprocess.run([compiler, "-std=c11", "-DAX05A_ONLINE=1", "-DMOTOR_CONTROL_ETHERNET=1",
                     *(["-DAX04B_TIMING=1", "-DXPAR_CPU_CORE_CLOCK_FREQ_HZ=499994995u"] if timing else []),
+                    *(["-DAX04B_QEP_FEEDBACK=1"] if qep else []),
                     f"-DAX04B_BUILD_MODE={mode}", "-DAX04B_APPLICATION_ID=0x41585205u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
@@ -213,7 +218,11 @@ class MotorControlNetworkTests(unittest.TestCase):
 
     def test_real_calibrates_and_rejects_running_commands(self):
         with Loopback(build_fixture(self.compiler, self.output, 2)) as board, board.client() as client:
-            self.assertEqual(client.request("version")["hardware_profile"], 2)
+            identity = client.request("version")
+            self.assertEqual(identity["hardware_profile"], 2)
+            self.assertNotIn("qep_feedback", identity)
+            with self.assertRaisesRegex(RequestError, "BAD_REQUEST"):
+                client.request("qep-feedback", "enable")
             self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
             self.assertEqual(client.command(Action.CALIBRATE)["decision"], 4)
             for gains in ((0, 65536), (65536, -2147483649)):
@@ -230,6 +239,42 @@ class MotorControlNetworkTests(unittest.TestCase):
             self.assertFalse(client.request("status")["armed"])
             self.assertEqual(client.command(Action.STOP)["decision"], 0)
             self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+
+    def test_debug_qep_feedback_without_calibration(self):
+        with Loopback(build_fixture(self.compiler, self.output, 2, qep=True)) as board, board.client() as client:
+            self.assertTrue(client.request("version")["qep_feedback"])
+            self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+            for args in ((), ("Enable",), ("enable", "extra")):
+                with self.assertRaisesRegex(RequestError, "BAD_REQUEST"):
+                    client.request("qep-feedback", *args)
+            with self.assertRaisesRegex(RequestError, "REAL_INHIBITED"):
+                client.request("calibration-gains", 65536, 65536)
+            board.advance(51, 6)
+            self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+            for action in (Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
+                           Action.ALIGN_RESET, Action.DRIVER_RESET, Action.CALIBRATE, Action.CLEAR):
+                self.assertEqual(client.command(action)["decision"], 5)
+            board.advance(1, 7)
+            diag = client.request("diagnostics")
+            sample = client.sample()
+            self.assertEqual((diag["rt_ctrl_enable"], diag["rt_fault"]), (1, 3))
+            self.assertEqual((diag["words"][78] >> 7) & 31, 0x18)
+            self.assertEqual(diag["words"][15], 0)
+            self.assertFalse(sample["current_valid"])
+            self.assertEqual(sample["mode"], Mode.IDLE)
+            self.assertTrue(sample["position_valid"] and sample["speed_valid"])
+            self.assertFalse(client.request("status")["armed"])
+            self.assertEqual(client.command(Action.STOP)["decision"], 0)
+            self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+            self.assertFalse(client.request("status")["armed"])
+            with self.assertRaisesRegex(RequestError, "QEP_FEEDBACK_DENIED"):
+                client.request("qep-feedback", "enable")
+            board.advance(2, 8)
+            diag = client.request("diagnostics")
+            self.assertEqual(diag["rt_ctrl_enable"], 0)
+            self.assertEqual((diag["words"][78] >> 7) & 31, 0x08)
+            with board.lock:
+                board.c.fixture_assert_qep_readonly()
 
     def test_timing_window_and_trace_ownership(self):
         fixture = build_fixture(self.compiler, self.output, 1, timing=True)

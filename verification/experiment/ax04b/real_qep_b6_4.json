@@ -136,5 +136,39 @@
     },
     "ila_uuid": "7AE3A892EF9156C397CEF9A000C42F3C",
     "earlier_vitis_attempt": "CMAKE_WINDOWS_PATH_LIMIT"
+  },
+  "r1": {
+    "review": "https://github.com/kazecode666/AXU5EV/pull/72#pullrequestreview-6125862626",
+    "candidate": ".runtime/qep/REAL_IO_QEP_DEBUG_R02",
+    "launch": "Motor_Control_GEM3_REAL_IO_QEP_Debug_R02",
+    "reused_platform": ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform",
+    "vitis_build": "MOTOR_CONTROL_R5_BUILD_PASS",
+    "default_startup": "OFFLINE_STARTUP_CHECK_PASS",
+    "default_startup_report": ".runtime/qep/REAL_IO_QEP_DEBUG_R02/startup_default_recheck.json",
+    "bit_ltx_xsa_byte_identical_to_r01": true,
+    "firmware_feedback_request": "qep-feedback enable",
+    "gem3_loopback": {
+      "status": "PASS",
+      "tests": 5,
+      "log": ".runtime/qep/r1-tcp-final.log"
+    },
+    "xsim": {
+      "status": "PASS",
+      "checks": 861952,
+      "summary": ".runtime/qep/r1-rtl/summary.json"
+    },
+    "ila_online_dynamic_identity": "PARTIAL",
+    "board": "NOT_RUN",
+    "sha256": {
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_real.bit": "a7ad689f329d16bac4baad2c055c2eb774ead446789870d38fa63a9952b13fe1",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_real.xsa": "6e192224ea2c5ba4e268b3414b8757901cb61c3365387438b7533b0e98ba245e",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_real.ltx": "efd34bbb2b39cdfc0cb622995bc01c754074ed41c78dd2c753e0388321dfd6b9",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/qep_debug_profile.txt": "8b2bb14ee151d0e91660a71ba0e390a698a6ebd6ceb76b4ddeb8185a14a9f948",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_build_profile.txt": "c6d6911d1425b1a5eae6b39117d22a23e4e68a1bb0e5c77c1d687d40f0d7beee",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax05a_dq_schema.txt": "d1f87027136afc7ab997bb0257b58c2bed9d14c6d323c24cb25893a184f1c16a",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/vitis/ax04b_realtime/build/ax04b_realtime.elf": "bc1f3f63381bbc31c70ea133ba5d0e323c1be512cd0ad794c205040902e68a6e",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf": "f15a3ee94a60468424d5033133adf0891e8885aecae5f69536ca12cf6e57949b",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform/hw/sdt/psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c"
+    }
   }
 }

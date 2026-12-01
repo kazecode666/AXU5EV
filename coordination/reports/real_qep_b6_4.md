@@ -60,8 +60,10 @@ python tests/test_motor_control_ethernet.py --cc $cc --output .runtime/experimen
 
 旧 R03 实例和新 ILA 的 UUID 相同，识别调试候选以成套文件及探针信号和位宽为准。初次 Vivado 集成未发现宏内声明的观察端口，保留失败日志，使用恒零未接线的生产端口定义和全新工程复验。Vitis 首次在长 worktree 路径下遇到 BSP 编译路径限制。将已通过布线后审计的六个配套文件复制到短路径，并逐文件核对内容后重建通过。构建与报告见验证索引。实物运行和采集待现场执行。[验证索引](../../verification/experiment/ax04b/real_qep_b6_4.json) · [启动、触发和停机步骤](../../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)
 
-## 反馈使能边界
+## R1 反馈使能修订
 
-本轮采用既有 CALIBRATE 请求。增加独立软件入口无法分开 U2 和 U3 的物理共使能，还会给冻结固件增加一条使能路径。现场先确认 J2 侧功率 PWM 与 U2 控制线全部断开，再经完整 J15 传感链、有独立电流参考的真实零流及两路实测增益启用。名义 Q24 值仅供换算。缺实测增益时保持 CTRL_EN 为 0，完成独立 VIO 的逐路电平检查并保存结果。正式反馈采集结束后用 STOP，同时回读请求、PL 输出及现场共享 OE。
+R02 的 GEM3 `qep-feedback enable` 仅用于独立无功率调试。固件在 IDLE、未 ARM、无待处理 STOP、PL 处于禁止态时写入共享缓冲请求，并完成寄存器回读。它保留原 ADC/ABZ 和位置速度路径。校准、故障清除、启动、对齐、给定与复位命令在 R02 均被拒绝。STOP、PL 复位和匹配启动的初始 STOP 均撤销请求。禁止位及 F_Reset_n 的电气状态仍需现场直接测量。R03 不支持此入口，CALIBRATE 仍须两路实测增益。
 
-本轮板上执行、J16 动态、功率运动和动态 SDF 为 `NOT_RUN`。
+R02 只重新编译 R5 应用。R01 路由、bit/LTX/XSA、平台、FSBL、BSP 保留。R02 默认路径从干净终端验证通过。新增主机回环覆盖两路故障、无标定、IDLE、请求成功、命令拒绝、STOP 回读和 STOP 阶段拒绝使能。RTL 回归再次检查同一位流逻辑下 STOP、复位、F_Reset_n 和功率硬禁止。
+
+静止端点可比对 ILA 与诊断计数。ILA 内部可以观察从 P0 到配对、发布的相对时序。由于探针无每帧 ID/tick，ILA 至 GEM3 的动态同帧为 `PARTIAL`。现场仍待沿原始输入到业务样本逐层定位。板上执行、J16 动态、功率运动和动态 SDF 均为 `NOT_RUN`。[R02 指南](../../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)
