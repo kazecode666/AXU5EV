@@ -203,7 +203,7 @@ class StudioTests(unittest.TestCase):
         with Loopback(build_fixture(self.compiler, self.output, 2)) as board:
             window = self.setup_window(board)
             try:
-                self.assertIn("功率输出禁止", window.profile_badge.text())
+                self.assertIn("设计为功率禁止", window.profile_badge.text())
                 self.assertFalse(window.latest["groups"] & (4 | 8))
                 self.assertEqual(window.monitor.values["id_a"].text(), "—")
                 window.mode.setCurrentIndex(Mode.CURRENT)
@@ -281,15 +281,21 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(fields["z_time"](), "—")
             self.assertEqual(fields["qep_count"](), "-123 count")
             self.assertIn("输入缓冲关闭", fields["qep_source"]())
+            self.assertIn("上次 PL 读回", diag.overview.text())
             capture("real-before-calibration")
             scroll.ensureWidgetVisible(diag.fields["currents"])
             capture("real-before-calibration-feedback")
             scroll.verticalScrollBar().setValue(0)
 
-            window.gain_a.setText("-65536")
-            window.gain_b.setText("65536")
+            window.gain_a.setText("1029585")
+            window.gain_b.setText("1029585")
             window.gain_button.click()
-            until(lambda: "已暂存" in window.notice.text())
+            until(lambda: "1029585 / 1029585" in window.gain_status.text())
+            self.assertIn("已暂存 Q24 增益（来源未验证）", window.notice.text())
+            self.assertNotIn("已暂存实测", window.notice.text())
+            self.assertIn("真实零流及物理隔离", window.notice.text())
+            self.assertIn("来源未验证", window.gain_status.text())
+            self.assertIn("已应用值无回读", window.gain_status.text())
             self.action(window, Action.CALIBRATE)
             with board.lock:
                 board.c.fixture_real_diagnostics(1, 1, 2)
@@ -313,9 +319,12 @@ class StudioTests(unittest.TestCase):
             self.assertIn("Apeak", fields["currents"]())
             self.assertEqual(fields["encoder_angle"](), "0.25000 rad")
             self.assertEqual(fields["foc_angle"](), "无同帧控制角")
+            self.assertEqual(fields["foc_reference"](), "—")
+            self.assertEqual(fields["pwm_permission"](), "禁止（总许可关闭）")
             self.assertEqual(fields["voltage"](), "无有效计算电压")
             self.assertIn("物理反馈未确认", fields["qep_source"]())
-            self.assertIn("功率输出禁止", diag.overview.text())
+            self.assertIn("设计为功率禁止", window.profile_badge.text())
+            self.assertIn("物理输出待测", diag.overview.text())
             self.assertIn("快速禁止有效", diag.overview.text())
             capture("real-after-calibration")
             scroll.ensureWidgetVisible(diag.fields["currents"])
@@ -366,6 +375,30 @@ class StudioTests(unittest.TestCase):
             read_snapshot()
             self.assertEqual(fields["ctrl_en"](), "关闭")
             self.assertFalse(window.control["armed"])
+            normal = diag.snapshot
+            diag.advanced_toggle.setChecked(False)
+            scroll.verticalScrollBar().setValue(0)
+            # Synthetic readbacks deliberately violate the REAL output contract.
+            for bit in (7, 8, 9, 10):
+                with self.subTest(output_bit=bit):
+                    words = normal["words"].copy()
+                    words[78] ^= 1 << bit
+                    window.on_event("diagnostics", dict(normal, words=words))
+                    self.assertTrue(diag.overview.property("alert"))
+                    self.assertEqual(diag.overview.text(), "上次 PL 读回 · 输出逻辑异常，停止实验并核对候选")
+                    self.assertTrue(window.actions[Action.STOP].isEnabled())
+            self.assertEqual(fields["f_reset"](), "复位请求")
+            diag.received -= 120
+            window.refresh_feedback()
+            self.assertIn("120 s 前", diag.stamp.text())
+            self.assertIn("上次 PL 读回", diag.overview.text())
+            capture("real-output-anomaly")
+            words[77] = 0
+            window.on_event("diagnostics", dict(normal, words=words))
+            self.assertEqual(diag.overview.text(), "上次诊断无 PL 输出逻辑回读")
+            self.assertFalse(diag.overview.property("alert"))
+            window.on_event("error", "NO_DIAGNOSTICS")
+            self.assertEqual(diag.overview.text(), "待读取驱动输出状态")
             self.close_window(window)
             self.assertIsNone(diag.snapshot)
             self.assertIsNone(diag.last_reply)
@@ -378,7 +411,8 @@ class StudioTests(unittest.TestCase):
         words[78] = (1 << 7) | (1 << 9) | (1 << 11)
         data = dict(words=words, status=64, rt_sample_id=0, rt_tick=0, rt_ctrl_enable=1, rt_drive_flags=0xD2,
                     rt_fault=0x83, stop_reason=67, pwm_receipt_coherent=False, pwm_period=10000,
-                    pwm_deadtime=0x00320064, pwm_compare=[1000, 2500, 4000], pwm_adopted_sequence=1)
+                    pwm_deadtime=0x00320064, pwm_compare=[1000, 2500, 4000], pwm_adopted_sequence=1,
+                    pwm_use_permission=0x7F)
         fields = snapshot_fields(data, 2, None, None)
         self.assertEqual(fields["pwm_en"], "开启")
         self.assertEqual(fields["relcon"], "关闭")
@@ -392,11 +426,22 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(fields["pwm_period"], "100.000 µs　·　10.000 kHz")
         self.assertEqual(fields["deadtime"], "1.000 / 0.500 µs")
         self.assertEqual(fields["pwm_duty"], "—")
+        self.assertEqual(fields["pwm_permission"], "全部许可")
+        for mask, description in ((0x3F, "禁止（总许可关闭）"), (0x40, "禁止（六路均关闭）"),
+                                  (0x62, "部分许可（B 上管、C 下管）"), (0x80, "未知")):
+            with self.subTest(permission=mask):
+                self.assertEqual(snapshot_fields(dict(data, pwm_use_permission=mask), 2, None, None)
+                                 ["pwm_permission"], description)
+        self.assertEqual(snapshot_fields(dict(data, pwm_period=0), 2, None, None)["pwm_permission"], "未知")
         fields = snapshot_fields(dict(data, pwm_receipt_coherent=True), 2, None, None)
         self.assertEqual(fields["pwm_duty"], "20.00% / 50.00% / 80.00%")
         fields = snapshot_fields(dict(data, pwm_receipt_coherent=True, pwm_compare=[5001, 0, 0]), 2, None, None)
         self.assertEqual(fields["pwm_duty"], "—")
         self.assertIn("待核对", snapshot_fields(dict(data, rt_sample_id=1), 2, None, None)["erri"])
+        words[41], words[45] = 2, 17
+        self.assertEqual(snapshot_fields(data, 2, None, None)["foc_reference"], "17")
+        words[42] = 500
+        self.assertEqual(snapshot_fields(data, 2, None, None)["foc_reference"], "—")
 
     def test_live_window_switch_preserves_history_when_paused(self):
         window = Studio()

@@ -4,6 +4,7 @@ from .telemetry import TICK_HZ
 
 DQ_IDENT = 0x41583501
 PWM_HZ = 100_000_000  # Nominal pwm_parameters::CLOCK_HZ
+OUTPUT_ALERT = "输出逻辑异常，停止实验并核对候选"
 COUNTERS = (
     ("irq_frames", "控制中断 (IRQ)", "R5 已处理的实时帧次数"),
     ("exact_ack_count", "精确应答 (ACK)", "R5 按事件序号应答的次数"),
@@ -47,6 +48,18 @@ def reference_requests(flags):
     return "、".join(name for bit, name in enumerate(names) if flag(flags, bit)) or "无请求"
 
 
+def pwm_permission(mask, period):
+    if period <= 0 or type(mask) is not int or not 0 <= mask <= 0x7F:
+        return "未知"
+    if not flag(mask, 6):
+        return "禁止（总许可关闭）"
+    if mask == 0x7F:
+        return "全部许可"
+    channels = ("A 上管", "B 上管", "C 上管", "A 下管", "B 下管", "C 下管")
+    allowed = "、".join(name for bit, name in enumerate(channels) if flag(mask, bit))
+    return f"部分许可（{allowed}）" if allowed else "禁止（六路均关闭）"
+
+
 def stop_reason(code):
     return STOP_REASONS[code] if 0 <= code < len(STOP_REASONS) else f"未知代码 ({code})"
 
@@ -85,11 +98,12 @@ def snapshot_fields(data, profile, previous, deltas):
     rt_seen = flag(data["status"], 6)
     same_identity = rt_seen and data["rt_sample_id"] == words[3] and data["rt_tick"] == frozen_tick
     ctrl = flag(io, 11)
-    output_warning = "物理输出待测"
-    if extended and (io & 0x380 or real and not flag(io, 10)):
-        output_warning = "输出组合异常，请核对候选与回读"
-    elif extended and real and data["rt_ctrl_enable"] != ctrl:
+    output_alert = extended and bool(io & 0x380 or real and not flag(io, 10))
+    output_warning = "物理输出待测" if extended else "此次诊断无 PL 输出逻辑回读"
+    if extended and real and data["rt_ctrl_enable"] != ctrl:
         output_warning = "缓冲命令与 PL 回读不同，请核对时间和门控"
+    if output_alert:
+        output_warning = OUTPUT_ALERT
     out = {key: on_off(flag(io, bit)) if extended else "无输出逻辑回读"
            for key, bit in (("pwm_en", 7), ("relcon", 8), ("encon", 9), ("ctrl_en", 11))}
     out.update(
@@ -101,6 +115,7 @@ def snapshot_fields(data, profile, previous, deltas):
         r5_reference=reference_requests(((data["rt_drive_flags"] >> 1) & 1)
                                         | ((data["rt_drive_flags"] >> 3) & 0x1E)) if rt_seen else "—",
         output_warning=output_warning,
+        output_alert=output_alert,
     )
 
     fault = data["rt_fault"]
@@ -148,6 +163,7 @@ def snapshot_fields(data, profile, previous, deltas):
         encoder_angle=f"{signed32(words[33]) + words[32] / 2**32:.5f} rad"
         if flag(quality, 11) else "无有效电角",
         foc_angle=f"{signed32(words[52]) + words[51] / 2**32:.5f} rad" if foc else "无同帧控制角",
+        foc_reference=str(words[45]) if foc else "—",
         frozen_frame=f"#{words[3]}　·　{seconds(frozen_tick)}",
         rt_frame=f"#{data['rt_sample_id']}　·　{seconds(data['rt_tick'])}" if rt_seen else "等待实时帧",
     )
@@ -172,6 +188,7 @@ def snapshot_fields(data, profile, previous, deltas):
         pwm_period=f"{1e6 * period / PWM_HZ:.3f} µs　·　{PWM_HZ / period / 1000:.3f} kHz" if period else "—",
         deadtime=f"{1e6 * (deadtime & 0xFFFF) / PWM_HZ:.3f} / {1e6 * (deadtime >> 16) / PWM_HZ:.3f} µs"
         if period else "—",
+        pwm_permission=pwm_permission(data.get("pwm_use_permission"), period),
         pwm_adopted=f"序号 {data['pwm_adopted_sequence']}" if adopted else "未取得有效生效记录",
         pwm_duty=" / ".join(f"{200 * c / period:.2f}%" for c in compare) if adopted else "—",
         voltage=" / ".join(f"{signed32(value) / 2**20:.4f}" for value in words[75:77]) + " V"

@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from .diagnostic_values import COUNTERS, counter_deltas, snapshot_fields
+from .diagnostic_values import COUNTERS, OUTPUT_ALERT, counter_deltas, snapshot_fields
 from .panels import button, feedback_table, label, rows, table
+from .style import set_alert
 
 
 DRIVE_FIELDS = (
@@ -46,9 +47,12 @@ FAULT_FIELDS = (
 PWM_FIELDS = (
     ("pwm_period", "整载波周期 / 频率", "100 MHz 名义 PWM 时钟，整周期，不含实测时钟误差"),
     ("deadtime", "上管 / 下管开通死区", "分别按 PWM 100 MHz 时钟换算"),
+    ("pwm_permission", "内部 PWM 使用许可",
+     "独立 PWM 从机读回。总许可与 A/B/C 上、下管许可共同门控。引脚输出以现场测量为准。"),
     ("pwm_adopted", "PWM 比较值生效记录", "读取 PWM 模块的生效编号。读取前后编号一致时显示。"),
     ("pwm_duty", "三相逻辑占空比", "有效比较值 / 半周期，未扣除死区或计入引脚硬禁止"),
     ("foc_angle", "FOC 控制角", "FOC 运算使用的电角度。控制与反馈须来自同一采样时刻。"),
+    ("foc_reference", "FOC 参考值编号", "FOC 同帧捕获的参考传输版本。"),
     ("voltage", "计算电压 Ud / Uq", "FOC 同帧有效的 dq 计算值，实际端电压待测"),
 )
 STALE = "诊断读数不可用，请重新读取"
@@ -62,6 +66,7 @@ class Diagnostics(QWidget):
         self.identity = {}
         self.last_reply = None
         self.received = None
+        self.output_alert = False
         self.fields = {}
         self.counter_cells = {}
         layout = QVBoxLayout(self)
@@ -75,6 +80,7 @@ class Diagnostics(QWidget):
         layout.addLayout(controls)
 
         self.overview = label("连接后读取候选身份", "detail")
+        self.overview.setToolTip("PL 逻辑来自上次手动读取。实际引脚和功率状态以现场测量为准。")
         layout.addWidget(self.overview)
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
@@ -196,6 +202,7 @@ class Diagnostics(QWidget):
 
     def clear_snapshot(self, reason):
         self.previous = self.snapshot = self.received = None
+        self.output_alert = False
         self.stamp.setText(reason)
         for key, reading in self.fields.items():
             if key not in ("position", "speed"):
@@ -220,6 +227,7 @@ class Diagnostics(QWidget):
             if key in self.fields:
                 self.fields[key].setText(value)
         self.io_hint.setText(values["output_warning"])
+        self.output_alert = values["output_alert"]
         self.fields["counter_note"].setText(note)
         for index, (key, (total, change)) in enumerate(self.counter_cells.items()):
             total.setText(str(data[key]))
@@ -243,11 +251,18 @@ class Diagnostics(QWidget):
             self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
 
     def refresh_overview(self):
-        profile = self.identity.get("hardware_profile")
-        prefix = "REAL IO 功率输出禁止　｜　" if profile == 2 else ""
+        set_alert(self.overview, self.output_alert)
+        if self.output_alert:
+            self.overview.setText(f"上次 PL 读回 · {OUTPUT_ALERT}")
+            return
         state = {"禁止": "有效", "未置位": "未触发"}.get(self.fields["pwm_stop"].text())
-        output = f"读取时 PWM 快速禁止{state}" if state else "待读取驱动输出状态"
-        self.overview.setText(prefix + output)
+        if state:
+            message = f"上次 PL 读回 · PWM 快速禁止{state} · 物理输出待测"
+        elif self.snapshot is not None:
+            message = "上次诊断无 PL 输出逻辑回读"
+        else:
+            message = "待读取驱动输出状态"
+        self.overview.setText(message)
 
     def update_live(self, monitor, sample):
         for field, key, unit in (("position", "position_mm", "mm"), ("speed", "speed_mm_s", "mm/s")):

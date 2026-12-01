@@ -85,6 +85,13 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 """
 
 
+def set_alert(label, active):
+    if bool(label.property("alert")) != active:
+        label.setProperty("alert", active)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
+
 def style(app):
     QDir.setSearchPaths("studioicons", [str(Path(__file__).with_name("icons").resolve())])
     app.setStyle("Fusion")

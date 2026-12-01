@@ -19,6 +19,7 @@ from .charts import Charts
 from .diagnostic_values import fault_summary
 from .diagnostics import Diagnostics, STALE
 from .panels import Preparation, Records, button, feedback_table, label
+from .style import set_alert
 from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
 
@@ -44,13 +45,6 @@ ACTION_NAMES = {
     Action.FINE_PHASE: "提交角度微调",
 }
 TREND_WINDOWS = (10, 20, 60)
-
-
-def set_alert(label, active):
-    if bool(label.property("alert")) != active:
-        label.setProperty("alert", active)
-        label.style().unpolish(label)
-        label.style().polish(label)
 
 
 class Studio(QMainWindow):
@@ -508,8 +502,10 @@ class Studio(QMainWindow):
             self.report(f"记录传输未完成：{data}")
         elif topic == "calibration-gains":
             a, b = data
-            self.gain_status.setText(f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）· 已应用值无回读")
-            self.report("已暂存实测 Q24 增益。零电流时显式提交零偏校准。")
+            self.gain_status.setText(
+                f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）"
+                " · 来源未验证 · 已应用值无回读")
+            self.report("已暂存 Q24 增益（来源未验证）。正式 R03 校准须使用实测带符号增益，并确认真实零流及物理隔离。")
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
