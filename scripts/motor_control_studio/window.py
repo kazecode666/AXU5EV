@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
 
 from scripts.motor_control_client import Action, Mode
 
+from .gains import GainDialog
+from .monitor import FeedbackStrip
 from .charts import Charts
 from .panels import Diagnostics, Preparation, Records, button, feedback_table, label
 from .telemetry import PROFILES, Timeline, TrendCsv
@@ -41,10 +44,18 @@ ACTION_NAMES = {
 TREND_WINDOWS = (10, 20, 60)
 
 
+def set_alert(label, active):
+    if bool(label.property("alert")) != active:
+        label.setProperty("alert", active)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
+
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio")
+        self.setWindowTitle("AXU5EV Motor Control Studio 2.1")
+        self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
         self.resize(min(1390, area.width() - 24), min(880, area.height() - 56))
         self.setMinimumSize(900, 570)
@@ -58,6 +69,7 @@ class Studio(QMainWindow):
         self.timeline = Timeline(window=max(TREND_WINDOWS))
         self.trend_file = None
         self.redraw = True
+        self.gain_dialog = GainDialog(self)
         self.actions = {}
         self.refs = {}
 
@@ -76,9 +88,12 @@ class Studio(QMainWindow):
         layout.addWidget(self.tabs, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
         layout.addWidget(self.notice)
+        self.monitor = FeedbackStrip()
+        layout.addWidget(self.monitor)
         self.setCentralWidget(content)
         self.refresh_controls()
         self.timer = QTimer(self, interval=100)
+        self.timer.timeout.connect(self.monitor.expire)
         self.timer.timeout.connect(self.draw_trend)
         self.timer.start()
 
@@ -86,9 +101,14 @@ class Studio(QMainWindow):
         panel = QFrame(objectName="connection")
         layout = QGridLayout(panel)
         layout.setContentsMargins(13, 8, 13, 9)
-        title = label("AXU5EV Motor Control Studio", "title")
+        title = label("Motor Control Studio", "title")
         title.setWordWrap(False)
-        layout.addWidget(title, 0, 0)
+        brand = QHBoxLayout()
+        mark = QLabel()
+        mark.setPixmap(self.windowIcon().pixmap(28, 28))
+        brand.addWidget(mark)
+        brand.addWidget(title)
+        layout.addLayout(brand, 0, 0)
         self.live_state = label("运行状态未知", "detail")
         self.live_state.setWordWrap(False)
         layout.addWidget(self.live_state, 0, 1, 1, 3)
@@ -180,10 +200,14 @@ class Studio(QMainWindow):
         hint = label("REAL R03 须 J16 空置、真实零流。校准将请求打开共享缓冲。")
         hint.setToolTip("确认独立参考与 A/B 实测增益。A/count = 有符号 Q24 ÷ 2²⁴。详见 R03 首板步骤。")
         setup_layout.addWidget(hint)
+        preview = button("A/count ⇄ Q24 换算", self.preview_gains)
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
         setup_layout.addWidget(self.gain_status)
         self.cal_read = button("读取 ADC 反馈快照", lambda: self.send("request", "diagnostics"))
-        setup_layout.addWidget(self.cal_read)
+        cal_tools = QHBoxLayout()
+        cal_tools.addWidget(self.cal_read)
+        cal_tools.addWidget(preview)
+        setup_layout.addLayout(cal_tools)
         self.cal_snapshot = label(feedback_table("等待手动读取"))
         setup_layout.addWidget(self.cal_snapshot)
         setup_layout.addLayout(self.action_grid((Action.CALIBRATE, Action.ALIGN_RESET, Action.PI_RESET,
@@ -220,11 +244,19 @@ class Studio(QMainWindow):
         self.pause_draw.toggled.connect(self.resume_drawing)
         self.charts = Charts()
         self.trend_window.currentIndexChanged.connect(self.change_trend_window)
-        trend_bar.addWidget(self.sample_line, 1)
+        trend_bar.addWidget(QLabel("波形监视", objectName="sectionTitle"), 1)
         trend_bar.addWidget(QLabel("时间窗"))
         trend_bar.addWidget(self.trend_window)
         trend_bar.addWidget(self.pause_draw)
+        restore = button("恢复视野", self.charts.restore)
+        restore.setIcon(QIcon("studioicons:fit.svg"))
+        restore.setToolTip("跟随当前时间窗并自动调整纵轴")
+        trend_bar.addWidget(restore)
+        stats = QCheckBox("统计")
+        trend_bar.addWidget(stats)
         trend_bar.addWidget(self.charts.channel_button())
+        stats.toggled.connect(self.charts.stats_action.setChecked)
+        self.charts.stats_action.toggled.connect(stats.setChecked)
         trend_layout.addLayout(trend_bar)
         recording_bar = QHBoxLayout()
         self.start_trend_button = button("开始保存趋势", self.choose_trend_file)
@@ -235,6 +267,7 @@ class Studio(QMainWindow):
         recording_bar.addWidget(self.start_trend_button)
         recording_bar.addWidget(self.stop_trend_button)
         recording_bar.addWidget(self.trend_status, 1)
+        recording_bar.addWidget(self.sample_line)
         trend_layout.addLayout(recording_bar)
         trend_layout.addWidget(self.charts, 1)
         layout.addWidget(trend, 1)
@@ -273,6 +306,8 @@ class Studio(QMainWindow):
         self.charts.show_rows((), self.trend_window.currentData())
         self.requested.setText("尚未提交请求")
         self.receipt.setText("等待命令回执")
+        set_alert(self.receipt, False)
+        self.monitor.reset_session()
         self.profile_badge.setText("连接中")
         self.report("正在读取 GEM3 候选身份…")
         self.worker = Connection(host, self.port.value(), self)
@@ -297,8 +332,10 @@ class Studio(QMainWindow):
         self.stop_trend()
         self.timeline.interrupt()
         self.redraw = True
+        self.monitor.reset_session()
         self.profile_badge.setText("已断开")
         self.live_state.setText("运行状态未知")
+        set_alert(self.live_state, False)
         self.cal_snapshot.setText(feedback_table("会话已断开 · 重新读取反馈快照"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
         self.diagnostics.stamp.setText("会话已断开 · 等待重新读取")
@@ -312,6 +349,7 @@ class Studio(QMainWindow):
         self.records.set_connected(False)
         self.diagnostics.summary.setRowCount(0)
         self.diagnostics.raw.setRowCount(0)
+        self.diagnostics.previous = None
         self.refresh_controls()
         if self.closing:
             self.close()
@@ -378,6 +416,11 @@ class Studio(QMainWindow):
             self.report("STOP 已排队，等待固件回执。")
         self.send("command", action, mode, revision, values)
 
+    def preview_gains(self):
+        self.gain_dialog.show()
+        self.gain_dialog.raise_()
+        self.gain_dialog.activateWindow()
+
     def send_gains(self):
         try:
             values = [int(field.text(), 10) for field in (self.gain_a, self.gain_b)]
@@ -407,6 +450,7 @@ class Studio(QMainWindow):
             action, reply = data
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"DECISION {index}"
+            set_alert(self.receipt, index != 0)
             self.receipt.setText(f"{action.name} · {decision} · 固件请求 {reply['firmware_request_id']}\n"
                                  f"已接受版本 {reply['accepted_revision'] or '—'}")
             self.update_status(reply)
@@ -415,19 +459,24 @@ class Studio(QMainWindow):
         elif topic == "sample":
             self.latest = data
             if self.timeline.append(data):
+                self.diagnostics.previous = None
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
+            self.monitor.update_sample(data)
             self.save_trend_sample(data)
             self.redraw = True
-            self.sample_line.setText(f"趋势 10 Hz ｜ ID {data['sample_id']} ｜ tick {data['tick']} ｜"
-                                     f"有效组 0x{data['groups']:X}")
+            self.sample_line.setText(f"ID {data['sample_id']}  ·  组 0x{data['groups']:X}")
+            self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz）")
             self.update_frame(data)
         elif topic == "sample_gap":
+            self.diagnostics.previous = None
+            self.monitor.clear_values("暂无可用快照")
             self.timeline.interrupt()
             self.redraw = True
             self.latest = {}
             self.live_state.setText("运行状态未知")
+            set_alert(self.live_state, False)
             self.sample_line.setText("暂无可用样本")
             self.frame_receipt.setText("暂无可用快照")
         elif topic == "diagnostics":
@@ -450,6 +499,7 @@ class Studio(QMainWindow):
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
+                self.diagnostics.previous = None
                 self.diagnostics.stamp.setText("快照不可用 · 上次读数已过期")
                 self.cal_snapshot.setText(feedback_table("快照不可用 · 请重新读取"))
 
@@ -466,8 +516,10 @@ class Studio(QMainWindow):
     def update_frame(self, sample):
         if not sample["groups"] & 1:
             self.live_state.setText("运行状态未知")
+            set_alert(self.live_state, False)
             self.frame_receipt.setText("PS 未匹配 · 模型消费、COMMIT 和 P0 回读暂不可用")
             return
+        set_alert(self.live_state, bool(sample["fault"]))
         self.live_state.setText(f"{MODES.get(sample['mode'], '未知')}　·　故障 0x{sample['fault']:X}")
         adopted = f"{sample['p0_version']} → {sample['p0_target']}" if sample["p0_valid"] else "—"
         committed = (f"{sample['accepted_version']} → {sample['accepted_target']}" if sample["commit_accepted"]

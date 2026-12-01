@@ -1,9 +1,12 @@
 """Recording, low-rate diagnostics, and candidate preparation tabs."""
 
+from concurrent.futures import ThreadPoolExecutor
+import csv
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
     QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -11,7 +14,8 @@ from PySide6.QtWidgets import (
 
 from .charts import Charts
 from .prepare import Candidate, tcl_path
-from .telemetry import PROFILES, Timeline, export_csv, load_record
+from .trend_reader import PageStart, read_page
+from .telemetry import TICK_HZ, PROFILES, Timeline, export_csv, load_record
 
 
 def button(text, clicked, name=""):
@@ -40,6 +44,9 @@ def capture_summary(data):
             f"跳过 {data.get('missed', '—')} ｜重复 {data.get('duplicates', '—')}")
 
 
+FILE_IO = ThreadPoolExecutor(max_workers=1, thread_name_prefix="StudioCSV")
+
+
 class Records(QWidget):
     def __init__(self, send, report):
         super().__init__()
@@ -66,15 +73,29 @@ class Records(QWidget):
         self.progress.hide()
         layout.addWidget(self.progress)
         files = QHBoxLayout()
-        files.addWidget(button("打开 NDJSON", self.choose_record))
+        self.open_file = button("打开记录…", self.choose_record)
+        files.addWidget(self.open_file)
+        self.csv_job = None
+        self.csv_timer = QTimer(self, interval=35)
+        self.csv_timer.timeout.connect(self.finish_page)
+        self.csv_pages = []
+        self.csv_next = None
+        self.prev_page = button("上一段", lambda: self.request_page(self.csv_index - 1))
+        self.next_page = button("下一段", lambda: self.request_page(self.csv_index + 1))
+        for item in (self.prev_page, self.next_page):
+            files.addWidget(item)
+            item.hide()
         self.export = button("导出 CSV", self.choose_export)
         self.export.setEnabled(False)
         files.addWidget(self.export)
         self.charts = Charts()
         files.addWidget(self.charts.channel_button())
+        self.png = button("导出波形 PNG", self.choose_png)
+        self.png.setEnabled(False)
+        files.addWidget(self.png)
         files.addStretch()
         layout.addLayout(files)
-        self.file_state = label("本地回看 · 打开 NDJSON 后可在波形设置中查看统计")
+        self.file_state = label("本地回看 · 支持固件 Trace NDJSON、PC 趋势 CSV")
         layout.addWidget(self.file_state)
         layout.addWidget(self.charts, 1)
         self.set_connected(False)
@@ -126,17 +147,87 @@ class Records(QWidget):
             self.open_record(self.saved_file)
         self.update_buttons()
 
+    def choose_png(self):
+        path, _ = QFileDialog.getSaveFileName(self, "导出当前记录视野", "waveform.png", "PNG (*.png)")
+        if path:
+            self.save_png(Path(path))
+
+    def save_png(self, path):
+        image = QImage(self.charts.size() * 2, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.white)
+        painter = QPainter(image)
+        painter.scale(2, 2)
+        try:
+            self.charts.render(painter, QPoint())
+        finally:
+            painter.end()
+        self.report(f"波形已保存：{path}" if image.save(str(path), "PNG") else "保存 PNG 失败")
+
+    def request_page(self, index):
+        path = self.csv_path
+        start = self.csv_pages[index] if index < len(self.csv_pages) else self.csv_next
+        self.load_csv(path, index, start)
+
+    def load_csv(self, path, index, start):
+        self.csv_job = FILE_IO.submit(read_page, path, start)
+        self.pending_page = path, index, start
+        self.open_file.setEnabled(False)
+        self.prev_page.setEnabled(False)
+        self.next_page.setEnabled(False)
+        self.csv_timer.start()
+
+    def finish_page(self):
+        if not self.csv_job.done():
+            return
+        self.csv_timer.stop()
+        self.open_file.setEnabled(True)
+        path, index, start = self.pending_page
+        try:
+            rows_in_page, following = self.csv_job.result()
+        except (OSError, ValueError, csv.Error) as error:
+            self.report(f"无法读取趋势 CSV：{error}")
+        else:
+            self.csv_pages = self.csv_pages[:index] + [start]
+            self.csv_path = path
+            self.csv_index = index
+            self.csv_next = following
+            self.loaded = None
+            self.export.setEnabled(False)
+            self.charts.frequency = TICK_HZ
+            self.charts.show_rows(rows_in_page)
+            self.charts.restore()
+            self.png.setEnabled(bool(rows_in_page))
+            self.file_state.setText(f"{self.csv_path.name}　·　PC 趋势　·　时间段 {start.segment}　·　第 {index+1} 页")
+        self.prev_page.setVisible(bool(self.csv_pages))
+        self.next_page.setVisible(bool(self.csv_pages))
+        self.prev_page.setEnabled(bool(self.csv_pages) and self.csv_index > 0)
+        self.next_page.setEnabled(self.csv_next is not None)
+        self.csv_job = None
+
     def choose_record(self):
-        path, _ = QFileDialog.getOpenFileName(self, "打开实验记录", "", "NDJSON (*.ndjson)")
+        path, _ = QFileDialog.getOpenFileName(self, "打开实验记录", "", "实验记录 (*.ndjson *.csv)")
         if path:
             self.open_record(Path(path))
 
     def open_record(self, path):
+        self.csv_timer.stop()
+        self.open_file.setEnabled(True)
+        if self.csv_job:
+            self.csv_job.cancel()
+            self.csv_job = None
+        if path.suffix.lower() == ".csv":
+            self.load_csv(path, 0, PageStart())
+            return
         try:
             info, rows = load_record(path)
         except (ValueError, OSError) as error:
             self.report(f"无法打开记录：{error}")
             return
+        self.csv_pages.clear()
+        self.csv_next = None
+        self.prev_page.hide()
+        self.next_page.hide()
+        self.png.setEnabled(bool(rows))
         self.loaded = info, rows
         timeline = Timeline(frequency=info["pl_ticks_hz"], gap=0.03)
         for row in rows:
@@ -195,11 +286,28 @@ def feedback_table(caption, values=None, currents="—"):
             f"Ia / Ib / Ic（重构）　{currents} A")
 
 
+def counter_change(previous, current):
+    if previous is None:
+        return "等待下一次手动快照"
+    ticks = current["rt_tick"] - previous["rt_tick"]
+    frames, remainder = divmod(ticks, 5000)
+    keys = ("irq_frames", "exact_ack_count", "commits", "overruns", "rejects")
+    changes = [current[k] - previous[k] for k in keys]
+    id_step = current["rt_sample_id"] - previous["rt_sample_id"]
+    # Only compare monotonically increasing endpoints corroborated by frame identity.
+    if (frames <= 0 or remainder or id_step != frames * 500 or changes[0] != frames
+            or previous["words"][:2] != current["words"][:2]
+            or any(delta < 0 or delta > frames for delta in changes)):
+        return "端点不可比"
+    return " / ".join(map(str, changes))
+
+
 class Diagnostics(QWidget):
     def __init__(self, send):
         super().__init__()
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
+        self.previous = None
         self.read = button("读取诊断快照", lambda: send("request", "diagnostics"), "primary")
         self.read.setEnabled(False)
         controls.addWidget(self.read)
@@ -251,8 +359,10 @@ class Diagnostics(QWidget):
             ("驱动 IO", "实时 CTRL_EN / 驱动请求字", f"{data['rt_ctrl_enable']} / 0x{data['rt_drive_flags']:08X}"),
             ("驱动 IO", "RTL 最终输出逻辑（word 78[11:7]）", f"0x{(word[78] >> 7) & 31:02X}"),
             ("R5", "IRQ / 精确 ACK / Overrun", f"{data['irq_frames']} / {data['exact_ack_count']} / {data['overruns']}"),
+            ("R5", "较上次 Δ IRQ / ACK / COMMIT / overrun / 拒绝", counter_change(self.previous, data)),
             ("PS–PL", "COMMIT / 拒绝", f"{data['commits']} / {data['rejects']}"),
         ])
+        self.previous = data
         rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(word)])
         return feedback_table(stamp_line, (
             (word[6], word[7]),

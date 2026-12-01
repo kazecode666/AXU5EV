@@ -24,6 +24,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio.gains import gain_preview
+from scripts.motor_control_studio.panels import counter_change
 from scripts.motor_control_studio.prepare import Candidate
 from scripts.motor_control_studio.style import style
 from scripts.motor_control_studio.telemetry import SERIES, Timeline, TrendCsv, load_record, measured
@@ -183,6 +185,7 @@ class StudioTests(unittest.TestCase):
                 window.disconnect_button.click()
                 until(lambda: window.worker is None)
                 self.assertIsNone(window.timeline.rows[-1][1])
+                self.assertTrue(all(v.text() == "—" for v in window.monitor.values.values()))
                 before = sum("decision" in reply for reply in responded)
                 window.connect_button.click()
                 until(lambda: window.control and window.latest)
@@ -198,6 +201,7 @@ class StudioTests(unittest.TestCase):
             try:
                 self.assertIn("功率硬禁", window.profile_badge.text())
                 self.assertFalse(window.latest["groups"] & (4 | 8))
+                self.assertEqual(window.monitor.values["id_a"].text(), "—")
                 window.mode.setCurrentIndex(Mode.CURRENT)
                 for action in (Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START, Action.DRIVER_RESET):
                     self.assertFalse(window.actions[action].isEnabled())
@@ -368,6 +372,165 @@ class StudioTests(unittest.TestCase):
         charts.show_rows(timeline.rows, 10)
         self.assertAlmostEqual(view.viewRange()[0][1], 12.0001)
         self.assertEqual(view.viewRange()[1], [-2, 2])
+
+    def test_global_feedback_lifetime(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        window.pause_draw.setChecked(True)
+        bar = window.monitor
+        self.assertTrue(all(v.text() == "—" for v in bar.values.values()))
+        sample = dict(tick=5000, sample_id=500, groups=11, current_valid=True, ia_a=0,
+                      ib_a=0.125, ic_a=-0.125, id_a=1, iq_a=None, position_valid=True,
+                      speed_valid=False, position_mm=3, speed_mm_s=7, p0_valid=False,
+                      commit_accepted=False, commit_result=0, mode=0, fault=0, alignment_state=0,
+                      command_revision=0, host_receipt_revision=0)
+        with patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.) as clock:
+            for tab in range(4):
+                window.tabs.setCurrentIndex(tab)
+                sample["tick"] += 5000
+                sample["ia_a"] = tab
+                window.on_event("sample", sample.copy())
+                self.assertTrue(bar.isVisible())
+                self.assertEqual(bar.values["ia_a"].text(), f"{tab:.4f}")
+                self.assertEqual(bar.values["ic_a"].text(), "-0.1250")
+                self.assertEqual(bar.values["position_mm"].text(), "3.0000")
+                self.assertEqual(bar.values["speed_mm_s"].text(), "—")
+                self.assertEqual(bar.values["iq_a"].text(), "—")
+            clock.return_value = 1.8
+            window.on_event("sample", sample)
+            self.assertTrue(all(v.text() == "—" for v in bar.values.values()))
+            window.on_event("sample", dict(sample, tick=5000, groups=2, ib_a=float("nan")))
+            self.assertEqual(bar.values["id_a"].text(), "—")
+            self.assertEqual(bar.values["ib_a"].text(), "—")
+            self.assertEqual(bar.values["ia_a"].text(), "3.0000")
+            window.on_event("sample_gap", None)
+            window.on_event("sample", dict(sample, tick=5000))
+            self.assertTrue(all(v.text() == "—" for v in bar.values.values()))
+            window.on_event("sample", dict(sample, tick=10000, current_valid=False))
+            self.assertEqual(bar.values["ia_a"].text(), "—")
+            self.assertEqual(bar.values["id_a"].text(), "1.0000")
+            clock.return_value = 3.
+            window.timer.timeout.emit()
+            self.assertEqual(bar.values["id_a"].text(), "—")
+
+    def test_csv_review_pages_and_png(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        window.tabs.setCurrentIndex(1)
+        records = window.records
+        path = self.output / "review_trend.csv"
+        trend = TrendCsv(path)
+        sample = dict(groups=2, current_valid=True, ia_a=1., speed_valid=False, position_valid=False)
+        for i in range(401):
+            trend.append(dict(sample, sample_id=i*500, tick=5000*i))
+        trend.append(dict(sample, sample_id=200000, tick=2000000))
+        trend.append(dict(sample, sample_id=0, tick=0, ia_a=-2))
+        trend.close()
+        window.monitor.update_sample(dict(sample, tick=42, ia_a=7.))
+        records.open_record(path)
+        until(lambda: records.csv_job is None)
+        self.assertEqual(len(records.charts.rows), 400)
+        records.next_page.click()
+        until(lambda: records.csv_job is None)
+        self.assertEqual(len(records.charts.rows), 1)
+        self.assertAlmostEqual(records.charts.x[0], .04)
+        records.next_page.click()
+        until(lambda: records.csv_job is None)
+        self.assertIn("时间段 2", records.file_state.text())
+        self.assertEqual(records.charts.x.tolist(), [0.])
+        self.assertEqual(records.charts.curves["ia_a"].yData.tolist(), [-2.])
+        self.assertEqual(window.monitor.values["ia_a"].text(), "7.0000")
+        records.prev_page.click()
+        until(lambda: records.csv_job is None)
+        self.assertAlmostEqual(records.charts.x[0], .04)
+        image = self.output / "offline_wave.png"
+        records.save_png(image)
+        self.assertEqual(image.read_bytes()[:8], bytes.fromhex("89504e470d0a1a0a"))
+        invalid = self.output / "invalid.csv"
+        invalid.write_text("wrong header", encoding="utf8")
+        records.open_record(invalid)
+        until(lambda: records.csv_job is None)
+        self.assertIn("无法读取", window.notice.text())
+        self.assertAlmostEqual(records.charts.x[0], .04)
+        self.assertIsNone(window.worker)
+
+    def test_monitor_width_across_signed_readings(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.resize(1080, 570)
+        window.show()
+        QTest.qWait(50)
+        cells = window.monitor.values
+        geometry = [v.geometry() for v in cells.values()]
+        for tick, value in enumerate((0., -127.9999, 2147483.647, -1e300), 1):
+            window.monitor.update_sample(dict(tick=tick, groups=11, current_valid=True,
+                                              position_valid=True, speed_valid=True,
+                                              **dict.fromkeys(cells, value)))
+            QApplication.processEvents()
+            self.assertEqual([v.geometry() for v in cells.values()], geometry)
+            for cell in cells.values():
+                self.assertLessEqual(cell.fontMetrics().horizontalAdvance(cell.text()), cell.width())
+
+    def test_csv_channel_schema(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        records = window.records
+        path = self.output / "schema.csv"
+        trend = TrendCsv(path)
+        trend.append(dict(tick=5000, sample_id=500, groups=8, current_valid=False,
+                          position_valid=False, speed_valid=False, id_a=2.5))
+        trend.close()
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            header, row = list(csv.reader(stream))
+        def load(names, values):
+            with path.open("w", encoding="utf-8-sig", newline="") as stream:
+                csv.writer(stream).writerows((names, values))
+            records.open_record(path)
+            until(lambda: records.csv_job is None)
+        load(header, row)
+        self.assertFalse(records.charts.dq_empty)
+        original = records.charts.rows
+        flag = header.index("id_a_valid")
+        for names, values in (
+            (header[:flag]+header[flag+1:], row[:flag]+row[flag+1:]),
+            (header+[header[flag]], row+["1"]),
+            (header, row[:flag]+["2"]+row[flag+1:]),
+        ):
+            load(names, values)
+            self.assertIn("无法读取", window.notice.text())
+            self.assertIs(records.charts.rows, original)
+            self.assertTrue(records.open_file.isEnabled())
+        row[flag] = "0"
+        load(header, row)
+        self.assertTrue(records.charts.dq_empty)
+        self.assertIsNone(records.charts.rows[0][1]["id_a"])
+        self.assertIsNone(records.charts.rows[0][1]["iq_a"])
+
+    def test_gain_preview_and_counter_endpoints(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.preview_gains()
+        self.assertFalse(window.gain_dialog.isModal())
+        field, result = window.gain_dialog.channels[0]
+        field.setText("-0.00390625")
+        self.assertIn("-65536 Q24", result.text())
+        self.assertEqual(window.gain_dialog.channels[1][1].text(), "—")
+        self.assertFalse(window.gain_a.text())
+        self.assertFalse(window.gain_b.text())
+        window.gain_dialog.close()
+        self.assertEqual(gain_preview("-0.0000000298023223876953125", False)[0], -1)
+        self.assertEqual(gain_preview("-65536", True)[1], -0.00390625)
+        for bad in ("0", "2147483648", "NaN", "1.2"):
+            with self.assertRaises(ValueError):
+                gain_preview(bad, True)
+        before = dict(rt_tick=5000, rt_sample_id=500, irq_frames=1, exact_ack_count=1,
+                      commits=1, overruns=0, rejects=0, words=[1, 2])
+        after = dict(before, rt_tick=15000, rt_sample_id=1500, irq_frames=3, exact_ack_count=3)
+        self.assertEqual(counter_change(before, after), "2 / 2 / 0 / 0 / 0")
+        for bad in (dict(rt_tick=0), dict(commits=0), dict(words=[1, 3]), dict(rt_sample_id=1)):
+            self.assertEqual(counter_change(before, dict(after, **bad)), "端点不可比")
 
     def test_preparation_script_offline(self):
         from tkinter import Tcl
