@@ -170,5 +170,38 @@
       ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf": "f15a3ee94a60468424d5033133adf0891e8885aecae5f69536ca12cf6e57949b",
       ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform/hw/sdt/psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c"
     }
+  },
+  "joint_regression_after_pr73": {
+    "main": "b31d9321e9006a003282ffef9a37d0f1950236d4",
+    "review": "https://github.com/kazecode666/AXU5EV/pull/72#pullrequestreview-6128237901",
+    "studio_windows_100": {
+      "status": "PASS",
+      "tests": 15,
+      "log": ".runtime/qep/pr72-joint-bed355b8/studio-100.log"
+    },
+    "studio_windows_125": {
+      "status": "PASS",
+      "tests": 15,
+      "log": ".runtime/qep/pr72-joint-bed355b8/studio-125.log"
+    },
+    "gem3_loopback": {
+      "status": "PASS",
+      "tests": 5,
+      "log": ".runtime/qep/pr72-joint-bed355b8/gem3.log"
+    },
+    "qep_debug_r02": {
+      "default_startup": "OFFLINE_STARTUP_CHECK_PASS",
+      "qep_feedback": true,
+      "candidate_override_used": false,
+      "recorded_hashes_checked": 9,
+      "bit_ltx_xsa_byte_identical_to_r01": true,
+      "startup_log": ".runtime/qep/pr72-joint-bed355b8/startup-default.json",
+      "hash_log": ".runtime/qep/pr72-joint-bed355b8/candidate-hashes.json"
+    },
+    "vivado_build": "NOT_RUN",
+    "vitis_build": "NOT_RUN",
+    "jtag": "NOT_RUN",
+    "board": "NOT_RUN",
+    "power_motion": "NOT_RUN"
   }
 }

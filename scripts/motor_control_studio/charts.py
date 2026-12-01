@@ -3,10 +3,35 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QActionGroup
+from PySide6.QtGui import QActionGroup, QFontMetrics
 from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
+from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
 from .telemetry import PANELS, SERIES, TICK_HZ, measured
+
+
+class ValueAxis(pg.AxisItem):
+    """Keep major tick labels legible when stacked plots have little height."""
+
+    def tickValues(self, minVal, maxVal, size):
+        levels = super().tickValues(minVal, maxVal, size)
+        if not levels or size <= 0 or minVal == maxVal:
+            return levels
+        spacing, ticks = levels[0]
+        label_height = QFontMetrics(self.style["tickFont"] or self.font()).height() + 2
+        units_per_pixel = abs(maxVal - minVal) / size
+        if size < 5 * label_height and size >= 2 * label_height:
+            # Choose two interior, well-separated labels; Qt clips labels at the ends.
+            margin = label_height * units_per_pixel / 2
+            for interval, values in levels:
+                inside = [v for v in values if minVal + margin <= v <= maxVal - margin]
+                if len(inside) >= 2 and inside[-1] - inside[0] >= 2 * margin:
+                    return [(interval, [inside[0], inside[-1]])]
+            return [(spacing / 10, [minVal + margin * 1.25, maxVal - margin * 1.25])]
+        step = max(1, int(np.ceil(label_height * units_per_pixel / spacing)))
+        if step > 1:
+            return [(spacing * step, ticks[::step])]
+        return levels
 
 
 class Charts(QWidget):
@@ -28,9 +53,10 @@ class Charts(QWidget):
         self.follow = True
         self.frequency = TICK_HZ
         self.selection = QComboBox()
+        self.dq_empty = True
         self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PANELS):
-            chart = pg.PlotWidget(background="#182837")
+            chart = pg.PlotWidget(background=PLOT_BG, axisItems={"left": ValueAxis("left")})
             frame = QFrame(objectName="waveform")
             inset = QVBoxLayout(frame)
             inset.setContentsMargins(6, 4, 6, 4)
@@ -39,9 +65,9 @@ class Charts(QWidget):
             chart.setMinimumHeight(88)
             for side in ("left", "bottom"):
                 axis = chart.getAxis(side)
-                axis.setTextPen("#c8d6e1")
-                axis.setPen("#597082")
-            chart.setLabel("left", units=unit, color="#c8d6e1")
+                axis.setTextPen(AXIS_TEXT)
+                axis.setPen(AXIS_LINE)
+            chart.setLabel("left", units=unit, color=AXIS_TEXT)
             chart.getAxis("left").enableAutoSIPrefix(False)
             chart.getAxis("bottom").enableAutoSIPrefix(False)
             chart.showGrid(x=True, y=True, alpha=0.14)
@@ -52,7 +78,7 @@ class Charts(QWidget):
                 self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
             chart.scene().sigMouseClicked.connect(lambda event, i=index: self.inspect_point(i, event))
-            marker = pg.InfiniteLine(angle=90, pen=pg.mkPen("#91a9ba", style=Qt.PenStyle.DotLine))
+            marker = pg.InfiniteLine(angle=90, pen=pg.mkPen(CURSOR, style=Qt.PenStyle.DotLine))
             chart.addItem(marker, ignoreBounds=True)
             marker.hide()
             self.markers.append(marker)
@@ -72,6 +98,7 @@ class Charts(QWidget):
         outer.addWidget(self.cursor)
         self.clear_cursor()
         self.set_preset((0, 1))
+        self.plots[1].getAxis("left").setStyle(showValues=False)
 
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
@@ -102,12 +129,14 @@ class Charts(QWidget):
         for chart, (title, _, series) in zip(self.plots, PANELS):
             legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
                                for name, key, _, _, color in series if self.curves[key].isVisible())
-            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}', size="10pt", color="#dae5ed")
-            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color="#c8d6e1")
+            hint = "　当前无有效 dq 数据" if chart is self.plots[1] and self.dq_empty else ""
+            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}{hint}', size="10pt", color=AXIS_TEXT)
+            chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color=AXIS_TEXT)
 
     def channel_button(self):
         button = QToolButton()
-        button.setText("波形设置")
+        button.setText("通道与预设")
+        button.setToolTip("选择波形、通道及相对 / PL 时间；单击曲线区域读取游标")
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(button)
         presets = QActionGroup(menu)
@@ -132,6 +161,7 @@ class Charts(QWidget):
         pl.setCheckable(True)
         pl.toggled.connect(self.set_timebase)
         stats = menu.addAction("当前视野统计")
+        self.stats_action = stats
         stats.setCheckable(True)
         stats.toggled.connect(self.stats_bar.setVisible)
         stats.toggled.connect(self.update_stats)
@@ -186,9 +216,16 @@ class Charts(QWidget):
                     tick = sample["tick"]
                 self.x[index] = tick / self.frequency
         self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
+        dq_empty = True
         for line in SERIES:
             data = np.array([measured(sample, line) for _, sample in self.rows], dtype=float)
             self.curves[line[1]].setData(self.x, data, connect="finite")
+            if line in PANELS[1][2] and np.isfinite(data).any():
+                dq_empty = False
+        if self.dq_empty != dq_empty:
+            self.dq_empty = dq_empty
+            self.plots[1].getAxis("left").setStyle(showValues=not dq_empty)
+            self.update_titles()
         if self.follow:
             self.apply_range()
         self.update_stats()

@@ -21,13 +21,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea
 
 from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio import prepare
+from scripts.motor_control_studio.gains import gain_preview
+from scripts.motor_control_studio.diagnostic_values import counter_deltas, snapshot_fields, stop_reason
 from scripts.motor_control_studio.prepare import Candidate
 from scripts.motor_control_studio.style import style
 from scripts.motor_control_studio.telemetry import SERIES, Timeline, TrendCsv, load_record, measured
-from scripts.motor_control_studio.window import Studio
+from scripts.motor_control_studio.window import ACTION_NAMES, Studio
 
 
 def until(predicate, seconds=5):
@@ -44,6 +47,9 @@ def csv_rows(path):
 
 
 class StudioTests(unittest.TestCase):
+    screenshots = None
+    candidate_root = ROOT
+
     @classmethod
     def setUpClass(cls):
         if not hasattr(cls, "compiler"):
@@ -73,10 +79,10 @@ class StudioTests(unittest.TestCase):
         window.close()
         until(lambda: window.worker is None)
 
-    def action(self, window, action, decision="ACCEPTED"):
+    def action(self, window, action, decision="已接受"):
         self.assertTrue(window.actions[action].isEnabled(), action)
         window.actions[action].click()
-        until(lambda: window.receipt.text().startswith(f"{action.name} · {decision}"))
+        until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
     def test_selftest_widgets_and_stop_during_download(self):
         with Loopback(build_fixture(self.compiler, self.output, 1)) as board:
@@ -113,8 +119,8 @@ class StudioTests(unittest.TestCase):
                 window.refs["iq_a"].setValue(.12)
                 self.action(window, Action.SETPOINT)
                 board.advance(5, 6)
-                until(lambda: window.latest.get("commit_accepted") and "P0" in window.frame_receipt.text())
-                self.assertIn("模型消费版本", window.frame_receipt.text())
+                until(lambda: window.latest.get("commit_accepted") and "PL 当前使用" in window.frame_receipt.text())
+                self.assertIn("控制模型读取给定", window.frame_receipt.text())
                 until(lambda: window.charts.curves["ia_a"].xData is not None
                       and len(window.charts.curves["ia_a"].xData) > 1)
                 self.assertTrue(window.grab().save(str(self.output / "studio_selftest.png")))
@@ -139,7 +145,7 @@ class StudioTests(unittest.TestCase):
                 window.tabs.setCurrentIndex(2)
                 window.diagnostics.read.click()
                 until(lambda: window.diagnostics.raw.rowCount() == 80)
-                self.assertGreaterEqual(window.diagnostics.summary.rowCount(), 12)
+                self.assertGreaterEqual(len(window.diagnostics.fields), 12)
                 window.tabs.setCurrentIndex(1)
                 window.records.start.click()
                 until(lambda: window.records.info.get("active"))
@@ -152,7 +158,7 @@ class StudioTests(unittest.TestCase):
                 until(first_batch.is_set)
                 window.actions[Action.STOP].click()
                 release.set()
-                until(lambda: window.receipt.text().startswith("STOP · ACCEPTED"))
+                until(lambda: window.receipt.text().startswith("STOP 停止 · 已接受"))
                 first = next(i for i, reply in enumerate(responded) if "records" in reply)
                 self.assertIn("decision", responded[first + 1])
                 until(lambda: not window.records.downloading)
@@ -183,6 +189,7 @@ class StudioTests(unittest.TestCase):
                 window.disconnect_button.click()
                 until(lambda: window.worker is None)
                 self.assertIsNone(window.timeline.rows[-1][1])
+                self.assertTrue(all(v.text() == "—" for v in window.monitor.values.values()))
                 before = sum("decision" in reply for reply in responded)
                 window.connect_button.click()
                 until(lambda: window.control and window.latest)
@@ -196,12 +203,13 @@ class StudioTests(unittest.TestCase):
         with Loopback(build_fixture(self.compiler, self.output, 2)) as board:
             window = self.setup_window(board)
             try:
-                self.assertIn("功率硬禁", window.profile_badge.text())
+                self.assertIn("设计为功率禁止", window.profile_badge.text())
                 self.assertFalse(window.latest["groups"] & (4 | 8))
+                self.assertEqual(window.monitor.values["id_a"].text(), "—")
                 window.mode.setCurrentIndex(Mode.CURRENT)
                 for action in (Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START, Action.DRIVER_RESET):
                     self.assertFalse(window.actions[action].isEnabled())
-                self.action(window, Action.CALIBRATE, "NOT_READY")
+                self.action(window, Action.CALIBRATE, "操作条件未满足")
                 window.gain_a.setText("-65536")
                 window.gain_b.setText("65536")
                 window.gain_button.click()
@@ -232,6 +240,208 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(csv_rows(loss_path))
             finally:
                 self.close_window(window)
+
+    def test_real_system_diagnostics(self):
+        with Loopback(build_fixture(self.compiler, self.output, 2)) as board:
+            with board.lock:
+                board.c.fixture_real_diagnostics(0, 0, 0)
+            window = self.setup_window(board)
+            window.resize(1080, 570)
+            diag = window.diagnostics
+            window.tabs.setCurrentWidget(diag)
+            fields = {key: widget.text for key, widget in diag.fields.items()}
+            scroll = diag.findChild(QScrollArea)
+
+            def capture(name):
+                QApplication.processEvents()
+                self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+                self.assertTrue(window.actions[Action.STOP].isVisible())
+                if self.screenshots:
+                    path = self.screenshots / f"{name}.png"
+                    self.assertTrue(window.grab().save(str(path), "PNG"))
+
+            def read_snapshot():
+                before = diag.snapshot
+                diag.read.click()
+                until(lambda: diag.snapshot is not None and diag.snapshot is not before)
+
+            read_snapshot()
+            self.assertEqual((diag.snapshot["words"][78] >> 7) & 31, 0x08)
+            self.assertEqual(fields["ctrl_en"](), "关闭")
+            self.assertIn("读取", diag.stamp.text())
+            self.assertEqual(window.monitor.values["ic_a"].accessibleName(), "C 相电流")
+            self.assertIn("Ic = −(Ia + Ib)", window.monitor.values["ic_a"].toolTip())
+            self.assertEqual(fields["ctrl_request"](), "未请求")
+            self.assertIn("反馈不可判定", fields["erri"]())
+            self.assertIn("反馈不可判定", fields["erru"]())
+            self.assertIn("ERRI、ERRU", window.live_state.text())
+            self.assertEqual(fields["offset_a"](), "未完成")
+            self.assertEqual(fields["currents"](), "无有效电流")
+            self.assertEqual(fields["z_count"](), "—")
+            self.assertEqual(fields["z_time"](), "—")
+            self.assertEqual(fields["qep_count"](), "-123 count")
+            self.assertIn("输入缓冲关闭", fields["qep_source"]())
+            self.assertIn("上次 PL 读回", diag.overview.text())
+            capture("real-before-calibration")
+            scroll.ensureWidgetVisible(diag.fields["currents"])
+            capture("real-before-calibration-feedback")
+            scroll.verticalScrollBar().setValue(0)
+
+            window.gain_a.setText("1029585")
+            window.gain_b.setText("1029585")
+            window.gain_button.click()
+            until(lambda: "1029585 / 1029585" in window.gain_status.text())
+            self.assertIn("已暂存 Q24 增益（来源未验证）", window.notice.text())
+            self.assertNotIn("已暂存实测", window.notice.text())
+            self.assertIn("真实零流及物理隔离", window.notice.text())
+            self.assertIn("来源未验证", window.gain_status.text())
+            self.assertIn("已应用值无回读", window.gain_status.text())
+            self.action(window, Action.CALIBRATE)
+            with board.lock:
+                board.c.fixture_real_diagnostics(1, 1, 2)
+            read_snapshot()
+            self.assertEqual((diag.snapshot["words"][78] >> 7) & 31, 0x18)
+            self.assertEqual(fields["ctrl_en"](), "开启")
+            self.assertEqual(fields["ctrl_request"](), "请求")
+            self.assertEqual(fields["f_reset"](), "未请求")
+            self.assertEqual(fields["pwm_stop"](), "禁止")
+            for key in ("pwm_en", "relcon", "encon"):
+                self.assertEqual(fields[key](), "关闭")
+            self.assertEqual(fields["erri"](), "低有效判故障")
+            self.assertEqual(fields["erru"](), "低有效判故障")
+            self.assertEqual(fields["z_seen"](), "已见")
+            self.assertEqual(fields["z_count"](), "-45 count")
+            self.assertTrue(fields["z_time"]().endswith(" s"))
+            self.assertIn("增量 +2", fields["illegal"]())
+            self.assertEqual(fields["accum_a"](), "1024")
+            self.assertEqual(fields["cal_version"](), "3")
+            self.assertEqual(fields["offset_a"](), "2048.500")
+            self.assertIn("Apeak", fields["currents"]())
+            self.assertEqual(fields["encoder_angle"](), "0.25000 rad")
+            self.assertEqual(fields["foc_angle"](), "无同帧控制角")
+            self.assertEqual(fields["foc_reference"](), "—")
+            self.assertEqual(fields["pwm_permission"](), "禁止（总许可关闭）")
+            self.assertEqual(fields["voltage"](), "无有效计算电压")
+            self.assertIn("物理反馈未确认", fields["qep_source"]())
+            self.assertIn("设计为功率禁止", window.profile_badge.text())
+            self.assertIn("物理输出待测", diag.overview.text())
+            self.assertIn("快速禁止有效", diag.overview.text())
+            capture("real-after-calibration")
+            scroll.ensureWidgetVisible(diag.fields["currents"])
+            capture("real-after-calibration-feedback")
+            scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
+            capture("real-counters-and-pwm")
+
+            diag.advanced_toggle.setChecked(True)
+            diag.copy_raw.click()
+            raw = json.loads(QApplication.clipboard().text())
+            self.assertEqual(raw, diag.snapshot)
+            self.assertEqual(len(raw["words"]), 80)
+            diag.copy_reply.click()
+            self.assertEqual(json.loads(QApplication.clipboard().text())["action"], "CALIBRATE")
+            capture("real-advanced")
+
+            # Online lifetime and sample validity are independent of the frozen snapshot.
+            saved = diag.snapshot
+            latest = dict(window.latest, groups=1, position_mm=0, speed_mm_s=0, position_valid=True,
+                          speed_valid=False, tick=window.latest["tick"] + 5000,
+                          sample_id=window.latest["sample_id"] + 500)
+            worker = window.worker
+            worker.event.disconnect(window.on_event)
+            window.on_event("sample", latest)
+            self.assertIn("0.0000 mm", fields["position"]())
+            self.assertIn("物理反馈未确认", fields["position"]())
+            self.assertIn("无有效", fields["speed"]())
+            self.assertIs(diag.snapshot, saved)
+            window.on_event("error", "NO_DIAGNOSTICS")
+            self.assertIsNone(diag.snapshot)
+            self.assertIn("0.0000 mm", fields["position"]())
+            diag.update_snapshot(saved)
+            window.monitor.received -= 1
+            window.refresh_feedback()
+            self.assertEqual(window.live_state.text(), "在线状态已过期")
+            self.assertIn("无有效", fields["position"]())
+            self.assertIs(diag.snapshot, saved)
+            window.on_event("sample", dict(latest, tick=0, sample_id=0))
+            self.assertIsNone(diag.snapshot)
+            self.assertEqual(diag.raw.rowCount(), 0)
+            self.assertFalse(diag.copy_raw.isEnabled())
+            self.assertFalse(diag.copy_reply.isEnabled())
+            worker.event.connect(window.on_event)
+
+            self.action(window, Action.STOP)
+            with board.lock:
+                board.c.fixture_real_diagnostics(0, 0, 0)
+            read_snapshot()
+            self.assertEqual(fields["ctrl_en"](), "关闭")
+            self.assertFalse(window.control["armed"])
+            normal = diag.snapshot
+            diag.advanced_toggle.setChecked(False)
+            scroll.verticalScrollBar().setValue(0)
+            # Synthetic readbacks deliberately violate the REAL output contract.
+            for bit in (7, 8, 9, 10):
+                with self.subTest(output_bit=bit):
+                    words = normal["words"].copy()
+                    words[78] ^= 1 << bit
+                    window.on_event("diagnostics", dict(normal, words=words))
+                    self.assertTrue(diag.overview.property("alert"))
+                    self.assertEqual(diag.overview.text(), "上次 PL 读回 · 输出逻辑异常，停止实验并核对候选")
+                    self.assertTrue(window.actions[Action.STOP].isEnabled())
+            self.assertEqual(fields["f_reset"](), "复位请求")
+            diag.received -= 120
+            window.refresh_feedback()
+            self.assertIn("120 s 前", diag.stamp.text())
+            self.assertIn("上次 PL 读回", diag.overview.text())
+            capture("real-output-anomaly")
+            words[77] = 0
+            window.on_event("diagnostics", dict(normal, words=words))
+            self.assertEqual(diag.overview.text(), "上次诊断无 PL 输出逻辑回读")
+            self.assertFalse(diag.overview.property("alert"))
+            window.on_event("error", "NO_DIAGNOSTICS")
+            self.assertEqual(diag.overview.text(), "待读取驱动输出状态")
+            self.close_window(window)
+            self.assertIsNone(diag.snapshot)
+            self.assertIsNone(diag.last_reply)
+            self.assertFalse(diag.read.isEnabled())
+
+    def test_diagnostic_decode_uses_contract_and_no_invalid_pwm(self):
+        words = [0] * 80
+        words[:3] = [0x4D435431, 3, 7]
+        words[77] = 0x41583501
+        words[78] = (1 << 7) | (1 << 9) | (1 << 11)
+        data = dict(words=words, status=64, rt_sample_id=0, rt_tick=0, rt_ctrl_enable=1, rt_drive_flags=0xD2,
+                    rt_fault=0x83, stop_reason=67, pwm_receipt_coherent=False, pwm_period=10000,
+                    pwm_deadtime=0x00320064, pwm_compare=[1000, 2500, 4000], pwm_adopted_sequence=1,
+                    pwm_use_permission=0x7F)
+        fields = snapshot_fields(data, 2, None, None)
+        self.assertEqual(fields["pwm_en"], "开启")
+        self.assertEqual(fields["relcon"], "关闭")
+        self.assertEqual(fields["encon"], "开启")
+        self.assertEqual(fields["f_reset"], "复位请求")
+        self.assertEqual(fields["r5_reference"], "PWM、RELCON、F_Reset、缓冲禁止")
+        self.assertIn("异常", fields["output_warning"])
+        self.assertEqual(fields["stop_reason"], "未知代码 (67)")
+        self.assertEqual(stop_reason(1), "收到停止命令")
+        self.assertIn("0x83", fields["fault_summary"])
+        self.assertEqual(fields["pwm_period"], "100.000 µs　·　10.000 kHz")
+        self.assertEqual(fields["deadtime"], "1.000 / 0.500 µs")
+        self.assertEqual(fields["pwm_duty"], "—")
+        self.assertEqual(fields["pwm_permission"], "全部许可")
+        for mask, description in ((0x3F, "禁止（总许可关闭）"), (0x40, "禁止（六路均关闭）"),
+                                  (0x62, "部分许可（B 上管、C 下管）"), (0x80, "未知")):
+            with self.subTest(permission=mask):
+                self.assertEqual(snapshot_fields(dict(data, pwm_use_permission=mask), 2, None, None)
+                                 ["pwm_permission"], description)
+        self.assertEqual(snapshot_fields(dict(data, pwm_period=0), 2, None, None)["pwm_permission"], "未知")
+        fields = snapshot_fields(dict(data, pwm_receipt_coherent=True), 2, None, None)
+        self.assertEqual(fields["pwm_duty"], "20.00% / 50.00% / 80.00%")
+        fields = snapshot_fields(dict(data, pwm_receipt_coherent=True, pwm_compare=[5001, 0, 0]), 2, None, None)
+        self.assertEqual(fields["pwm_duty"], "—")
+        self.assertIn("待核对", snapshot_fields(dict(data, rt_sample_id=1), 2, None, None)["erri"])
+        words[41], words[45] = 2, 17
+        self.assertEqual(snapshot_fields(data, 2, None, None)["foc_reference"], "17")
+        words[42] = 500
+        self.assertEqual(snapshot_fields(data, 2, None, None)["foc_reference"], "—")
 
     def test_live_window_switch_preserves_history_when_paused(self):
         window = Studio()
@@ -369,14 +579,177 @@ class StudioTests(unittest.TestCase):
         self.assertAlmostEqual(view.viewRange()[0][1], 12.0001)
         self.assertEqual(view.viewRange()[1], [-2, 2])
 
+    def test_global_feedback_lifetime(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        window.pause_draw.setChecked(True)
+        bar = window.monitor
+        self.assertTrue(all(v.text() == "—" for v in bar.values.values()))
+        sample = dict(tick=5000, sample_id=500, groups=11, current_valid=True, ia_a=0,
+                      ib_a=0.125, ic_a=-0.125, id_a=1, iq_a=None, position_valid=True,
+                      speed_valid=False, position_mm=3, speed_mm_s=7, p0_valid=False,
+                      commit_accepted=False, commit_result=0, mode=0, fault=0, alignment_state=0,
+                      command_revision=0, host_receipt_revision=0)
+        with patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.) as clock:
+            for tab in range(4):
+                window.tabs.setCurrentIndex(tab)
+                sample["tick"] += 5000
+                sample["ia_a"] = tab
+                window.on_event("sample", sample.copy())
+                self.assertTrue(bar.isVisible())
+                self.assertEqual(bar.values["ia_a"].text(), f"{tab:.4f}")
+                self.assertEqual(bar.values["ic_a"].text(), "-0.1250")
+                self.assertEqual(bar.values["position_mm"].text(), "3.0000")
+                self.assertEqual(bar.values["speed_mm_s"].text(), "—")
+                self.assertEqual(bar.values["iq_a"].text(), "—")
+            clock.return_value = 1.8
+            window.on_event("sample", sample)
+            self.assertTrue(all(v.text() == "—" for v in bar.values.values()))
+            window.on_event("sample", dict(sample, tick=5000, groups=2, ib_a=float("nan")))
+            self.assertEqual(bar.values["id_a"].text(), "—")
+            self.assertEqual(bar.values["ib_a"].text(), "—")
+            self.assertEqual(bar.values["ia_a"].text(), "3.0000")
+            window.on_event("sample_gap", None)
+            window.on_event("sample", dict(sample, tick=5000))
+            self.assertTrue(all(v.text() == "—" for v in bar.values.values()))
+            window.on_event("sample", dict(sample, tick=10000, current_valid=False))
+            self.assertEqual(bar.values["ia_a"].text(), "—")
+            self.assertEqual(bar.values["id_a"].text(), "1.0000")
+            clock.return_value = 3.
+            window.timer.timeout.emit()
+            self.assertEqual(bar.values["id_a"].text(), "—")
+
+    def test_csv_review_pages_and_png(self):
+        clock = patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.0)
+        clock.start()
+        self.addCleanup(clock.stop)
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        window.tabs.setCurrentIndex(1)
+        records = window.records
+        path = self.output / "review_trend.csv"
+        trend = TrendCsv(path)
+        sample = dict(groups=2, current_valid=True, ia_a=1., speed_valid=False, position_valid=False)
+        for i in range(401):
+            trend.append(dict(sample, sample_id=i*500, tick=5000*i))
+        trend.append(dict(sample, sample_id=200000, tick=2000000))
+        trend.append(dict(sample, sample_id=0, tick=0, ia_a=-2))
+        trend.close()
+        window.monitor.update_sample(dict(sample, tick=42, ia_a=7.))
+        records.open_record(path)
+        until(lambda: records.csv_job is None)
+        self.assertEqual(len(records.charts.rows), 400)
+        records.next_page.click()
+        until(lambda: records.csv_job is None)
+        self.assertEqual(len(records.charts.rows), 1)
+        self.assertAlmostEqual(records.charts.x[0], .04)
+        records.next_page.click()
+        until(lambda: records.csv_job is None)
+        self.assertIn("时间段 2", records.file_state.text())
+        self.assertEqual(records.charts.x.tolist(), [0.])
+        self.assertEqual(records.charts.curves["ia_a"].yData.tolist(), [-2.])
+        self.assertEqual(window.monitor.values["ia_a"].text(), "7.0000")
+        records.prev_page.click()
+        until(lambda: records.csv_job is None)
+        self.assertAlmostEqual(records.charts.x[0], .04)
+        image = self.output / "offline_wave.png"
+        records.save_png(image)
+        self.assertEqual(image.read_bytes()[:8], bytes.fromhex("89504e470d0a1a0a"))
+        invalid = self.output / "invalid.csv"
+        invalid.write_text("wrong header", encoding="utf8")
+        records.open_record(invalid)
+        until(lambda: records.csv_job is None)
+        self.assertIn("无法读取", window.notice.text())
+        self.assertAlmostEqual(records.charts.x[0], .04)
+        self.assertIsNone(window.worker)
+
+    def test_monitor_width_across_signed_readings(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.resize(1080, 570)
+        window.show()
+        QTest.qWait(50)
+        cells = window.monitor.values
+        geometry = [v.geometry() for v in cells.values()]
+        for tick, value in enumerate((0., -127.9999, 2147483.647, -1e300), 1):
+            window.monitor.update_sample(dict(tick=tick, groups=11, current_valid=True,
+                                              position_valid=True, speed_valid=True,
+                                              **dict.fromkeys(cells, value)))
+            QApplication.processEvents()
+            self.assertEqual([v.geometry() for v in cells.values()], geometry)
+            for cell in cells.values():
+                self.assertLessEqual(cell.fontMetrics().horizontalAdvance(cell.text()), cell.width())
+
+    def test_csv_channel_schema(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        records = window.records
+        path = self.output / "schema.csv"
+        trend = TrendCsv(path)
+        trend.append(dict(tick=5000, sample_id=500, groups=8, current_valid=False,
+                          position_valid=False, speed_valid=False, id_a=2.5))
+        trend.close()
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            header, row = list(csv.reader(stream))
+        def load(names, values):
+            with path.open("w", encoding="utf-8-sig", newline="") as stream:
+                csv.writer(stream).writerows((names, values))
+            records.open_record(path)
+            until(lambda: records.csv_job is None)
+        load(header, row)
+        self.assertFalse(records.charts.dq_empty)
+        original = records.charts.rows
+        flag = header.index("id_a_valid")
+        for names, values in (
+            (header[:flag]+header[flag+1:], row[:flag]+row[flag+1:]),
+            (header+[header[flag]], row+["1"]),
+            (header, row[:flag]+["2"]+row[flag+1:]),
+        ):
+            load(names, values)
+            self.assertIn("无法读取", window.notice.text())
+            self.assertIs(records.charts.rows, original)
+            self.assertTrue(records.open_file.isEnabled())
+        row[flag] = "0"
+        load(header, row)
+        self.assertTrue(records.charts.dq_empty)
+        self.assertIsNone(records.charts.rows[0][1]["id_a"])
+        self.assertIsNone(records.charts.rows[0][1]["iq_a"])
+
+    def test_gain_preview_and_counter_endpoints(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.preview_gains()
+        self.assertFalse(window.gain_dialog.isModal())
+        field, result = window.gain_dialog.channels[0]
+        field.setText("-0.00390625")
+        self.assertIn("-65536 Q24", result.text())
+        self.assertEqual(window.gain_dialog.channels[1][1].text(), "—")
+        self.assertFalse(window.gain_a.text())
+        self.assertFalse(window.gain_b.text())
+        window.gain_dialog.close()
+        self.assertEqual(gain_preview("-0.0000000298023223876953125", False)[0], -1)
+        self.assertEqual(gain_preview("-65536", True)[1], -0.00390625)
+        for bad in ("0", "2147483648", "NaN", "1.2"):
+            with self.assertRaises(ValueError):
+                gain_preview(bad, True)
+        before = dict(rt_tick=5000, rt_sample_id=500, irq_frames=1, exact_ack_count=1,
+                      commits=1, overruns=0, rejects=0, words=[1, 2])
+        after = dict(before, rt_tick=15000, rt_sample_id=1500, irq_frames=3, exact_ack_count=3)
+        self.assertEqual(counter_deltas(before, after)[0], [2, 2, 0, 0, 0])
+        self.assertIsNone(counter_deltas(None, after)[0])
+        for bad in (dict(rt_tick=0), dict(commits=0), dict(words=[1, 3]), dict(rt_sample_id=1)):
+            self.assertEqual(counter_deltas(before, dict(after, **bad)), (None, "端点不可比"))
+
     def test_preparation_script_offline(self):
         from tkinter import Tcl
 
         candidates = {"SELFTEST": "P61_TIMING_R02", "REAL": "GEM3_Control_REAL_IO_R03"}
         for profile, directory in candidates.items():
-            with self.subTest(profile=profile):
+            with self.subTest(profile=profile), patch.object(prepare, "ROOT", self.candidate_root):
                 candidate = Candidate.load(profile)
-                root = ROOT / ".runtime/experiment/final" / directory
+                root = self.candidate_root / ".runtime/experiment/final" / directory
                 self.assertEqual(candidate.workspace, root / "vitis")
                 for artifact in (candidate.bit, candidate.ltx, candidate.xsa):
                     self.assertEqual(artifact.parent, root / "hardware")
@@ -429,10 +802,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default=native_compiler())
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--candidate-root", type=Path, default=ROOT,
+                        help="checkout with read-only local Vitis/PL candidate files")
     args, rest = parser.parse_known_args()
     if not args.cc:
         parser.error("provide native GCC via --cc")
     args.output.mkdir(parents=True)
     StudioTests.compiler = args.cc
     StudioTests.output = args.output.resolve()
+    StudioTests.candidate_root = args.candidate_root.resolve()
+    StudioTests.screenshots = args.screenshots
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
     unittest.main(argv=[__file__, *rest])

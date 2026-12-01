@@ -23,9 +23,9 @@ from run_r5_runtime_test import BSP, local_main
 
 
 def build_fixture(compiler, output, mode, timing=False, *, qep=False):
-    if qep:
-        output = output / "qep-feedback"
-        output.mkdir()
+    # Windows retains a loaded fixture DLL for the lifetime of the test process.
+    output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
+    output.mkdir()
     firmware = ROOT / "firmware/r5/motor_control/ax04b"
     service = firmware.parent / "ethernet"
     transport = ROOT / "firmware/r5/ethernet"
