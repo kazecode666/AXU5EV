@@ -10,6 +10,12 @@ PR63 已获限定范围离线复审 **OFFLINE_SCOPED_PASS**，文档收尾待最
 
 获准后依次执行 A 开发板启动与 GEM3 回读、B J15 原码、C J16 电气检查与反馈。A 和 B 原码均保持 `CTRL_EN=0`。REAL CALIBRATE 可请求打开 U2 控制输出与 U3 反馈输入的共享缓冲，STOP 和复位清零。B 校准须 J16 完全空置，并具备真实零流、独立参考和两路实测 Q24 增益。C 经 U3 联调还须逐路电平核对、保持功率级和电机动力隔离、确认 J16 控制输出与 MBDL4 物理断开，仅接已验证反馈和公共地。缺实际增益时可做独立 VIO 电气检查，经 U3 联调暂缓。STOP 后核对请求和实际缓冲状态。六路外部 PWM、PWM_EN、RELCON、ENCON 继续硬禁止，ARM、START、SETPOINT、ALIGN_START 和 DRIVER_RESET 继续拒绝。[分段首板步骤](../firmware/r5/motor_control/FIRST_BOARD_REAL_R03_ZH.md)
 
+## Issue #70 · B6-4 REAL IO QEP
+
+本地趋势复读为 157 帧位置/速度有效且均为 0。R03 构建确认外部 ABZ 与 J16.12/.13/.14 的引脚约束。REAL 动态 XSim 646,794 项和 R5 host 在线场景 7/7 通过。已有 R03 位流套件保留，当前启动项复查显示 bitstreamFile 元数据与归档启动检查不同。沿 FPGA 输入、同步、计数、锁存帧和业务样本的第一处物理失配仍待现场定位。 R1 的现场入口为 `.runtime/qep/REAL_IO_QEP_DEBUG_R02`。它复用 R01 硬件和平台，只重建 R5 应用。通过默认路径启动检查，支持显式共享反馈使能和 STOP，无需零偏校准。ILA 与在线数据的动态同帧为 `PARTIAL`。调试候选 `.runtime/qep/REAL_IO_QEP_DEBUG_R01` 已通过布线后 STA、CDC、LTX 及配套 Vitis 启动检查。实板为 `NOT_RUN`。[排查报告](reports/real_qep_b6_4.md) · [离线结果](../verification/experiment/ax04b/real_qep_b6_4.json) · [ILA 调试指南](../firmware/r5/motor_control/FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)
+
+PR #73 合入后，[PR #72](https://github.com/kazecode666/AXU5EV/pull/72) 已同步 `main`，联合验证通过。Windows Studio 100% 与 125% 各 15/15，GEM3 C 回环 5/5。R02 默认路径启动检查通过，9 个已记录文件的 SHA-256 一致。Vivado、Vitis 和实板均为 `NOT_RUN`。[联合验证索引](../verification/experiment/ax04b/real_qep_b6_4.json)
+
 ## Issue #44 实时性测量
 
 PR62 的 R02 候选 `.runtime/experiment/final/P61_TIMING_R02`（实测固件 `cb5ffee8c9453435ee75aada9008c4cb1a31b7d1`）复用 PR61 的 bit、LTX、XSA 和 A53 FSBL。Studio 的 SELFTEST 准备入口选择 R02，R01 保留。[启动、字段和现场步骤](../firmware/r5/motor_control/IRQ_TIMING_ZH.md) · [PR62](https://github.com/kazecode666/AXU5EV/pull/62)
@@ -26,7 +32,7 @@ PR62 的 R02 候选 `.runtime/experiment/final/P61_TIMING_R02`（实测固件 `c
 
 ## Motor Control Studio
 
-[Issue #71](https://github.com/kazecode666/AXU5EV/issues/71) 的 V2.2 基于 `ab34653f7270e72379e640e5de5c6c23a24ea15e`，加入六组系统诊断及原始数据查看。R1 分支复审后，增益暂存提示保留来源未验证，REAL 输出异常在诊断页首显示，另列内部 PWM 使用许可与同帧 FOC 参考值编号。实板与功率运动为 `NOT_RUN`。[R1 复审](https://github.com/kazecode666/AXU5EV/issues/71#issuecomment-7303840019) · [Windows 验证](../verification/experiment/motor_control_studio/issue71/README.md)
+[Issue #71](https://github.com/kazecode666/AXU5EV/issues/71) 的 V2.2 经 [PR #73](https://github.com/kazecode666/AXU5EV/pull/73) R2 限定范围离线复审后，以 `b31d9321e9006a003282ffef9a37d0f1950236d4` 合入 `main`。V2.2 加入六组系统诊断及原始数据查看，增益暂存提示保留来源未验证，REAL 输出异常在诊断页首显示，另列内部 PWM 使用许可与同帧 FOC 参考值编号。实板与功率运动为 `NOT_RUN`。[R2 复审](https://github.com/kazecode666/AXU5EV/pull/73#pullrequestreview-6128238378) · [Windows 验证](../verification/experiment/motor_control_studio/issue71/README.md)
 
 [Issue #67](https://github.com/kazecode666/AXU5EV/issues/67) 的 V2.1 [PR #68](https://github.com/kazecode666/AXU5EV/pull/68) 已获 R2 复审通过并合入 `main`。实现提交 `80e7eb45d01c7b1fdf5aa6836d8aedf84cf84103` 为四页浅色窗口加入七项常驻在线反馈、趋势 CSV 分页回看、记录视野 PNG、ADC 增益换算及手动诊断计数差值。R1 修订趋势 CSV 有效位校验、小窗口纵轴、dq 空图提示及底栏读数宽度。Windows 125% 下 Studio 回归 13/13 通过，首轮 GEM3 回环 4/4 通过，实板与功率运动为 `NOT_RUN`。[Windows 界面对照与验证记录](../verification/experiment/motor_control_studio/issue67/README.md) · [操作说明](../docs/MOTOR_CONTROL_STUDIO_ZH.md)
 

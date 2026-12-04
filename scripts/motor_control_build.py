@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import zipfile
 from xml.etree import ElementTree
 from ax02a_build_r5 import check_startup as passive_startup
@@ -18,8 +19,6 @@ from ax02a_build_ttc_characterize import symbols
 
 ROOT=Path(__file__).resolve().parents[1]
 C=json.loads(Path(os.environ.get('MOTOR_CONTROL_CONFIG',ROOT/'firmware/r5/motor_control/build_config.json')).read_text(encoding='utf-8-sig'))
-WS=(ROOT/C['workspace']).resolve()
-XSA=(ROOT/C['xsa']).resolve()
 PROFILE=C.get('profile','Legacy')
 if PROFILE not in ('Legacy','SELFTEST','REAL'):
     raise ValueError('Motor-control profile must be Legacy, SELFTEST or REAL')
@@ -40,6 +39,30 @@ AX05A=C.get('online_schema')==1
 if AX05A and (not AX04B or APP_ID!=(0x41585205 if ETHERNET else 0x41585204)):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
+QEP_DEBUG=C.get('qep_debug',False)
+QEP_FEEDBACK=C.get('qep_feedback',False)
+if QEP_FEEDBACK and (not QEP_DEBUG or 'qep_platform_workspace' not in C or 'hardware_source' not in C):
+    raise ValueError('QEP feedback requires the isolated R01 hardware and platform')
+if QEP_DEBUG and (PROFILE!='REAL' or not ETHERNET or not AX05A_DQ):
+    raise ValueError('QEP debug requires the no-power REAL GEM3/dq profile')
+qep_path=os.environ.get('MOTOR_CONTROL_QEP_CANDIDATE')
+if qep_path and not QEP_DEBUG:
+    raise ValueError('MOTOR_CONTROL_QEP_CANDIDATE only applies to the QEP debug profile')
+# Linked checkouts share the original repository's local candidates.
+QEP_ROOT=ROOT
+if QEP_DEBUG and (ROOT/'.git').is_file():
+    common=subprocess.check_output(
+        ['git','rev-parse','--path-format=absolute','--git-common-dir'],cwd=ROOT,text=True).strip()
+    QEP_ROOT=Path(common).resolve().parent
+QEP_CANDIDATE=None
+if QEP_DEBUG:
+    QEP_CANDIDATE=(Path(qep_path) if qep_path else QEP_ROOT/Path(C['workspace']).parent).resolve()
+    expected='REAL_IO_QEP_DEBUG_R02' if QEP_FEEDBACK else 'REAL_IO_QEP_DEBUG_R01'
+    if QEP_CANDIDATE.name!=expected:
+        raise ValueError('Use a separate '+expected+' candidate directory')
+WS=QEP_CANDIDATE/'vitis' if QEP_CANDIDATE else (ROOT/C['workspace']).resolve()
+XSA=QEP_CANDIDATE/'hardware/ax04b_real.xsa' if QEP_CANDIDATE else (ROOT/C['xsa']).resolve()
+PLATFORM_WS=(QEP_ROOT/C['qep_platform_workspace']).resolve() if QEP_FEEDBACK else WS
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
 if ETHERNET and not AX05A_DQ:
@@ -48,8 +71,9 @@ if ETHERNET and not AX05A_DQ:
 
 def ax04b_reused_hardware(files,prepare):
     """Copy only the explicitly selected PL bundle into the new candidate."""
-    source=(ROOT/C['hardware_source']).resolve()
-    base=ROOT/('.runtime/experiment/final' if TIMING else '.runtime/experiment/ax04b')
+    source=((QEP_ROOT if QEP_FEEDBACK else ROOT)/C['hardware_source']).resolve()
+    base=(QEP_ROOT/'.runtime/qep' if QEP_FEEDBACK else
+          ROOT/('.runtime/experiment/final' if TIMING else '.runtime/experiment/ax04b'))
     if not source.is_relative_to(base) or source==XSA.parent:
         raise ValueError('The reused hardware must be in its original AX04B candidate')
     for dest in files:
@@ -67,10 +91,10 @@ def ax04b_reused_hardware(files,prepare):
 
 def ax04b_hardware_set(prepare=False):
     """Require one Vivado candidate and compare the actual embedded bit."""
-    bit=(ROOT/C['bitstream']).resolve()
-    ltx=(ROOT/C['ltx']).resolve()
+    bit=XSA.with_suffix('.bit') if QEP_CANDIDATE else (ROOT/C['bitstream']).resolve()
+    ltx=XSA.with_suffix('.ltx') if QEP_CANDIDATE else (ROOT/C['ltx']).resolve()
     stem=f'ax04b_{PROFILE.lower()}'
-    base=ROOT/('.runtime/experiment' if ETHERNET else '.runtime/experiment/ax04b')
+    base=QEP_CANDIDATE or ROOT/('.runtime/experiment' if ETHERNET else '.runtime/experiment/ax04b')
     if not XSA.is_relative_to(base.resolve()) or WS.parent!=XSA.parent.parent:
         raise ValueError('AX04B hardware and workspace must share one isolated candidate directory')
     if (XSA.name,bit.name,ltx.name)!=(stem+'.xsa',stem+'.bit',stem+'.ltx'):
@@ -81,6 +105,8 @@ def ax04b_hardware_set(prepare=False):
     if AX05A_DQ:
         schema=XSA.parent/'ax05a_dq_schema.txt'
         files=(XSA,bit,ltx,marker,schema)
+        if QEP_FEEDBACK:
+            files+=(XSA.parent/'qep_debug_profile.txt',)
         source=ax04b_reused_hardware(files,prepare) if 'hardware_source' in C else XSA.parent
         if not all(p.is_file() for p in files):
             raise ValueError('Build the independent AX-05A PL bundle first')
@@ -90,13 +116,16 @@ def ax04b_hardware_set(prepare=False):
         source=ax04b_reused_hardware((XSA,bit,ltx,marker),prepare)
     if marker.read_text().strip()!=PROFILE:
         raise ValueError('Vivado integrated another profile')
+    qep_marker=source/'qep_debug_profile.txt'
+    if qep_marker.exists()!=QEP_DEBUG or (QEP_DEBUG and qep_marker.read_text().strip()!='REAL_IO_QEP_DEBUG_R01'):
+        raise ValueError('QEP debug marker differs from the requested candidate')
     debug=json.loads(ltx.read_text(encoding='utf-8'))['ltx_root']['ltx_data']
     ila={core['name'].rsplit('/',1)[-1]:core
          for probe_set in debug for core in probe_set['debug_cores'] if core['type']=='ILA_V3'}
     if set(ila)!={'realtime_ila'}:
         raise ValueError('Expected one combined realtime and PWM probe core')
     pins={pin['name']:pin for pin in ila['realtime_ila']['pins']}
-    widths={'probe0':6,'probe1':32,'probe2':32,'probe3':128}
+    widths={'probe0':24 if QEP_DEBUG else 6,'probe1':32,'probe2':32,'probe3':128}
     if pins.keys()!=widths.keys():
         raise ValueError('Routed LTX probe set differs from the AX04B profile')
     for name,width in widths.items():
@@ -122,6 +151,22 @@ def ax04b_hardware_set(prepare=False):
         settings={'ax04b_realtime_0':{'SELFTEST':test},
                   'adc_observer_0':{'TEST_INPUT':test,'TEST_ABZ':test},
                   'realtime_ila':{'C_DATA_DEPTH':'8192','C_NUM_OF_PROBES':str(len(widths))}}
+        if QEP_DEBUG:
+            settings['adc_observer_0']['ENCODER_FEEDBACK']='1'
+            settings['realtime_ila']['C_EN_STRG_QUAL']='1'
+            for name,width in widths.items():
+                settings['realtime_ila']['C_'+name.upper()+'_WIDTH']=str(width)
+            observer_clock=modules['adc_observer_0'].find("./PORTS/PORT[@NAME='s_axi_aclk']")
+            ila_ports={port.get('NAME'):port.get('SIGNAME')
+                       for port in modules['realtime_ila'].findall('./PORTS/PORT')}
+            if not ila_ports['clk'] or ila_ports['clk']!=observer_clock.get('SIGNAME'):
+                raise ValueError('QEP ILA is not on the encoder receiver clock')
+            signals=('state','count','illegal','frame')
+            for probe,signal in zip(widths,signals):
+                expected='adc_observer_0_qep_debug_'+signal+'_o'
+                if (ila_ports.get(probe)!=expected or
+                    [net['name'] for net in pins[probe]['nets']]!=['design_1_i/'+expected]):
+                    raise ValueError('QEP probe readback mismatch: '+probe)
         for instance,expected in settings.items():
             observed={param.get('NAME'):param.get('VALUE')
                       for param in modules[instance].findall('./PARAMETERS/PARAMETER')}
@@ -132,7 +177,7 @@ def ax04b_hardware_set(prepare=False):
 
 def ax04b_bsp():
     """Validate the BSP's address and the R5 domain's interrupt mapping."""
-    platform=WS/PLATFORM
+    platform=PLATFORM_WS/PLATFORM
     p=(platform/'export'/PLATFORM/'sw/r5_standalone/include/xparameters.h').read_text()
 
     def unique_macro(component,field):
@@ -220,11 +265,11 @@ def ax04b_sources():
 
 def ax04b_check_startup():
     bit,ltx,hardware_source=ax04b_hardware_set()
-    r=passive_startup(WS,0,PLATFORM,APP,LAUNCH)
+    r=passive_startup(WS,0,PLATFORM,APP,LAUNCH,platform_workspace=PLATFORM_WS)
     bsp=ax04b_bsp()
     elf=WS/APP/'build'/(APP+'.elf')
     mapping=elf.with_suffix('.map')
-    platform=WS/PLATFORM
+    platform=PLATFORM_WS/PLATFORM
     if 'export=SUCCESS' not in (platform/'export/.buildstatus').read_text():
         raise ValueError('Vitis platform export is incomplete')
     exported_xsa=platform/'export'/PLATFORM/'hw'/XSA.name
@@ -235,6 +280,8 @@ def ax04b_check_startup():
         if initialized_word(elf,'ax04b_'+key)!=value:
             raise ValueError('ELF identity/binding mismatch: '+key)
     linked=symbols(elf)
+    if ('motor_control_qep_feedback_enable' in linked)!=QEP_FEEDBACK:
+        raise ValueError('ELF QEP feedback entry does not match the selected candidate')
     required={'PL_Frame_IRQ','Service_Request','AXU5EV_Motor_Control_System_initialize',
               'XScuGic_InterruptHandler','_irq_stack_end','__irq_stack'}
     if AX05A:
@@ -283,6 +330,11 @@ def ax04b_check_startup():
         r.update(online_schema=1,dq_extension_id=AX05A_DQ)
     if ETHERNET:
         r.update(check_gem(platform, linked, bsp['irq']))
+    if QEP_DEBUG:
+        r['qep_debug']=QEP_CANDIDATE.name
+        r['qep_feedback']=QEP_FEEDBACK
+        if QEP_FEEDBACK:
+            r['reused_platform']=(PLATFORM_WS/PLATFORM).as_posix()
     if TIMING:
         if not {'ax04b_timing_observe','__wrap_Xil_DCacheFlushRange',
                 '__wrap_Xil_DCacheInvalidateRange'}.issubset(linked):
@@ -375,29 +427,36 @@ def build(resume):
     client=vitis.create_client()
     try:
         client.set_workspace(str(WS))
-        if ETHERNET:
+        if QEP_FEEDBACK:
+            export=PLATFORM_WS/PLATFORM/'export'
+            if ('export=SUCCESS' not in (export/'.buildstatus').read_text() or
+                (export/PLATFORM/'hw'/XSA.name).read_bytes()!=XSA.read_bytes()):
+                raise ValueError('QEP firmware requires the accepted matching R01 platform')
+            client.add_platform_repos(str(export))
+        elif ETHERNET:
             from eth01_lwip_overlay import prepare
             client.add_embedded_sw_repo(level='LOCAL',path=str(prepare(ROOT,WS.parent,deferred_gem=True)))
-        if resume:
-            platform=client.get_component(name=PLATFORM)
-        else:
-            boot={'no_boot_bsp':False,'fsbl_target':'psu_cortexa53_0'}
-            if TIMING:
-                fsbl=WS/'inputs/fsbl.elf'
-                fsbl.parent.mkdir(exist_ok=True)
-                shutil.copyfile(timing_fsbl(),fsbl)
-                boot={'no_boot_bsp':True,'fsbl_path':str(fsbl)}
-            platform=client.create_platform_component(name=PLATFORM,hw_design=str(XSA),
-                cpu='psu_cortexr5_0',os='standalone',domain_name='r5_standalone',
-                generate_dtb=False,compiler='gcc',**boot)
-        if ETHERNET:
-            domain=platform.get_domain('r5_standalone')
-            if not (WS/PLATFORM/'psu_cortexr5_0/r5_standalone/bsp/libsrc/lwip220').exists():
-                domain.set_lib('lwip220')
-            for option,value in {'tcp_wnd':'8192','no_sys_no_timers':'false',
-                                 'n_rx_descriptors':'16','n_tx_descriptors':'16'}.items():
-                domain.set_config(option='lib',param='lwip220_'+option,value=value,lib_name='lwip220')
-        if platform.build()!=0:raise RuntimeError('Platform build failed')
+        if not QEP_FEEDBACK:
+            if resume:
+                platform=client.get_component(name=PLATFORM)
+            else:
+                boot={'no_boot_bsp':False,'fsbl_target':'psu_cortexa53_0'}
+                if TIMING:
+                    fsbl=WS/'inputs/fsbl.elf'
+                    fsbl.parent.mkdir(exist_ok=True)
+                    shutil.copyfile(timing_fsbl(),fsbl)
+                    boot={'no_boot_bsp':True,'fsbl_path':str(fsbl)}
+                platform=client.create_platform_component(name=PLATFORM,hw_design=str(XSA),
+                    cpu='psu_cortexr5_0',os='standalone',domain_name='r5_standalone',
+                    generate_dtb=False,compiler='gcc',**boot)
+            if ETHERNET:
+                domain=platform.get_domain('r5_standalone')
+                if not (WS/PLATFORM/'psu_cortexr5_0/r5_standalone/bsp/libsrc/lwip220').exists():
+                    domain.set_lib('lwip220')
+                for option,value in {'tcp_wnd':'8192','no_sys_no_timers':'false',
+                                     'n_rx_descriptors':'16','n_tx_descriptors':'16'}.items():
+                    domain.set_config(option='lib',param='lwip220_'+option,value=value,lib_name='lwip220')
+            if platform.build()!=0:raise RuntimeError('Platform build failed')
         inputs=WS/'inputs';inputs.mkdir(exist_ok=True)
         if AX04B:
             bsp=ax04b_bsp()
@@ -418,7 +477,7 @@ def build(resume):
             app=client.get_component(name=APP)
             for s in sources:shutil.copyfile(s,WS/APP/s.name)
         else:
-            xpfm=WS/PLATFORM/'export'/PLATFORM/(PLATFORM+'.xpfm')
+            xpfm=PLATFORM_WS/PLATFORM/'export'/PLATFORM/(PLATFORM+'.xpfm')
             app=client.create_app_component(name=APP,platform=str(xpfm),domain='r5_standalone',template='empty_application')
             for s in sources:app.import_files(from_loc=str(s.parent),files=[s.name])
         app.set_app_config(key='USER_COMPILE_OPTIMIZATION_LEVEL',values='-O2')
@@ -432,6 +491,8 @@ def build(resume):
             flags+=' -DMOTOR_CONTROL_ETHERNET=1'
         if TIMING:
             flags+=' -DAX04B_TIMING=1'
+        if QEP_FEEDBACK:
+            flags+=' -DAX04B_QEP_FEEDBACK=1'
         app.set_app_config(key='USER_COMPILE_OTHER_FLAGS',values=flags)
         link_flags=f'-Wl,-Map={APP}.map'
         if ETHERNET:
@@ -455,7 +516,9 @@ def build(resume):
         launch=json.loads(launch_path.read_text())
         p=json.loads((ROOT/'firmware/r5/ax02a/launch_first_wait.json').read_text())['configurations'][0]
         p['name']=LAUNCH
-        p['targetSetup']['zuInitialization']['usingFSBL']['fsblFile']='${workspaceFolder}/'+PLATFORM+'/export/'+PLATFORM+'/sw/boot/fsbl.elf'
+        fsbl_path=PLATFORM+'/export/'+PLATFORM+'/sw/boot/fsbl.elf'
+        p['targetSetup']['zuInitialization']['usingFSBL']['fsblFile']=(
+            (PLATFORM_WS/fsbl_path).as_posix() if QEP_FEEDBACK else '${workspaceFolder}/'+fsbl_path)
         p['targetSetup']['downloadElf'][0]['elfFile']='${workspaceFolder}/'+APP+'/build/'+APP+'.elf'
         launch['configurations']=[p]
         launch_path.write_text(json.dumps(launch,indent=2)+'\n',encoding='utf-8')

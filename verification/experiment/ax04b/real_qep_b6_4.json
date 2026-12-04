@@ -1,0 +1,207 @@
+{
+  "issue": "https://github.com/kazecode666/AXU5EV/issues/70",
+  "r03_build_base": "f077881ea203401cf01c29cd226c85160541559c",
+  "branch_base": "d82c9614d881a54b9cea64322e1f3ba139ff4e0e",
+  "r03_artifact_pair_readback": "PASS",
+  "r03_current_launch_strict_recheck": "FAIL_BITSTREAM_FILE_METADATA",
+  "r03_program_device": false,
+  "field_observation": {
+    "source": "motor_control_REAL_IO_trend_20261130_145428.csv",
+    "rows": 157,
+    "position_valid_rows": 157,
+    "speed_valid_rows": 157,
+    "position_nonzero_rows": 0,
+    "speed_nonzero_rows": 0,
+    "methods": [
+      "Python csv",
+      "MATLAB R2026b Update 1 readtable"
+    ]
+  },
+  "simulink_model_version": "1.173",
+  "rtl": {
+    "dynamic_real": {
+      "status": "PASS",
+      "checks": 646794,
+      "receiver_cycles": 107568,
+      "selected_frames": 23,
+      "forward_edges": 8,
+      "reverse_edges": 5,
+      "illegal_transitions": 1,
+      "z_latches": 1,
+      "p0_coincident_edges": 1,
+      "summary": ".runtime/experiment/ax04b/issue70_qep_rtl_final/summary.json"
+    },
+    "original_real_chain": {
+      "status": "PASS",
+      "checks": 210603,
+      "summary": ".runtime/experiment/ax04b/issue70_real_legacy/summary.json"
+    },
+    "original_ax04b_axi": {
+      "status": "PASS",
+      "checks": 866,
+      "summary": ".runtime/experiment/ax04b/issue70_axi_legacy/summary.json"
+    },
+    "debug_probe_variant": {
+      "status": "PASS",
+      "checks": 861952,
+      "summary": ".runtime/experiment/ax04b/issue70_qep_debug_rtl_02/summary.json"
+    },
+    "original_selftest_chain": {
+      "status": "PASS",
+      "checks": 210599,
+      "summary": ".runtime/experiment/ax04b/issue70_selftest_legacy/summary.json"
+    }
+  },
+  "physical_first_divergence": "UNDETERMINED",
+  "board": {
+    "JTAG_STARTUP": "NOT_RUN",
+    "ARM_EXECUTION": "NOT_RUN",
+    "QEP_DYNAMIC": "NOT_RUN",
+    "POWER_MOTION": "NOT_RUN"
+  },
+  "host": {
+    "online": {
+      "status": "PASS",
+      "scenarios": 7,
+      "model_version": "1.173",
+      "log": ".runtime/experiment/ax04b/issue70_host_02/result.txt"
+    },
+    "gem3": {
+      "status": "PASS",
+      "scenarios": 4,
+      "log": ".runtime/experiment/ax04b/issue70_tcp_01.log"
+    }
+  },
+  "ila": {
+    "candidate": "REAL_IO_QEP_DEBUG_R01",
+    "preflight": "PASS",
+    "preflight_log": ".runtime/experiment/ax04b/issue70_work/preflight_155841/vivado.log",
+    "full_attempt": ".runtime/experiment/ax04b/QEP_R01_rebuild",
+    "earlier_failed_attempt": ".runtime/experiment/ax04b/REAL_IO_QEP_DEBUG_R01",
+    "routed_qualification": "QEP_ILA_ROUTED_REPORTS_PASS",
+    "startup": "OFFLINE_STARTUP_CHECK_PASS",
+    "candidate_path": ".runtime/qep/REAL_IO_QEP_DEBUG_R01",
+    "vivado_build": "AX04B_BUILD_PASS REAL",
+    "routed_report": ".runtime/experiment/ax04b/QEP_R01_rebuild/routed_audit.json",
+    "vitis_build": "MOTOR_CONTROL_R5_BUILD_PASS",
+    "startup_report": ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/startup_validation.json",
+    "launch": "Motor_Control_GEM3_REAL_IO_QEP_Debug_R01",
+    "model_version": "1.173",
+    "xsa_embedded_bit_matches": true,
+    "nominal_qep_clock_hz": 50000000,
+    "probe_widths": [
+      24,
+      32,
+      32,
+      128
+    ],
+    "setup_hold_pulse_width_slack_ns": [
+      1.912,
+      0.01,
+      4.0
+    ],
+    "routing": {
+      "routable nets": 154287,
+      "fully routed nets": 154287,
+      "nets with routing errors": 0
+    },
+    "qep_sync_input_paths": 6,
+    "debug_hub_min_bus_skew_slack_ns": 19.515,
+    "debug_hub_cdc15_warning_count": 4,
+    "drc_warnings": {
+      "DPIP-2": 287,
+      "DPOP-3": 210,
+      "DPOP-4": 302,
+      "PDCN-1569": 3,
+      "REQP-1617": 2,
+      "RTSTAT-10": 1
+    },
+    "resources": {
+      "CLB LUTs": {
+        "used": 80901.0,
+        "available": 117120
+      },
+      "CLB Registers": {
+        "used": 94960.0,
+        "available": 234240
+      },
+      "Block RAM Tile": {
+        "used": 48.5,
+        "available": 144
+      },
+      "DSPs": {
+        "used": 447.0,
+        "available": 1248
+      }
+    },
+    "ila_uuid": "7AE3A892EF9156C397CEF9A000C42F3C",
+    "earlier_vitis_attempt": "CMAKE_WINDOWS_PATH_LIMIT"
+  },
+  "r1": {
+    "review": "https://github.com/kazecode666/AXU5EV/pull/72#pullrequestreview-6125862626",
+    "candidate": ".runtime/qep/REAL_IO_QEP_DEBUG_R02",
+    "launch": "Motor_Control_GEM3_REAL_IO_QEP_Debug_R02",
+    "reused_platform": ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform",
+    "vitis_build": "MOTOR_CONTROL_R5_BUILD_PASS",
+    "default_startup": "OFFLINE_STARTUP_CHECK_PASS",
+    "default_startup_report": ".runtime/qep/REAL_IO_QEP_DEBUG_R02/startup_default_recheck.json",
+    "bit_ltx_xsa_byte_identical_to_r01": true,
+    "firmware_feedback_request": "qep-feedback enable",
+    "gem3_loopback": {
+      "status": "PASS",
+      "tests": 5,
+      "log": ".runtime/qep/r1-tcp-final.log"
+    },
+    "xsim": {
+      "status": "PASS",
+      "checks": 861952,
+      "summary": ".runtime/qep/r1-rtl/summary.json"
+    },
+    "ila_online_dynamic_identity": "PARTIAL",
+    "board": "NOT_RUN",
+    "sha256": {
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_real.bit": "a7ad689f329d16bac4baad2c055c2eb774ead446789870d38fa63a9952b13fe1",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_real.xsa": "6e192224ea2c5ba4e268b3414b8757901cb61c3365387438b7533b0e98ba245e",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_real.ltx": "efd34bbb2b39cdfc0cb622995bc01c754074ed41c78dd2c753e0388321dfd6b9",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/qep_debug_profile.txt": "8b2bb14ee151d0e91660a71ba0e390a698a6ebd6ceb76b4ddeb8185a14a9f948",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax04b_build_profile.txt": "c6d6911d1425b1a5eae6b39117d22a23e4e68a1bb0e5c77c1d687d40f0d7beee",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/hardware/ax05a_dq_schema.txt": "d1f87027136afc7ab997bb0257b58c2bed9d14c6d323c24cb25893a184f1c16a",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R02/vitis/ax04b_realtime/build/ax04b_realtime.elf": "bc1f3f63381bbc31c70ea133ba5d0e323c1be512cd0ad794c205040902e68a6e",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf": "f15a3ee94a60468424d5033133adf0891e8885aecae5f69536ca12cf6e57949b",
+      ".runtime/qep/REAL_IO_QEP_DEBUG_R01/vitis/ax04b_platform/hw/sdt/psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c"
+    }
+  },
+  "joint_regression_after_pr73": {
+    "main": "b31d9321e9006a003282ffef9a37d0f1950236d4",
+    "review": "https://github.com/kazecode666/AXU5EV/pull/72#pullrequestreview-6128237901",
+    "studio_windows_100": {
+      "status": "PASS",
+      "tests": 15,
+      "log": ".runtime/qep/pr72-joint-bed355b8/studio-100.log"
+    },
+    "studio_windows_125": {
+      "status": "PASS",
+      "tests": 15,
+      "log": ".runtime/qep/pr72-joint-bed355b8/studio-125.log"
+    },
+    "gem3_loopback": {
+      "status": "PASS",
+      "tests": 5,
+      "log": ".runtime/qep/pr72-joint-bed355b8/gem3.log"
+    },
+    "qep_debug_r02": {
+      "default_startup": "OFFLINE_STARTUP_CHECK_PASS",
+      "qep_feedback": true,
+      "candidate_override_used": false,
+      "recorded_hashes_checked": 9,
+      "bit_ltx_xsa_byte_identical_to_r01": true,
+      "startup_log": ".runtime/qep/pr72-joint-bed355b8/startup-default.json",
+      "hash_log": ".runtime/qep/pr72-joint-bed355b8/candidate-hashes.json"
+    },
+    "vivado_build": "NOT_RUN",
+    "vitis_build": "NOT_RUN",
+    "jtag": "NOT_RUN",
+    "board": "NOT_RUN",
+    "power_motion": "NOT_RUN"
+  }
+}

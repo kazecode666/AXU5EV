@@ -261,6 +261,62 @@ static void test_real(void)
     assert(pl.arms == 0u && (pl.offered_flags & (OUTPUT_BITS | AX04B_F_RESET)) == 0u);
 }
 
+static void test_real_qep(void)
+{
+    Ax05aSample sample;
+    Ax05aDiagnostics diagnostics;
+    assert(ax04b_build_mode == AX04B_REAL && pl.io_enable == 0u);
+    pl.feedback.fault = AX04B_ERRI | AX04B_ERRU;
+    pl.feedback.quality &= ~(uint32_t)(AX04B_ENCODER_READY | AX04B_CURRENT_VALID);
+    frame(true);
+    assert(!latest.position_valid && !latest.speed_valid);
+    pl.feedback.quality |= AX04B_ENCODER_READY;
+
+    /* Retain the 50-interval velocity window while crossing unsigned zero. */
+    for (int i = 0; i <= 50; ++i) {
+        pl.feedback.raw_count = (uint32_t)(i - 25);
+        frame(true);
+        assert(latest.position_valid && latest.speed_valid == (i == 50));
+        assert(AXU5EV_Motor_Control_System_Y.continuous_count == i - 25);
+        assert(fabs(AXU5EV_Motor_Control_System_Y.position_mm - (i - 25) * 0.001) < 1e-10);
+        assert(!latest.drive_permitted && pl.arms == 0u &&
+               (pl.offered_flags & OUTPUT_BITS) == 0u);
+    }
+    assert(fabs(AXU5EV_Motor_Control_System_Y.speed_mm_s - 10.0) < 1e-8);
+    for (int i = 1; i <= 50; ++i) {
+        pl.feedback.raw_count = (uint32_t)(25 - 2 * i);
+        frame(true);
+    }
+    assert(latest.position_valid && latest.speed_valid);
+    assert(fabs(AXU5EV_Motor_Control_System_Y.position_mm + 0.075) < 1e-10 && fabs(AXU5EV_Motor_Control_System_Y.speed_mm_s + 20.0) < 1e-8);
+
+    set_observation(pl.feedback.id, pl.feedback.tick);
+    observation[2] |= 1u << 9;
+    observation[2] &= ~(1u << 7);
+    observation[16] = pl.feedback.raw_count;
+    observation[41] = 0u;  /* IDLE REAL has no qualified control angle. */
+    assert(ax05a_read_sample(&sample));
+    assert((sample.groups & AX05A_PS) && !(sample.groups & AX05A_FOC_REF));
+    assert(!sample.current_valid && sample.encoder_angle_valid && sample.encoder_angle_rad == 0.25);
+    assert(sample.ps.mode == AX05A_IDLE && sample.ps.fault == 3u && !sample.ps.reference_permitted);
+    assert(sample.ps.position_valid && sample.ps.speed_valid &&
+           fabs(sample.ps.position_mm + 0.075) < 1e-10 && fabs(sample.ps.speed_mm_s + 20.0) < 1e-8);
+    assert(ax05a_read_diagnostics(&diagnostics) && diagnostics.rt_fault == 3u &&
+           diagnostics.rt_sample_id == sample.sample_id && diagnostics.rt_tick == sample.tick &&
+           diagnostics.words[16] == (uint32_t)-75 && diagnostics.rt_ctrl_enable == 0u);
+    set_observation(pl.feedback.id, pl.feedback.tick + 1u);
+    assert(ax05a_read_sample(&sample) && !(sample.groups & AX05A_PS));
+
+    ++pl.feedback.illegal_count;
+    frame(true);
+    assert(!latest.position_valid && !latest.speed_valid && latest.feedback_status == 16u);
+    frame(true);
+    assert(latest.position_valid && !latest.speed_valid &&
+           AXU5EV_Motor_Control_System_Y.history_count == 1u);
+    send(AX05A_STOP, AX05A_IDLE, 0u, AX05A_ACCEPTED);
+    assert(pl.io_enable == 0u && pl.arms == 0u && !ax05a_control_status().armed);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -273,6 +329,7 @@ int main(int argc, char **argv)
     else if (strcmp(scenario, "snapshot") == 0) test_snapshot();
     else if (strcmp(scenario, "trace") == 0) test_trace();
     else if (strcmp(scenario, "real") == 0) test_real();
+    else if (strcmp(scenario, "real-qep") == 0) test_real_qep();
     else assert(!"unknown AX-05A scenario");
     printf("AX05A_SCENARIO PASS %s\n", scenario);
     return 0;

@@ -413,12 +413,28 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         return timing_dispatch(response, verb, args);
     }
 #endif
+#ifdef AX04B_QEP_FEEDBACK
+    if (strcmp(verb, "qep-feedback") == 0) {
+        if (strcmp(args, "enable") != 0) {
+            return "BAD_REQUEST";
+        }
+        if (!motor_control_qep_feedback_enable()) {
+            return "QEP_FEEDBACK_DENIED";
+        }
+        append(response, ",\"rt_ctrl_enable\":1");
+        return NULL;
+    }
+#endif
     if (strcmp(verb, "calibration-gains") == 0) {
+#ifdef AX04B_QEP_FEEDBACK
+        return "REAL_INHIBITED";
+#else
         if (!motor_control_stage_real_gains(args)) {
             return "BAD_GAINS";
         }
         append(response, ",\"staged\":true");
         return NULL;
+#endif
     }
     if (strcmp(verb, "command") == 0) {
         Ax05aRequest request;
@@ -480,6 +496,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
             ",\"dq_extension_id\":%" PRIu32 ",\"link_mbps\":%" PRIu32,
             PROTOCOL_VERSION, AX05A_SCHEMA, app_id, hardware_profile, AX04B_INTERFACE_ID,
             AX05A_DQ_IDENT, link_speed);
+#ifdef AX04B_QEP_FEEDBACK
+        append(response, ",\"qep_feedback\":true");
+#endif
 #ifdef AX04B_TIMING
         append(response, ",\"timing_schema\":%u", AX04B_TIMING_SCHEMA);
 #endif

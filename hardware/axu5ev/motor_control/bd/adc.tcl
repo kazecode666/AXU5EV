@@ -22,6 +22,9 @@ proc mc_sources {root kind} {
 proc mc_foc_observation {} {
     return [expr {[info exists ::env(MC_AX05A)] && $::env(MC_AX05A) eq "1"}]
 }
+proc mc_qep_debug {} {
+    return [expr {[info exists ::env(MC_QEP_DEBUG)] && $::env(MC_QEP_DEBUG) eq "1"}]
+}
 proc mc_hdl_sources {root with_auto {profile ""}} {
     # Register declarations and their consumers together, packages first.
     # Splitting registration can leave module-reference discovery incomplete.
@@ -56,6 +59,7 @@ proc mc_integrate {root out} {
         set_property CONFIG.PSU__USE__IRQ0 1 $ps
         set defines {AX04B_EXPERIMENT}
         if {[mc_foc_observation]} {lappend defines AX05A_FOC_OBSERVATION}
+        if {[mc_qep_debug]} {lappend defines AX04B_QEP_DEBUG}
         set_property verilog_define $defines [get_filesets sources_1]
     }
     set with_auto [expr {[info exists ::env(MC_AUTO)] && $::env(MC_AUTO)==1}]
@@ -171,7 +175,11 @@ proc mc_integrate {root out} {
     add_files -fileset constrs_1 [mc_sources $root constraints]
     if {$profile eq "REAL"} {
         add_files -fileset constrs_1 [mc_sources $root constraints_real]
-        foreach constraint [mc_sources $root constraints_real_impl] {
+        set impl_constraints [mc_sources $root constraints_real_impl]
+        if {[mc_qep_debug]} {
+            lappend impl_constraints $root/hardware/axu5ev/motor_control/constraints/qep_observe_cdc.xdc
+        }
+        foreach constraint $impl_constraints {
             add_files -fileset constrs_1 $constraint
             set_property USED_IN_SYNTHESIS false [get_files $constraint]
         }
@@ -219,8 +227,10 @@ proc mc_ax04b_ila_config {} {
     set ila [get_bd_cells realtime_ila]
     set_property -dict [list CONFIG.C_MONITOR_TYPE Native CONFIG.C_NUM_OF_PROBES 4 \
         CONFIG.C_DATA_DEPTH 8192] $ila
-    set_property -dict [list CONFIG.C_PROBE0_WIDTH 6 CONFIG.C_PROBE1_WIDTH 32 \
+    set state_width [expr {[mc_qep_debug] ? 24 : 6}]
+    set_property -dict [list CONFIG.C_PROBE0_WIDTH $state_width CONFIG.C_PROBE1_WIDTH 32 \
         CONFIG.C_PROBE2_WIDTH 32 CONFIG.C_PROBE3_WIDTH 128] $ila
+    if {[mc_qep_debug]} {set_property CONFIG.C_EN_STRG_QUAL 1 $ila}
 }
 
 proc mc_ax04b_check_ila {} {
@@ -229,15 +239,17 @@ proc mc_ax04b_check_ila {} {
         [get_property CONFIG.C_NUM_OF_PROBES $ila] != 4} {
         error "AX04B needs exactly one four-probe ILA"
     }
-    foreach {probe top_bit} {0 5 1 31 2 31 3 127} {
+    set state_msb [expr {[mc_qep_debug] ? 23 : 5}]
+    foreach {probe top_bit} [list 0 $state_msb 1 31 2 31 3 127] {
         set pin [get_bd_pins realtime_ila/probe$probe]
         if {[get_property LEFT $pin] != $top_bit || [get_property RIGHT $pin] != 0} {
             error "AX04B ILA narrowed probe $probe"
         }
     }
-    set expected [get_bd_nets -of_objects [get_bd_pins pwm_clock/clk_out1]]
+    set source [expr {[mc_qep_debug] ? "adc_observer_0/s_axi_aclk" : "pwm_clock/clk_out1"}]
+    set expected [get_bd_nets -of_objects [get_bd_pins $source]]
     if {[get_bd_nets -of_objects [get_bd_pins realtime_ila/clk]] ne $expected} {
-        error "AX04B ILA must use the PWM clock to observe exact adoption"
+        error "AX04B ILA clock does not match $source"
     }
 }
 
@@ -252,6 +264,15 @@ proc mc_ax04b_configure_combined_ila {} {
     }
     mc_ax04b_ila_config
     set clock [get_bd_pins realtime_ila/clk]
+    if {[mc_qep_debug]} {
+        connect_bd_net [get_bd_pins adc_observer_0/s_axi_aclk] $clock
+        foreach {probe signal} {
+            0 qep_debug_state_o 1 qep_debug_count_o 2 qep_debug_illegal_o 3 qep_debug_frame_o
+        } {
+            connect_bd_net [get_bd_pins adc_observer_0/$signal] [get_bd_pins realtime_ila/probe$probe]
+        }
+        return
+    }
     set net [get_bd_nets -quiet -of_objects $clock]
     set source [get_bd_pins pwm_clock/clk_out1]
     if {$net ne [get_bd_nets -of_objects $source]} {

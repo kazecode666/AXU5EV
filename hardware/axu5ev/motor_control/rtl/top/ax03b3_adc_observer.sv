@@ -27,6 +27,12 @@ module ax03b3_adc_observer #(
     (* IOB = "TRUE", DONT_TOUCH = "TRUE" *) output reg adc_clk_a_o,
     (* IOB = "TRUE", DONT_TOUCH = "TRUE" *) output reg adc_clk_b_o,
     output wire [63:0] debug_o,
+    // Module-reference discovery does not read fileset defines for the port
+    // list. Production profiles leave these constant-zero ports unconnected.
+    output wire [23:0] qep_debug_state_o,
+    output wire [31:0] qep_debug_count_o,
+    output wire [31:0] qep_debug_illegal_o,
+    output wire [127:0] qep_debug_frame_o,
     // Registered look-ahead only; original ADC clocks/capture/selection unchanged.
     output reg pwm_anchor_o,
     output wire auto_valid_o,
@@ -96,6 +102,21 @@ module ax03b3_adc_observer #(
     wire [31:0] selected_phase = enc_pending && observe_phase==0 ? enc_frozen_phase : enc_active_phase;
     wire [31:0] selected_version = enc_pending && observe_phase==0 ? enc_frozen_version : enc_active_version;
     wire selected_direction = enc_pending && observe_phase==0 ? enc_frozen_direction : enc_active_direction;
+`ifdef AX04B_QEP_DEBUG
+    wire [10:0] qep_receiver_state;
+    wire [1:0] qep_fault_n;
+    // Separate input tap. Neither stage feeds the ABZ receiver or control.
+    (* ASYNC_REG = "TRUE", DONT_TOUCH = "TRUE" *) reg [2:0] qep_observe_meta, qep_observe_sample;
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            qep_observe_meta <= 0;
+            qep_observe_sample <= 0;
+        end else begin
+            qep_observe_meta <= {abz_a_i, abz_b_i, abz_z_i};
+            qep_observe_sample <= qep_observe_meta;
+        end
+    end
+`endif
     generate if(ENCODER_FEEDBACK) begin: encoder
       reg [8:0] test_div;
       reg [7:0] test_steps;
@@ -113,10 +134,17 @@ module ax03b3_adc_observer #(
         .b_async(TEST_ABZ ? test_ab[0] : abz_b_i),
         .z_async(TEST_ABZ ? test_steps[5] : abz_z_i),
         .q_count(enc_count),.ab_ready(enc_ready),.illegal_count(enc_illegal),
-        .z_seen(enc_z_seen),.z_count(enc_z_count),.z_tick(enc_z_tick));
+        .z_seen(enc_z_seen),.z_count(enc_z_count),.z_tick(enc_z_tick)
+`ifdef AX04B_QEP_DEBUG
+        ,.qep_debug_state_o(qep_receiver_state)
+`endif
+      );
     end else begin: no_encoder
       assign enc_count=0;assign enc_illegal=0;assign enc_z_count=0;
       assign enc_z_tick=0;assign enc_ready=0;assign enc_z_seen=0;
+`ifdef AX04B_QEP_DEBUG
+      assign qep_receiver_state=0;
+`endif
     end endgenerate
 
     always @(posedge s_axi_aclk) begin
@@ -169,6 +197,19 @@ module ax03b3_adc_observer #(
         .pair_valid_a(pair_valid_a),.pair_valid_b(pair_valid_b),.pair_a(pair_a),.pair_b(pair_b),
         .pair_otr(pair_otr),.pair_id(pair_id),.pair_meta(pair_meta),.next_sample_id_o(next_sample_id)
     );
+`ifdef AX04B_QEP_DEBUG
+    assign qep_debug_state_o = {ax04b_ctrl_enable_i, qep_fault_n, s_axi_aresetn,
+        ax04b_ctrl_enable_o, ax04b_frame_o, pair_strobe, ax04b_p0_o,
+        enc_z_seen, enc_ready, qep_receiver_state, qep_observe_sample};
+    assign qep_debug_count_o = enc_count;
+    assign qep_debug_illegal_o = enc_illegal;
+    assign qep_debug_frame_o = {enc_z_tick, enc_z_count, frame_count};
+`else
+    assign qep_debug_state_o = 0;
+    assign qep_debug_count_o = 0;
+    assign qep_debug_illegal_o = 0;
+    assign qep_debug_frame_o = 0;
+`endif
     // Commit occurs between selected returns; AW/W are independently retained.
     reg [31:0] shadow [0:5];
     reg [11:0] awaddr;
@@ -281,6 +322,9 @@ module ax03b3_adc_observer #(
       reg [31:0] current_config_version, paired_config_version;
       (* ASYNC_REG = "TRUE" *) reg [1:0] erri_sync, erru_sync;
       (* ASYNC_REG = "TRUE" *) reg [1:0] fault_release;
+`ifdef AX04B_QEP_DEBUG
+      assign qep_fault_n = {erru_sync[1], erri_sync[1]};
+`endif
       wire control_buffer=s_axi_aresetn && ax04b_locked_i && ax04b_ctrl_enable_i;
       wire physical_fault= !TEST_INPUT &&
           (!control_buffer || !ax04b_erri_n_i || !ax04b_erru_n_i);
@@ -354,6 +398,9 @@ module ax03b3_adc_observer #(
       assign ax04b_omega=0;
       `endif
     end else begin: legacy_realtime_disabled
+`ifdef AX04B_QEP_DEBUG
+      assign qep_fault_n = 0;
+`endif
       assign ax04b_feedback_good=0;
       assign ax04b_theta=0;
       assign ax04b_omega=0;

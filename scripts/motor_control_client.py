@@ -165,6 +165,8 @@ def main():
     for name in ("version", "status", "sample", "diagnostics", "trace-status", "trace-stop",
                  "timing-status", "timing-stop"):
         commands.add_parser(name)
+    qep = commands.add_parser("qep-feedback", help="request the shared buffer on the no-power QEP debug candidate")
+    qep.add_argument("request", choices=["enable"])
     timing = commands.add_parser("timing-start")
     timing.add_argument("--delay-ms", type=int, default=0)
     timing.add_argument("--duration-ms", type=int, required=True)
@@ -192,6 +194,8 @@ def main():
                 result = client.command(Action[args.action], Mode[args.mode], args.revision,
                                         position_mm=args.position_mm, speed_mm_s=args.speed_mm_s,
                                         id_a=args.id_a, iq_a=args.iq_a, fine_phase_rad=args.fine_phase_rad)
+            elif args.verb == "qep-feedback":
+                result = client.request("qep-feedback", args.request)
             elif args.verb == "trace-start":
                 result = client.request("trace-start", args.groups)
             elif args.verb == "calibration-gains":

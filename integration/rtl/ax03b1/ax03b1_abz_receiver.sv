@@ -18,6 +18,9 @@ module ax03b1_abz_receiver #(
     output reg z_seen,
     output reg [31:0] z_count,
     output reg [63:0] z_tick
+`ifdef AX04B_QEP_DEBUG
+    ,output wire [10:0] qep_debug_state_o
+`endif
 );
     localparam integer CW = $clog2(FILTER_CYCLES+1);
     (* ASYNC_REG = "TRUE" *) reg [2:0] sync1, sync2;
@@ -33,6 +36,11 @@ module ax03b1_abz_receiver #(
     wire z_accept = sync_primed[1] &&
                     (sync2[0] == z_candidate) &&
                     (z_stable == FILTER_CYCLES-1);
+
+`ifdef AX04B_QEP_DEBUG
+    assign qep_debug_state_o = {z_accept && z_ready && z_candidate && !z_filtered,
+        z_filtered, z_accept, ab_accept, ab_filtered, ab_candidate, sync2};
+`endif
 
     always @* begin
         count_after_ab = q_count;
