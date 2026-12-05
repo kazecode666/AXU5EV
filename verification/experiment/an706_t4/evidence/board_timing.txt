@@ -1,0 +1,28 @@
+Vivado 2026.1 AXU5EVB-E timing evidence
+Prior integrated board netlist: board_01, before the qualification and snapshot refinements.
+The J15 capture and generated preprocess sources are the same as the reviewed version.
+Routing: 152637 / 152637 routable nets routed, route errors = 0.
+Static timing: WNS +1.375 ns, WHS +0.010 ns, WPWS +4.000 ns.
+Timing failing endpoints: 0 setup, 0 hold, 0 pulse width.
+Worst setup endpoint: ADC RD_n physical output, W13 in the committed J15 map.
+Data path 3.854 ns, source clock delay 2.562 ns, external output requirement 12.000 ns.
+OOC selector audit: 17 capture registers, 1 asynchronous BUSY stage, 3 QEP first stages.
+First implementation log reported two XDC if-command warnings in the prior script.
+The guarded cardinality checks were moved into the standalone Tcl reporting procedure.
+Final observer OOC synthesis source cbe541ba223f8a6c7cc67c87a6208ebf39c77fd0: 0 errors and 0 critical warnings, 75600 LUT, 89189 FF, 453 DSP.
+Final complete board STA: PASS. No physical board operations.
+Final route: 152587 / 152587 routable nets routed, 0 route errors.
+Final route: WNS +0.545 ns, WHS +0.011 ns, WPWS +4.000 ns; zero failing endpoints.
+Final ADC bus setup/hold +9.215 / +18.590 ns, ADC drive setup/hold +1.438 / +3.153 ns.
+Final preprocess setup/hold +12.508 / +0.014 ns, product endpoint setup +12.901 ns.
+More final board fields and an additional pre-snapshot physical run appear in results.json.
+adc_input_min_slack_ns = 18.487
+adc_input_min_paths = 17
+adc_input_max_slack_ns = 9.243
+adc_input_max_paths = 17
+adc_output_min_slack_ns = 3.255
+adc_output_min_paths = 4
+adc_output_max_slack_ns = 1.375
+adc_output_max_paths = 4
+preprocess_paths_slack_ns = 0.026
+preprocess_paths_paths = 20

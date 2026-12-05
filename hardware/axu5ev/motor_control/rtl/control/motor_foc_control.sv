@@ -1,12 +1,16 @@
 `timescale 1ns/1ps
 // Connection/scheduling only. Arithmetic remains in the accepted generated
 // FOC and the model-generated duty mapper. All enables run for full frames.
-module motor_foc_control(
+module motor_foc_control #(
+ parameter integer FREEZE_PHASE=127,
+ parameter integer SAME_FRAME_VDC=0
+) (
  input wire clk,rst,
  input wire sample_event,input wire [31:0] sample_id,input wire [63:0] sample_tick,
  input wire feedback_event,feedback_valid,
  input wire [31:0] feedback_id,input wire [63:0] feedback_tick,
  input wire signed [31:0] ia,ib,ic,input wire signed [39:0] theta_e,
+ input wire [31:0] feedback_vdc_q24,
  input wire signed [31:0] ref_id,ref_iq,input wire signed [39:0] ref_omega,
  input wire [31:0] ref_vdc,input wire ref_pi_reset,input wire [31:0] ref_version,
  input wire ref_arm,invalidate,
@@ -24,6 +28,7 @@ module motor_foc_control(
  reg feedback_seen,feedback_good,frame_cancelled;
  reg signed [31:0] feedback_ia,feedback_ib,feedback_ic;
  reg signed [39:0] feedback_theta;
+ reg [31:0] frame_vdc;
  reg [31:0] capture_id,capture_ref_version;
  reg [63:0] capture_tick;
  reg capture_valid;
@@ -35,9 +40,13 @@ module motor_foc_control(
  wire [12:0] core_capture_edge;
  wire core_result_valid,hold_violation;
  wire core_reset=rst || !core_started;
+ localparam [31:0] IDLE_DENOMINATOR_Q24=32'd201326592;
+ // AN706 无资格帧保持连续计算节拍，PI 清零，除法使用停用保护分母。
+ // 保护分母仅供无资格计算，回读为零且任何占空比都不得报价。
+ wire [31:0] core_vdc=(SAME_FRAME_VDC && !capture_valid) ? IDLE_DENOMINATOR_Q24 : foc_vdc;
  axu5ev_foc_frame_top foc(.clk(clk),.global_reset(core_reset),.timing_restart(1'b0),
   .ia(foc_ia),.ib(foc_ib),.ic(foc_ic),.iq_ref(foc_iq),.id_ref(foc_id),
-  .theta_e(foc_theta),.omega_e(foc_omega),.integrator_clear(foc_pi),.vdc(foc_vdc),
+  .theta_e(foc_theta),.omega_e(foc_omega),.integrator_clear(foc_pi),.vdc(core_vdc),
   .duty_u(core_du),.duty_v(core_dv),.duty_w(core_dw),.frame_id(core_frame_id),
   .capture_edge(core_capture_edge),.result_valid(core_result_valid),.hold_violation(hold_violation)
 `ifdef AX05A_FOC_OBSERVATION
@@ -64,9 +73,10 @@ module motor_foc_control(
  reg seen_online,lock_blocked,rearm_seen;
  reg [31:0] blocked_version;
  reg [31:0] offer_count,late_count,invalid_count,result_count;
+ wire [31:0] selected_vdc=SAME_FRAME_VDC ? frame_vdc : ref_vdc;
  wire usable=feedback_seen && feedback_good && ref_arm && auto_online &&
              !frame_cancelled && !lock_blocked && !invalidate &&
-             ref_vdc>=32'd201326592 && ref_vdc<=32'd1006632960;
+             selected_vdc>=32'd201326592 && selected_vdc<=32'd1006632960;
  // A held arm never revives a cancelled command after clock loss. Re-arm is
  // an explicit new reference version or an observed arm-low/arm-high cycle.
  assign auto_inhibit=!run_permitted || !ref_arm || invalidate || lock_blocked || !auto_online;
@@ -74,10 +84,10 @@ module motor_foc_control(
   if(rst) begin
    tracking<=0;core_started<=0;sample_age<=0;frame_sample_id<=0;frame_sample_tick<=0;
    feedback_seen<=0;feedback_good<=0;frame_cancelled<=0;
-   feedback_ia<=0;feedback_ib<=0;feedback_ic<=0;feedback_theta<=0;
+   feedback_ia<=0;feedback_ib<=0;feedback_ic<=0;feedback_theta<=0;frame_vdc<=0;
    capture_id<=0;capture_tick<=0;capture_ref_version<=0;capture_valid<=0;
    foc_ia<=0;foc_ib<=0;foc_ic<=0;foc_id<=0;foc_iq<=0;foc_theta<=0;foc_omega<=0;
-   foc_vdc<=32'd805306368;foc_pi<=1;
+   foc_vdc<=SAME_FRAME_VDC ? 32'd0 : 32'd805306368;foc_pi<=1;
    result_frame_seen<=0;map_strobe<=0;duty_u<=0;duty_v<=0;duty_w<=0;
    compare_u<=0;compare_v<=0;compare_w<=0;
    auto_valid<=0;auto_compare<=0;auto_seq<=0;run_permitted<=0;waiting_applied<=0;
@@ -92,17 +102,18 @@ module motor_foc_control(
    if(!sample_event && feedback_event && feedback_id==frame_sample_id && feedback_tick==frame_sample_tick) begin
     feedback_seen<=1;feedback_good<=feedback_valid;
     feedback_ia<=ia;feedback_ib<=ib;feedback_ic<=ic;feedback_theta<=theta_e;
+    frame_vdc<=feedback_vdc_q24;
     if(!feedback_valid) begin run_permitted<=0;auto_valid<=0;waiting_applied<=0;frame_cancelled<=1;end
    end
-   // P127 loads the nine fields. The original wrapper captures on the next
-   // falling edge and consumes its first core edge at P128. No later resets.
-   if(tracking && sample_age==126) begin
+   // 冻结相位的上升沿锁存九字段，下一上升沿开启生成核的首拍。
+   // 失效通过资格和报价撤销处理，保持生成核连续 5000 拍节奏。
+   if(tracking && sample_age==FREEZE_PHASE-1) begin
     core_started<=1;capture_id<=frame_sample_id;capture_tick<=frame_sample_tick;
     capture_ref_version<=ref_version;capture_valid<=usable;
     foc_ia<=usable ? feedback_ia : 0;foc_ib<=usable ? feedback_ib : 0;foc_ic<=usable ? feedback_ic : 0;
     foc_id<=usable ? ref_id : 0;foc_iq<=usable ? ref_iq : 0;
     foc_theta<=usable ? feedback_theta : 0;foc_omega<=usable ? ref_omega : 0;
-    foc_vdc<=usable ? ref_vdc : 32'd805306368;
+    foc_vdc<=usable ? selected_vdc : (SAME_FRAME_VDC ? 32'd0 : 32'd805306368);
     foc_pi<=!usable || ref_pi_reset;
     if(!usable) begin
      invalid_count<=invalid_count+1'b1;run_permitted<=0;auto_valid<=0;waiting_applied<=0;
@@ -145,7 +156,7 @@ module motor_foc_control(
    if(auto_online) seen_online<=1;
    if(!ref_arm) begin
     rearm_seen<=1;run_permitted<=0;auto_valid<=0;waiting_applied<=0;
-    if(tracking && sample_age>126 && !sample_event) frame_cancelled<=1;
+    if(tracking && sample_age>FREEZE_PHASE-1 && !sample_event) frame_cancelled<=1;
    end
    if(lock_blocked && auto_online && ref_arm && (ref_version!=blocked_version || rearm_seen)) begin
     lock_blocked<=0;rearm_seen<=0;

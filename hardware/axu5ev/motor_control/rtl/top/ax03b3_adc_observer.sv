@@ -459,6 +459,7 @@ module ax03b3_adc_observer #(
         .feedback_id(payload[3*32+:32]),.feedback_tick(payload[4*32+:64]),
         .ia(payload[8*32+:32]),.ib(payload[9*32+:32]),.ic(payload[10*32+:32]),
         .theta_e(AX04B ? ax04b_theta[39:0] : payload[32*32+:40]),
+        .feedback_vdc_q24(32'd0),
         .ref_id(AX04B ? ax04b_reference_i[31:0] : ref_active[0]),
         .ref_iq(AX04B ? ax04b_reference_i[63:32] : ref_active[1]),
         .ref_omega(AX04B ? ax04b_omega[39:0] : {ref_active[3][7:0],ref_active[2]}),

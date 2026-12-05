@@ -8,6 +8,7 @@ module ax04b_realtime_axi #(
     parameter integer FRAME_CYCLES = 5000,
     parameter integer DEADLINE_GUARD_CYCLES = 16,
     parameter integer WATCHDOG_CYCLES = 10000,
+    parameter integer AN706_PROFILE = 0,
     parameter [31:0] SEQ_RESET = 0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
@@ -51,7 +52,8 @@ module ax04b_realtime_axi #(
     output wire inhibit_o,
     output reg armed_o,
     output reg [31:0] active_target_o,
-    output reg ctrl_enable_o
+    output reg ctrl_enable_o,
+    output wire ps_revoke_o
 );
     localparam [1:0] OKAY = 2'b00, SLVERR = 2'b10;
     localparam [31:0] IDENTITY = 32'h41584201;
@@ -101,6 +103,7 @@ module ax04b_realtime_axi #(
     reg [REF_AGE_WIDTH-1:0] ref_age;
     (* ASYNC_REG = "TRUE" *) reg fault_meta, fault_sync;
     reg inhibit_latched;
+    reg qualified_since_revoke;
 
     function automatic logic hazardous(input [31:0] flags);
         hazardous = flags[1] || flags[4] || flags[5];
@@ -120,12 +123,15 @@ module ax04b_realtime_axi #(
         shadow_ref[191:128] < ELECTRICAL_TURN_Q32 &&
         ref_id_q24 >= -ID_LIMIT_Q24 && ref_id_q24 <= ID_LIMIT_Q24 &&
         ref_iq_q24 >= -IQ_LIMIT_Q24 && ref_iq_q24 <= IQ_LIMIT_Q24 &&
-        !(hazardous(ref_flags) && (ref_flags[6] || !ref_flags[3]));
+        !(hazardous(ref_flags) && (ref_flags[6] || !ref_flags[3])) &&
+        (!AN706_PROFILE || !ref_flags[6]);
     wire target_ok = p0_seen && !p0_i && p0_age < COMMIT_LIMIT && pending &&
         pending_frame[31:0] == p0_id && shadow_target == p0_id + SAMPLE_ID_STEP;
     wire current_fault = fault_sync;
     wire stop_write = word_write && awaddr == CONTROL && wdata == STOP;
     wire io_disabled = word_write && awaddr == IO_CTRL && wdata == 0 && ctrl_enable_o;
+    // 送观察器的同步命令事件独立于 invalidate_i，避免撤销组合环。
+    assign ps_revoke_o = AN706_PROFILE && (stop_write || io_disabled);
     wire invalid_feedback = new_event && !qualified(frame_data_i[191:160], frame_data_i[287:256]);
     wire hazard_blocked = current_fault || invalid_feedback;
     wire pending_qualified = qualified(pending_frame[191:160], pending_frame[287:256]);
@@ -133,14 +139,21 @@ module ax04b_realtime_axi #(
         !(hazard_blocked && hazardous(queued_ref[223:192]));
     wire missed_armed_p0 = p0_i && p0_seen && armed_o && !queued_for_p0;
     wire watchdog = accepted_seen && ref_age == REF_LIMIT;
+    wire watchdog_entry = accepted_seen && ref_age == REF_LIMIT-1;
     wire commit_shape_ok = wstrb == 4'hf && wdata == COMMIT_KEY && (&shadow_written) && reference_shape_ok;
     wire invalid_commit = write_fire && awaddr == COMMIT && !commit_shape_ok;
     wire cancel_all = invalidate_i || stop_write || io_disabled || overrun_now || missed_armed_p0 || invalid_commit;
+    // AN706 的清除、重新 ARM 和危险参考都依赖本 P0 槽内撤销后的证明。
+    wire fresh_permission = !AN706_PROFILE ||
+        (qualified_since_revoke && last_observed_frame[31:0] == p0_id);
     wire may_clear = frame_seen && qualified(last_observed_frame[191:160], last_observed_frame[287:256]) &&
-        p0_age < FRAME_LIMIT && !current_fault && !invalidate_i;
+        p0_age < FRAME_LIMIT && !current_fault && (!AN706_PROFILE || !fast_fault_i) &&
+        !invalidate_i && fresh_permission;
     wire accept_commit = write_fire && awaddr == COMMIT && commit_shape_ok &&
         !queued && target_ok && recent_version && !cancel_all &&
-        !(hazardous(ref_flags) && (hazard_blocked || !pending_qualified));
+        (!AN706_PROFILE || (pending_qualified && !current_fault && !fast_fault_i)) &&
+        !(hazardous(ref_flags) && (hazard_blocked || !pending_qualified ||
+            (AN706_PROFILE && (!fresh_permission || !armed_o || watchdog))));
 
     assign irq_o = s_axi_aresetn && pending;
     // The async path has only assertion authority. Deassertion additionally
@@ -208,7 +221,7 @@ module ax04b_realtime_axi #(
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
                     'h00: s_axi_rdata <= IDENTITY;
-                    'h04: s_axi_rdata <= SELFTEST ? 32'd1 : 32'd2;
+                    'h04: s_axi_rdata <= AN706_PROFILE ? 32'd3 : (SELFTEST ? 32'd1 : 32'd2);
                     'h08: s_axi_rdata <= 32'd1000;
                     'h0c: s_axi_rdata <= {22'd0, applied_seen, accepted_seen,
                         current_fault || invalidate_i, frame_seen, overrun, active_valid_o,
@@ -267,7 +280,12 @@ module ax04b_realtime_axi #(
             inhibit_latched <= 1;
             armed_o <= 0;
             ctrl_enable_o <= 0;
+            qualified_since_revoke <= 0;
         end else begin
+            if (new_event)
+                qualified_since_revoke <= qualified(frame_data_i[191:160], frame_data_i[287:256]);
+            if (p0_i || cancel_all || current_fault || fast_fault_i || (watchdog && !accept_commit))
+                qualified_since_revoke <= 0;
             // ACK and a new publication are legal in the same cycle. A stale
             // ACK is a no-op, including a stale ACK concurrent with a publish.
             if (exact_ack) pending <= 0;
@@ -346,7 +364,6 @@ module ax04b_realtime_axi #(
                 queued <= 0;
                 active_valid_o <= 0;
                 active_reference_o <= 0;
-                shadow_written <= 0;
             end else if (hazard_blocked) begin
                 if (queued && hazardous(queued_ref[223:192])) queued <= 0;
                 if (active_valid_o && hazardous(active_reference_o[223:192]) && !p0_i) begin
@@ -354,6 +371,9 @@ module ax04b_realtime_axi #(
                     active_reference_o <= 0;
                 end
             end
+            // AN706 超时入口丢弃旧暂存，超时保持期间允许完整重写安全参考以恢复握手。
+            if (cancel_all || (AN706_PROFILE ? (watchdog_entry && !accept_commit) : (watchdog && !accept_commit)))
+                shadow_written <= 0;
         end
     end
 endmodule
