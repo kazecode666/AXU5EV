@@ -1,0 +1,41 @@
+j15_pin,an706_signal,pl_port,direction_relative_pl,package_pin,iostandard,board_net,bank,vcco_v,evidence,physical_check_before_power
+1,GND,,POWER_GND,,,GND,,,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm pin 1 and GND continuity
+2,+5V,,POWER_FROM_BOARD,,,+5V,,,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,PHYSICAL_CHECK_REQUIRED: AVCC 4.75-5.25 V and module current/inrush budget
+3,OS1,adc_os_o[1],OUTPUT_TO_ADC,AG11,LVCMOS33,B43_L2_N,43,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+4,OS0,adc_os_o[0],OUTPUT_TO_ADC,AF11,LVCMOS33,B43_L2_P,43,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+5,CONVSTAB,adc_convst_o,OUTPUT_TO_ADC,AB14,LVCMOS33,B44_L8_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+6,OS2,adc_os_o[2],OUTPUT_TO_ADC,AB15,LVCMOS33,B44_L8_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+7,RD,adc_rd_n_o,OUTPUT_TO_ADC,W13,LVCMOS33,B44_L9_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+8,RESET,adc_reset_o,OUTPUT_TO_ADC,W14,LVCMOS33,B44_L9_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+9,BUSY,adc_busy_i,INPUT_FROM_ADC,W11,LVCMOS33,B44_L11_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+10,CS,adc_cs_n_o,OUTPUT_TO_ADC,W12,LVCMOS33,B44_L11_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+11,NC_REFERENCE,,NO_PL_CONNECTION,Y10,,B43_L10_N,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+12,FIRSTDATA,adc_first_i,INPUT_FROM_ADC,W10,LVCMOS33,B43_L10_P,43,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+13,NC_REFERENCE,,NO_PL_CONNECTION,AB9,,B43_L12_N,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+14,NC_REFERENCE,,NO_PL_CONNECTION,AB10,,B43_L12_P,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+15,DB0,adc_db_i[0],INPUT_FROM_ADC,AH13,LVCMOS33,B44_L3_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+16,DB1,adc_db_i[1],INPUT_FROM_ADC,AG13,LVCMOS33,B44_L3_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+17,DB2,adc_db_i[2],INPUT_FROM_ADC,AA12,LVCMOS33,B44_L12_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+18,DB3,adc_db_i[3],INPUT_FROM_ADC,Y12,LVCMOS33,B44_L12_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+19,DB4,adc_db_i[4],INPUT_FROM_ADC,AE14,LVCMOS33,B44_L1_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+20,DB5,adc_db_i[5],INPUT_FROM_ADC,AE15,LVCMOS33,B44_L1_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+21,DB6,adc_db_i[6],INPUT_FROM_ADC,AD14,LVCMOS33,B44_L5_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+22,DB7,adc_db_i[7],INPUT_FROM_ADC,AD15,LVCMOS33,B44_L5_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+23,DB8,adc_db_i[8],INPUT_FROM_ADC,AC13,LVCMOS33,B44_L6_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+24,DB9,adc_db_i[9],INPUT_FROM_ADC,AC14,LVCMOS33,B44_L6_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+25,DB10,adc_db_i[10],INPUT_FROM_ADC,Y13,LVCMOS33,B44_L10_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+26,DB11,adc_db_i[11],INPUT_FROM_ADC,Y14,LVCMOS33,B44_L10_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+27,DB12,adc_db_i[12],INPUT_FROM_ADC,AH14,LVCMOS33,B44_L2_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+28,DB13,adc_db_i[13],INPUT_FROM_ADC,AG14,LVCMOS33,B44_L2_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+29,DB14,adc_db_i[14],INPUT_FROM_ADC,AC11,LVCMOS33,B43_L8_N,43,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+30,DB15,adc_db_i[15],INPUT_FROM_ADC,AB11,LVCMOS33,B43_L8_P,43,3.3,AN706_UG pp7-8; AXU5EVB-E manual p42; core schematic p4; vendor 25_ad7606_dma_dp ad7606.xdc,Confirm module revision and 1:1 orientation
+31,NC_REFERENCE,,NO_PL_CONNECTION,AD10,,B43_L7_N,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+32,NC_REFERENCE,,NO_PL_CONNECTION,AD11,,B43_L7_P,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+33,NC_REFERENCE,,NO_PL_CONNECTION,AD12,,B43_L6_N,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+34,NC_REFERENCE,,NO_PL_CONNECTION,AC12,,B43_L6_P,43,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+35,NC_REFERENCE,,NO_PL_CONNECTION,AB13,,B44_L7_N,44,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+36,NC_REFERENCE,,NO_PL_CONNECTION,AA13,,B44_L7_P,44,3.3,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm no installed connection on actual PCB
+37,GND,,POWER_GND,,,GND,,,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm pin 1 and GND continuity
+38,GND,,POWER_GND,,,GND,,,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,Confirm pin 1 and GND continuity
+39,D3V3,,RAIL_RELATION_UNCONFIRMED,,,+3.3V,,,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,PHYSICAL_CHECK_REQUIRED: continuity to module VDRIVE and 1117 output
+40,D3V3,,RAIL_RELATION_UNCONFIRMED,,,+3.3V,,,AN706_UG pp7-8; AXU5EVB-E base schematic p18; AN706 2015 reference schematic,PHYSICAL_CHECK_REQUIRED: continuity to module VDRIVE and 1117 output

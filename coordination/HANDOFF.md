@@ -1,5 +1,11 @@
 # AXU5EV 当前交接
 
+## Issue #74 · AX-03C AN706
+
+PR #69 分支已同步 main 并提交 ChatGPT 复审，交接提交为 46fe06a56c2d56518bedc460f1b3d96241eade12。统一模型 AN706 修改等待 PR #69 正式合入。[复审交接](https://github.com/kazecode666/AXU5EV/pull/69#issuecomment-7435096106)
+
+T1/T2 提交了独立 AN706 针脚表、接收 RTL 和验证证据。XSim 12 个结果事件通过，最慢有效帧 5.28 µs。管脚资料交叉核对 25 条，实物电源与参考地仍为 PHYSICAL_CHECK_REQUIRED。本地候选根目录为 .runtime/adc/AN706_CAPTURE_R01，当前为 RTL、仿真和综合级。后续模型、实时联接、应用和无功率候选依据阶段审查接续。[T1/T2 报告](reports/ax03c_an706_t1_t2.md) · [结果索引](../verification/adc/an706/results.json)
+
 ## Issue #42 · B6-1 REAL IO
 
 REAL IO 当前准备入口为 `.runtime/experiment/final/GEM3_Control_REAL_IO_R03`，Vitis 启动项 `Motor_Control_GEM3_REAL_IO_NoPower_R03`。Studio 的 REAL 准备选择 R03。Vivado 的 REAL + dq 构建源采用含 PR61 P75.5 修复及 PR62 的 main `f077881ea203401cf01c29cd226c85160541559c`，复用模型 1.173 的生成 C 及既有生成 HDL。PR62 的专用时序记录编译选项仍用于 SELFTEST。旧 REAL R02 保留历史入口。

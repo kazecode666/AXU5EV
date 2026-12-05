@@ -1,0 +1,66 @@
+{
+  "issue": "https://github.com/kazecode666/AXU5EV/issues/74",
+  "baseline": "f7b05393a4f16982c53739674fe67f285999ca68",
+  "date": "2026-12-05",
+  "status": {
+    "j15_digital_mapping": "PASS",
+    "j15_physical": "PHYSICAL_CHECK_REQUIRED",
+    "xsim_behavioral": "PASS",
+    "rtl_lint": "PASS",
+    "core_synthesis": "PASS",
+    "synth_adc_bus_constraints": "SCOPED_PASS",
+    "synth_top_hold_estimate": "VIOLATED",
+    "placed_routed_sta": "NOT_RUN",
+    "dynamic_sdf": "NOT_RUN",
+    "t3_unified_model": "PR69_MERGE_PENDING",
+    "t4_digital_chain": "NOT_RUN",
+    "t5_r5_gem3_studio": "NOT_RUN",
+    "t6_board_candidates": "NOT_RUN",
+    "physical_io_and_power": "NOT_RUN"
+  },
+  "pin_audit": {
+    "csv_rows": 40,
+    "unique_signal_ports_matching_alinx_xdc": 25
+  },
+  "simulation": {
+    "tool": "AMD Vivado XSim 2026.1",
+    "runtime": ".runtime/adc/AN706_CAPTURE_R01/xsim_07",
+    "terminal": "AN706_CAPTURE_PASS",
+    "checks": 3046073,
+    "frame_decisions": 12,
+    "valid_frames": 5,
+    "invalid_frames": 7,
+    "global_reset_aborted_transactions": 1,
+    "maximum_valid_latency_ns": 5280,
+    "waveform": "evidence/capture.vcd",
+    "frames": "evidence/capture_frames.csv",
+    "waveform_plot": "evidence/capture_waveform.png"
+  },
+  "lint": {
+    "tool": "AMD Vivado 2026.1",
+    "runtime": ".runtime/adc/AN706_CAPTURE_R01/lint_03",
+    "violations": 0
+  },
+  "synthesis": {
+    "tool": "AMD Vivado 2026.1",
+    "part": "xczu5ev-sfvc784-2-i",
+    "runtime": ".runtime/adc/AN706_CAPTURE_R01/synth_02",
+    "lut": 262,
+    "ff": 647,
+    "carry8": 19,
+    "adc_input_setup_slack_ns": 9.816,
+    "adc_input_hold_slack_ns": 17.859,
+    "top_estimate_wns_ns": 1.107,
+    "top_estimate_whs_ns": -0.070,
+    "top_estimate_hold_failing_endpoints": 530,
+    "busy_cdc_rule": "CDC-3 Info, depth 2"
+  },
+  "measurement": {
+    "nominal_fixture_math_tool": "MATLAB R2026b",
+    "control_period_us": 100,
+    "proposed_irq_us": 6,
+    "pwm_application_us": 50,
+    "commit_cutoff_us": 99.68
+  },
+  "report": "../../../coordination/reports/ax03c_an706_t1_t2.md"
+}
