@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
+param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-chain')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
       [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug)
@@ -51,12 +51,14 @@ if($QepDebug -and -not $RealQep){throw 'QepDebug uses the RealQep stimulus'}
 if($RealQep -and ($Suite -ne 'ax04b-chain' -or $Ax04bMode -ne 'REAL' -or -not $Ax05aObservation)){
  throw 'RealQep requires ax04b-chain, REAL and Ax05aObservation'
 }
-if($Suite -eq 'ax04b-chain'){
+if($Suite -in @('ax04b-chain','an706-chain')){
+ $an706=$Suite -eq 'an706-chain'
+ $experimentKinds=if($an706){@('handwritten','experiment','an706')}else{@('handwritten','experiment')}
  $sources=@(Get-Content -LiteralPath $manifest | ForEach-Object {
   $entry=$_ -split '\|',2
-  if($entry[0] -in @('handwritten','experiment')) {
+  if($entry[0] -in $experimentKinds) {
    $relative=$entry[1]
-   if($Ax05aObservation -and (Split-Path -Leaf $relative) -in @(
+   if(($Ax05aObservation -or $an706) -and (Split-Path -Leaf $relative) -in @(
        'AX04_FOC_FOC_DUT.sv','AX04_FOC_Id.sv','AX04_FOC_dq_voltage_limiter.sv')){
     $relative=$relative.Replace('generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/',
       'generated/experiment/ax05a_03/pl/AXU5EV_Experiment_FOC/')
@@ -64,10 +66,16 @@ if($Suite -eq 'ax04b-chain'){
    Join-Path $axRoot $relative
   }
  })
- $sources += @(Join-Path $axRoot 'verification/experiment/ax04b/ax04b_chain_tb.sv')
  $top='ax04b_chain_tb';$defines=@('-d','AX04B_EXPERIMENT')
- if($Ax05aObservation){$defines+=@('-d','AX05A_FOC_OBSERVATION')}
- if($Ax04bMode -eq 'REAL'){$generics=@('-generic_top','SELFTEST=0')}
+ if($an706){
+  $top='an706_chain_tb'
+  $sources += @(Join-Path $axRoot 'verification/adc/an706/ad7606_model.sv')
+  $sources += @(Join-Path $axRoot 'verification/experiment/an706_t4/an706_chain_tb.sv')
+ }else{
+  $sources += @(Join-Path $axRoot 'verification/experiment/ax04b/ax04b_chain_tb.sv')
+ }
+ if($Ax05aObservation -or $an706){$defines+=@('-d','AX05A_FOC_OBSERVATION')}
+ if($Ax04bMode -eq 'REAL' -and -not $an706){$generics=@('-generic_top','SELFTEST=0')}
  if($RealQep){$generics+=@('-generic_top','REAL_QEP=1')}
  if($QepDebug){$defines+=@('-d','AX04B_QEP_DEBUG')}
 }elseif($Suite -eq 'ax04b-axi'){
@@ -90,18 +98,24 @@ if($Suite -eq 'ax04b-chain'){
 $compileOptions=@('-sv')+$defines+@($sources | ForEach-Object {Quote-B2 ($_ -replace '\\','/')})
 [IO.File]::WriteAllLines((Join-Path $RunDir 'xvlog.options'),$compileOptions,[Text.UTF8Encoding]::new($false))
 $compile=Invoke-B2Tool 'xvlog' @('-f','xvlog.options') $RunDir
-$elaborate=Invoke-B2Tool 'xelab' (@(('work.'+$top),'-s','b2_interface','-debug','off','-timescale','1ns/1ps')+$generics) $RunDir
+$debug=if($Suite -eq 'an706-chain'){'typical'}else{'off'}
+$elaborate=Invoke-B2Tool 'xelab' (@(('work.'+$top),'-s','b2_interface','-debug',$debug,'-timescale','1ns/1ps')+$generics) $RunDir
 $simArguments=@('b2_interface','-runall')
 if($BadAdoptionExpectation){$simArguments+=@('-testplusarg','BAD_ADOPT_EXPECTATION')}
+if($Suite -eq 'an706-chain'){
+ $waveform=(Join-Path $axRoot 'verification/experiment/an706_t4/waveform.tcl').Replace('\','/')
+ $simArguments=@('b2_interface','-tclbatch',$waveform)
+}
 $simulation=Invoke-B2Tool 'xsim' $simArguments $RunDir
 $ax04bMarker=if($RealQep){'REAL_QEP'}else{'REALTIME_AXI|CHAIN'}
-$marker=@($simulation -split '\r?\n' | Where-Object {$_ -match "^(MOTOR_(CHAIN|MAPPER|TIMING_RTL)_PASS|AX04B_(${ax04bMarker}) PASS) "})
+$marker=@($simulation -split '\r?\n' | Where-Object {$_ -match "^(MOTOR_(CHAIN|MAPPER|TIMING_RTL)_PASS|AX04B_(${ax04bMarker}) PASS|AN706_CHAIN PASS) "})
 if($marker.Count -ne 1){throw 'New interface simulation did not produce its PASS marker'}
 $summary=[ordered]@{status='PASS';scope='ADC_QEP_FOC_PWM';pass_marker=$marker[0];run_dir=$RunDir;board='NOT_RUN';old_pr24_b1_regression='NOT_RUN'}
 if($Suite -eq 'timing-preflight'){$summary.scope='TIMING_TESTBENCH_PREFLIGHT_NOT_SDF'}
 if($Suite -eq 'ax04b-chain'){$summary.scope='AX04B_ADC_IRQ_AXI_FOC_PWM';$summary.mode=$Ax04bMode}
 if($RealQep){$summary.scope='AX04B_REAL_ABZ_DYNAMIC';$summary.qep_debug=[bool]$QepDebug}
 if($Suite -eq 'ax04b-axi'){$summary.scope='AX04B_ATOMIC_FEEDBACK_AND_REFERENCE'}
+if($Suite -eq 'an706-chain'){$summary.scope='AN706_ADC_IRQ_AXI_FOC_PWM'}
 [IO.File]::WriteAllText((Join-Path $RunDir 'summary.json'),($summary|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 Write-Output $marker[0]
 Write-Output ('MOTOR_CONTROL_RTL_PASS '+(Join-Path $RunDir 'summary.json'))

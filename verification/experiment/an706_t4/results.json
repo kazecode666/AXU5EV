@@ -1,0 +1,72 @@
+{
+  "base": "07120b2c327c79d33bbc22d0fb6669f85e9a281a",
+  "tool": "Vivado 2026.1 XSim",
+  "mode": "AN706 board RTL with AXI master BFM",
+  "nominal_control_clock_hz": 50000000,
+  "nominal_pwm_clock_hz": 100000000,
+  "card_hardware": "NOT_RUN",
+  "r5_an706_firmware": "NOT_RUN",
+  "xsim": {
+    "markers": [
+      "AN706_CHAIN PASS checks=1633646 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20",
+      "AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1"
+    ],
+    "phases": {
+      "RAW_PUBLISHED": 271,
+      "PREPROCESS_IN": 272,
+      "PREPROCESS_OUT": 274,
+      "RETIRE": 275,
+      "IRQ": 300,
+      "JOIN": 334,
+      "FOC_FREEZE": 351,
+      "FOC_OUT": 667,
+      "PWM_APPLY": 2500,
+      "PWM_RETURN": 2504
+    },
+    "last_commit_accepted": 4984,
+    "first_late_commit_rejected": 4985,
+    "continuous_nominal_frame_cycles": 5000
+  },
+  "legacy": {
+    "axi": [
+      "AX04B_REALTIME_AXI PASS checks=866"
+    ],
+    "real": [
+      "AX04B_CHAIN PASS mode=0 checks=210603 invalid_irq=4 valid_irq=7 irq_phase=76 join=110 result=443 apply=2500 confirm=2504 fixed=1 normal=3"
+    ],
+    "selftest": [
+      "AX04B_CHAIN PASS mode=1 checks=210599 invalid_irq=4 valid_irq=7 irq_phase=76 join=110 result=443 apply=2500 confirm=2504 fixed=1 normal=3"
+    ],
+    "real_qep": [
+      "AX04B_REAL_QEP PASS checks=861952 live_cycles=107568 selected_frames=23 forward=8 reverse=5 illegal=1 z=1 boundary=1"
+    ],
+    "r5_host": [
+      "AX04B_R1_SCENARIO PASS late",
+      "AX04B_R1_SCENARIO PASS rejected",
+      "AX04B_R1_SCENARIO PASS armed",
+      "AX04B_R1_SCENARIO PASS inhibit",
+      "AX04B_R1_SCENARIO PASS accepted-loss",
+      "AX04B_R1_SCENARIO PASS stale",
+      "AX04B_R1_SCENARIO PASS duplicate",
+      "AX04B_R1_SCENARIO PASS boundary",
+      "AX04B_R1_SCENARIO PASS boundary-late",
+      "AX04B_R1_SCENARIO PASS normal",
+      "AX04B_R1_SCENARIO PASS clear",
+      "AX04B_R1_SCENARIO PASS real"
+    ],
+    "r5_online": [
+      "AX05A_SCENARIO PASS commands",
+      "AX05A_SCENARIO PASS position",
+      "AX05A_SCENARIO PASS alignment",
+      "AX05A_SCENARIO PASS snapshot",
+      "AX05A_SCENARIO PASS trace",
+      "AX05A_SCENARIO PASS real",
+      "AX05A_SCENARIO PASS real-qep"
+    ]
+  },
+  "files": {
+    "an706_sample500.png": "59168c021f51c46da3c338e744d3806d710764198b54acd0bc4fbbc187ebdd57",
+    "chain.vcd.gz": "d770ac4e7adc853bcf0b84311d5353322ddb6004889d45bf9ee01f9acce1fee2",
+    "timing.csv": "b962a2748522bb3b6c2a0d169f283d62074cf1e7292df61d58c24eda17755e74"
+  }
+}
