@@ -1,0 +1,77 @@
+{
+  "baseline": "f29f2b4384511c2c56a6d9acf96790fcd12890fb",
+  "status": "T3_OFFLINE_PASS",
+  "tools": {
+    "matlab": "R2026b",
+    "vivado": "2026.1"
+  },
+  "model": {
+    "status": "PASS",
+    "cycle_rows": 4350,
+    "frame_rows": 1049,
+    "latency_clocks": 3,
+    "qualified_calibration_frames": 1024,
+    "phase_bias_q16": [
+      80904192,
+      -32702464,
+      157253632
+    ],
+    "valid_foc_frames": 11,
+    "foc": {
+      "model_frames": 8,
+      "active_cases": 4,
+      "clarke_max_error_A": 3.8979930394589246e-13,
+      "idc_invariant": true,
+      "c_phase_changes_dq_and_duty": true,
+      "vdc_changes_limiter_and_duty": true
+    },
+    "domains": [
+      "signed_raw",
+      "ties_even",
+      "wide_product",
+      "saturation",
+      "per_channel_qualification",
+      "zero_vdc",
+      "negative_vdc",
+      "same_frame_vdc",
+      "config_reject",
+      "atomic_calibration",
+      "calibration_clear"
+    ]
+  },
+  "behavioral_rtl": {
+    "status": "PASS",
+    "preprocess_cycles": 4350,
+    "preprocess_frames": 1049,
+    "preprocess_port_comparisons": 156600,
+    "foc_frames": 8,
+    "foc_duty_checks": 24,
+    "foc_dq_checks": 32,
+    "foc_result_phase": 314
+  },
+  "new_boundary": {
+    "period_ns": 20,
+    "modules": 6,
+    "packages": 1,
+    "checkhdl_errors": 0,
+    "checkhdl_warnings": 0
+  },
+  "legacy_generation": {
+    "boundaries": 5,
+    "modules": 51,
+    "packages": 1,
+    "unchanged_subsystem_diagrams": 48,
+    "unchanged_root_elements": 86,
+    "unchanged_root_connections": 75,
+    "unchanged_stateflow_scripts": 15,
+    "unchanged_configs": 7
+  },
+  "local_runs": {
+    "hdl_coder": ".runtime/experiment/AN706_T3_R01/hdl_run_04",
+    "legacy_generation": ".runtime/experiment/AN706_T3_R01/legacy_gen_01",
+    "numeric": ".runtime/experiment/AN706_T3_R01/numeric_run_04",
+    "xsim": ".runtime/experiment/AN706_T3_R01/rtl_run_04"
+  },
+  "control_chain_integration": "NOT_RUN",
+  "synthesis_implementation_hardware": "NOT_RUN"
+}
