@@ -36,6 +36,22 @@
     "frames": "evidence/capture_frames.csv",
     "waveform_plot": "evidence/capture_waveform.png"
   },
+  "r1_simulation": {
+    "runtime": ".runtime/adc/AN706_CAPTURE_R01/xsim_r1_02",
+    "terminal": "AN706_CAPTURE_PASS",
+    "checks": 3131711,
+    "sample_slots": 29,
+    "continuous_fixed_slots": 16,
+    "frame_decisions": 28,
+    "valid_frames": 19,
+    "invalid_frames": 9,
+    "global_reset_aborted_transactions": 1,
+    "datasheet_stimulus_max_ns": 5280,
+    "maximum_success_phase": 271,
+    "maximum_success_latency_ns": 5420,
+    "waveform": "evidence/r1/capture.vcd",
+    "frames": "evidence/r1/capture_frames.csv"
+  },
   "lint": {
     "tool": "AMD Vivado 2026.1",
     "runtime": ".runtime/adc/AN706_CAPTURE_R01/lint_03",

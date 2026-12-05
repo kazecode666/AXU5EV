@@ -2,7 +2,7 @@
 
 ## Issue #74 · AX-03C AN706
 
-PR #69 分支已同步 main 并提交 ChatGPT 复审，交接提交为 46fe06a56c2d56518bedc460f1b3d96241eade12。统一模型 AN706 修改等待 PR #69 正式合入。[复审交接](https://github.com/kazecode666/AXU5EV/pull/69#issuecomment-7435096106)
+PR #69 分支已同步 main 并提交 ChatGPT 复审，交接提交为 46fe06a56c2d56518bedc460f1b3d96241eade12。PR #69 已合入 main，统一模型 AN706 开发由独立 T3 分支接续。[复审交接](https://github.com/kazecode666/AXU5EV/pull/69#issuecomment-7435096106)
 
 T1/T2 提交了独立 AN706 针脚表、接收 RTL 和验证证据。XSim 12 个结果事件通过，最慢有效帧 5.28 µs。管脚资料交叉核对 25 条，实物电源与参考地仍为 PHYSICAL_CHECK_REQUIRED。本地候选根目录为 .runtime/adc/AN706_CAPTURE_R01，当前为 RTL、仿真和综合级。后续模型、实时联接、应用和无功率候选依据阶段审查接续。[T1/T2 报告](reports/ax03c_an706_t1_t2.md) · [结果索引](../verification/adc/an706/results.json)
 

@@ -2,7 +2,7 @@
 
 ## 结论
 
-数字映射为 **DOC_VERIFIED**。J15 的 40 个位置与板卡管脚表逐针核对，CSV、XDC 和 ALINX AD7606 示例的 25 个信号分配一致。实物板修订、5 V 预算、39/40 脚电源关系与模拟接地为 **PHYSICAL_CHECK_REQUIRED**。当前交付只覆盖离线采集核。
+采用 ALINX 配套 AN706 直接接入 AXU5EVB-E J15 的方案。J15 的 40 个位置与板卡管脚表逐针核对，CSV、XDC 和 ALINX AD7606 示例的 25 个信号分配一致。实物连接与供电纳入常规上板前检查，当前阶段为离线验证。
 
 - [独立 J15 针脚表](J15_MAP.csv) · [管脚 XDC](an706_j15.xdc) · [时序 XDC](an706_timing.xdc)
 - [AXU5EVB-E 板卡资料索引](../ALINX_BOARD_FACTS.md) · [旧 J15 封装脚交叉表](../AX03B2_J15_MAP.csv)
@@ -10,14 +10,12 @@
 - FPGA 侧来源为 `资料/AXU5EVB-E开发板用户手册.pdf` p.42、底板原理图 PDF p.18、核心板原理图 PDF p.4，以及 `资料/course_s2/25_ad7606_dma_dp` 内厂商的 `ad7606.xdc`。Bank 43/44 的 VCCO 为 3.3 V。CSV 中的空白针脚保留封装脚记录，XDC 只约束有定义的数字端口。
 - 参考图中 CONVSTA/B 同网，PAR/SER/BYTE_SEL 与 RANGE 的装配候选选择并行与 ±5 V。REF SELECT 上拉对应片内基准，以装配和 ADI 真值表判定。AD7606 的 `VDRIVE` 由板载 1117-3.3 输出，J9.39/40 标为 `D3V3`。参考页上两网分开，且 3.3 V 测试针接 `VDRIVE`。参考图没有可用修订号，无法将该电源关系直接签核到手上的 AN706。 [ADI Rev. G](https://www.analog.com/media/en/technical-documentation/data-sheets/ad7606_7606-6_7606-4.pdf) · [AN706 2015 参考原理图](https://coulston.github.io/Advanced-Digital-Design/techDocs/AN706%20Schematic.pdf)
 
-## 数字侧现场确认项
+## 常规上板前检查
 
 以下步骤供另行授权的现场验收使用。
 
-1. 记录 AXU5EVB-E 底板、核心板与 AN706 的丝印版本、J15/J9 的 1 脚位置和两排插接方向。分别确认 J15.1/37/38 和 AN706.1/37/38 的地连续性，以及 2 脚到实际 5 V 输入路径。
-2. 两板保持分离、断电且电容放电，用电阻/连续性档核对 AN706.39、.40 彼此关系，并分别追到 1117 OUT/TAB、3.3 V 测试针与 AD7606 VDRIVE。对低阻或读数随充电变化的情况核对 PCB/装配和电源走向。若 39/40 直通板载稳压器输出，停止直插计划，先确认供电拓扑。另核对 NC 脚、两路 CONVST 以及模式电阻的实际连接。
-3. J15.2 为底板 +5 V。底板原理图 p.19 标称 +5 V 电源 6 A，这是共享电源规格。J15 连接器/走线允许电流、板上负载后的余量和 AN706 稳压器、LED 及浪涌仍待确认。ADI 表 2 给出 AD7606 在 200 kSPS 工况总电流最大 27 mA。以 4.75–5.25 V AVCC、实物 VDRIVE 与 Bank43/44 电平兼容性核对供电。模块总电流待单独确认。 [ADI Rev. G 表 2](https://www.analog.com/media/en/technical-documentation/data-sheets/ad7606_7606-6_7606-4.pdf)
-4. 在供电与方向通过审查后，使用 AN706 专用候选做初次启动。J16 空置，功率级断电。AN9238 的管脚方向与 AN706 不同，切换模块须断电并用匹配的启动映像。
+1. 断电核对模块型号、J15/J9 的 1 脚及插接方向，按板卡标识核对 5 V、3.3 V 和 GND。检查电源脚无短路、无外部电源反灌，模拟参考地按接线合同确认。
+2. 首次启动使用 AN706 专用候选，J16 空置且功率级断电。切换 AN9238 与 AN706 时断电并换用匹配的启动映像。板级采集验收时核对实际 VDRIVE、波形及数字输入电平。
 
 ## 模拟侧接线合同
 

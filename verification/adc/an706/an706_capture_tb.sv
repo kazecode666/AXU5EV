@@ -3,6 +3,7 @@
 module an706_capture_tb;
     localparam logic [127:0] CODES_A = 128'h2468_1357_4321_2469_ffff_8000_7fff_0000;
     localparam logic [127:0] CODES_B = 128'ha0a8_a0a7_a0a6_a0a5_a0a4_a0a3_a0a2_a0a1;
+    localparam int LAST_PUBLISH_PHASE = 271, CONTINUOUS_SLOTS = 16;
     logic clk = 0;
     logic reset = 1;
     logic sample = 0;
@@ -19,6 +20,11 @@ module an706_capture_tb;
     wire [63:0] frame_tick;
     wire [127:0] words;
     int checks = 0, reads = 0, decisions = 0;
+    int slots = 0, slot_decisions = 0, reset_aborts = 0;
+    logic slot_open = 0;
+    logic [31:0] slot_id;
+    logic [63:0] slot_tick;
+    time slot_p0;
     time slot_negedge, cs_fall, rd_fall, rd_rise;
     time convst_rise = 0, convst_fall = 0, reset_rise = 0, reset_fall = 0;
     time pl_reset_rise = 0;
@@ -103,6 +109,31 @@ module an706_capture_tb;
         previous_words = words;
     end
 
+    // Score every clock of the slot, including the interval after the expected result.
+    always @(posedge clk) begin
+        if (reset) begin
+            if (slot_open && slot_decisions == 0) reset_aborts++;
+            slot_open = 0;
+        end else begin
+            if (sample) begin
+                if (slot_open) check(slot_decisions == 1, "prior slot has exactly one decision");
+                slot_open = 1;
+                slot_decisions = 0;
+                slot_id = sample_id;
+                slot_tick = sample_tick;
+                slot_p0 = $time;
+                slots++;
+            end
+            #1;
+            if (done) begin
+                check(slot_open && slot_decisions == 0, "unexpected or duplicate decision");
+                check(frame_id == slot_id && frame_tick == slot_tick, "slot identity");
+                check(($time - 1 - slot_p0) <= LAST_PUBLISH_PHASE * 20, "slot deadline");
+                slot_decisions++;
+            end
+        end
+    end
+
     task automatic launch_slot(input logic [31:0] id);
         if (have_slot) begin
             while ($time < slot_negedge + 100000) @(negedge clk);
@@ -120,25 +151,57 @@ module an706_capture_tb;
 
     task automatic expect_result(input string name, input logic [2:0] expected_error,
                                  input logic [127:0] expected_words,
-                                 input logic expect_convst);
+                                 input logic expect_convst, input int expected_latency = -1);
         time latency;
-        int previous_decisions;
-        previous_decisions = decisions;
-        for (int i = 0; i < 270 && !done; i++)
+        for (int i = 0; i < LAST_PUBLISH_PHASE && !done; i++)
             @(negedge clk);
-        check(done, "one decision by P270");
-        check((decisions - previous_decisions) <= 1, "one decision in slot");
+        check(done, "decision by P271");
         check(frame_id == sample_id && frame_tick == sample_tick, "P0 identity retained");
         check(valid == (expected_error == 0) && error_code == expected_error, "decision status");
         check(words === expected_words, "coherent bank or zero on failure");
         check((convst_rise == slot_negedge + 10) == expect_convst, "CONVST accounting");
         latency = $time - slot_negedge - 20;
+        if (expected_latency >= 0) check(latency == expected_latency, "exact BUSY boundary phase");
         if (valid && latency > max_latency) max_latency = latency;
         $fdisplay(csv, "%s,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%0d,%032h",
                   name, sample_id, sample_tick, slot_negedge + 10, $time - 10,
                   latency, valid, error_code, expect_convst, words);
         @(negedge clk);
         check(!done, "single-cycle strobe");
+    endtask
+
+    task automatic continuous_cases;
+        // Drive the fixed slots independently of the ADC response and the scoreboard.
+        fork
+            begin
+                for (int n = 0; n < CONTINUOUS_SLOTS; n++)
+                    launch_slot(32'(4000 + 500*n));
+            end
+            begin
+                for (int n = 0; n < CONTINUOUS_SLOTS; n++) begin
+                    @(posedge sample);
+                    stimulus = n[0] ? CODES_A : CODES_B;
+                    rise_ns = 41 + (n % 5);
+                    conversion_ns = 4200;
+                    access_ns = 37;
+                    case (n)
+                        0: conversion_ns = 4399 - rise_ns; // 1 ns before P220
+                        1: conversion_ns = 4401 - rise_ns; // 1 ns after P220
+                        2: begin rise_ns = 159; conversion_ns = 3900; end
+                        3: begin rise_ns = 161; conversion_ns = 3900; end
+                        default: ;
+                    endcase
+                    @(negedge clk);
+                    case (n)
+                        0: expect_result("last_busy_fall", 0, CODES_B, 1, 5420);
+                        1: expect_result("late_busy_fall", 3, '0, 1, 4440);
+                        2: expect_result("last_busy_rise", 0, CODES_B, 1, 5080);
+                        3: expect_result("late_busy_rise", 2, '0, 1, 200);
+                        default: expect_result("continuous", 0, stimulus, 1);
+                    endcase
+                end
+            end
+        join
     endtask
 
     initial begin
@@ -190,26 +253,33 @@ module an706_capture_tb;
         expect_result("recover_partial", 0, CODES_A, 1);
         check(convst_count == 8 && timeout_count == 2 && read_errors == 2 && skipped == 2,
               "diagnostic counters");
-        check(max_latency <= 5400, "raw frame budget");
+        check(max_latency <= 5400, "data sheet stimulus budget");
+        continuous_cases();
+        check(max_latency == LAST_PUBLISH_PHASE * 20, "protocol boundary covered");
+        check(convst_count == 8 + CONTINUOUS_SLOTS && timeout_count == 4 &&
+              read_errors == 2 && skipped == 2, "continuous diagnostic counters");
 
-        launch_slot(32'd4000);
+        launch_slot(32'(4000 + 500*CONTINUOUS_SLOTS));
         @(negedge rd_n);
         @(negedge clk);
         reset = 1;
         @(negedge clk);
         check(!done && !valid && cs_n && rd_n && words === 128'b0, "reset abort clears frame");
         reset = 0;
-        launch_slot(32'd4500);
+        launch_slot(32'(4500 + 500*CONTINUOUS_SLOTS));
         expect_result("reset_restarts_guard", 1, '0, 0);
         @(posedge adc_reset);
         have_slot = 0;
         #2000;
         stimulus = CODES_B;
-        launch_slot(32'd5000);
+        launch_slot(32'(5000 + 500*CONTINUOUS_SLOTS));
         expect_result("recover_reset", 0, CODES_B, 1);
         check(convst_count == 1 && skipped == 1 && timeout_count == 0 && read_errors == 0,
               "reset clears counters");
-        check(decisions == 12, "all terminal decisions accounted for");
+        while ($time < slot_negedge + 100000) @(negedge clk);
+        check(slot_decisions == 1 && decisions == 12 + CONTINUOUS_SLOTS &&
+              reset_aborts == 1 && slots == decisions + reset_aborts,
+              "all slots accounted for including final slot and reset abort");
         $fclose(csv);
         $display("AN706_CAPTURE_PASS checks=%0d decisions=%0d max_latency_ns=%0d",
                  checks, decisions, max_latency);
