@@ -286,7 +286,7 @@ FOC 的工作量和系数为有符号 64 位 Q40，定点配置使用收敛舍�
 
 比较值映射将 Q30 码饱和到 `2^30`，以 `floor((min(d,2^30)×5000+2^29)/2^30)` 得到闭区间 `[0,5000]` 的比较值，半 LSB 向上舍入。三路与事件共同寄存一拍。PWM 载波、整组三相采用、门极互补/死区和禁能属于外层。 [比较值生成模块](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_Duty_HDL/AX04_Duty_Duty_To_Compare.sv)
 
-四个生成边界使用 `clk`、`clk_enable`、高有效同步 `reset` 和 `ce_out`。电流、角度、比较值的 `ce_out` 是时钟使能，结果事件由各自的 `result_strobe` 指出。FOC 增加 `reset_FOC_DUT_tc` 作为时序控制器的复位输入。设计以 50 MHz、5000 个使能拍对应 100 µs 控制周期，`ce_out` 随主使能，三相结果相位由生成元数据和 RTL 检查确定为 314 拍。封装需要保持完整的使能和帧相位关系，并在对应拍捆绑结果身份。314 拍在理想 50 MHz 时钟下是 6.28 µs 的生成核调度量，系统从采样到 PWM 谷值采用的延迟取决于外层时序。 [FOC 时序控制器](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT_tc.sv) · [生成相位记录](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/hdlcodegenstatus.json) · [p3 块级设置](../simulation/experiment/pl/axu5ev_experiment_foc_pipeline.json)
+五个生成边界使用 `clk`、`clk_enable`、高有效同步 `reset` 和 `ce_out`。电流、编码器角度、控制角、比较值的 `ce_out` 是时钟使能，结果事件由各自的 `result_strobe` 指出。FOC 增加 `reset_FOC_DUT_tc` 作为时序控制器的复位输入。设计以 50 MHz、5000 个使能拍对应 100 µs 控制周期，`ce_out` 随主使能，三相结果相位由生成元数据和 RTL 检查确定为 314 拍。封装需要保持完整的使能和帧相位关系，并在对应拍捆绑结果身份。314 拍在理想 50 MHz 时钟下是 6.28 µs 的生成核调度量，系统从采样到 PWM 谷值采用的延迟取决于外层时序。 [FOC 时序控制器](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT_tc.sv) · [生成相位记录](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/hdlcodegenstatus.json) · [p3 块级设置](../simulation/experiment/pl/axu5ev_experiment_foc_pipeline.json)
 
 ### 实机参数与生成来源
 
@@ -300,7 +300,7 @@ FOC 的工作量和系数为有符号 64 位 Q40，定点配置使用收敛舍�
 | 供电与调试参考 | 固定控制参考 48 V，R5 调试限值 Id ±0.50 A、Iq ±0.30 A；不是物理母线实测值 |
 | ADC 标定默认值 | 双路手工有效均为 false，`cal_log2_N=10` 对应每路 1024 个合格样本，增益与偏置经 PL 显式配置端口输入 |
 
-`axu5ev_experiment('generate_pl', <新运行目录>, <新版输出目录>)` 读取已保存的四个边界，执行 `checkhdl` 和 `makehdl`，以 `AX04_Current_`、`AX04_Angle_`、`AX04_Duty_`、`AX04_FOC_` 标记输出。R5 可独立用 `generate_r5`，两者共同生成用 `generate`。新版本导出到 `generated/experiment/<版本>`，工作缓存与生成日志归入 `.runtime/experiment/<新目录>`。纯仿真由 `START_SIMULATION.m` 进入，其闭环和参数归 `simulation/closed_loop`。 [PL 生成器](../simulation/experiment/scripts/axu5ev_experiment_generate_pl.m) · [当前 SV 源索引](../verification/experiment/generated_sources.list) · [纯仿真入口](../simulation/START_SIMULATION.m)
+`axu5ev_experiment('generate_pl', <新运行目录>, <新版输出目录>)` 从已保存的统一模型提取五个边界，执行 `checkhdl` 和 `makehdl`，以 `AX04_Current_`、`AX04_Angle_`、`AX04_Duty_`、`AX04_FOC_`、`AX04B_Angle_` 分别标记电流预处理、编码器电角度、比较值映射、FOC 和控制角输出。R5 可独立用 `generate_r5`，两者共同生成用 `generate`。新版本导出到 `generated/experiment/<版本>`，每次导出均在新版输出目录写入 `generated_sources.list`，列出本次五个边界的生成源。仓库冻结源清单用于既有集成验证。工作缓存与生成日志归入 `.runtime/experiment/<新目录>`。纯仿真由 `START_SIMULATION.m` 进入，其闭环和参数归 `simulation/closed_loop`。 [PL 生成器](../simulation/experiment/scripts/axu5ev_experiment_generate_pl.m) · [仓库冻结 SV 源索引](../verification/experiment/generated_sources.list) · [纯仿真入口](../simulation/START_SIMULATION.m)
 
 ### PS/PL 已实现的离线绑定与待实测边界
 

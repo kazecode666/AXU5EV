@@ -116,7 +116,7 @@ def main():
     ]
     if args.online:
         profile_cases = [(1, ["commands", "position", "alignment", "snapshot", "trace"]),
-                         (2, ["real"])]
+                         (2, ["real", "real-qep"])]
     with (output / "result.txt").open("x", encoding="utf-8") as log:
         print(f"model={version.group(1)} source={generated}", file=log, flush=True)
         print(f"firmware={args.firmware_ref or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip() + '+worktree'}", file=log, flush=True)

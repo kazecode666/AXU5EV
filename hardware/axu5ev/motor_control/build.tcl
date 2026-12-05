@@ -11,6 +11,9 @@ set mc_profile [expr {[info exists ::env(MC_AX04B)] ? $::env(MC_AX04B) : "Legacy
 if {$mc_profile ni {Legacy SELFTEST REAL}} {error "unknown motor control profile: $mc_profile"}
 set mc_artifact [expr {$mc_profile eq "Legacy" ? "ax03b3_adc" : "ax04b_[string tolower $mc_profile]"}]
 source $mc_root/hardware/axu5ev/motor_control/bd/adc.tcl
+if {[mc_qep_debug] && ($mc_profile ne "REAL" || ![mc_foc_observation])} {
+    error "QEP debug requires REAL and AX05A observation"
+}
 proc mc_base {root out vendor} {
     # Same vendor DDR/UART preset and accepted GEM3/TTC PS configuration as C1.
     set argc 3
@@ -43,6 +46,14 @@ proc mc_ax04b_verify_real_io {out} {
     puts $report [join $results "\n"]
     puts $report "ABZ first stages: $qep"
     puts $report "fault first stages: $faults"
+    if {[mc_qep_debug]} {
+        set observe [get_cells -quiet -hier -filter {NAME =~ */qep_observe_meta_reg* && ASYNC_REG == TRUE}]
+        puts $report "QEP debug first stages: $observe"
+        if {[llength $observe] != 3} {
+            close $report
+            error "QEP debug requires three first-stage observation flops"
+        }
+    }
     close $report
 }
 proc mc_build {out} {
@@ -58,6 +69,9 @@ proc mc_build {out} {
         if {$integrated_profile ne $profile} {error "AX04B integrated profile differs from requested profile"}
         if {[file exists $out/ax05a_dq_schema.txt] != [mc_foc_observation]} {
             error "AX05A observation setting differs from the integrated candidate"
+        }
+        if {[file exists $out/qep_debug_profile.txt] != [mc_qep_debug]} {
+            error "QEP debug setting differs from the integrated candidate"
         }
     }
     open_project $out/project/ax02a_ps.xpr
@@ -194,6 +208,11 @@ if {$mc_stage in {integrate validate all}} {
         set intent [open $mc_out/ax04b_build_profile.txt {WRONLY CREAT EXCL}]
         puts $intent $mc_profile
         close $intent
+        if {[mc_qep_debug]} {
+            set marker [open $mc_out/qep_debug_profile.txt {WRONLY CREAT EXCL}]
+            puts $marker REAL_IO_QEP_DEBUG_R01
+            close $marker
+        }
         if {[mc_foc_observation]} {
             set schema [open $mc_out/ax05a_dq_schema.txt {WRONLY CREAT EXCL}]
             puts $schema 0x41583501

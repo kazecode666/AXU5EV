@@ -19,6 +19,10 @@ static void observe(void)
     observation[74] = 0xfff80000u;
     observation[75] = 0x00800000u;
     observation[76] = 0xff600000u;
+#ifdef AX04B_QEP_FEEDBACK
+    observation[2] &= ~(1u << 7);
+    observation[78] = (1u << 10) | (pl.io_enable << 11) | (1u << 6);
+#endif
     if (ax04b_build_mode == AX04B_REAL) {
         observation[41] = 0u; /* Inhibited REAL has no qualified FOC capture. */
     }
@@ -28,6 +32,12 @@ EXPORT void fixture_boot(void)
 {
     boot();
     qualified_history();
+#ifdef AX04B_QEP_FEEDBACK
+    pl.feedback.fault = AX04B_ERRI | AX04B_ERRU;
+    pl.feedback.quality &= ~(uint32_t)AX04B_CURRENT_VALID;
+    pl.feedback.calibration_version = 0u;
+    frame(true);
+#endif
     observe();
     motor_control_net_identity(ax04b_application_id, ax04b_build_mode, 1000);
 }
@@ -39,6 +49,43 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
     }
     observe();
     motor_control_record_poll(now_ms);
+}
+
+#ifdef AX04B_QEP_FEEDBACK
+EXPORT void fixture_assert_qep_readonly(void)
+{
+    assert(!real_gains_supplied && calibration_request_version == 0u &&
+           pl.arms == 0u && pl.clears == 0u &&
+           !(pl.offered_flags & (OUTPUT_BITS | AX04B_F_RESET)));
+}
+#endif
+
+/* Exercise diagnostic rendering with explicitly selected simulated REAL inputs. */
+EXPORT void fixture_real_diagnostics(unsigned calibrated, unsigned z_seen, unsigned illegal)
+{
+    assert(ax04b_build_mode == AX04B_REAL);
+    pl.feedback.fault = AX04B_ERRI | AX04B_ERRU;
+    pl.feedback.raw_count = (uint32_t)-123;
+    frame(true);
+    observe();
+    observation[2] = (1u << 9) | 7u;
+    observation[6] = 2667u;
+    observation[7] = 2668u;
+    observation[13] = observation[14] = 0u;
+    observation[15] = 0u;
+    observation[16] = pl.feedback.raw_count;
+    observation[17] = (uint32_t)-45;
+    observation[18] = (uint32_t)(pl.feedback.tick - 5000u);
+    observation[19] = (uint32_t)((pl.feedback.tick - 5000u) >> 32);
+    observation[20] = illegal;
+    observation[78] = (pl.io_enable << 11) | (1u << 10) | (1u << 6);
+    if (z_seen) observation[2] |= 1u << 10;
+    if (calibrated) {
+        assert(pl.io_enable);
+        observation[2] |= (1u << 11) | 0xe0u;
+        observation[13] = observation[14] = 1024u;
+        observation[15] = 3u;
+    }
 }
 
 #ifdef AX04B_TIMING

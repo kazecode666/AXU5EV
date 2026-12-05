@@ -27,6 +27,12 @@
 
 _Static_assert(AX04B_BUILD_MODE == AX04B_SELFTEST || AX04B_BUILD_MODE == AX04B_REAL,
     "Select a validated hardware candidate");
+#ifdef AX04B_QEP_FEEDBACK
+#ifndef AX05A_ONLINE
+#error "QEP feedback requires the dedicated GEM3 diagnostic build"
+#endif
+_Static_assert(AX04B_BUILD_MODE == AX04B_REAL, "QEP feedback requires REAL IO");
+#endif
 /* ZynqMP Cortex-R5 BSP maps this PL aperture strongly ordered. */
 _Static_assert(AX04B_MMIO_BASE >= UINT32_C(0x80000000) &&
     AX04B_MMIO_BASE < UINT32_C(0xc0000000) && (AX04B_MMIO_BASE & 0xfffu) == 0,
@@ -975,6 +981,28 @@ static void disarm(void)
     irq_unlock(cpsr);
 }
 
+#ifdef AX04B_QEP_FEEDBACK
+bool motor_control_qep_feedback_enable(void)
+{
+    const uint32_t cpsr = irq_lock();
+    const uint32_t status = read_rt(AX04B_STATUS);
+    const Ax04bCommand *command = &command_slots[active_command];
+    bool enabled = false;
+    if (!safety.armed && !safety.stop_pending && command->online_mode == AX05A_IDLE &&
+        (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED) {
+        /* Only the existing shared buffer request. STOP and reset clear it in PL. */
+        write_rt(AX04B_IO_CONTROL, 1u);
+        completion_barrier();
+        enabled = read_rt(AX04B_IO_CONTROL) == 1u;
+    }
+    if (!enabled) {
+        stop_pl();
+    }
+    irq_unlock(cpsr);
+    return enabled;
+}
+#endif
+
 static bool configure_zero_current(void)
 {
     if (ax04b_build_mode == AX04B_REAL && !real_gains_supplied) {
@@ -1366,6 +1394,12 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
         reply.decision = AX05A_ACCEPTED;
         return reply;
     }
+#ifdef AX04B_QEP_FEEDBACK
+    if (request->schema == AX05A_SCHEMA) {
+        reply.decision = AX05A_REAL_INHIBITED;
+        return reply;
+    }
+#endif
     const uint32_t distance = request->request_id - last_request_id;
     if (request->schema != AX05A_SCHEMA ||
         (have_request && (distance == 0u || distance >= UINT32_C(0x80000000)))) {
