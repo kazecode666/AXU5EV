@@ -8,12 +8,13 @@ experiment=fullfile(root,'simulation','experiment');
 addpath(experiment,fullfile(experiment,'parameters'), ...
     fullfile(experiment,'pl'),fullfile(experiment,'scripts'));
 [parameters,provenance]=axu5ev_experiment_parameters();
-parameter_models={'AXU5EV_Motor_Control_System','AXU5EV_Experiment_FOC'};
+parameter_models={'AXU5EV_Motor_Control_System','AXU5EV_Experiment_PL_HDL'};
 
 switch action
     case 'open'
         sources=load_sources(experiment,'open');
         workspaces=initialize_missing(parameter_models,parameters);
+        open_system(parameter_models{2});
         open_system('AXU5EV_Motor_Control_System');
         result=struct('status','OPEN','model','AXU5EV_Motor_Control_System', ...
             'source',fullfile(experiment,'AXU5EV_Motor_Control_System.slx'), ...
@@ -104,21 +105,12 @@ end
 
 function sources=load_sources(experiment,selection)
 models={ ...
-    'pl','AXU5EV_Experiment_PL_Algorithms'; ...
-    'pl','AXU5EV_Experiment_Encoder_Components'; ...
-    'pl','AXU5EV_Experiment_Current_HDL'; ...
-    'pl','AXU5EV_Experiment_Angle_HDL'; ...
-    'pl','AXU5EV_Experiment_Duty_HDL'; ...
-    'pl','AXU5EV_Experiment_FOC'; ...
+    'pl','AXU5EV_Experiment_PL_HDL'; ...
     '','AXU5EV_Motor_Control_System'};
-if strcmp(selection,'open')
-    models=models([1 2 6 7],:);
-elseif strcmp(selection,'parameters')
-    models=models([6 7],:);
-elseif strcmp(selection,'generate_r5')
-    models=models(7,:);
+if strcmp(selection,'generate_r5')
+    models=models(2,:);
 elseif strcmp(selection,'generate_pl')
-    models=models(1:6,:);
+    models=models(1,:);
 end
 sources=struct('model',{},'file',{},'loaded_before',{},'dirty',{});
 for index=1:size(models,1)

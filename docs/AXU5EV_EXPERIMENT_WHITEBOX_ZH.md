@@ -8,7 +8,7 @@
 
 IRQ/GIC、原子 AXI、许可撤销与显式恢复的代码绑定及成套构建已经离线完成。**ARM 实际执行、IRQ/COMMIT 实测时延、板内 SELFTEST、真实 IO 和功率运动仍为 NOT_RUN**。两种候选均保持外部功率输出硬禁止，REAL 当前用于后续获授权的真实输入及禁止态检查。PR49 独立验证 J16-MBDL4 接口板，实测范围见[首板静态记录](https://github.com/kazecode666/J16-MBDL4-Module/blob/main/docs/writing/interface_board_static_test_record.md)。
 
-AX-04B 部署使用上述 1.173 R5 生成源和独立的 PL 实机源。其新增控制角模型在同帧选择固定对齐角或编码器角加偏置，PL 通过实时 AXI 接口与 R5 交换冻结反馈及下一帧参考。硬件调度和无功率候选见对应的交付文档。[控制角模型](../simulation/experiment/pl/AXU5EV_Experiment_Control_Angle_HDL.slx) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md) · [交付 B 报告](../coordination/reports/ax04b_hardware_binding.md)
+AX-04B 部署使用上述 1.173 R5 生成源和独立的 PL 实机源。控制角边界在同帧选择固定对齐角或编码器角加偏置，PL 通过实时 AXI 接口与 R5 交换冻结反馈及下一帧参考。硬件调度和无功率候选见对应的交付文档。 [PL 总模型](../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md) · [交付 B 报告](../coordination/reports/ax04b_hardware_binding.md)
 
 ## 1. 入口、执行分工与参数
 
@@ -232,7 +232,7 @@ PR46 的 1.95 生成结果和当时的 `HW_BINDING_PENDING` 仅作为历史交�
 
 ## 6. PL 数值链与 HDL 生成边界
 
-实机方案把位置 P、速度 PI、对齐、行程和参考封装放在 R5，把电流闭环留在 PL。实机主模型提供 PL 反馈入口与参考输出，PL 电流、角度、FOC、比较值四个边界独立生成，AX-04B 另接入可见的控制角选择模型。下面是对接时的数据走向，箭头经过的采样锁存、PS/PL 交换和 PWM 采用边界属于板级集成。
+实机方案把位置 P、速度 PI、对齐、行程和参考封装放在 R5，把电流闭环留在 PL。打开实机入口后，在 PL 总模型中可以直接展开五个算法区。各区内保留原端口类型和采样定义，`axu5ev_experiment('generate_pl')` 从总模型逐区生成，沿用 SystemVerilog 模块名和端口。ADC 捕获、ABZ 解码、帧调度、AXI 及 PWM 门极输出由板级 SystemVerilog 实现。 [PL 总模型](../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) · [生成入口](../simulation/experiment/scripts/axu5ev_experiment_generate_pl.m)
 
 ```text
 双路 ADC 原始码 ──> Current_Preprocess ──> ia / ib / ic、valid、标定状态
@@ -244,10 +244,11 @@ ABZ 解码计数 ─────> Encoder_Angle ──────> 快电角度
 
 | HDL 边界 | 模型与可编辑算法 | 主要输入 | 主要输出 |
 |---|---|---|---|
-| `AX04_Current_Current_Preprocess` | [电流生成壳](../simulation/experiment/pl/AXU5EV_Experiment_Current_HDL.slx)链接[双路标定与电流预处理库](../simulation/experiment/pl/AXU5EV_Experiment_PL_Algorithms.slx) | 采样事件、A/B 原始码、各路捕获有效与 OTR、标定/配置请求、Q16 偏置种子、Q24 增益和版本 | 三相 `int32` Q24 电流，各路 Q16 偏置、样本数和完成位，标定版本、有效、限幅、错误码和结果事件 |
-| `AX04_Angle_Encoder_Angle` | [角度生成壳](../simulation/experiment/pl/AXU5EV_Experiment_Angle_HDL.slx)链接[编码器数值库](../simulation/experiment/pl/AXU5EV_Experiment_Encoder_Components.slx) | 采样事件、`uint32` 已解码计数、就绪、零点计数、相位偏移计数、方向和配置版本 | `int64` Q32 电角度、`uint16` 相位、有效、结果事件和版本 |
-| `AX04_FOC_FOC_DUT` | [独立实机定点 FOC](../simulation/experiment/pl/AXU5EV_Experiment_FOC.slx) | 三相电流及两轴参考为有符号 32 位 Q24，电角度为有符号 40 位 Q32，电角速度为有符号 40 位 Q24，`Vdc` 为无符号 32 位 Q24，另有 `PI_Reset_EN` | 三相 duty 为无符号 32 位 Q30 |
-| `AX04_Duty_Duty_To_Compare` | [比较值模型](../simulation/experiment/pl/AXU5EV_Experiment_Duty_HDL.slx)调用[映射函数](../simulation/experiment/pl/axu5ev_experiment_duty_to_compare.m) | 同组 U/V/W Q30 与采样事件 | 同拍寄存的三个 `uint16` 比较值及结果事件 |
+| `AX04_Current_Current_Preprocess` | `Current_Sampling/Current_Preprocess` | 采样事件、A/B 原始码、各路捕获有效与 OTR、标定/配置请求、Q16 偏置种子、Q24 增益和版本 | 三相 `int32` Q24 电流，各路 Q16 偏置、样本数和完成位，标定版本、有效、限幅、错误码和结果事件 |
+| `AX04_Angle_Encoder_Angle` | `Encoder/Encoder_Angle` | 采样事件、`uint32` 已解码计数、就绪、零点计数、相位偏移计数、方向和配置版本 | `int64` Q32 电角度、`uint16` 相位、有效、结果事件和版本 |
+| `AX04B_Angle_Control_Angle` | `Angle_Selection/Control_Angle` | 编码器角、相位偏置、固定角、固定角使能和测量速度 | 选用的电角度和电角速度 |
+| `AX04_FOC_FOC_DUT` | `FOC/FOC_DUT` | 三相电流及两轴参考为有符号 32 位 Q24，电角度为有符号 40 位 Q32，电角速度为有符号 40 位 Q24，`Vdc` 为无符号 32 位 Q24，另有 `PI_Reset_EN` | 三相 duty 为无符号 32 位 Q30，另有四路 dq 观测 |
+| `AX04_Duty_Duty_To_Compare` | `Duty_Compare/Duty_To_Compare` | 同组 U/V/W Q30 与采样事件 | 同拍寄存的三个 `uint16` 比较值及结果事件 |
 
 ### 双路电流标定与重构
 
@@ -285,7 +286,7 @@ FOC 的工作量和系数为有符号 64 位 Q40，定点配置使用收敛舍�
 
 比较值映射将 Q30 码饱和到 `2^30`，以 `floor((min(d,2^30)×5000+2^29)/2^30)` 得到闭区间 `[0,5000]` 的比较值，半 LSB 向上舍入。三路与事件共同寄存一拍。PWM 载波、整组三相采用、门极互补/死区和禁能属于外层。 [比较值生成模块](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_Duty_HDL/AX04_Duty_Duty_To_Compare.sv)
 
-四个生成边界使用 `clk`、`clk_enable`、高有效同步 `reset` 和 `ce_out`。电流、角度、比较值的 `ce_out` 是时钟使能，结果事件由各自的 `result_strobe` 指出。FOC 增加 `reset_FOC_DUT_tc` 作为时序控制器的复位输入。设计以 50 MHz、5000 个使能拍对应 100 µs 控制周期，`ce_out` 随主使能，三相结果相位由生成元数据和 RTL 检查确定为 314 拍。封装需要保持完整的使能和帧相位关系，并在对应拍捆绑结果身份。314 拍在理想 50 MHz 时钟下是 6.28 µs 的生成核调度量，系统从采样到 PWM 谷值采用的延迟取决于外层时序。 [FOC 时序控制器](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT_tc.sv) · [生成相位记录](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/hdlcodegenstatus.json) · [p3 块级设置](../simulation/experiment/pl/axu5ev_experiment_foc_pipeline.json)
+五个生成边界使用 `clk`、`clk_enable`、高有效同步 `reset` 和 `ce_out`。电流、编码器角度、控制角、比较值的 `ce_out` 是时钟使能，结果事件由各自的 `result_strobe` 指出。FOC 增加 `reset_FOC_DUT_tc` 作为时序控制器的复位输入。设计以 50 MHz、5000 个使能拍对应 100 µs 控制周期，`ce_out` 随主使能，三相结果相位由生成元数据和 RTL 检查确定为 314 拍。封装需要保持完整的使能和帧相位关系，并在对应拍捆绑结果身份。314 拍在理想 50 MHz 时钟下是 6.28 µs 的生成核调度量，系统从采样到 PWM 谷值采用的延迟取决于外层时序。 [FOC 时序控制器](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT_tc.sv) · [生成相位记录](../generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/hdlcodegenstatus.json) · [p3 块级设置](../simulation/experiment/pl/axu5ev_experiment_foc_pipeline.json)
 
 ### 实机参数与生成来源
 
@@ -299,7 +300,7 @@ FOC 的工作量和系数为有符号 64 位 Q40，定点配置使用收敛舍�
 | 供电与调试参考 | 固定控制参考 48 V，R5 调试限值 Id ±0.50 A、Iq ±0.30 A；不是物理母线实测值 |
 | ADC 标定默认值 | 双路手工有效均为 false，`cal_log2_N=10` 对应每路 1024 个合格样本，增益与偏置经 PL 显式配置端口输入 |
 
-`axu5ev_experiment('generate_pl', <新运行目录>, <新版输出目录>)` 读取已保存的四个边界，执行 `checkhdl` 和 `makehdl`，以 `AX04_Current_`、`AX04_Angle_`、`AX04_Duty_`、`AX04_FOC_` 标记输出。R5 可独立用 `generate_r5`，两者共同生成用 `generate`。新版本导出到 `generated/experiment/<版本>`，工作缓存与生成日志归入 `.runtime/experiment/<新目录>`。纯仿真由 `START_SIMULATION.m` 进入，其闭环和参数归 `simulation/closed_loop`。 [PL 生成器](../simulation/experiment/scripts/axu5ev_experiment_generate_pl.m) · [当前 SV 源索引](../verification/experiment/generated_sources.list) · [纯仿真入口](../simulation/START_SIMULATION.m)
+`axu5ev_experiment('generate_pl', <新运行目录>, <新版输出目录>)` 从已保存的统一模型提取五个边界，执行 `checkhdl` 和 `makehdl`，以 `AX04_Current_`、`AX04_Angle_`、`AX04_Duty_`、`AX04_FOC_`、`AX04B_Angle_` 分别标记电流预处理、编码器电角度、比较值映射、FOC 和控制角输出。R5 可独立用 `generate_r5`，两者共同生成用 `generate`。新版本导出到 `generated/experiment/<版本>`，每次导出均在新版输出目录写入 `generated_sources.list`，列出本次五个边界的生成源。仓库冻结源清单用于既有集成验证。工作缓存与生成日志归入 `.runtime/experiment/<新目录>`。纯仿真由 `START_SIMULATION.m` 进入，其闭环和参数归 `simulation/closed_loop`。 [PL 生成器](../simulation/experiment/scripts/axu5ev_experiment_generate_pl.m) · [仓库冻结 SV 源索引](../verification/experiment/generated_sources.list) · [纯仿真入口](../simulation/START_SIMULATION.m)
 
 ### PS/PL 已实现的离线绑定与待实测边界
 

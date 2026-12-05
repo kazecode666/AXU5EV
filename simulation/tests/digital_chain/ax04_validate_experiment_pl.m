@@ -11,6 +11,7 @@ cleanup=onCleanup(@()restore(oldpath,folders)); %#ok<NASGU>
 addpath(fullfile(root,'simulation','tests','adc'), ...
     fullfile(root,'simulation','tests','encoder'), ...
     fullfile(root,'simulation','experiment','pl'), ...
+    fullfile(root,'simulation','experiment','scripts'), ...
     fullfile(root,'simulation','experiment','parameters'));
 Simulink.fileGenControl('set','CacheFolder',fullfile(output_dir,'cache'), ...
     'CodeGenFolder',fullfile(output_dir,'code'),'createDir',true);
@@ -18,11 +19,11 @@ if strcmp(stage,'foc')
     current=struct('status','SOURCE_COPY_VERIFIED');
     angle=struct('status','SOURCE_COPY_VERIFIED');
 else
-    current=validate_current(root,fullfile(output_dir,'current'));
-    angle=validate_angle(root,fullfile(output_dir,'angle'));
+    current=validate_current(fullfile(output_dir,'current'));
+    angle=validate_angle(fullfile(output_dir,'angle'));
 end
 if ~strcmp(stage,'copy')
-    foc=validate_foc(root,fullfile(output_dir,'foc'));
+    foc=validate_foc(fullfile(output_dir,'foc'));
 else
     foc=struct('status','DEFERRED_B2_PARAMETER_STAGE');
 end
@@ -33,11 +34,11 @@ write_json(fullfile(output_dir,'experiment_pl_numeric.json'),result);
 disp(result);
 end
 
-function result=validate_current(root,output_dir)
+function result=validate_current(output_dir)
 mkdir(output_dir);
 oracle=ax03b1_validate_current(output_dir);
 vectors=readmatrix(fullfile(output_dir,'current_vectors.csv'));
-model=open_experiment(root,'AXU5EV_Experiment_Current_HDL');
+[model,~,close_model]=axu5ev_experiment_pl_boundary('Current_Preprocess'); %#ok<NASGU>
 ports=find_system(model,'SearchDepth',1,'BlockType','Inport');
 assert(numel(ports)==18 && size(vectors,2)==32);
 time=(0:size(vectors,1))'*2e-8;
@@ -65,7 +66,7 @@ result=struct('status','PASS','vectors',size(vectors,1), ...
 write_json(fullfile(output_dir,'experiment_current.json'),result);
 end
 
-function result=validate_angle(root,output_dir)
+function result=validate_angle(output_dir)
 mkdir(output_dir);
 % The existing fixture owns the 46 edge cases and independent ideal-Q32 test.
 fixture=encoder_validate_angle(output_dir);
@@ -95,7 +96,7 @@ for index=1:7
     end
     dataset=dataset.addElement(timeseries(values,time),names{index});
 end
-model=open_experiment(root,'AXU5EV_Experiment_Angle_HDL');
+[model,~,close_model]=axu5ev_experiment_pl_boundary('Encoder_Angle'); %#ok<NASGU>
 input=Simulink.SimulationInput(model);
 input=input.setExternalInput(dataset);
 input=input.setModelParameter('SaveOutput','on','OutputSaveName','yout', ...
@@ -111,10 +112,10 @@ result=struct('status','PASS','vectors',size(vectors,1),'clock_steps',cycles, ..
 write_json(fullfile(output_dir,'experiment_angle.json'),result);
 end
 
-function result=validate_foc(root,output_dir)
+function result=validate_foc(output_dir)
 mkdir(output_dir);
 p=axu5ev_experiment_parameters();
-model=open_experiment(root,'AXU5EV_Experiment_FOC');
+[model,~,close_model]=axu5ev_experiment_pl_boundary('FOC_DUT'); %#ok<NASGU>
 workspace=get_param(model,'ModelWorkspace');
 cfg=getVariable(workspace,'FOC_Fixed_Config');
 assert(isequal(cfg.Parameters,p.FOC_Fixed_Parameters), ...
@@ -195,14 +196,6 @@ for index=1:3
     assert(isequal(size(data.Time),size(time)) && all(abs(data.Time-time)<1e-14));
     values(:,index)=double(squeeze(data.Data));
 end
-end
-
-function model=open_experiment(root,model)
-file=fullfile(root,'simulation','experiment','pl',[model '.slx']);
-if ~bdIsLoaded(model),open_system(file);end
-assert(strcmpi(strrep(get_param(model,'FileName'),'\','/'),strrep(file,'\','/')));
-assert(strcmp(get_param(model,'SimulationStatus'),'stopped'));
-assert(strcmp(get_param(model,'Dirty'),'off'),'Save reviewed independent sources first.');
 end
 
 function restore(oldpath,folders)

@@ -57,7 +57,7 @@ Vitis 2026.1 使用各自匹配的 XSA 生成 BSP 和应用。两个 ELF 均为 
 
 实现分支从 `main` 的 `21847326e4e0d8e100f3aaa5f31b612f24f75e01` 建立。PR45 的合并提交为 `3fdd140609b0ff91f1348965ebbd76c13c8821b3`。PR46 先合入 PR45 分支，合并提交为 `3884eed0c3088fe5941754523c7fa2cd48ef251f`，后由 PR47 补入。用 Git 核对 `8fd02bb91ef76fefb520fad501e7fbe2939c84e1` 是本轮基线的祖先，且两个树之间只增加了任务书。[PR47 任务书](../tasks/ax04b_hardware_binding_and_first_run.md) · [Issue42 执行评论](https://github.com/kazecode666/AXU5EV/issues/42#issuecomment-6974714393) · [Issue44 接入评论](https://github.com/kazecode666/AXU5EV/issues/44#issuecomment-6974720049)
 
-R5 候选调用 PR46 最终 1.95 的实际 ERT 源和外部入口。硬件清单选择独立实机的 51 份 PR46 SV，包含电流预处理、电角度、FOC 和 duty 映射的四个完整生成边界。新增可见 `Control_Angle` 模型单独生成一份 SV，兼容性检查为零错误、零警告。原观察器和 PWM 采用桥按显式配置选择旧源或本轮实机源。本地用户布局和白盒说明书仍保存在工作区。[源清单](../../hardware/axu5ev/motor_control/sources.list) · [控制角模型](../../simulation/experiment/pl/AXU5EV_Experiment_Control_Angle_HDL.slx) · [控制角生成入口](../../simulation/experiment/scripts/axu5ev_experiment_generate_control_angle.m)
+R5 候选调用 PR46 最终 1.95 的实际 ERT 源和外部入口。硬件清单选择独立实机的 51 份 PR46 SV，包含电流预处理、电角度、FOC 和 duty 映射的四个完整生成边界。新增可见 `Control_Angle` 模型单独生成一份 SV，兼容性检查为零错误、零警告。原观察器和 PWM 采用桥按显式配置选择旧源或本轮实机源。本地用户布局和白盒说明书仍保存在工作区。[源清单](../../hardware/axu5ev/motor_control/sources.list) · [控制角模型](../../simulation/archive/experiment_pl/AXU5EV_Experiment_Control_Angle_HDL.slx) · [控制角生成入口](../../simulation/experiment/scripts/axu5ev_experiment_generate_control_angle.m)
 
 ## 帧、角度和停止
 
