@@ -31,12 +31,14 @@ proc mc_an706_report {out} {
     set capture_clk [get_clocks -of_objects [get_pins -of_objects $capture_regs -filter {REF_PIN_NAME == C}]]
     set controls [get_ports {adc_rd_n_o adc_cs_n_o adc_convst_o adc_reset_o}]
     set busy [get_cells -hier -filter {NAME =~ *busy_meta_q_reg}]
-    set qep [get_cells -hier -filter {NAME =~ *encoder.receiver/sync1_reg* && ASYNC_REG == TRUE}]
+    # The drive loop consumes A/B. Synthesis can remove the unused Z capture.
+    set qep_ab [get_cells -hier -filter {
+        (NAME =~ *encoder.receiver/sync1_reg?1? || NAME =~ *encoder.receiver/sync1_reg?2?) && ASYNC_REG == TRUE}]
+    puts "AN706_TIMING_BINDINGS clock=$capture_clk bus=[llength $data] capture=[llength $capture_regs] outputs=[llength $controls] busy=[llength $busy] qep_ab=[llength $qep_ab]"
     if {[llength $data] != 17 || [llength $capture_regs] != 17 || [llength $capture_clk] != 1 ||
-        [llength $controls] != 4 || [llength $busy] != 1 || [llength $qep] != 3} {
+        [llength $controls] != 4 || [llength $busy] != 1 || [llength $qep_ab] != 2} {
         error "AN706 timing port/register binding mismatch"
     }
-    puts "AN706_TIMING_BINDINGS clock=$capture_clk bus=17 capture=17 outputs=4 busy=1 qep=3"
     foreach delay {min max} {
         report_timing -from $data -to $capture_regs -delay_type $delay -max_paths 17 -file $reports/adc_input_$delay.rpt
         report_timing -to $controls -delay_type $delay -max_paths 4 -file $reports/adc_output_$delay.rpt

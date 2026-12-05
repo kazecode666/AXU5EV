@@ -67,6 +67,7 @@
   },
   "files": {
     "an706_sample500.png": "59168c021f51c46da3c338e744d3806d710764198b54acd0bc4fbbc187ebdd57",
+    "board_timing.txt": "f6daf8730e27ff1d02f94a1065c26f36c1b30da30a2ef9da421f23ea38e41b26",
     "chain.vcd.gz": "fef437bf43d4e107f36b14f669c2d06e0df5602f34ecd73c4edb89ee1f26e1f2",
     "timing.csv": "301898a165dbaa2ab514176586ba36268e75ccb6b0235cd8abfe5b41953b89bd"
   },
@@ -107,6 +108,55 @@
       "dsp": 453,
       "physical_closure": "NOT_ESTABLISHED_BY_OOC"
     },
-    "final_board_post_route_sta": "PENDING"
+    "final_board_post_route_sta": "PASS",
+    "baseline_before_snapshot_latches": {
+      "wns_ns": 1.168,
+      "whs_ns": 0.01,
+      "wpws_ns": 4.0,
+      "failing_setup_hold_pulse_endpoints": [
+        0,
+        0,
+        0
+      ],
+      "route_errors": 0,
+      "status": "PASS",
+      "adc_input_min_slack_ns": 18.633,
+      "adc_input_min_paths": 17,
+      "adc_input_max_slack_ns": 9.14,
+      "adc_input_max_paths": 17,
+      "adc_output_min_slack_ns": 3.315,
+      "adc_output_min_paths": 4,
+      "adc_output_max_slack_ns": 1.168,
+      "adc_output_max_paths": 4,
+      "preprocess_paths_slack_ns": 0.016,
+      "preprocess_paths_paths": 20
+    },
+    "exact_board_route": {
+      "wns_ns": 0.545,
+      "whs_ns": 0.011,
+      "wpws_ns": 4.0,
+      "failing_setup_hold_pulse_endpoints": [
+        0,
+        0,
+        0
+      ],
+      "route_errors": 0,
+      "status": "PASS",
+      "adc_input_min_slack_ns": 18.59,
+      "adc_input_min_paths": 17,
+      "adc_input_max_slack_ns": 9.215,
+      "adc_input_max_paths": 17,
+      "adc_output_min_slack_ns": 3.153,
+      "adc_output_min_paths": 4,
+      "adc_output_max_slack_ns": 1.438,
+      "adc_output_max_paths": 4,
+      "preprocess_min_slack_ns": 0.014,
+      "preprocess_min_paths": 20,
+      "preprocess_max_slack_ns": 12.508,
+      "preprocess_max_paths": 20,
+      "preprocess_product_setup_slack_ns": 12.901,
+      "preprocess_product_setup_paths": 10,
+      "rtl_reference": "cbe541ba223f8a6c7cc67c87a6208ebf39c77fd0"
+    }
   }
 }
