@@ -22,6 +22,7 @@ proc mc_an706_report {out} {
     report_route_status -file $reports/route_status.rpt
     report_exceptions -file $reports/exceptions.rpt
     report_cdc -details -file $reports/cdc.rpt
+    report_bus_skew -file $reports/bus_skew.rpt
     report_drc -file $reports/drc.rpt
     report_utilization -file $reports/utilization.rpt
     report_io -file $reports/io.rpt
@@ -42,7 +43,13 @@ proc mc_an706_report {out} {
     }
     set prep [get_cells -hier -filter {NAME =~ *preprocess*u_Scale_Channels* && IS_SEQUENTIAL == 1}]
     if {[llength $prep] == 0} {error "AN706 preprocess register hierarchy missing"}
-    report_timing -from $prep -delay_type min_max -max_paths 20 -file $reports/preprocess_paths.rpt
+    foreach delay {min max} {
+        report_timing -from $prep -delay_type $delay -max_paths 20 -file $reports/preprocess_$delay.rpt
+    }
+    # The multiplier can be absorbed into DSP48 pipeline registers by synthesis.
+    set product [get_cells -hier -filter {NAME =~ *preprocess*u_Scale_Channels*product_reg*}]
+    if {[llength $product] == 0} {error "AN706 preprocess product register hierarchy missing"}
+    report_timing -to $product -delay_type max -max_paths 10 -file $reports/preprocess_product_setup.rpt
     set setup [get_property SLACK [get_timing_paths -delay_type max -max_paths 1]]
     set hold [get_property SLACK [get_timing_paths -delay_type min -max_paths 1]]
     puts "AN706_ROUTE_COMPLETE setup_slack_ns=$setup hold_slack_ns=$hold"
