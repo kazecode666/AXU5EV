@@ -468,8 +468,29 @@ module an706_chain_tb;
         receive_frame();
         check(sample_id==32'hfffffe0c && !quality[1] && adoptions==2,
             "first post-reset slot has fresh identity and no control qualification");
+        put(1,'h80,sequence_number);
+        put(1,'h90,1);
+        stage="diagnostic_config_reject";
+        put(0,'h128,31);
+        put(0,'h130,1);
+        at_phase(2511);
+        read_diag('h00,actual_word);
+        read_diag('h14,actual_word);
+        check(actual_word[13] && !actual_word[17],
+            "single-cycle generated configuration rejection persists through the later diagnostic snapshot");
+        read_diag('h148,actual_word);
+        configure_adc();
+        receive_good();
+        put(1,'h80,sequence_number);
+        at_phase(2511);
+        read_diag('h00,actual_word);
+        read_diag('h14,actual_word);
+        check(!actual_word[13] && &actual_word[2:0],
+            "new configuration clears rejection and qualifies a fresh measurement");
+        read_diag('h148,actual_word);
         $fclose(stream);
         $display("AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1");
+        $display("AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1");
         $finish;
     end
     initial begin

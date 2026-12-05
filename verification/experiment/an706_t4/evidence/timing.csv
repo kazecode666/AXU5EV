@@ -797,3 +797,15 @@ reset_during_preprocess,RAW_PUBLISHED,83,40500,271,1
 reset_during_preprocess,PREPROCESS_IN,83,40500,272,1
 reset_during_preprocess,P0,1,4294966796,0,0
 reset_during_preprocess,IRQ,1,4294966796,300,0
+diagnostic_config_reject,JOIN,1,4294966796,334,0
+diagnostic_config_reject,FOC_FREEZE,1,4294966796,351,0
+diagnostic_config_reject,FOC_OUT,1,4294966796,667,0
+diagnostic_config_reject,P0,2,0,0,0
+diagnostic_config_reject,RAW_PUBLISHED,2,0,271,1
+diagnostic_config_reject,PREPROCESS_IN,2,0,272,1
+diagnostic_config_reject,PREPROCESS_OUT,2,0,274,1
+diagnostic_config_reject,RETIRE,2,0,275,1
+diagnostic_config_reject,IRQ,2,0,300,1
+diagnostic_config_reject,JOIN,2,0,334,1
+diagnostic_config_reject,FOC_FREEZE,2,0,351,0
+diagnostic_config_reject,FOC_OUT,2,0,667,0

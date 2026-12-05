@@ -239,6 +239,7 @@ module ax03c_an706_observer #(
     reg cal_permit;
     reg [CAL_AGE_WIDTH-1:0] cal_slots;
     reg cal_timed_out, cal_start_denied;
+    reg config_rejected_seen, cal_failed_seen, cal_done_seen;
     wire cal_begin = cal_start && !ax04b_fault_o && !ax04b_ref_valid_i && !ax04b_ps_revoke_i;
     wire cal_timeout = cal_permit && ax04b_p0_o && cal_slots == CAL_WINDOW_FRAMES-1;
     wire cal_cancel = cal_abort || cal_timeout ||
@@ -250,7 +251,19 @@ module ax03c_an706_observer #(
             cal_slots <= 0;
             cal_timed_out <= 0;
             cal_start_denied <= 0;
+            config_rejected_seen <= 0;
+            cal_failed_seen <= 0;
+            cal_done_seen <= 0;
         end else begin
+            // 生成核的单拍回执可能早于谷值快照。保留到相应的下一次显式命令。
+            if (config_apply || cal_clear) config_rejected_seen <= 0;
+            if (config_rejected) config_rejected_seen <= 1;
+            if (cal_begin || cal_clear) begin
+                cal_failed_seen <= 0;
+                cal_done_seen <= 0;
+            end
+            if (cal_failed) cal_failed_seen <= 1;
+            if (cal_done) cal_done_seen <= 1;
             if (cal_start) cal_start_denied <= !cal_begin;
             if (cal_begin) begin
                 cal_permit <= 1;
@@ -421,8 +434,8 @@ module ax03c_an706_observer #(
         snapshot_payload = 0;
         snapshot_payload[0+:32] = 32'h41374331;
         snapshot_payload[1*32+:32] = 1;
-        snapshot_payload[2*32+:32] = {15'd0,cal_start_denied,cal_timed_out,cal_failed,
-            config_rejected,cal_busy,slot_revoked, (raw_seen ? slot_adc_error : 3'd0),
+        snapshot_payload[2*32+:32] = {14'd0,cal_done_seen,cal_start_denied,cal_timed_out,cal_failed_seen,
+            config_rejected_seen,cal_busy,slot_revoked, (raw_seen ? slot_adc_error : 3'd0),
             raw_seen,result_seen,measurement_current && (&measured_phase_valid),
             measurement_current && measured_vdc_valid,measurement_current && measured_idc_valid,
             (measurement_current ? measured_phase_valid : 3'd0)};

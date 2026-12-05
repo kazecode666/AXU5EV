@@ -9,7 +9,8 @@
   "xsim": {
     "markers": [
       "AN706_CHAIN PASS checks=1633646 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20",
-      "AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1"
+      "AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1",
+      "AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1"
     ],
     "phases": {
       "RAW_PUBLISHED": 271,
@@ -66,7 +67,7 @@
   },
   "files": {
     "an706_sample500.png": "59168c021f51c46da3c338e744d3806d710764198b54acd0bc4fbbc187ebdd57",
-    "chain.vcd.gz": "d770ac4e7adc853bcf0b84311d5353322ddb6004889d45bf9ee01f9acce1fee2",
-    "timing.csv": "c9ae66d4e24afa9eb658b3ce94113a8c1b2702459eabc66831f9be70b5f2baca"
+    "chain.vcd.gz": "fef437bf43d4e107f36b14f669c2d06e0df5602f34ecd73c4edb89ee1f26e1f2",
+    "timing.csv": "301898a165dbaa2ab514176586ba36268e75ccb6b0235cd8abfe5b41953b89bd"
   }
 }
