@@ -10,8 +10,8 @@ assert(strcmpi(char(actual),char(System.IO.Path.GetFullPath(file))), ...
 assert(strcmp(get_param(source,'SimulationStatus'),'stopped') && ...
     strcmp(get_param(source,'Dirty'),'off'),'Stop and save the PL model before extracting a boundary.');
 
-names={'Current_Preprocess','Encoder_Angle','Control_Angle','FOC_DUT','Duty_To_Compare'};
-groups={'Current_Sampling','Encoder','Angle_Selection','FOC','Duty_Compare'};
+names={'Current_Preprocess','Encoder_Angle','Control_Angle','FOC_DUT','Duty_To_Compare','AN706_Preprocess'};
+groups={'Current_Sampling','Encoder','Angle_Selection','FOC','Duty_Compare','AN706_Sampling'};
 boundary=validatestring(boundary,names);
 group=groups{strcmp(names,boundary)};
 stage=[source '/' group];

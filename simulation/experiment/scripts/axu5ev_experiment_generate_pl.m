@@ -29,8 +29,12 @@ models={ ...
     'AXU5EV_Experiment_FOC','FOC_DUT','foc','AX04_FOC_'; ...
     'AXU5EV_Experiment_Control_Angle_HDL','Control_Angle','control_angle','AX04B_Angle_'};
 if nargin>=3
-    selection=validatestring(selection,{'foc','control_angle'});
-    models=models(strcmp(models(:,3),selection),:);
+    selection=validatestring(selection,{'foc','control_angle','an706'});
+    if strcmp(selection,'an706')
+        models={'AXU5EV_Experiment_AN706_HDL','AN706_Preprocess','an706','AX03C_AN706_'};
+    else
+        models=models(strcmp(models(:,3),selection),:);
+    end
 end
 source='AXU5EV_Experiment_PL_HDL';
 file=fullfile(pl,[source '.slx']);
