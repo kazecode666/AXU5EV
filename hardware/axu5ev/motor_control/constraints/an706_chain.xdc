@@ -14,3 +14,7 @@ set_false_path -from [get_ports adc_busy_i] -to [get_pins -of_objects $an706_bus
 set qep_regs [get_cells -hier -filter {NAME =~ *encoder.receiver/sync1_reg* && ASYNC_REG == TRUE}]
 set qep_first [get_pins -of_objects $qep_regs -filter {REF_PIN_NAME == D}]
 set_false_path -from [get_ports {j16_qepa_i j16_qepb_i j16_qepz_i}] -to $qep_first
+set j16_fault_regs [get_cells -hier -filter {
+    (NAME =~ *erri_diag_sync_reg?0? || NAME =~ *erru_diag_sync_reg?0?) && ASYNC_REG == TRUE}]
+set j16_fault_first [get_pins -of_objects $j16_fault_regs -filter {REF_PIN_NAME == D}]
+set_false_path -from [get_ports {j16_erri_n_i j16_erru_n_i}] -to $j16_fault_first

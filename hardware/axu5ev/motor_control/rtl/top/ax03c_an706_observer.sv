@@ -25,7 +25,7 @@ module ax03c_an706_observer #(
     output wire adc_convst_o, adc_reset_o, adc_cs_n_o, adc_rd_n_o,
     output wire [2:0] adc_os_o,
     input wire abz_a_i, abz_b_i, abz_z_i,
-    input wire ax04b_ps_revoke_i,
+    input wire ax04b_ps_revoke_i, ax04b_calibration_blocked_i,
     output wire [63:0] debug_o,
     // Module-reference discovery does not read fileset defines for the port
     // list. Production profiles leave these constant-zero ports unconnected.
@@ -83,9 +83,12 @@ module ax03c_an706_observer #(
     reg [12:0] phase;
     reg [63:0] tick, slot_tick;
     reg [31:0] next_id, slot_id, slot_count, slot_illegal, previous_illegal;
-    reg slot_qep_ready;
-    wire [31:0] qep_count, qep_illegal;
-    wire qep_ready;
+    reg slot_qep_ready, slot_z_seen;
+    reg [31:0] slot_z_count;
+    reg [63:0] slot_z_tick;
+    wire [31:0] qep_count, qep_illegal, qep_z_count;
+    wire [63:0] qep_z_tick;
+    wire qep_ready, qep_z_seen;
     assign ax04b_p0_o = s_axi_aresetn && phase == 0;
     assign ax04b_p0_id_o = next_id;
     assign ax04b_frame_o = s_axi_aresetn && phase == IRQ_PHASE;
@@ -95,7 +98,7 @@ module ax03c_an706_observer #(
             .clk(s_axi_aclk), .rst(!s_axi_aresetn), .tick(tick),
             .a_async(abz_a_i), .b_async(abz_b_i), .z_async(abz_z_i),
             .q_count(qep_count), .ab_ready(qep_ready), .illegal_count(qep_illegal),
-            .z_seen(), .z_count(), .z_tick());
+            .z_seen(qep_z_seen), .z_count(qep_z_count), .z_tick(qep_z_tick));
     end
     // 在转换发起的同一拍锁存时间和编码器状态。
     always @(posedge s_axi_aclk) begin
@@ -109,6 +112,9 @@ module ax03c_an706_observer #(
             slot_illegal <= 0;
             previous_illegal <= 0;
             slot_qep_ready <= 0;
+            slot_z_seen <= 0;
+            slot_z_count <= 0;
+            slot_z_tick <= 0;
             pwm_anchor_o <= 0;
         end else begin
             tick <= tick + 1'b1;
@@ -122,6 +128,9 @@ module ax03c_an706_observer #(
                 slot_illegal <= qep_illegal;
                 previous_illegal <= slot_illegal;
                 slot_qep_ready <= qep_ready;
+                slot_z_seen <= qep_z_seen;
+                slot_z_count <= qep_z_count;
+                slot_z_tick <= qep_z_tick;
             end
         end
     end
@@ -140,6 +149,20 @@ module ax03c_an706_observer #(
     assign ax04b_relcon_o = 1'b0;
     assign ax04b_encon_o = 1'b0;
     assign ax04b_f_reset_n_o = 1'b1;
+
+    (* ASYNC_REG = "TRUE" *) reg [1:0] erri_diag_sync, erru_diag_sync, fault_diag_ready;
+    // 分路诊断同步采样。快速禁止仍直接使用原引脚；短脉冲可以只触发聚合禁止。
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            erri_diag_sync <= 0;
+            erru_diag_sync <= 0;
+            fault_diag_ready <= 0;
+        end else begin
+            erri_diag_sync <= {erri_diag_sync[0], ax04b_erri_n_i};
+            erru_diag_sync <= {erru_diag_sync[0], ax04b_erru_n_i};
+            fault_diag_ready <= {fault_diag_ready[0], ax04b_locked_i && ax04b_ctrl_enable_i};
+        end
+    end
 
     wire raw_strobe, raw_valid;
     wire [2:0] raw_error;
@@ -240,11 +263,13 @@ module ax03c_an706_observer #(
     reg [CAL_AGE_WIDTH-1:0] cal_slots;
     reg cal_timed_out, cal_start_denied;
     reg config_rejected_seen, cal_failed_seen, cal_done_seen;
-    wire cal_begin = cal_start && !ax04b_fault_o && !ax04b_ref_valid_i && !ax04b_ps_revoke_i;
+    // START 是显式零流确认。无功率配置允许驱动故障或关闭反馈缓冲时采样。
+    wire cal_begin = cal_start && !cal_permit && !cal_busy &&
+        !ax04b_calibration_blocked_i && !ax04b_ps_revoke_i;
     wire cal_timeout = cal_permit && ax04b_p0_o && cal_slots == CAL_WINDOW_FRAMES-1;
     wire cal_cancel = cal_abort || cal_timeout ||
-        (cal_permit && (ax04b_ps_revoke_i || ax04b_fault_o));
-    // 以 P0 槽计时，坏帧仍消耗预算；停止及故障撤销明确的零流许可。
+        (cal_permit && (ax04b_ps_revoke_i || ax04b_calibration_blocked_i));
+    // 以 P0 槽计时，坏帧仍消耗预算。PS 撤销或危险参考收回零流许可。
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             cal_permit <= 0;
@@ -281,7 +306,24 @@ module ax03c_an706_observer #(
         assign raw_code[k] = $signed(raw_words[16*k+:16]);
     end
     wire vector_of_signed_logic_32 phase_current [0:2];
-    wire vector_of_unsigned_logic_32 result_version [0:4];
+    wire vector_of_signed_logic_32 active_bias [0:4];
+    wire vector_of_unsigned_logic_32 result_version [0:4], active_version [0:4];
+    reg [4:0] active_enable, apply_enable;
+    reg apply_result_due;
+    // 生成核仅对已接受的 APPLY 更新配置。保留启用状态，独立于样本资格。
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            active_enable <= 0;
+            apply_enable <= 0;
+            apply_result_due <= 0;
+        end else begin
+            apply_result_due <= config_apply && !cal_cancel && !cal_clear;
+            if (config_apply) apply_enable <= enable_seed;
+            if (apply_result_due && !config_rejected) active_enable <= apply_enable;
+            if (cal_done) active_enable[2:0] <= 3'b111;
+            if (cal_clear) active_enable <= 0;
+        end
+    end
     wire [31:0] idc_q24, vdc_q24, foc_voltage, result_id;
     wire [63:0] sum_q24, result_tick;
     wire [2:0] phase_valid;
@@ -298,7 +340,7 @@ module ax03c_an706_observer #(
         .phase_valid(phase_valid), .idc_valid(idc_valid), .vdc_valid(vdc_valid),
         .foc_valid(foc_valid), .foc_vdc_q24(foc_voltage), .result_id(result_id),
         .result_tick(result_tick), .result_strobe(result_strobe), .result_version(result_version),
-        .active_bias_q16(), .active_version(), .cal_count(cal_count), .cal_busy(cal_busy),
+        .active_bias_q16(active_bias), .active_version(active_version), .cal_count(cal_count), .cal_busy(cal_busy),
         .cal_done(cal_done), .config_rejected(config_rejected), .cal_failed(cal_failed));
 
     reg raw_seen, raw_good, result_seen, measured_foc_good, slot_revoked;
@@ -308,6 +350,9 @@ module ax03c_an706_observer #(
     reg [159:0] measured_versions;
     reg [31:0] measured_ia, measured_ib, measured_ic, measured_idc, measured_vdc, measured_foc_vdc;
     reg [63:0] measured_sum;
+    reg slot_config_changed, slot_phase_cal;
+    wire config_change = config_apply || cal_clear;
+    wire phase_cal = cal_permit || cal_busy || cal_begin || cal_done;
     wire change_cal = config_apply || cal_start || cal_abort || cal_clear || cal_timeout;
     wire revoke_now = change_cal || ax04b_ps_revoke_i || ax04b_fault_o;
     // 只有 strobe 和匹配的 ID/tick 可登记测量。撤销先于 IRQ、FOC 冻结和 PWM 使用，
@@ -319,6 +364,8 @@ module ax03c_an706_observer #(
             result_seen <= 0;
             measured_foc_good <= 0;
             slot_revoked <= 0;
+            slot_config_changed <= 0;
+            slot_phase_cal <= 0;
             slot_adc_error <= 0;
             measured_phase_valid <= 0;
             measured_idc_valid <= 0;
@@ -337,8 +384,12 @@ module ax03c_an706_observer #(
                 raw_seen <= 0;
                 result_seen <= 0;
                 slot_revoked <= revoke_now || cal_permit || cal_busy;
+                slot_config_changed <= config_change;
+                slot_phase_cal <= phase_cal;
             end else begin
                 if (revoke_now || cal_permit || cal_busy) slot_revoked <= 1;
+                if (config_change) slot_config_changed <= 1;
+                if (phase_cal) slot_phase_cal <= 1;
                 if (phase < IRQ_PHASE && raw_strobe && raw_id==slot_id && raw_tick==slot_tick) begin
                     raw_seen <= 1;
                     raw_good <= raw_valid;
@@ -360,13 +411,17 @@ module ax03c_an706_observer #(
             end
         end
     end
-    wire measurement_current = result_seen && !slot_revoked && !revoke_now && !cal_permit && !cal_busy;
-    wire frame_good = measurement_current && raw_seen && raw_good && measured_foc_good &&
+    wire measurement_current = result_seen && raw_seen && raw_good && !slot_config_changed && !config_change;
+    wire [2:0] observed_phase_valid = (measurement_current && !slot_phase_cal && !phase_cal) ?
+        measured_phase_valid : 3'd0;
+    wire frame_good = measurement_current && !slot_revoked && !revoke_now &&
+        !phase_cal && measured_foc_good &&
         slot_qep_ready && slot_illegal==previous_illegal;
     wire [31:0] frame_quality = {24'd0, raw_seen && raw_good, 2'd0, 1'b0,
         frame_good,frame_good,frame_good,slot_qep_ready};
-    wire [31:0] frame_fault = {30'd0, !ax04b_erru_n_i || ax04b_fault_o,
-                                      !ax04b_erri_n_i || ax04b_fault_o};
+    wire fault_diag_valid = (&fault_diag_ready) && ax04b_ctrl_enable_i;
+    wire [31:0] frame_fault = {28'd0, fault_diag_valid, ax04b_fault_o,
+        fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault, (result_seen ? measured_versions[31:0] : 32'd0),
         (result_seen ? measured_versions[31:0] : 32'd0), frame_quality,
         slot_illegal,slot_count,slot_tick,slot_id};
@@ -388,6 +443,12 @@ module ax03c_an706_observer #(
 
     // 角度仍由原生成核计算，输入是 P0 的位置。唯一启动相位限定唯一回执。
     wire signed [63:0] encoder_theta, theta, omega;
+    wire [31:0] encoder_version;
+    wire [15:0] encoder_phase;
+    reg signed [63:0] slot_encoder_theta;
+    reg [31:0] slot_encoder_version;
+    reg [15:0] slot_encoder_phase;
+    reg slot_encoder_valid;
     wire [7:0] ref_flags = ax04b_reference_i[199:192];
     wire join_event = phase == JOIN_PHASE;
     AX04_Angle_Encoder_Angle angle_path (
@@ -395,7 +456,21 @@ module ax03c_an706_observer #(
         .sample_strobe(ax04b_frame_o), .count(slot_count), .ready(slot_qep_ready),
         .zero_count(32'd0), .phase_offset_count(16'd0), .direction(1'b0), .config_version(32'd0),
         .theta_q32(encoder_theta), .valid(angle_valid), .result_strobe(angle_strobe),
-        .version(), .phase_count(), .ce_out());
+        .version(encoder_version), .phase_count(encoder_phase), .ce_out());
+    // 用本槽生成角回执更新诊断。整圈角独立于参考选择及控制偏置。
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn || ax04b_p0_o) begin
+            slot_encoder_theta <= 0;
+            slot_encoder_version <= 0;
+            slot_encoder_phase <= 0;
+            slot_encoder_valid <= 0;
+        end else if (join_event && angle_strobe) begin
+            slot_encoder_theta <= encoder_theta;
+            slot_encoder_version <= encoder_version;
+            slot_encoder_phase <= encoder_phase;
+            slot_encoder_valid <= angle_valid;
+        end
+    end
     AX04B_Angle_Control_Angle select_angle (
         .encoder_theta_q32(encoder_theta),
         .phase_bias_q32({{24{ax04b_reference_i[167]}},ax04b_reference_i[167:128]}),
@@ -433,12 +508,12 @@ module ax03c_an706_observer #(
     always @* begin
         snapshot_payload = 0;
         snapshot_payload[0+:32] = 32'h41374331;
-        snapshot_payload[1*32+:32] = 1;
+        snapshot_payload[1*32+:32] = 2;
         snapshot_payload[2*32+:32] = {14'd0,cal_done_seen,cal_start_denied,cal_timed_out,cal_failed_seen,
             config_rejected_seen,cal_busy,slot_revoked, (raw_seen ? slot_adc_error : 3'd0),
-            raw_seen,result_seen,measurement_current && (&measured_phase_valid),
+            raw_seen,result_seen,&observed_phase_valid,
             measurement_current && measured_vdc_valid,measurement_current && measured_idc_valid,
-            (measurement_current ? measured_phase_valid : 3'd0)};
+            observed_phase_valid};
         snapshot_payload[3*32+:32] = slot_id;
         snapshot_payload[4*32+:64] = slot_tick;
         snapshot_payload[6*32+:128] = raw_seen ? measured_raw : 128'd0;
@@ -453,8 +528,19 @@ module ax03c_an706_observer #(
         snapshot_payload[23*32+:32] = {16'd0,cal_count};
         snapshot_payload[24*32+:32] = slot_count;
         snapshot_payload[25*32+:32] = slot_illegal;
+        snapshot_payload[26*32+:32] = {8'd0,frame_fault[3:0],active_enable,13'd0,slot_encoder_valid,slot_z_seen};
+        snapshot_payload[27*32+:32] = slot_z_count;
+        snapshot_payload[28*32+:64] = slot_z_tick;
+        snapshot_payload[30*32+:64] = slot_encoder_theta;
+        snapshot_payload[32*32+:32] = {16'd0,slot_encoder_phase};
+        snapshot_payload[33*32+:32] = slot_encoder_version;
+        for (int lane=0; lane<5; lane++)
+            snapshot_payload[(34+lane)*32+:32] = active_bias[lane];
+        snapshot_payload[39*32+:32] = active_version[0];
+        snapshot_payload[40*32+:32] = active_version[1];
         snapshot_payload[41*32+:1024] = control_debug;
         snapshot_payload[73*32+:128] = dq_observation;
+        snapshot_payload[77*32+:96] = {active_version[4],active_version[3],active_version[2]};
     end
     ax03b1_snapshot_axi #(.SNAP_WORDS(80)) snapshot (
         .clk(s_axi_aclk),.rst_n(s_axi_aresetn),.publish_i(control_status),

@@ -88,6 +88,7 @@ proc mc_integrate {root out} {
         if {$profile eq "AN706"} {
             set_property CONFIG.AN706_PROFILE 1 [get_bd_cells ax04b_realtime_0]
             connect_bd_net [get_bd_pins ax04b_realtime_0/ps_revoke_o] [get_bd_pins adc_observer_0/ax04b_ps_revoke_i]
+            connect_bd_net [get_bd_pins ax04b_realtime_0/calibration_blocked_o] [get_bd_pins adc_observer_0/ax04b_calibration_blocked_i]
         }
     }
     puts "ADC_MREF_CLOCK_HZ=[get_property CONFIG.FREQ_HZ [get_bd_pins adc_observer_0/s_axi_aclk]]"

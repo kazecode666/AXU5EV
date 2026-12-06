@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb;
+module an706_chain_tb #(parameter bit CAL_ONLY=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -9,7 +9,8 @@ module an706_chain_tb;
     always #10 clk=~clk;
     initial begin #5; forever #5 pwm_clk=~pwm_clk; end
     reg rst_n=0, locked=0, erri_n=1, erru_n=1;
-    logic abz_b=0;
+    logic abz_b=0, abz_z=0;
+    logic [31:0] expected_qep_count=START_COUNT;
     wire irq, p0, frame_publish, fast_fault, invalidate, inhibit, ref_valid, armed, ctrl_enable;
     wire [31:0] p0_id;
     wire [287:0] frame;
@@ -32,7 +33,7 @@ module an706_chain_tb;
     wire [1:0] adc_bresp, rt_bresp, rt_rresp;
     wire [31:0] rt_rdata;
 
-    wire adc_reset, adc_cs, adc_rd, adc_busy, adc_first, ps_revoke;
+    wire adc_reset, adc_cs, adc_rd, adc_busy, adc_first, ps_revoke, calibration_blocked;
     wire [15:0] adc_db;
     logic [127:0] stimulus = {16'h8888,16'h7777,16'h6666,16'd15729,16'h7fff,16'hffec,16'hffc4,16'd100};
     logic no_busy = 0;
@@ -41,13 +42,14 @@ module an706_chain_tb;
         .words_i(stimulus),.busy_rise_ns_i(32'd41),.conversion_ns_i(32'd4358),.access_ns_i(32'd37),
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
-    ax03c_an706_observer #(.ADC_POWER_WAIT_CYCLES(50), .CAL_WINDOW_FRAMES(4),
+    ax03c_an706_observer #(.ADC_POWER_WAIT_CYCLES(50), .CAL_WINDOW_FRAMES(CAL_ONLY ? 2048 : 4),
         .SAMPLE_ID_INITIAL(32'hfffffe0c),.ENCODER_INITIAL_COUNT(START_COUNT)) adc (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
         .adc_reset_o(adc_reset),.adc_cs_n_o(adc_cs),.adc_rd_n_o(adc_rd),.adc_os_o(),
-        .abz_a_i(1'b0), .abz_b_i(abz_b), .abz_z_i(1'b0), .pwm_anchor_o(anchor),
+        .abz_a_i(1'b0), .abz_b_i(abz_b), .abz_z_i(abz_z), .pwm_anchor_o(anchor),
         .ax04b_ps_revoke_i(ps_revoke),
+        .ax04b_calibration_blocked_i(calibration_blocked),
         .auto_valid_o(auto_valid), .auto_compare_o(auto_compare), .auto_seq_o(auto_seq), .auto_inhibit_o(auto_inhibit),
         .auto_ready_i(auto_ready), .auto_online_i(auto_online), .auto_applied_seq_i(applied_seq),
         .ax04b_locked_i(locked), .ax04b_erri_n_i(erri_n), .ax04b_erru_n_i(erru_n),
@@ -67,6 +69,7 @@ module an706_chain_tb;
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .frame_publish_i(frame_publish), .frame_data_i(frame), .p0_i(p0), .p0_sample_id_i(p0_id),
         .fast_fault_i(fast_fault), .invalidate_i(invalidate), .ps_revoke_o(ps_revoke), .irq_o(irq), .active_reference_o(active_ref),
+        .calibration_blocked_o(calibration_blocked),
         .active_valid_o(ref_valid), .inhibit_o(inhibit), .armed_o(armed), .ctrl_enable_o(ctrl_enable),
         .s_axi_awaddr(rt_addr), .s_axi_awprot(3'd0), .s_axi_awvalid(rt_awvalid), .s_axi_awready(rt_awready),
         .s_axi_wdata(rt_wdata), .s_axi_wstrb(4'hf), .s_axi_wvalid(rt_wvalid), .s_axi_wready(rt_wready),
@@ -124,7 +127,7 @@ module an706_chain_tb;
             phase=0;
             sample_id=p0_id;
             sample_tick=adc.tick;
-            sampled_count=START_COUNT+32'(abz_b);
+            sampled_count=expected_qep_count;
             sample_at=$realtime;
             record_event("P0",phase,ref_valid);
         end else phase++;
@@ -182,6 +185,10 @@ module an706_chain_tb;
             record_event("PWM_RETURN",phase,1);
         end
         if (realtime_axi.accept_commit) record_event("COMMIT_ACCEPT",phase,1);
+        check(ps_revoke == (realtime_axi.word_write &&
+            ((realtime_axi.awaddr==12'h084 && realtime_axi.wdata==1) ||
+             (realtime_axi.awaddr==12'h090 && realtime_axi.wdata==0 && ctrl_enable))),
+            "predecode preserves the STOP/IO-disable revoke cycle");
     end
 
     always @(posedge pwm_clk) begin
@@ -336,6 +343,135 @@ module an706_chain_tb;
         check(adoptions==count_before && !armed && !ref_valid,"revoked frame cannot reach the PWM valley");
     endtask
 
+    task automatic read_fault_frame(input logic [3:0] expected_fault);
+        receive_frame();
+        read_rt('h50,actual_word);
+        check(actual_word=={28'd0,expected_fault} && !quality[1],
+            "fault word distinguishes synchronized inputs from aggregate inhibit");
+        put(1,'h80,sequence_number);
+    endtask
+
+    task automatic no_power_calibration;
+        logic [63:0] first_tick;
+        stage="no_power_calibration";
+        stimulus[79:48]={16'd0,16'd15};
+        put(0,'h12c,19);
+        put(0,'h130,2);
+        check(!ctrl_enable && adc.cal_busy && adc.cal_permit && pwm_stop,
+            "explicit START allowed while both feedback pins are low and buffer is off");
+        for (int frame_idx=1; frame_idx<=1024; frame_idx++) begin
+            receive_frame();
+            if (frame_idx==1) first_tick=sample_tick;
+            check(sample_tick-first_tick==64'(frame_idx-1)*5000 &&
+                  adc.cal_count==frame_idx && !quality[1] && !calibration_blocked && pwm_stop,
+                "one zero-flow contribution per 100 us slot with no control permission");
+            put(1,'h80,sequence_number);
+            at_phase(2511);
+            read_diag('h00,actual_word);
+            read_diag('h14,actual_word);
+            check(actual_word[5:0]==6'h18 && actual_word[17]==(frame_idx==1024),
+                "zero-flow calibration suppresses phase currents and preserves independent Idc and valid 0 V");
+            read_diag('h148,actual_word);
+        end
+        check(adc.cal_done_seen && !adc.cal_busy && !adc.cal_permit && !adc.cal_timed_out,
+            "1024 samples finish and consume the explicit permission");
+        read_fault_frame(4'b0100);
+        at_phase(2511);
+        read_diag('h00,actual_word);
+        read_diag('h14,actual_word);
+        check(actual_word[5:0]==6'h3f && actual_word[17],"all channels qualify after calibration while in fault");
+        for (int lane=0; lane<3; lane++) begin
+            read_diag(12'(12'h34+lane*4),actual_word);
+            check(actual_word==0,"applied bias removes each phase independently");
+            read_diag(12'(12'h94+lane*4),actual_word);
+            case (lane)
+                0: check(actual_word==32'd6553600,"phase A active bias");
+                1: check(actual_word== -32'd3932160,"phase B active bias");
+                2: check(actual_word== -32'd1310720,"phase C active bias");
+            endcase
+        end
+        read_diag('ha8,actual_word);
+        check(actual_word==19,"phase A active version");
+        read_diag('h140,actual_word);
+        check(actual_word==19,"phase C active version");
+        read_diag('h144,actual_word);
+        check(actual_word==7,"calibration preserves Idc version");
+        read_diag('h148,actual_word);
+        check(actual_word==7 && adoptions==0 && captures==0,"calibration preserves Vdc configuration and veto");
+        $display("AN706_CALIBRATION PASS frames=1024 period_ticks=5000 slot_count=%0d checked=%0d",slots,checks);
+        $fclose(stream);
+        $finish;
+    endtask
+
+    task automatic verify_no_power_diagnostics;
+        logic [31:0] captured_z_lo;
+        stage="no_power_qep_diagnostics";
+        stimulus[79:48]={16'd0,16'd15};
+        put(1,'h84,1);
+        erri_n=0;
+        erru_n=0;
+        at_phase(22);
+        abz_b=1;
+        expected_qep_count=START_COUNT+1;
+        at_phase(30);
+        abz_z=1;
+        at_phase(100);
+        check(adc.qep_z_seen && adc.qep_z_count==START_COUNT+1 && adc.qep_count==START_COUNT+1,
+            "Z records a positive move without resetting position");
+        captured_z_lo=adc.qep_z_tick[31:0];
+        read_fault_frame(4'b0100);
+        at_phase(2511);
+        read_diag('h00,actual_word);
+        read_diag('h74,actual_word);
+        check(actual_word[1:0]==2'b10 && actual_word[23:20]==4'b0100,
+            "Z after P0 does not alter this slot and buffer-off marks faults indeterminate");
+        read_diag('h14,actual_word);
+        check(actual_word[5:0]==6'h3f,"five measurements and phase sum available with power veto");
+        read_diag('h148,actual_word);
+        at_phase(65);
+        abz_b=0;
+        expected_qep_count=START_COUNT;
+        read_fault_frame(4'b0100);
+        at_phase(2511);
+        read_diag('h00,actual_word);
+        read_diag('h74,actual_word);
+        check(actual_word[1:0]==2'b11 && actual_word[19:15]==5'h1f,"Z and active channel mask in diagnostic snapshot");
+        read_diag('h78,actual_word);
+        check(actual_word==START_COUNT+1 && adc.qep_count==START_COUNT,"reverse motion leaves the latched Z count distinct");
+        read_diag('h7c,actual_word);
+        check(actual_word==captured_z_lo,"Z tick tied to captured index edge");
+        read_diag('h84,actual_word);
+        check(actual_word==32'(biased_theta(START_COUNT+1)+TURN_Q32-64'h1_0000_0000),
+            "diagnostic encoder angle follows the slot position independently of FOC");
+        read_diag('h148,actual_word);
+
+        stage="separate_driver_faults";
+        put(1,'h90,1);
+        read_fault_frame(4'b1111);
+        erru_n=1;
+        read_fault_frame(4'b1101);
+        erri_n=1;
+        erru_n=0;
+        read_fault_frame(4'b1110);
+        erru_n=1;
+        at_phase(290);
+        #2; erri_n=0;
+        #1; check(pwm_stop,"sub-cycle driver fault is covered by the asynchronous interlock");
+        #1; erri_n=1;
+        read_fault_frame(4'b1000);
+
+        stage="no_power_cancel";
+        put(1,'h84,1);
+        put(0,'h130,2);
+        check(adc.cal_busy && adc.cal_permit,"explicit no-power zero-flow permission");
+        put(0,'h130,4);
+        check(!adc.cal_busy && !adc.cal_permit,"ABORT terminates permission");
+        put(0,'h130,2);
+        put(1,'h84,1);
+        check(!adc.cal_busy && !adc.cal_permit && pwm_stop && !armed,"STOP also cancels with the buffer already off");
+        $display("AN706_NO_POWER_DQ PASS split_faults=1 z_p0=1 reverse=1 abort_stop=1");
+    endtask
+
     int before_adopt;
     initial begin
         stream=$fopen("timing.csv","w");
@@ -343,13 +479,17 @@ module an706_chain_tb;
         $fdisplay(stream,"scenario,event,slot,sample_id,phase,qualified");
         repeat(5) @(negedge clk);
         rst_n=1; locked=1;
-        put(1,'h90,1);
+        if (CAL_ONLY) begin
+            erri_n=0;
+            erru_n=0;
+        end else put(1,'h90,1);
         read_rt('h04,actual_word);
         check(actual_word==3,"AN706 distinct PS profile");
         receive_frame();
         check(!quality[1],"startup frame still publishes IRQ");
         put(1,'h80,sequence_number);
         configure_adc();
+        if (CAL_ONLY) no_power_calibration();
 
         stage="max_adc_and_commit";
         arm_next(4984,32'h0b);
@@ -372,6 +512,7 @@ module an706_chain_tb;
         arm_next();
         at_phase(25);
         abz_b=1;
+        expected_qep_count=START_COUNT+1;
         receive_frame();
         check(adc.qep_count==START_COUNT+1 && sampled_count==START_COUNT,
             "physical QEP edge after P0 arrives before IRQ without changing this frame");
@@ -460,6 +601,7 @@ module an706_chain_tb;
         check(adc.raw_valid && !adc.result_strobe,"reset interrupts an in-flight raw frame");
         rst_n=0;
         abz_b=0;
+        expected_qep_count=START_COUNT;
         repeat(3) @(negedge clk);
         check(!p0 && !irq && !ref_valid && !armed && !auto_valid && pwm_stop && !adc.result_seen,
             "reset invalidates both event banks and cancels the PWM request");
@@ -488,13 +630,14 @@ module an706_chain_tb;
         check(!actual_word[13] && &actual_word[2:0],
             "new configuration clears rejection and qualifies a fresh measurement");
         read_diag('h148,actual_word);
+        verify_no_power_diagnostics();
         $fclose(stream);
         $display("AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1");
         $display("AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1");
         $finish;
     end
     initial begin
-        #20000000;
+        #(CAL_ONLY ? 120000000 : 20000000);
         $fatal(1,"watchdog stage=%s",stage);
     end
 endmodule

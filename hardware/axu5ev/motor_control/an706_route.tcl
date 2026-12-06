@@ -3,6 +3,9 @@ proc mc_an706_route {out} {
     open_project $out/project/ax02a_ps.xpr
     set synth [current_run -synthesis]
     set impl [current_run -implementation]
+    set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE Default $impl
+    set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true $impl
+    set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE Explore $impl
     set_param general.maxThreads 4
     launch_runs $synth -jobs 2
     wait_on_run $synth
@@ -26,17 +29,18 @@ proc mc_an706_report {out} {
     report_drc -file $reports/drc.rpt
     report_utilization -file $reports/utilization.rpt
     report_io -file $reports/io.rpt
+    mc_an706_critical_paths $reports
     set data [get_ports {adc_db_i[*] adc_first_i}]
     set capture_regs [get_cells -hier -filter {NAME =~ *capture_db_q_reg* || NAME =~ *capture_first_q_reg*}]
     set capture_clk [get_clocks -of_objects [get_pins -of_objects $capture_regs -filter {REF_PIN_NAME == C}]]
     set controls [get_ports {adc_rd_n_o adc_cs_n_o adc_convst_o adc_reset_o}]
     set busy [get_cells -hier -filter {NAME =~ *busy_meta_q_reg}]
-    # The drive loop consumes A/B. Synthesis can remove the unused Z capture.
-    set qep_ab [get_cells -hier -filter {
-        (NAME =~ *encoder.receiver/sync1_reg?1? || NAME =~ *encoder.receiver/sync1_reg?2?) && ASYNC_REG == TRUE}]
-    puts "AN706_TIMING_BINDINGS clock=$capture_clk bus=[llength $data] capture=[llength $capture_regs] outputs=[llength $controls] busy=[llength $busy] qep_ab=[llength $qep_ab]"
+    set qep [get_cells -hier -filter {NAME =~ *encoder.receiver/sync1_reg* && ASYNC_REG == TRUE}]
+    set fault_diag [get_cells -hier -filter {
+        (NAME =~ *erri_diag_sync_reg?0? || NAME =~ *erru_diag_sync_reg?0?) && ASYNC_REG == TRUE}]
+    puts "AN706_TIMING_BINDINGS clock=$capture_clk bus=[llength $data] capture=[llength $capture_regs] outputs=[llength $controls] busy=[llength $busy] qep=[llength $qep] fault_diag=[llength $fault_diag]"
     if {[llength $data] != 17 || [llength $capture_regs] != 17 || [llength $capture_clk] != 1 ||
-        [llength $controls] != 4 || [llength $busy] != 1 || [llength $qep_ab] != 2} {
+        [llength $controls] != 4 || [llength $busy] != 1 || [llength $qep] != 3 || [llength $fault_diag] != 2} {
         error "AN706 timing port/register binding mismatch"
     }
     foreach delay {min max} {
@@ -52,7 +56,50 @@ proc mc_an706_report {out} {
     set product [get_cells -hier -filter {NAME =~ *preprocess*u_Scale_Channels*product_reg*}]
     if {[llength $product] == 0} {error "AN706 preprocess product register hierarchy missing"}
     report_timing -to $product -delay_type max -max_paths 10 -file $reports/preprocess_product_setup.rpt
+    mc_an706_audit_veto $reports
     set setup [get_property SLACK [get_timing_paths -delay_type max -max_paths 1]]
     set hold [get_property SLACK [get_timing_paths -delay_type min -max_paths 1]]
     puts "AN706_ROUTE_COMPLETE setup_slack_ns=$setup hold_slack_ns=$hold"
+}
+
+proc mc_an706_audit_veto {reports} {
+    set commands [get_cells -hier -filter {NAME =~ */addr_control_q_reg* || NAME =~ */addr_io_q_reg* ||
+        NAME =~ */data_stop_q_reg* || NAME =~ */data_zero_q_reg*}]
+    set release [get_cells -hier -filter {NAME =~ */auto_release_reg*}]
+    set clear [get_pins -of_objects $release -filter {REF_PIN_NAME == CLR}]
+    if {[llength $commands] == 0 || [llength $clear] == 0} {error "AN706 revoke timing endpoints missing"}
+    report_timing -from $commands -to $clear -delay_type max -max_paths 4 -nworst 1 -input_pins \
+        -file $reports/ps_revoke_recovery.rpt
+
+    set checks [open $reports/power_hard_inhibit.txt w]
+    puts $checks "Post-route OBUF input drivers"
+    foreach {pattern count expected} {{j16_pwm_h_o[*]} 3 GND {j16_pwm_l_o[*]} 3 GND
+        j16_pwm_enable_o 1 GND j16_relcon_o 1 GND j16_encon_o 1 GND j16_f_reset_n_o 1 VCC} {
+        set ports [get_ports $pattern]
+        if {[llength $ports] != $count} {error "AN706 invalid port count for $pattern"}
+        foreach port $ports {
+            set drivers [get_pins -of_objects [get_nets -of_objects $port] -filter {DIRECTION == OUT}]
+            set buffer [get_cells -of_objects $drivers -filter {REF_NAME =~ OBUF*}]
+            set data_pin [get_pins -of_objects $buffer -filter {REF_PIN_NAME == I}]
+            set data_net [get_nets -segments -of_objects $data_pin]
+            set data_drivers [get_pins -of_objects $data_net -filter {DIRECTION == OUT}]
+            set constants [get_cells -of_objects $data_drivers -filter {REF_NAME == GND || REF_NAME == VCC}]
+            set actual [lsort -unique [get_property REF_NAME $constants]]
+            puts $checks "$port $actual $data_net"
+            if {$actual ne $expected} {error "AN706 $port expected $expected but found $actual"}
+        }
+    }
+    close $checks
+    puts "AN706_R1_ROUTED_VETO_AUDIT_PASS"
+}
+
+proc mc_an706_critical_paths {reports} {
+    file mkdir $reports
+    # One worst path per endpoint. Keep per-group and related-domain paths visible.
+    report_timing -delay_type max -max_paths 30 -nworst 1 -sort_by slack -input_pins -file $reports/global_setup.rpt
+    report_timing -delay_type min -max_paths 10 -nworst 1 -sort_by slack -input_pins -file $reports/global_hold.rpt
+    report_timing -delay_type min_max -max_paths 2 -nworst 1 -sort_by group -input_pins -file $reports/path_groups.rpt
+    report_clock_interaction -file $reports/clock_interaction.rpt
+    report_high_fanout_nets -max_nets 30 -timing -file $reports/high_fanout.rpt
+    check_timing -verbose -file $reports/check_timing.rpt
 }

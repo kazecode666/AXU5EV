@@ -1,0 +1,211 @@
+{
+  "base": "2655049920b56b5d13abf14076ccbc60c348b923",
+  "tool": "Vivado 2026.1",
+  "chain": [
+    "AN706_CHAIN PASS checks=2041152 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20",
+    "AN706_NO_POWER_DQ PASS split_faults=1 z_p0=1 reverse=1 abort_stop=1",
+    "AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1",
+    "AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1"
+  ],
+  "calibration": [
+    "AN706_CALIBRATION PASS frames=1024 period_ticks=5000 slot_count=1026 checked=25669535"
+  ],
+  "phases": {
+    "RAW_PUBLISHED": 271,
+    "PREPROCESS_IN": 272,
+    "PREPROCESS_OUT": 274,
+    "RETIRE": 275,
+    "IRQ": 300,
+    "JOIN": 334,
+    "FOC_FREEZE": 351,
+    "FOC_OUT": 667,
+    "PWM_APPLY": 2500,
+    "PWM_RETURN": 2504
+  },
+  "last_commit_accepted": 4984,
+  "first_commit_rejected": 4985,
+  "legacy": {
+    "axi": [
+      "AX04B_REALTIME_AXI PASS checks=866"
+    ],
+    "real": [
+      "AX04B_CHAIN PASS mode=0 checks=210603 invalid_irq=4 valid_irq=7 irq_phase=76 join=110 result=443 apply=2500 confirm=2504 fixed=1 normal=3"
+    ],
+    "selftest": [
+      "AX04B_CHAIN PASS mode=1 checks=210599 invalid_irq=4 valid_irq=7 irq_phase=76 join=110 result=443 apply=2500 confirm=2504 fixed=1 normal=3"
+    ],
+    "qep": [
+      "AX04B_REAL_QEP PASS checks=861952 live_cycles=107568 selected_frames=23 forward=8 reverse=5 illegal=1 z=1 boundary=1"
+    ],
+    "r5_host": [
+      "AX04B_R1_SCENARIO PASS late",
+      "AX04B_R1_SCENARIO PASS rejected",
+      "AX04B_R1_SCENARIO PASS armed",
+      "AX04B_R1_SCENARIO PASS inhibit",
+      "AX04B_R1_SCENARIO PASS accepted-loss",
+      "AX04B_R1_SCENARIO PASS stale",
+      "AX04B_R1_SCENARIO PASS duplicate",
+      "AX04B_R1_SCENARIO PASS boundary",
+      "AX04B_R1_SCENARIO PASS boundary-late",
+      "AX04B_R1_SCENARIO PASS normal",
+      "AX04B_R1_SCENARIO PASS clear",
+      "AX04B_R1_SCENARIO PASS real"
+    ],
+    "r5_online": [
+      "AX05A_SCENARIO PASS commands",
+      "AX05A_SCENARIO PASS position",
+      "AX05A_SCENARIO PASS alignment",
+      "AX05A_SCENARIO PASS snapshot",
+      "AX05A_SCENARIO PASS trace",
+      "AX05A_SCENARIO PASS real",
+      "AX05A_SCENARIO PASS real-qep"
+    ]
+  },
+  "timing": {
+    "AN9238_R03": {
+      "wns_ns": 1.742,
+      "tns_ns": 0.0,
+      "setup_failing": 0.0,
+      "setup_total": 213007.0,
+      "whs_ns": 0.01,
+      "ths_ns": 0.0,
+      "hold_failing": 0.0,
+      "hold_total": 212991.0,
+      "wpws_ns": 4.0,
+      "tpws_ns": 0.0,
+      "pulse_failing": 0.0,
+      "pulse_total": 100882.0,
+      "route_errors": 0,
+      "resources": {
+        "luts": 80801.0,
+        "ff": 94453.0,
+        "dsp": 447.0,
+        "bram": 44.5
+      }
+    },
+    "QEP_Debug_R02": {
+      "wns_ns": 1.912,
+      "tns_ns": 0.0,
+      "setup_failing": 0.0,
+      "setup_total": 213622.0,
+      "whs_ns": 0.01,
+      "ths_ns": 0.0,
+      "hold_failing": 0.0,
+      "hold_total": 213606.0,
+      "wpws_ns": 4.0,
+      "tpws_ns": 0.0,
+      "pulse_failing": 0.0,
+      "pulse_total": 101660.0,
+      "route_errors": 0,
+      "resources": {
+        "luts": 80901.0,
+        "ff": 94960.0,
+        "dsp": 447.0,
+        "bram": 48.5
+      }
+    },
+    "AN706_base": {
+      "wns_ns": 0.545,
+      "tns_ns": 0.0,
+      "setup_failing": 0.0,
+      "setup_total": 212662.0,
+      "whs_ns": 0.011,
+      "ths_ns": 0.0,
+      "hold_failing": 0.0,
+      "hold_total": 212646.0,
+      "wpws_ns": 4.0,
+      "tpws_ns": 0.0,
+      "pulse_failing": 0.0,
+      "pulse_total": 100177.0,
+      "route_errors": 0,
+      "resources": {
+        "luts": 78959.0,
+        "ff": 94088.0,
+        "dsp": 453.0,
+        "bram": 44.5
+      }
+    },
+    "AN706_R1": {
+      "wns_ns": 0.77,
+      "tns_ns": 0.0,
+      "setup_failing": 0.0,
+      "setup_total": 215852.0,
+      "whs_ns": 0.01,
+      "ths_ns": 0.0,
+      "hold_failing": 0.0,
+      "hold_total": 215836.0,
+      "wpws_ns": 4.0,
+      "tpws_ns": 0.0,
+      "pulse_failing": 0.0,
+      "pulse_total": 101281.0,
+      "route_errors": 0,
+      "resources": {
+        "luts": 78884.0,
+        "ff": 95193.0,
+        "dsp": 453.0,
+        "bram": 44.5
+      },
+      "unconstrained_counts": {
+        "no_clock": 0,
+        "unconstrained_internal_endpoints": 0,
+        "no_input_delay": 6,
+        "no_output_delay": 1
+      },
+      "input_synchronizer_stages": 6,
+      "bus_skew_worst_ns": 9.4,
+      "adc_input_max": {
+        "worst_ns": 9.473,
+        "paths": 17
+      },
+      "adc_input_min": {
+        "worst_ns": 18.603,
+        "paths": 17
+      },
+      "adc_output_max": {
+        "worst_ns": 0.77,
+        "paths": 4
+      },
+      "adc_output_min": {
+        "worst_ns": 3.6,
+        "paths": 4
+      },
+      "preprocess_min": {
+        "worst_ns": 0.03,
+        "paths": 20
+      },
+      "preprocess_max": {
+        "worst_ns": 13.65,
+        "paths": 20
+      },
+      "preprocess_product_setup": {
+        "worst_ns": 12.727,
+        "paths": 10
+      }
+    }
+  },
+  "post_route_sta": "PASS",
+  "route": [
+    "AN706_TIMING_BINDINGS clock=clk_pl_0 bus=17 capture=17 outputs=4 busy=1 qep=3 fault_diag=2",
+    "AN706_ROUTE_COMPLETE setup_slack_ns=0.770 hold_slack_ns=0.010"
+  ],
+  "power_hard_inhibit": [
+    "AN706_R1_ROUTED_VETO_AUDIT_PASS"
+  ],
+  "hardware": "NOT_RUN",
+  "an706_r5_runtime": "NOT_RUN",
+  "source_sha256": {
+    "hardware/axu5ev/motor_control/an706_route.tcl": "77cfb9dca55f20feb548cbf54ec5a8866b5566f62d531af908a54980112e2932",
+    "hardware/axu5ev/motor_control/bd/adc.tcl": "35b173c999edaaddb68f8964c9f691590fb53ccb8b243c4eb12acf1c6288c42e",
+    "hardware/axu5ev/motor_control/constraints/an706_chain.xdc": "38f5c09880f788af72c057077dcec52fed93264aff63caa591a37075f31ce826",
+    "hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv": "c7be780bb76a8c5323608ea7642c71bd851728708fb2005e450f9fa19a475cd6",
+    "hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv": "927a053e9fbc894f226d7acd06b4642bfb1dadedb7243264174fe237cf357c0a"
+  },
+  "files": {
+    "calibration_timing.csv.gz": "ba065b9a6673cc709cdadf82afc8697049accf97d66d1951c46026e790513803",
+    "chain_first_1ms.vcd.gz": "54f4e4a4ead84ae559b84d535fe209c5710850213629c040cf2d66c6865956f7",
+    "chain_timing.csv": "cf8662bf3576f5e49eb7f2b1bab20053099bed360720cbfa4d31559ccb55ea6e",
+    "critical_paths.csv": "b92d4c8d0adf2e52065fcbd6feafa6b203835b87c79db06a32659cf6c1a9bf30",
+    "sta_reports.zip": "ce390c5cfac451ee34dcfbf7abf431f8cb7293e8b40116b41f75927e2f5c17e8"
+  },
+  "observer_build_text_sha256": "b743858086df261770ff1ce57c78eeea6c54feb4d0aece5bdaeafff8ecf8646a"
+}

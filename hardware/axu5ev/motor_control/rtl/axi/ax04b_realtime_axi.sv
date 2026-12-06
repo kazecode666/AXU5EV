@@ -53,7 +53,8 @@ module ax04b_realtime_axi #(
     output reg armed_o,
     output reg [31:0] active_target_o,
     output reg ctrl_enable_o,
-    output wire ps_revoke_o
+    output wire ps_revoke_o,
+    output wire calibration_blocked_o
 );
     localparam [1:0] OKAY = 2'b00, SLVERR = 2'b10;
     localparam [31:0] IDENTITY = 32'h41584201;
@@ -128,10 +129,17 @@ module ax04b_realtime_axi #(
     wire target_ok = p0_seen && !p0_i && p0_age < COMMIT_LIMIT && pending &&
         pending_frame[31:0] == p0_id && shadow_target == p0_id + SAMPLE_ID_STEP;
     wire current_fault = fault_sync;
-    wire stop_write = word_write && awaddr == CONTROL && wdata == STOP;
-    wire io_disabled = word_write && awaddr == IO_CTRL && wdata == 0 && ctrl_enable_o;
+    reg addr_control_q, addr_io_q, data_stop_q, data_zero_q;
+    // 在原 AW/W 接收拍预译码，write_fire 与 STOP 的撤销拍保持原合同。
+    wire stop_write = AN706_PROFILE ? write_fire && addr_control_q && data_stop_q :
+        word_write && awaddr == CONTROL && wdata == STOP;
+    wire io_disabled = AN706_PROFILE ? write_fire && addr_io_q && data_zero_q && ctrl_enable_o :
+        word_write && awaddr == IO_CTRL && wdata == 0 && ctrl_enable_o;
     // 送观察器的同步命令事件独立于 invalidate_i，避免撤销组合环。
     assign ps_revoke_o = AN706_PROFILE && (stop_write || io_disabled);
+    assign calibration_blocked_o = armed_o ||
+        (queued && hazardous(queued_ref[223:192])) ||
+        (active_valid_o && hazardous(active_reference_o[223:192]));
     wire invalid_feedback = new_event && !qualified(frame_data_i[191:160], frame_data_i[287:256]);
     wire hazard_blocked = current_fault || invalid_feedback;
     wire pending_qualified = qualified(pending_frame[191:160], pending_frame[287:256]);
@@ -189,6 +197,10 @@ module ax04b_realtime_axi #(
             awaddr <= 0;
             wdata <= 0;
             wstrb <= 0;
+            addr_control_q <= 0;
+            addr_io_q <= 0;
+            data_stop_q <= 0;
+            data_zero_q <= 0;
             s_axi_bvalid <= 0;
             s_axi_bresp <= OKAY;
             s_axi_rvalid <= 0;
@@ -198,11 +210,15 @@ module ax04b_realtime_axi #(
             if (s_axi_awready && s_axi_awvalid) begin
                 aw_seen <= 1;
                 awaddr <= s_axi_awaddr;
+                addr_control_q <= s_axi_awaddr == CONTROL;
+                addr_io_q <= s_axi_awaddr == IO_CTRL;
             end
             if (s_axi_wready && s_axi_wvalid) begin
                 w_seen <= 1;
                 wdata <= s_axi_wdata;
                 wstrb <= s_axi_wstrb;
+                data_stop_q <= (&s_axi_wstrb) && s_axi_wdata == STOP;
+                data_zero_q <= (&s_axi_wstrb) && s_axi_wdata == 0;
             end
             if (s_axi_bvalid && s_axi_bready) s_axi_bvalid <= 0;
             if (write_fire) begin
