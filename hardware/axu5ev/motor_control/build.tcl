@@ -6,9 +6,13 @@ set mc_root [file normalize [file join [file dirname [info script]] ../../..]]
 set mc_out [file normalize [lindex $argv 0]]
 set mc_stage [expr {$argc>1 ? [lindex $argv 1] : "validate"}]
 set mc_vendor [expr {$argc>2 ? [file normalize [lindex $argv 2]] : [file join $mc_root .runtime ax03b2 vendor_ps design_1.bd]}]
-if {$mc_stage ni {base integrate synth audit validate build all reports}} {error "unknown stage"}
+if {$mc_stage ni {base integrate synth audit validate build all reports an706_route}} {error "unknown stage"}
 set mc_profile [expr {[info exists ::env(MC_AX04B)] ? $::env(MC_AX04B) : "Legacy"}]
-if {$mc_profile ni {Legacy SELFTEST REAL}} {error "unknown motor control profile: $mc_profile"}
+if {$mc_profile ni {Legacy SELFTEST REAL AN706}} {error "unknown motor control profile: $mc_profile"}
+if {($mc_profile eq "AN706" && $mc_stage ni {base integrate synth an706_route}) ||
+    ($mc_stage eq "an706_route" && $mc_profile ne "AN706")} {
+    error "AN706 T4 supports base, integrate, synth and an706_route without deployment artifacts"
+}
 set mc_artifact [expr {$mc_profile eq "Legacy" ? "ax03b3_adc" : "ax04b_[string tolower $mc_profile]"}]
 source $mc_root/hardware/axu5ev/motor_control/bd/adc.tcl
 if {[mc_qep_debug] && ($mc_profile ne "REAL" || ![mc_foc_observation])} {
@@ -201,8 +205,8 @@ proc mc_audit {root out} {
     puts "ADC_CONSOLIDATION_SYNTH_AUDIT_PASS pins=$pin_count inputs=[llength $inputs]"
     close_project
 }
-if {$mc_stage in {base validate all}} {mc_base $mc_root $mc_out $mc_vendor}
-if {$mc_stage in {integrate validate all}} {
+if {$mc_stage in {base validate all an706_route}} {mc_base $mc_root $mc_out $mc_vendor}
+if {$mc_stage in {integrate validate all an706_route}} {
     mc_integrate $mc_root $mc_out
     if {$mc_profile ne "Legacy"} {
         set intent [open $mc_out/ax04b_build_profile.txt {WRONLY CREAT EXCL}]
@@ -223,6 +227,10 @@ if {$mc_stage in {integrate validate all}} {
 if {$mc_stage in {synth validate}} {mc_synth $mc_out}
 if {$mc_stage in {audit validate}} {mc_audit $mc_root $mc_out}
 if {$mc_stage in {build all}} {mc_build $mc_out}
+if {$mc_stage eq "an706_route"} {
+    source $mc_root/hardware/axu5ev/motor_control/an706_route.tcl
+    mc_an706_route $mc_out
+}
 if {$mc_stage eq "reports"} {
     open_project $mc_out/project/ax02a_ps.xpr
     set selected_run [expr {$mc_profile eq "Legacy" ? "impl_1" : [current_run -implementation]}]

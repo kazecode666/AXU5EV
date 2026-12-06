@@ -113,3 +113,14 @@ experiment|generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/AX04_FOC_dq_vol
 experiment|generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/AX04_FOC_reciprocal.sv
 constraints_real|hardware/axu5ev/motor_control/constraints/j16_ax04b_real.xdc
 constraints_real_impl|hardware/axu5ev/motor_control/constraints/j16_ax04b_cdc.xdc
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_AN706_Preprocess_pkg.sv
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_AN706_Preprocess.sv
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Calibrate_Offsets.sv
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_DC_Bus_Measurements.sv
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_FOC_Qualification.sv
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Scale_Channels.sv
+an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Three_Phase_Currents.sv
+an706|hardware/axu5ev/an706/rtl/an706_capture.sv
+an706|hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv
+constraints_an706|hardware/axu5ev/an706/an706_j15.xdc
+constraints_an706_impl|hardware/axu5ev/motor_control/constraints/an706_chain.xdc

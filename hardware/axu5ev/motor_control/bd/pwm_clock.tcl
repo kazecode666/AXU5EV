@@ -27,7 +27,7 @@ proc mc_pwm_integrate {out ps {profile ""}} {
         connect_bd_net [get_bd_pins pwm_clock/locked] [get_bd_pins adc_observer_0/ax04b_locked_i]
         connect_bd_net [get_bd_pins adc_observer_0/ax04b_pwm_stop_o] [get_bd_pins pwm_control_0/fast_inhibit]
         connect_bd_net [get_bd_pins adc_observer_0/ax04b_pwm_enable_o] [get_bd_pins pwm_control_0/j16_output_enable_i]
-        if {$profile eq "REAL"} {
+        if {$profile in {REAL AN706}} {
             mc_external_pin pwm_control_0/j16_high_o j16_pwm_h_o
             mc_external_pin pwm_control_0/j16_low_o j16_pwm_l_o
         }

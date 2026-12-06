@@ -29,6 +29,9 @@ proc mc_hdl_sources {root with_auto {profile ""}} {
     # Register declarations and their consumers together, packages first.
     # Splitting registration can leave module-reference discovery incomplete.
     if {$profile ne ""} {
+        if {$profile eq "AN706"} {
+            return [concat [mc_sources $root experiment] [mc_sources $root an706] [mc_sources $root handwritten]]
+        }
         return [concat [mc_sources $root experiment] [mc_sources $root handwritten]]
     }
     set files [mc_sources $root generated]
@@ -54,7 +57,7 @@ proc mc_integrate {root out} {
         CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ 50] $ps
     set_property CONFIG.PSU__NUM_FABRIC_RESETS 1 $ps
     set profile [expr {[info exists ::env(MC_AX04B)] ? $::env(MC_AX04B) : ""}]
-    if {$profile ni {"" SELFTEST REAL}} {error "Unknown AX04B build profile: $profile"}
+    if {$profile ni {"" SELFTEST REAL AN706}} {error "Unknown AX04B build profile: $profile"}
     if {$profile ne ""} {
         set_property CONFIG.PSU__USE__IRQ0 1 $ps
         set defines {AX04B_EXPERIMENT}
@@ -66,19 +69,27 @@ proc mc_integrate {root out} {
     add_files -norecurse [mc_hdl_sources $root $with_auto $profile]
     update_compile_order -fileset sources_1
     update_ip_catalog -update_module_ref
-    create_bd_cell -type module -reference ax03b3_adc_observer adc_observer_0
-    if {[info exists ::env(AX03B3_TEST)]} {set_property CONFIG.TEST_INPUT $::env(AX03B3_TEST) [get_bd_cells adc_observer_0]}
+    set observer [expr {$profile eq "AN706" ? "ax03c_an706_observer" : "ax03b3_adc_observer"}]
+    create_bd_cell -type module -reference $observer adc_observer_0
+    if {$profile ne "AN706" && [info exists ::env(AX03B3_TEST)]} {set_property CONFIG.TEST_INPUT $::env(AX03B3_TEST) [get_bd_cells adc_observer_0]}
     set with_encoder [expr {[info exists ::env(MC_ENCODER)] && $::env(MC_ENCODER)==1}]
-    if {$with_encoder} {
+    if {$with_encoder && $profile ne "AN706"} {
         set_property -dict [list CONFIG.ENCODER_FEEDBACK 1 CONFIG.TEST_ABZ 1] [get_bd_cells adc_observer_0]
     }
-    if {$with_auto} {set_property CONFIG.AUTO_CONTROL 1 [get_bd_cells adc_observer_0]}
+    if {$with_auto && $profile ne "AN706"} {set_property CONFIG.AUTO_CONTROL 1 [get_bd_cells adc_observer_0]}
     if {$profile ne ""} {
         if {!$with_auto || !$with_encoder} {error "AX04B requires the encoder and generated FOC"}
         set selftest [expr {$profile eq "SELFTEST"}]
-        set_property -dict [list CONFIG.AX04B 1 CONFIG.TEST_INPUT $selftest CONFIG.TEST_ABZ $selftest] [get_bd_cells adc_observer_0]
+        if {$profile ne "AN706"} {
+            set_property -dict [list CONFIG.AX04B 1 CONFIG.TEST_INPUT $selftest CONFIG.TEST_ABZ $selftest] [get_bd_cells adc_observer_0]
+        }
         create_bd_cell -type module -reference ax04b_realtime_axi ax04b_realtime_0
         set_property CONFIG.SELFTEST $selftest [get_bd_cells ax04b_realtime_0]
+        if {$profile eq "AN706"} {
+            set_property CONFIG.AN706_PROFILE 1 [get_bd_cells ax04b_realtime_0]
+            connect_bd_net [get_bd_pins ax04b_realtime_0/ps_revoke_o] [get_bd_pins adc_observer_0/ax04b_ps_revoke_i]
+            connect_bd_net [get_bd_pins ax04b_realtime_0/calibration_blocked_o] [get_bd_pins adc_observer_0/ax04b_calibration_blocked_i]
+        }
     }
     puts "ADC_MREF_CLOCK_HZ=[get_property CONFIG.FREQ_HZ [get_bd_pins adc_observer_0/s_axi_aclk]]"
     create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect axi_adc
@@ -92,7 +103,7 @@ proc mc_integrate {root out} {
     set_property CONFIG.CONST_VAL 1 [get_bd_cells one]
     # Physical encoder pins remain unassigned. Explicit TEST_ABZ goes through
     # the existing receiver; its source remains stopped until a software command.
-    if {$profile eq "REAL"} {
+    if {$profile in {REAL AN706}} {
         foreach {pin port} {abz_a_i j16_qepa_i abz_b_i j16_qepb_i abz_z_i j16_qepz_i
             ax04b_erri_n_i j16_erri_n_i ax04b_erru_n_i j16_erru_n_i
             ax04b_ctrl_enable_o j16_ctrl_enable_o ax04b_pwm_enable_o j16_pwm_enable_o
@@ -115,9 +126,15 @@ proc mc_integrate {root out} {
     connect_bd_net [get_bd_pins rst_pl0/interconnect_aresetn] [get_bd_pins axi_adc/aresetn]
     connect_bd_net [get_bd_pins rst_pl0/peripheral_aresetn] [get_bd_pins adc_observer_0/s_axi_aresetn]
     if {$profile ne ""} {mc_ax04b_realtime $ps}
-    foreach name {adc_data_a_i adc_data_b_i adc_otr_a_i adc_otr_b_i adc_clk_a_o adc_clk_b_o} {
-        make_bd_pins_external [get_bd_pins adc_observer_0/$name]
-        set_property name $name [get_bd_ports ${name}_0]
+    if {$profile eq "AN706"} {
+        foreach name {adc_db_i adc_busy_i adc_first_i adc_os_o adc_convst_o adc_reset_o adc_cs_n_o adc_rd_n_o} {
+            mc_external_pin adc_observer_0/$name $name
+        }
+    } else {
+        foreach name {adc_data_a_i adc_data_b_i adc_otr_a_i adc_otr_b_i adc_clk_a_o adc_clk_b_o} {
+            make_bd_pins_external [get_bd_pins adc_observer_0/$name]
+            set_property name $name [get_bd_ports ${name}_0]
+        }
     }
     if {!$with_pwm} {
         create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant zero_seq
@@ -172,10 +189,12 @@ proc mc_integrate {root out} {
     generate_target all [get_files */design_1.bd]
     set wrapper [make_wrapper -files [get_files */design_1.bd] -top]
     add_files -norecurse $wrapper
-    add_files -fileset constrs_1 [mc_sources $root constraints]
-    if {$profile eq "REAL"} {
+    set adc_constraints [expr {$profile eq "AN706" ? "constraints_an706" : "constraints"}]
+    add_files -fileset constrs_1 [mc_sources $root $adc_constraints]
+    if {$profile in {REAL AN706}} {
         add_files -fileset constrs_1 [mc_sources $root constraints_real]
-        set impl_constraints [mc_sources $root constraints_real_impl]
+        set kind [expr {$profile eq "AN706" ? "constraints_an706_impl" : "constraints_real_impl"}]
+        set impl_constraints [mc_sources $root $kind]
         if {[mc_qep_debug]} {
             lappend impl_constraints $root/hardware/axu5ev/motor_control/constraints/qep_observe_cdc.xdc
         }
@@ -186,7 +205,7 @@ proc mc_integrate {root out} {
     }
     set_property top design_1_wrapper [current_fileset]
     update_compile_order -fileset sources_1
-    write_hw_platform -fixed -file $out/ax03b3_adc_prebit.xsa
+    if {$profile ne "AN706"} {write_hw_platform -fixed -file $out/ax03b3_adc_prebit.xsa}
     close_project
 }
 
