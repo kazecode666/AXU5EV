@@ -33,6 +33,8 @@ class Connection(QThread):
                 identity = client.request("version")
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, 0x41585205):
                     raise RequestError("候选身份或协议版本不匹配")
+                if identity.get("hardware_profile") == 3 and identity.get("adc_schema") != 2:
+                    raise RequestError("AN706 诊断版本不匹配")
                 self.event.emit("connected", identity)
                 self.event.emit("status", client.request("status"))
                 next_sample = monotonic()
@@ -61,7 +63,7 @@ class Connection(QThread):
                             self.event.emit("reply", (action, reply))
                         elif kind == "request":
                             verb, *params = args
-                            if verb == "calibration-gains" and sequence < stop_sequence:
+                            if verb in {"calibration-gains", "an706-config", "an706-zero", "qep-feedback"} and sequence < stop_sequence:
                                 continue
                             data = client.request(verb, *params)
                             topic = "trace" if verb.startswith("trace-") else verb

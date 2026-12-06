@@ -26,12 +26,45 @@ static void observe(void)
     if (ax04b_build_mode == AX04B_REAL) {
         observation[41] = 0u; /* Inhibited REAL has no qualified FOC capture. */
     }
+#if AX04B_BUILD_MODE == 3
+    memset(observation, 0, sizeof(observation));
+    observation[0] = AN706_DIAG_IDENT;
+    observation[1] = AN706_DIAG_SCHEMA;
+    observation[2] = 0xffu;
+    observation[3] = pl.feedback.id;
+    observation[4] = (uint32_t)pl.feedback.tick;
+    observation[5] = (uint32_t)(pl.feedback.tick >> 32);
+    observation[6] = 0xfffe0001u;
+    observation[7] = 0xfffc0003u;
+    observation[8] = 0u;
+    observation[10] = 0x01000000u;
+    observation[11] = 0xfe000000u;
+    observation[12] = 0x03000000u;
+    observation[13] = 0xff000000u;
+    observation[15] = 0x02000000u;
+    observation[17] = 7u;
+    observation[24] = (uint32_t)-125;
+    observation[26] = (pl.feedback.fault << 20) | (31u << 15) | 3u;
+    observation[27] = (uint32_t)-123;
+    observation[28] = 100u;
+    observation[34] = 6553600u;
+    observation[39] = observation[40] = 19u;
+    observation[77] = 19u;
+    observation[78] = observation[79] = 7u;
+#endif
 }
 
 EXPORT void fixture_boot(void)
 {
     boot();
+#if AX04B_BUILD_MODE == 3
+    pl.feedback.quality = 0x81u;
+    pl.feedback.fault = AX04B_AN706_FAULT;
+    frame(true);
+    frame(true);
+#else
     qualified_history();
+#endif
 #ifdef AX04B_QEP_FEEDBACK
     pl.feedback.fault = AX04B_ERRI | AX04B_ERRU;
     pl.feedback.quality &= ~(uint32_t)AX04B_CURRENT_VALID;
@@ -41,6 +74,43 @@ EXPORT void fixture_boot(void)
     observe();
     motor_control_net_identity(ax04b_application_id, ax04b_build_mode, 1000);
 }
+
+#if AX04B_BUILD_MODE == 3
+EXPORT void fixture_an706(uint32_t fault, uint32_t adc_quality, uint32_t frame_quality, unsigned variant)
+{
+    pl.feedback.fault = fault;
+    pl.feedback.quality = frame_quality;
+    if (variant == 4u) pl.status |= AX04B_LIVE_INVALID;
+    else pl.status &= ~(uint32_t)AX04B_LIVE_INVALID;
+    frame(true);
+    observe();
+    observation[2] = adc_quality;
+    if (variant == 1u || variant == 2u) {
+        observation[41] = 3u;
+        observation[42] = observation[3];
+        observation[43] = observation[4] + (variant == 1u ? 0u : 5000u);
+        observation[44] = observation[5];
+        observation[55] = 0x30000000u;
+    } else if (variant == 3u) {
+        observation[1] = 3u;
+    } else if (variant == 5u) {
+        observation[3] -= 1000u;
+        observation[4] -= 10000u;
+    }
+}
+
+EXPORT uint32_t fixture_an706_register(unsigned index)
+{
+    assert(index < sizeof(an706_shadow) / sizeof(an706_shadow[0]));
+    return an706_shadow[index];
+}
+
+EXPORT void fixture_an706_safe(void)
+{
+    assert(!safety.armed && pl.arms == 0u && pl.clears == 0u &&
+           !(pl.offered_flags & (OUTPUT_BITS | AX04B_F_RESET)));
+}
+#endif
 
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 {

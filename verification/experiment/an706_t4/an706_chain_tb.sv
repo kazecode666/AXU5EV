@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb #(parameter bit CAL_ONLY=0);
+module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -28,6 +28,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0);
     wire [1:0] diag_rresp;
     wire [31:0] diag_rdata;
     reg [31:0] adc_wdata=0, rt_wdata=0;
+    reg [3:0] rt_wstrb=4'hf;
     reg adc_awvalid=0, adc_wvalid=0, rt_awvalid=0, rt_wvalid=0, rt_arvalid=0;
     wire adc_awready, adc_wready, adc_bvalid, rt_awready, rt_wready, rt_bvalid, rt_arready, rt_rvalid;
     wire [1:0] adc_bresp, rt_bresp, rt_rresp;
@@ -72,7 +73,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0);
         .calibration_blocked_o(calibration_blocked),
         .active_valid_o(ref_valid), .inhibit_o(inhibit), .armed_o(armed), .ctrl_enable_o(ctrl_enable),
         .s_axi_awaddr(rt_addr), .s_axi_awprot(3'd0), .s_axi_awvalid(rt_awvalid), .s_axi_awready(rt_awready),
-        .s_axi_wdata(rt_wdata), .s_axi_wstrb(4'hf), .s_axi_wvalid(rt_wvalid), .s_axi_wready(rt_wready),
+        .s_axi_wdata(rt_wdata), .s_axi_wstrb(rt_wstrb), .s_axi_wvalid(rt_wvalid), .s_axi_wready(rt_wready),
         .s_axi_bvalid(rt_bvalid), .s_axi_bready(1'b1), .s_axi_bresp(rt_bresp),
         .s_axi_araddr(rt_read_addr), .s_axi_arprot(3'd0), .s_axi_arvalid(rt_arvalid), .s_axi_arready(rt_arready),
         .s_axi_rdata(rt_rdata), .s_axi_rvalid(rt_rvalid), .s_axi_rresp(rt_rresp), .s_axi_rready(1'b1));
@@ -229,6 +230,34 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0);
         drive_write(rt,address,value);
     endtask
 
+    task automatic split_revoke(input bit aw_first, input bit full, input bit stop);
+        put(1,'h90,1);
+        @(negedge clk);
+        rt_addr=stop ? 'h84 : 'h90;
+        rt_wdata=stop ? 32'd1 : 32'd0;
+        rt_wstrb=full ? 4'hf : 4'h1;
+        rt_awvalid=aw_first;
+        rt_wvalid=!aw_first;
+        @(negedge clk);
+        rt_awvalid=0;
+        rt_wvalid=0;
+        repeat(3) begin
+            check(!ps_revoke && ctrl_enable,"single AXI channel cannot revoke");
+            @(negedge clk);
+        end
+        rt_awvalid=!aw_first;
+        rt_wvalid=aw_first;
+        @(negedge clk);
+        rt_awvalid=0;
+        rt_wvalid=0;
+        check(ps_revoke==full,"complete AW/W handshake preserves exact full-word revoke");
+        @(negedge clk);
+        check(rt_bvalid && rt_bresp==(full ? 2'b00 : 2'b10) && ctrl_enable!=full,
+            "STOP and IO disable apply at original write beat; partial write rejected");
+        rt_wstrb=4'hf;
+        repeat(2) @(negedge clk);
+    endtask
+
     task automatic at_phase(input int edge_phase);
         do @(negedge clk); while (adc.phase != edge_phase);
     endtask
@@ -336,6 +365,31 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0);
             put(0,12'(12'h114+4*k),k==4 ? GAIN_V : GAIN_I);
         end
         put(0,'h128,31); put(0,'h12c,7); put(0,'h130,1);
+    endtask
+
+    task automatic verify_continuous;
+        logic [63:0] first_tick;
+        logic [31:0] first_id;
+        stage="continuous_control";
+        arm_next(4984,32'h0b);
+        for (int i=0; i<CONTINUOUS_FRAMES; i++) begin
+            receive_frame();
+            if (i==0) begin first_tick=sample_tick; first_id=sample_id; end
+            check(quality[3:0]==4'hf && sample_tick==first_tick+64'(5000*i) &&
+                sample_id==first_id+32'(500*i),"every consecutive IRQ qualifies");
+            submit(32'h0b);
+            put(1,'h80,sequence_number);
+            at_phase(2506);
+            check(adoptions==i+1 && captures==i+1 && bridge.active_seq==sample_id,
+                "every same-frame result reaches the internal PWM valley");
+            stimulus[79:64]=(i & 1) ? 16'd15729 : 16'd10486;
+        end
+        put(1,'h84,1);
+        check(pwm_stop && !armed,"STOP after continuous run");
+        $display("AN706_CONTINUOUS PASS consecutive=%0d captures=%0d pwm=%0d checks=%0d",
+            CONTINUOUS_FRAMES,captures,adoptions,checks);
+        $fclose(stream);
+        $finish;
     endtask
 
     task automatic verify_no_adopt(input int count_before);
@@ -490,6 +544,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0);
         put(1,'h80,sequence_number);
         configure_adc();
         if (CAL_ONLY) no_power_calibration();
+        if (CONTINUOUS_FRAMES>0) verify_continuous();
 
         stage="max_adc_and_commit";
         arm_next(4984,32'h0b);
@@ -631,13 +686,30 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0);
             "new configuration clears rejection and qualifies a fresh measurement");
         read_diag('h148,actual_word);
         verify_no_power_diagnostics();
+        stage="split_axi_revoke";
+        for (int stimulus_index=0; stimulus_index<8; stimulus_index++) begin
+            split_revoke(stimulus_index[0],stimulus_index[1],stimulus_index[2]);
+        end
+        $display("AN706_AXIL_SPLIT PASS AW-first/W-first, full/partial STOP and IO disable");
+        stage="lock_loss";
+        put(1,'h90,1);
+        read_fault_frame(4'b1000);
+        #2; locked=0;
+        #1; check(pwm_stop && adc.frame_fault[3:2]==2'b11,
+            "lock loss asserts aggregate immediately; synchronized diagnostics retain two-clock latency");
+        repeat(3) @(negedge clk);
+        check(adc.frame_fault[3:0]==4'b0100,"lock loss clears split diagnostic validity");
+        read_fault_frame(4'b0100);
+        locked=1;
+        read_fault_frame(4'b1000);
+        $display("AN706_LOCK_LOSS PASS aggregate_immediate=1 split_valid_after_two_clocks=1");
         $fclose(stream);
         $display("AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1");
         $display("AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1");
         $finish;
     end
     initial begin
-        #(CAL_ONLY ? 120000000 : 20000000);
+        #(CAL_ONLY ? 120000000 : (CONTINUOUS_FRAMES>0 ? (CONTINUOUS_FRAMES+5)*100000 : 20000000));
         $fatal(1,"watchdog stage=%s",stage);
     end
 endmodule

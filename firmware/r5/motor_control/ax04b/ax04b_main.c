@@ -25,13 +25,14 @@
 #include "motor_control_ethernet.h"
 #endif
 
-_Static_assert(AX04B_BUILD_MODE == AX04B_SELFTEST || AX04B_BUILD_MODE == AX04B_REAL,
+_Static_assert(AX04B_BUILD_MODE == AX04B_SELFTEST || AX04B_BUILD_MODE == AX04B_REAL ||
+    AX04B_BUILD_MODE == AX04B_AN706,
     "Select a validated hardware candidate");
 #ifdef AX04B_QEP_FEEDBACK
 #ifndef AX05A_ONLINE
 #error "QEP feedback requires the dedicated GEM3 diagnostic build"
 #endif
-_Static_assert(AX04B_BUILD_MODE == AX04B_REAL, "QEP feedback requires REAL IO");
+_Static_assert(AX04B_BUILD_MODE != AX04B_SELFTEST, "QEP feedback requires physical IO");
 #endif
 /* ZynqMP Cortex-R5 BSP maps this PL aperture strongly ordered. */
 _Static_assert(AX04B_MMIO_BASE >= UINT32_C(0x80000000) &&
@@ -487,6 +488,7 @@ static Ax04bFeedback read_feedback(void)
     feedback.calibration_version = read_rt(AX04B_FB_CAL_VERSION);
     feedback.config_version = read_rt(AX04B_FB_CFG_VERSION);
     feedback.fault = read_rt(AX04B_FB_FAULT);
+    feedback.an706 = ax04b_build_mode == AX04B_AN706;
     return feedback;
 }
 
@@ -723,7 +725,9 @@ static void frame_interrupt(void *unused)
              * logic. It never schedules another allowed reference. */
             ++counters.safety_duplicate;
             record.safety_pass = true;
-        } else if (!transport_invalid) {
+        } else if (!transport_invalid &&
+                   (ax04b_build_mode != AX04B_AN706 ||
+                    (ax04b_current_qualified(&feedback) && (status & AX04B_LIVE_INVALID) == 0u))) {
             Ax04bReference reference;
             /* The encoder's reset-only branch never adds PWM/REL/EN. It
              * can represent an explicit SELFTEST F_Reset even while stopped. */
@@ -981,7 +985,7 @@ static void disarm(void)
     irq_unlock(cpsr);
 }
 
-#ifdef AX04B_QEP_FEEDBACK
+#if defined(AX04B_QEP_FEEDBACK) || AX04B_BUILD_MODE == 3
 bool motor_control_qep_feedback_enable(void)
 {
     const uint32_t cpsr = irq_lock();
@@ -1005,6 +1009,9 @@ bool motor_control_qep_feedback_enable(void)
 
 static bool configure_zero_current(void)
 {
+    if (ax04b_build_mode == AX04B_AN706) {
+        return false; /* Requires the dedicated command with explicit confirmation. */
+    }
     if (ax04b_build_mode == AX04B_REAL && !real_gains_supplied) {
 #ifndef MOTOR_CONTROL_ETHERNET
         xil_printf("AX04B CAL DENIED: supply measured REAL Q24 gains with g first\r\n");
@@ -1400,6 +1407,10 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
         return reply;
     }
 #endif
+    if (ax04b_build_mode == AX04B_AN706 && request->schema == AX05A_SCHEMA) {
+        reply.decision = AX05A_REAL_INHIBITED;
+        return reply;
+    }
     const uint32_t distance = request->request_id - last_request_id;
     if (request->schema != AX05A_SCHEMA ||
         (have_request && (distance == 0u || distance >= UINT32_C(0x80000000)))) {
@@ -1408,7 +1419,7 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
     if (request->action == AX05A_ARM) {
-        if (ax04b_build_mode == AX04B_REAL) {
+        if (ax04b_build_mode != AX04B_SELFTEST) {
             reply.decision = AX05A_REAL_INHIBITED;
         } else if (!selection_confirmed || request->selected_revision != confirmed_revision) {
             reply.decision = AX05A_NOT_READY;
@@ -1557,7 +1568,10 @@ static void trace_dump(void)
 
 static bool diagnostic_begin(uint32_t *sequence)
 {
-    if ((read_rt(AX04B_STATUS) & AX04B_APPLIED_SEEN) == 0u) {
+    /* The AN706 publishes at P2504 even when PL has adopted no reference.
+     * Two completed IRQs guarantee at least one observation was published. */
+    if (ax04b_build_mode == AX04B_AN706 ? counters.frames < 2u :
+        (read_rt(AX04B_STATUS) & AX04B_APPLIED_SEEN) == 0u) {
         return false;
     }
     *sequence = read_diag(0x0u);
@@ -1632,6 +1646,77 @@ static bool matching_ps_frame(Ax05aSample *sample)
     return found;
 }
 
+static bool an706_sample_fresh(const Ax05aSample *sample)
+{
+    const uint32_t cpsr = irq_lock();
+    const uint64_t age = last_feedback.tick - sample->tick;
+    const uint32_t distance = last_feedback.id - sample->sample_id;
+    irq_unlock(cpsr);
+    // The P2504 snapshot can lag the P300 IRQ by one control slot.
+    return (age == 0u && distance == 0u) ||
+        (age == AX04B_TICK_STEP && distance == AX04B_ID_STEP);
+}
+
+static bool an706_snapshot_header(uint32_t epoch, uint32_t flags, uint32_t ident, uint32_t schema)
+{
+    return (flags & 1u) != 0u && epoch == AN706_DIAG_EPOCH &&
+        ident == AN706_DIAG_IDENT && schema == AN706_DIAG_SCHEMA;
+}
+
+static int32_t signed_word(uint32_t word)
+{
+    return word <= INT32_MAX ? (int32_t)word : (int32_t)((int64_t)word - INT64_C(4294967296));
+}
+
+static void read_an706(Ax05aSample *sample)
+{
+    Ax05aAn706 *adc = &sample->an706;
+    const uint32_t quality = sample->adc_quality;
+    adc->present = true;
+    adc->valid_mask = quality & 0x3fu;
+    adc->raw_valid = (quality & 0x780u) == 0x80u;
+    uint32_t pair = 0;
+    for (unsigned i = 0u; i < AN706_LANES; ++i) {
+        if ((i & 1u) == 0u) {
+            pair = diagnostic_word(6u + i / 2u);
+        }
+        const uint32_t raw = (pair >> (16u * (i & 1u))) & 0xffffu;
+        adc->raw[i] = (int16_t)(raw < 0x8000u ? (int32_t)raw : (int32_t)raw - 65536);
+        adc->sample_version[i] = diagnostic_word(17u + i);
+        adc->active_bias_q16[i] = signed_word(diagnostic_word(34u + i));
+        if (i + 1u < AN706_LANES) {
+            adc->active_version[i] = diagnostic_word(i < 2u ? 39u + i : 75u + i);
+        }
+    }
+    adc->convst_count = diagnostic_word(22);
+    adc->cal_samples = diagnostic_word(23) & 0xffffu;
+    adc->qep_count = signed_word(diagnostic_word(24));
+    const uint32_t status = diagnostic_word(26);
+    adc->z_seen = (status & 1u) != 0u;
+    sample->encoder_angle_valid = (status & 2u) != 0u;
+    adc->active_enable = (status >> 15) & 31u;
+    adc->fault = (status >> 20) & 15u;
+    adc->z_count = signed_word(diagnostic_word(27));
+    const uint32_t z_tick_low = diagnostic_word(28);
+    adc->z_tick = ax04b_join_words(z_tick_low, diagnostic_word(29));
+    const uint32_t theta_low = diagnostic_word(30);
+    sample->encoder_angle_rad = diagnostic_fixed(diagnostic_word(31), 1.0) + (double)theta_low * 0x1p-32;
+    adc->phase_count = diagnostic_word(32);
+    adc->encoder_version = diagnostic_word(33);
+    sample->ia_a = diagnostic_fixed(diagnostic_word(10), 0x1p-24);
+    sample->ib_a = diagnostic_fixed(diagnostic_word(11), 0x1p-24);
+    sample->ic_a = diagnostic_fixed(diagnostic_word(12), 0x1p-24);
+    adc->idc_a = diagnostic_fixed(diagnostic_word(13), 0x1p-24);
+    adc->vdc_v = (double)diagnostic_word(14) * 0x1p-24;
+    const uint32_t sum_low = diagnostic_word(15);
+    adc->current_sum_a = diagnostic_fixed(diagnostic_word(16), 256.0) + (double)sum_low * 0x1p-24;
+    sample->current_valid = (adc->valid_mask & 7u) == 7u;
+    sample->offset_a_counts = (double)adc->active_bias_q16[0] * 0x1p-16;
+    sample->offset_b_counts = (double)adc->active_bias_q16[1] * 0x1p-16;
+    sample->adc_calibration_version = adc->sample_version[0];
+    adc->foc_vdc_v = (double)diagnostic_word(55) * 0x1p-24;
+}
+
 bool ax05a_read_sample(Ax05aSample *sample)
 {
     if (sample == NULL) {
@@ -1645,19 +1730,28 @@ bool ax05a_read_sample(Ax05aSample *sample)
     const uint32_t flags = read_diag(0x08u);
     const uint32_t ident = diagnostic_word(0);
     const uint32_t schema = diagnostic_word(1);
+    const bool an706 = ax04b_build_mode == AX04B_AN706;
+    if (an706 && !an706_snapshot_header(epoch, flags, ident, schema)) {
+        (void)diagnostic_word(DIAG_WORDS - 1u);
+        return false;
+    }
     sample->adc_quality = diagnostic_word(2);
     sample->sample_id = diagnostic_word(3);
     const uint32_t tick_lo = diagnostic_word(4);
     sample->tick = ax04b_join_words(tick_lo, diagnostic_word(5));
-    sample->ia_a = diagnostic_fixed(diagnostic_word(8), 0x1p-24);
-    sample->ib_a = diagnostic_fixed(diagnostic_word(9), 0x1p-24);
-    sample->ic_a = diagnostic_fixed(diagnostic_word(10), 0x1p-24);
-    sample->offset_a_counts = diagnostic_fixed(diagnostic_word(11), 0x1p-16);
-    sample->offset_b_counts = diagnostic_fixed(diagnostic_word(12), 0x1p-16);
-    sample->adc_calibration_version = diagnostic_word(15);
-    const uint32_t encoder_angle_lo = diagnostic_word(32);
-    sample->encoder_angle_rad = diagnostic_fixed(diagnostic_word(33), 1.0) +
-        (double)encoder_angle_lo * 0x1p-32;
+    if (an706) {
+        read_an706(sample);
+    } else {
+        sample->ia_a = diagnostic_fixed(diagnostic_word(8), 0x1p-24);
+        sample->ib_a = diagnostic_fixed(diagnostic_word(9), 0x1p-24);
+        sample->ic_a = diagnostic_fixed(diagnostic_word(10), 0x1p-24);
+        sample->offset_a_counts = diagnostic_fixed(diagnostic_word(11), 0x1p-16);
+        sample->offset_b_counts = diagnostic_fixed(diagnostic_word(12), 0x1p-16);
+        sample->adc_calibration_version = diagnostic_word(15);
+        const uint32_t encoder_angle_lo = diagnostic_word(32);
+        sample->encoder_angle_rad = diagnostic_fixed(diagnostic_word(33), 1.0) +
+            (double)encoder_angle_lo * 0x1p-32;
+    }
     const uint32_t foc_flags = diagnostic_word(41);
     const uint32_t foc_id = diagnostic_word(42);
     const uint32_t foc_tick_lo = diagnostic_word(43);
@@ -1668,7 +1762,7 @@ bool ax05a_read_sample(Ax05aSample *sample)
     const uint32_t theta_lo = diagnostic_word(51);
     const uint32_t theta_hi = diagnostic_word(52);
     sample->electrical_angle_rad = diagnostic_fixed(theta_hi, 1.0) + (double)theta_lo * 0x1p-32;
-    const bool dq_extension = diagnostic_word(77) == AX05A_DQ_IDENT;
+    const bool dq_extension = an706 || diagnostic_word(77) == AX05A_DQ_IDENT;
     if (dq_extension) {
         sample->dq_extension_id = AX05A_DQ_IDENT;
         sample->id_a = diagnostic_fixed(diagnostic_word(73), 0x1p-20);
@@ -1676,21 +1770,30 @@ bool ax05a_read_sample(Ax05aSample *sample)
         sample->ud_v = diagnostic_fixed(diagnostic_word(75), 0x1p-20);
         sample->uq_v = diagnostic_fixed(diagnostic_word(76), 0x1p-20);
     }
-    (void)diagnostic_word(DIAG_WORDS - 1u); /* Always release, including invalid observations. */
-    if (epoch != UINT32_C(0x4d430003) || ident != UINT32_C(0x4d435431) ||
-        schema != 3u || (flags & 1u) == 0u) {
+    const uint32_t last_word = diagnostic_word(DIAG_WORDS - 1u); /* Always release. */
+    if (an706) {
+        sample->an706.active_version[4] = last_word;
+        if (!an706_sample_fresh(sample)) {
+            return false;
+        }
+    }
+    if (!an706 && (epoch != UINT32_C(0x4d430003) || ident != UINT32_C(0x4d435431) ||
+        schema != 3u || (flags & 1u) == 0u)) {
         return false;
     }
     sample->groups = AX05A_ADC;
-    sample->calibration_done_a = (sample->adc_quality & (1u << 5)) != 0u;
-    sample->calibration_done_b = (sample->adc_quality & (1u << 6)) != 0u;
-    sample->current_valid = (sample->adc_quality & UINT32_C(0x1ff)) == UINT32_C(0xe7);
-    sample->encoder_angle_valid = (sample->adc_quality & (1u << 11)) != 0u;
+    if (!an706) {
+        sample->calibration_done_a = (sample->adc_quality & (1u << 5)) != 0u;
+        sample->calibration_done_b = (sample->adc_quality & (1u << 6)) != 0u;
+        sample->current_valid = (sample->adc_quality & UINT32_C(0x1ff)) == UINT32_C(0xe7);
+        sample->encoder_angle_valid = (sample->adc_quality & (1u << 11)) != 0u;
+    }
     if (matching_ps_frame(sample)) {
         sample->groups |= AX05A_PS;
     }
     if ((foc_flags & 6u) == 2u && foc_id == sample->sample_id && foc_tick == sample->tick) {
         sample->groups |= AX05A_FOC_REF;
+        sample->an706.foc_vdc_valid = an706;
         if (dq_extension && (foc_flags & 1u) != 0u) {
             sample->groups |= AX05A_DQ;
         }
@@ -1712,8 +1815,17 @@ bool ax05a_read_diagnostics(Ax05aDiagnostics *diagnostics)
     if (!diagnostic_begin(&diagnostics->sequence)) {
         return false;
     }
+    const uint32_t epoch = ax04b_build_mode == AX04B_AN706 ? read_diag(4u) : 0u;
+    const uint32_t flags = ax04b_build_mode == AX04B_AN706 ? read_diag(8u) : 0u;
     for (unsigned i = 0u; i < DIAG_WORDS; ++i) {
         diagnostics->words[i] = diagnostic_word(i);
+    }
+    if (ax04b_build_mode == AX04B_AN706) {
+        if (!an706_snapshot_header(epoch, flags, diagnostics->words[0], diagnostics->words[1])) {
+            return false;
+        }
+        diagnostics->diagnostic_schema = AN706_DIAG_SCHEMA;
+        diagnostics->diagnostic_epoch = epoch;
     }
     if (read_pwm(0) == UINT32_C(0x50574d01)) {
         diagnostics->pwm_status = read_pwm(0x04u);
@@ -1743,6 +1855,58 @@ bool ax05a_read_diagnostics(Ax05aDiagnostics *diagnostics)
     diagnostics->rt_tick = latest.feedback_tick;
     diagnostics->rt_ctrl_enable = read_rt(AX04B_IO_CONTROL);
     irq_unlock(cpsr);
+    return true;
+}
+
+static bool an706_idle(void)
+{
+    const uint32_t status = read_rt(AX04B_STATUS);
+    return !safety.armed && !safety.stop_pending &&
+        command_slots[active_command].online_mode == AX05A_IDLE &&
+        (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED;
+}
+
+bool ax05a_an706_configure(uint32_t version, uint32_t enable,
+    const int32_t bias[AN706_LANES], const int32_t gain[AN706_LANES])
+{
+    if (ax04b_build_mode != AX04B_AN706 || version == 0u || enable > 31u || !bias || !gain) {
+        return false;
+    }
+    for (unsigned i = 0; i < AN706_LANES; ++i) {
+        if ((enable & (1u << i)) != 0u && (gain[i] == 0 || (i == 4u && gain[i] < 0))) {
+            return false;
+        }
+    }
+    if (!an706_idle()) {
+        return false;
+    }
+    for (unsigned i = 0; i < AN706_LANES; ++i) {
+        write_diag(0x100u + 4u * i, (uint32_t)bias[i]);
+        write_diag(0x114u + 4u * i, (uint32_t)gain[i]);
+    }
+    write_diag(0x128u, enable);
+    write_diag(0x12cu, version);
+    barrier();
+    write_diag(0x130u, 1u);
+    completion_barrier();
+    return true;
+}
+
+bool ax05a_an706_calibration(uint32_t operation, uint32_t version)
+{
+    if (ax04b_build_mode != AX04B_AN706 ||
+        (operation != 2u && operation != 4u && operation != 8u)) {
+        return false;
+    }
+    if (operation == 2u) {
+        if (version == 0u || !an706_idle()) {
+            return false;
+        }
+        write_diag(0x12cu, version);
+        barrier();
+    }
+    write_diag(0x130u, operation);
+    completion_barrier();
     return true;
 }
 
@@ -1866,6 +2030,13 @@ bool ax05a_trace_poll(void)
         online_trace.missed = missed > UINT32_MAX ? UINT32_MAX : (uint32_t)missed;
     }
     sample.groups &= online_trace.channel_mask;
+    if (sample.an706.present && (sample.groups & AX05A_ADC) == 0u) {
+        sample.an706.valid_mask = 0u;
+        sample.an706.raw_valid = false;
+    }
+    if ((sample.groups & AX05A_FOC_REF) == 0u) {
+        sample.an706.foc_vdc_valid = false;
+    }
     online_trace.dq_extension_id = sample.dq_extension_id;
     online_records[online_trace.count++] = sample;
     if (online_trace.count == AX05A_TRACE_CAPACITY) {

@@ -7,7 +7,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QTabWidget,
+    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QScrollArea, QSpinBox, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -186,25 +186,42 @@ class Studio(QMainWindow):
 
         setup = QGroupBox("标定与复位")
         setup_layout = QVBoxLayout(setup)
+        self.legacy_calibration = QWidget()
+        legacy_layout = QVBoxLayout(self.legacy_calibration)
+        legacy_layout.setContentsMargins(0, 0, 0, 0)
         gains = QHBoxLayout()
         self.gain_a = QLineEdit(placeholderText="实测 A 路")
         self.gain_b = QLineEdit(placeholderText="实测 B 路")
         self.gain_button = button("暂存 Q24", self.send_gains)
         for field in (self.gain_a, self.gain_b, self.gain_button):
             gains.addWidget(field)
-        setup_layout.addLayout(gains)
+        legacy_layout.addLayout(gains)
         hint = label("REAL R03 须 J16 空置、真实零流。校准将请求打开共享缓冲。")
         hint.setToolTip("确认独立参考与 A/B 实测增益。A/count = 有符号 Q24 ÷ 2²⁴。详见 R03 首板步骤。")
-        setup_layout.addWidget(hint)
-        preview = button("A/count ⇄ Q24 换算", self.preview_gains)
+        legacy_layout.addWidget(hint)
+        self.gain_preview_button = button("A/count ⇄ Q24 换算", self.preview_gains)
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
-        setup_layout.addWidget(self.gain_status)
+        legacy_layout.addWidget(self.gain_status)
+        setup_layout.addWidget(self.legacy_calibration)
         self.cal_read = button("读取 ADC 数据", lambda: self.send("request", "diagnostics"))
         cal_tools = QHBoxLayout()
         cal_tools.addWidget(self.cal_read)
-        cal_tools.addWidget(preview)
+        cal_tools.addWidget(self.gain_preview_button)
         setup_layout.addLayout(cal_tools)
         self.cal_snapshot = label(feedback_table("等待手动读取"))
+        self.an706_panel = QGroupBox("AN706 标定及 QEP")
+        an706_tools = QGridLayout(self.an706_panel)
+        for index, (title, callback) in enumerate((
+            ("写入五路实测换算", self.configure_an706), ("三相零偏校准", self.zero_an706),
+            ("取消校准", lambda: self.send("request", "an706-abort")),
+            ("使能 QEP 反馈", self.enable_an706_qep), ("清除换算资格", self.clear_an706),
+        )):
+            an706_tools.addWidget(button(title, callback), index//2, index%2)
+        an706_tools.addWidget(label("当前电角使用固定零位和方向，仅供无功率观察。STOP 关闭共享缓冲。"), 3, 0, 1, 2)
+        self.an706_submission = label("等待换算或标定请求")
+        an706_tools.addWidget(self.an706_submission, 4, 0, 1, 2)
+        setup_layout.addWidget(self.an706_panel)
+        self.an706_panel.hide()
         setup_layout.addWidget(self.cal_snapshot)
         setup_layout.addLayout(self.action_grid((Action.CALIBRATE, Action.ALIGN_RESET, Action.PI_RESET,
                                                  Action.DRIVER_RESET)))
@@ -362,7 +379,12 @@ class Studio(QMainWindow):
     def refresh_controls(self):
         connected = bool(self.identity) and not self.disconnecting
         ready = connected and bool(self.control)
-        real = self.identity.get("hardware_profile") == 2
+        profile = self.identity.get("hardware_profile")
+        real = profile in (2, 3)
+        self.an706_panel.setVisible(connected and profile == 3)
+        self.an706_panel.setEnabled(ready)
+        self.legacy_calibration.setVisible(profile != 3)
+        self.gain_preview_button.setVisible(profile != 3)
         self.connect_button.setEnabled(self.worker is None)
         self.disconnect_button.setEnabled(self.worker is not None and not self.disconnecting)
         self.host.setEnabled(self.worker is None)
@@ -389,7 +411,49 @@ class Studio(QMainWindow):
         self.actions[Action.SETPOINT].setEnabled(ready and not real and selected and board_mode == draft
                                                  and draft in (Mode.POSITION, Mode.CURRENT, Mode.SPEED))
         for widget in (self.gain_a, self.gain_b, self.gain_button):
-            widget.setEnabled(ready and real)
+            widget.setEnabled(ready and profile == 2)
+        if profile == 3:
+            for action, button_widget in self.actions.items():
+                button_widget.setEnabled(action == Action.STOP and connected)
+
+    def configure_an706(self):
+        text, ok = QInputDialog.getMultiLineText(
+            self, "AN706 实测换算", "首行填写版本、启用掩码（0–31）。随后按 Ia、Ib、Ic、Idc、Vdc 顺序，"
+            "每行填写有符号偏置 Q16 和实测增益 Q24。", "")
+        if not ok:
+            return
+        try:
+            version, enable, *pairs = (int(word) for word in text.split())
+            if (not 0 < version < 2**32 or not 0 <= enable < 32 or len(pairs) != 10
+                    or any(not -2**31 <= value < 2**31 for value in pairs)):
+                raise ValueError
+        except ValueError:
+            self.report("请输入版本、启用掩码和五组有符号换算参数。")
+            return
+        if QMessageBox.question(self, "确认实测来源", "确认启用通道的增益、极性和偏置来自独立实测？",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("request", "an706-config", version, enable, "measured", *pairs)
+
+    def zero_an706(self):
+        version, ok = QInputDialog.getInt(self, "三相零偏标定", "新标定版本", 1, 1, 2**31-1)
+        if ok and QMessageBox.question(self, "确认无功率零流",
+                                      "确认外部驱动和动力已物理隔离，三相实际为零电流？",
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("request", "an706-zero", version, "isolated", "zero-current")
+
+    def enable_an706_qep(self):
+        if QMessageBox.question(self, "共享反馈缓冲", "确认动力已物理隔离，J16 控制输出已断开？",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("request", "qep-feedback", "enable")
+
+    def clear_an706(self):
+        if QMessageBox.question(self, "清除换算资格", "清除全部五路的当前换算启用状态？",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.send("request", "an706-clear")
 
     def send(self, kind, *args):
         if self.worker is not None and self.identity and not self.disconnecting:
@@ -433,6 +497,7 @@ class Studio(QMainWindow):
     def on_event(self, topic, data):
         if topic == "connected":
             self.identity = data
+            self.an706_submission.setText("等待换算或标定请求")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
             self.profile_badge.setProperty("online", True)
@@ -506,6 +571,16 @@ class Studio(QMainWindow):
                 f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）"
                 " · 来源未验证 · 已应用值无回读")
             self.report("已暂存 Q24 增益（来源未验证）。正式 R03 校准须使用实测带符号增益，并确认真实零流及物理隔离。")
+        elif topic.startswith("an706-"):
+            if topic == "an706-config" and data.get("gain_source") == "operator_measured":
+                self.an706_submission.setText(f"已提交 v{data['version']} · 操作者声明实测 · 等待 PL 回读")
+            elif topic == "an706-zero":
+                self.an706_submission.setText(f"已提交零偏校准 v{data['version']} · 等待 PL 回执")
+            else:
+                self.an706_submission.setText("已提交取消或清除 · 等待 PL 回执")
+            self.report("命令已送至 PL。请读取 ADC 数据核对标定回执和活动版本。")
+        elif topic == "qep-feedback":
+            self.report("共享反馈缓冲使能请求已回读。STOP 撤销使能。")
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
@@ -544,9 +619,10 @@ class Studio(QMainWindow):
             set_alert(self.live_state, False)
             self.frame_receipt.setText("控制状态与反馈采样时刻未对齐")
             return
-        set_alert(self.live_state, bool(sample["fault"]))
+        profile = self.identity.get("hardware_profile")
+        set_alert(self.live_state, bool(sample["fault"] & 4) if profile == 3 else bool(sample["fault"]))
         mode = MODES.get(sample["mode"], "未知模式")
-        self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'])}")
+        self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'], profile)}")
         adopted = f"#{sample['p0_version']} · 采样 #{sample['p0_target']}" if sample["p0_valid"] else "—"
         committed = (f"#{sample['accepted_version']} · 目标采样 #{sample['accepted_target']}" if sample["commit_accepted"]
                      else f"未确认（结果 {sample['commit_result']}）")
@@ -569,7 +645,7 @@ class Studio(QMainWindow):
         self.charts.set_window(self.trend_window.currentData())
 
     def choose_trend_file(self):
-        profile = {1: "SELFTEST", 2: "REAL_IO"}.get(self.identity.get("hardware_profile"), "GEM3")
+        profile = {1: "SELFTEST", 2: "REAL_IO", 3: "AN706"}.get(self.identity.get("hardware_profile"), "GEM3")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         path, _ = QFileDialog.getSaveFileName(self, "保存 PC 实时趋势",
                                               f"motor_control_{profile}_trend_{stamp}.csv", "CSV (*.csv)")

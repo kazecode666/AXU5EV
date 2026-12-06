@@ -64,7 +64,11 @@ def stop_reason(code):
     return STOP_REASONS[code] if 0 <= code < len(STOP_REASONS) else f"未知代码 ({code})"
 
 
-def fault_summary(code):
+def fault_summary(code, profile=None):
+    if profile == 3:
+        lanes = "/".join(name for bit, name in enumerate(("ERRI", "ERRU")) if flag(code, bit))
+        detail = (lanes or "分路未判故障") if flag(code, 3) else "分路不可判定"
+        return f"{'聚合禁止' if flag(code, 2) else '聚合未禁止'} · {detail} (0x{code:02X})"
     if not code:
         return "无帧故障 (0x00)"
     names = [name for bit, name in enumerate(("ERRI", "ERRU")) if flag(code, bit)]
@@ -89,6 +93,8 @@ def counter_deltas(previous, current):
 
 
 def snapshot_fields(data, profile, previous, deltas):
+    if profile == 3:
+        return an706_snapshot_fields(data)
     words = data["words"]
     quality = words[2]
     io = words[78]
@@ -195,3 +201,58 @@ def snapshot_fields(data, profile, previous, deltas):
         if extended and foc and flag(words[41], 0) else "无有效计算电压",
     )
     return out
+
+
+def an706_snapshot_fields(data):
+    words = data["words"]
+    quality, state = words[2], words[26]
+    fault = data["rt_fault"]
+    rt_seen = flag(data["status"], 6)
+    foc = (words[41] & 6) == 2 and words[42:45] == words[3:6]
+    period, deadtime = data["pwm_period"], data["pwm_deadtime"]
+    z_seen = flag(state, 0)
+    raw_valid = (quality & 0x780) == 0x80
+    active = (words[39], words[40], *words[77:80])
+    lines = []
+    for lane, name in enumerate(("Ia", "Ib", "Ic", "Idc", "Vdc")):
+        raw = (words[6 + lane // 2] >> (16 * (lane % 2))) & 0xffff
+        if raw >= 0x8000:
+            raw -= 0x10000
+        value = words[10 + lane] if lane == 4 else signed32(words[10 + lane])
+        reading = f"{value / 2**24:.5g} {'V' if lane == 4 else 'A'}" if flag(quality, lane) else "无效"
+        lines.append(f"{name}　{reading}　原码 {raw if raw_valid else '—'}　零偏 {signed32(words[34+lane])/2**16:.3f}"
+                     f"　{'启用' if flag(state, 15+lane) else '停用'}　活动 v{active[lane]} / 样本 v{words[17+lane]}")
+    receipts = [name for bit, name in enumerate(("进行中", "配置拒绝", "取消或失败", "超时", "START 拒绝", "完成"), 12)
+                if flag(quality, bit)]
+    cal = f"零偏标定 {words[23]} / 1024　{'、'.join(receipts) or '等待'}"
+    frozen_tick = tick64(words, 4)
+    current_sum = signed32(words[16]) * 256.0 + words[15] / 2**24
+    sum_text = f"三相和 {current_sum:.5g} A" if flag(quality, 5) else "三相和 —"
+    adc_details = "\n".join([f"采样 #{words[3]} · {seconds(frozen_tick)} · ADC 错误码 {(quality >> 8) & 7}",
+                             *lines, sum_text, cal, "活动增益无硬件回读",
+                             f"FOC 使用 Vdc {words[55] / 2**24:.5g} V" if foc else "FOC 使用 Vdc —"])
+    readback = {
+        "an706_adc": adc_details, "output_warning": "功率输出硬禁止 · 缓冲以实测为准", "output_alert": False,
+        "ctrl_request": request(bool(data["rt_ctrl_enable"])), "ctrl_en": "仅请求状态回读", "f_reset": "硬禁止",
+        "pwm_en": "硬禁止", "relcon": "硬禁止", "encon": "硬禁止",
+        "pwm_stop": "禁止" if flag(data["status"], 1) else "—",
+        "reference_valid": "有效" if flag(data["status"], 4) else "无效",
+        "fault_summary": fault_summary(fault, 3) if rt_seen else "等待实时帧",
+        "stop_reason": stop_reason(data["stop_reason"]),
+        "qep_source": "共享缓冲已请求 · 固定方向及零配置" if data["rt_ctrl_enable"] else "共享缓冲关闭",
+        "qep_count": f"{signed32(words[24])} count", "z_seen": "已见" if z_seen else "未见",
+        "z_count": str(signed32(words[27])) if z_seen else "—", "z_time": seconds(tick64(words, 28)) if z_seen else "—",
+        "illegal": str(words[25]), "encoder_angle": (
+            f"{signed32(words[31]) + words[30]/2**32:.5f} rad · v{words[33]} · 未标定"
+            if flag(state, 1) else "无有效电角"),
+        "foc_angle": f"{signed32(words[52])+words[51]/2**32:.5f} rad" if foc else "无同帧控制角",
+        "foc_reference": str(words[45]) if foc else "—", "pwm_period": f"{period / 100:.3f} µs" if period else "—",
+        "deadtime": f"{(deadtime & 0xffff)/100:.3f} / {(deadtime >> 16)/100:.3f} µs" if period else "—",
+        "pwm_permission": pwm_permission(data.get("pwm_use_permission"), period),
+        "pwm_adopted": str(data["pwm_adopted_sequence"]) if data["pwm_receipt_coherent"] else "—",
+        "frozen_frame": f"#{words[3]} · {seconds(frozen_tick)}",
+        "rt_frame": f"#{data['rt_sample_id']} · {seconds(data['rt_tick'])}" if rt_seen else "等待实时帧",
+    }
+    for bit, name in enumerate(("erri", "erru")):
+        readback[name] = ("低有效判故障" if flag(fault, bit) else "未判故障") if rt_seen and flag(fault, 3) else "不可判定"
+    return readback

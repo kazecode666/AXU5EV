@@ -165,7 +165,7 @@ def main():
     for name in ("version", "status", "sample", "diagnostics", "trace-status", "trace-stop",
                  "timing-status", "timing-stop"):
         commands.add_parser(name)
-    qep = commands.add_parser("qep-feedback", help="request the shared buffer on the no-power QEP debug candidate")
+    qep = commands.add_parser("qep-feedback", help="request the shared buffer on AN706 or the no-power QEP debug candidate")
     qep.add_argument("request", choices=["enable"])
     timing = commands.add_parser("timing-start")
     timing.add_argument("--delay-ms", type=int, default=0)
@@ -177,6 +177,17 @@ def main():
     gains = commands.add_parser("calibration-gains", help="stage measured signed Q24 ADC gains for REAL")
     gains.add_argument("gain_a_q24", type=int)
     gains.add_argument("gain_b_q24", type=int)
+    config = commands.add_parser("an706-config", help="submit five signed bias Q16/gain Q24 pairs")
+    config.add_argument("version", type=int)
+    config.add_argument("enable_mask", type=int)
+    config.add_argument("coefficients", nargs=10, type=int)
+    config.add_argument("--measured", action="store_true", required=True)
+    zero = commands.add_parser("an706-zero", help="request explicit no-power 1024-frame zero calibration")
+    zero.add_argument("version", type=int)
+    zero.add_argument("--isolated", action="store_true", required=True)
+    zero.add_argument("--zero-current", action="store_true", required=True)
+    commands.add_parser("an706-abort")
+    commands.add_parser("an706-clear")
     download = commands.add_parser("download")
     download.add_argument("path", type=Path)
     watch = commands.add_parser("watch", help="poll the latest sample at 10 Hz")
@@ -200,6 +211,10 @@ def main():
                 result = client.request("trace-start", args.groups)
             elif args.verb == "calibration-gains":
                 result = client.request("calibration-gains", args.gain_a_q24, args.gain_b_q24)
+            elif args.verb == "an706-config":
+                result = client.request(args.verb, args.version, args.enable_mask, "measured", *args.coefficients)
+            elif args.verb == "an706-zero":
+                result = client.request(args.verb, args.version, "isolated", "zero-current")
             elif args.verb == "download":
                 result = client.download(args.path)
             elif args.verb == "timing-start":

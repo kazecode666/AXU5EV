@@ -34,6 +34,7 @@ typedef struct {
     uint32_t calibration_version;
     uint32_t config_version;
     uint32_t fault;
+    bool an706;
 } Ax04bFeedback;
 
 typedef struct {

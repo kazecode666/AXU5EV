@@ -84,6 +84,53 @@ class StudioTests(unittest.TestCase):
         window.actions[action].click()
         until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
+    def test_an706_feedback_diagnostics_and_trend(self):
+        from scripts.motor_control_studio.trend_reader import PageStart, read_page
+
+        with Loopback(build_fixture(self.compiler, self.output, 3)) as board:
+            window = self.setup_window(board)
+            self.assertEqual(window.identity["adc_schema"], 2)
+            self.assertTrue(window.actions[Action.STOP].isEnabled())
+            self.assertFalse(window.actions[Action.ARM].isEnabled())
+            self.assertFalse(window.actions[Action.ALIGN_START].isEnabled())
+            self.assertTrue(window.legacy_calibration.isHidden())
+            self.assertEqual(window.monitor.values["vdc_v"].text(), "0.0000")
+            self.assertEqual(window.monitor.values["idc_a"].text(), "-1.0000")
+            self.assertIn("CH3", window.monitor.values["ic_a"].toolTip())
+            window.send("request", "an706-config", 20, 31, "measured", *(0, 1000)*5)
+            until(lambda: "声明实测" in window.an706_submission.text())
+            window.send("request", "diagnostics")
+            until(lambda: window.diagnostics.snapshot is not None)
+            self.assertIn("不可判定", window.diagnostics.fields["erri"].text())
+            self.assertIn("活动 v19 / 样本 v7", window.cal_snapshot.text())
+            self.assertIn("三相和 2 A", window.cal_snapshot.text())
+            self.assertIn("未标定", window.diagnostics.fields["encoder_angle"].text())
+            path = self.output / "an706_trend.csv"
+            trend = TrendCsv(path)
+            trend.append(window.latest)
+            trend.close()
+            rows, _ = read_page(path, PageStart())
+            self.assertEqual(rows[0][1]["vdc_v"], 0)
+            self.assertIsNone(rows[0][1]["foc_vdc_v"])
+            window.charts.set_preset((5, 6))
+            for index in range(1, 7):
+                tick = window.latest["tick"]
+                board.advance(2000, index * 200)
+                until(lambda: window.latest["tick"] != tick)
+            window.draw_trend()
+            self.assertGreaterEqual(len(window.charts.curves["idc_a"].getData()[0]), 7)
+            if self.screenshots:
+                target = self.screenshots / "an706-live.png"
+                self.assertTrue(window.grab().save(str(target)))
+            with board.lock:
+                board.c.fixture_an706(0x0d, 0xd0, 0x81, 0)
+            until(lambda: window.monitor.values["idc_a"].text() == "—")
+            self.assertEqual(window.monitor.values["vdc_v"].text(), "0.0000")
+            self.assertTrue(window.monitor.values["vdc_v"].width() >=
+                            window.monitor.values["vdc_v"].fontMetrics().horizontalAdvance("0.0000"))
+            until(lambda: window.monitor.values["vdc_v"].text() == "—", seconds=2)
+            self.close_window(window)
+
     def test_selftest_widgets_and_stop_during_download(self):
         with Loopback(build_fixture(self.compiler, self.output, 1)) as board:
             responded = []

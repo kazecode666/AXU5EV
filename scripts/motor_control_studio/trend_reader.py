@@ -3,7 +3,7 @@
 import csv
 from dataclasses import dataclass
 
-from .telemetry import SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline
+from .telemetry import (AN706_COLUMNS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
 
 @dataclass(frozen=True)
@@ -23,8 +23,10 @@ def read_page(path, start, limit=400):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         tick_key = "pl_tick [50 MHz ticks]"
         header = next(csv.reader([stream.readline(8192)]))
-        flags = (*TREND_FLAGS, *(key + "_valid" for _, key, *_ in SERIES))
-        required = {tick_key, "sample_id", "groups", *flags, *TREND_COLUMNS}
+        columns = [(line[1], column) for line, column in zip(SERIES, TREND_COLUMNS)
+                   if line[1] not in AN706_COLUMNS or column in header or line[1]+"_valid" in header]
+        flags = (*TREND_FLAGS, *(key + "_valid" for key, _ in columns))
+        required = {tick_key, "sample_id", "groups", *flags, *(column for _, column in columns)}
         if len(header) != len(set(header)):
             raise ValueError("趋势 CSV 存在重复列名")
         if not required.issubset(header):
@@ -56,7 +58,9 @@ def read_page(path, start, limit=400):
                     raise ValueError(f"趋势 CSV 的 {flag} 必须为 0 或 1")
             for flag in TREND_FLAGS:
                 sample[flag] = row[flag] == "1"
-            for series, col in zip(SERIES, TREND_COLUMNS):
-                key = series[1]
+            if row.get("adc_schema") == "2":
+                sample["adc_schema"] = 2
+                sample["valid_mask"] = int(row.get("valid_mask") or 0)
+            for key, col in columns:
                 sample[key] = float(row[col]) if row[col] and row[key+"_valid"] == "1" else None
             timeline.append(sample)

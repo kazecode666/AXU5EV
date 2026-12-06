@@ -113,6 +113,9 @@ class Diagnostics(QWidget):
         self.field(adc, "currents", 7, 1, span=2,
                    tooltip="A、B 相来自 ADC。C 相按 Ic = −(Ia + Ib) 计算。")
         adc.addWidget(label("查看增益暂存与换算，请转到实时运行 · 反馈标定。"), 8, 0, 1, 3)
+        self.legacy_adc_widgets = [adc.itemAt(index).widget() for index in range(adc.count())]
+        self.field(adc, "an706_adc", 0, 0, span=3)
+        self.fields["an706_adc"].hide()
         realtime = self.group(grid, 2, 0, "实时控制与通信", (
             ("rt_frame", "R5 最近处理的采样", "采样编号与采样时刻。时刻以 PL 上电时钟为基准。"),
             ("frozen_frame", "PL 诊断读数对应的采样", "本次诊断数据的采样编号和时刻。可与在线反馈来自不同采样。"),
@@ -180,6 +183,10 @@ class Diagnostics(QWidget):
 
     def set_identity(self, identity):
         self.identity = identity
+        an706 = identity.get("hardware_profile") == 3
+        for widget in self.legacy_adc_widgets:
+            widget.setVisible(not an706)
+        self.fields["an706_adc"].setVisible(an706)
         self.refresh_overview()
         self.refresh_advanced()
 
@@ -218,11 +225,13 @@ class Diagnostics(QWidget):
 
     def update_snapshot(self, data):
         words = data["words"]
-        if len(words) != 80 or words[:2] != [0x4D435431, 3]:
+        profile = self.identity.get("hardware_profile")
+        expected = [0x41374331, 2] if profile == 3 else [0x4D435431, 3]
+        if len(words) != 80 or words[:2] != expected or (profile == 3 and data.get("diagnostic_epoch") != 0x41374301):
             self.clear_snapshot(STALE)
             return feedback_table(STALE)
         delta, note = counter_deltas(self.previous, data)
-        values = snapshot_fields(data, self.identity.get("hardware_profile"), self.previous, delta)
+        values = snapshot_fields(data, profile, self.previous, delta)
         for key, value in values.items():
             if key in self.fields:
                 self.fields[key].setText(value)
@@ -240,6 +249,8 @@ class Diagnostics(QWidget):
         rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(words)])
         self.copy_raw.setEnabled(True)
         self.refresh_advanced()
+        if profile == 3:
+            return values["an706_adc"]
         pairs = tuple(tuple(values[f"{key}_{channel}"] for channel in ("a", "b"))
                       for key in ("raw", "offset", "otr", "accum", "cal"))
         return feedback_table(f"{self.clock_time}　读数 #{data['sequence']} · 标定 #{words[15]}",

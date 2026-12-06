@@ -13,6 +13,7 @@ class FeedbackStrip(QFrame):
         ("A 相电流", "ia_a", "A"), ("B 相电流", "ib_a", "A"), ("C 相电流", "ic_a", "A"),
         ("Id", "id_a", "A"), ("Iq", "iq_a", "A"),
         ("实际速度", "speed_mm_s", "mm/s"), ("实际位置", "position_mm", "mm"),
+        ("母线电流", "idc_a", "A"), ("母线电压", "vdc_v", "V"),
     )
 
     def __init__(self):
@@ -32,7 +33,6 @@ class FeedbackStrip(QFrame):
             value = QLabel("—", objectName="measureValue")
             value.ensurePolished()
             value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            value.setMinimumWidth(value.fontMetrics().horizontalAdvance("-1.2345e+308") + 2)
             value.setAccessibleName(title)
             if key == "ic_a":
                 value.setToolTip("由两相测得的电流计算，Ic = −(Ia + Ib)。")
@@ -60,10 +60,15 @@ class FeedbackStrip(QFrame):
         self.status.setText("在线反馈\n实时")
         self.setToolTip("在线 sample · 按同帧有效组及通道有效位显示")
         for key, value in self.values.items():
+            if key == "ic_a":
+                value.setToolTip("AN706 CH3 独立测量" if sample.get("adc_schema") == 2
+                                 else "由两相测得的电流计算，Ic = −(Ia + Ib)。")
             reading = measured(sample, self.series[key])
             digits = "—" if reading is None else f"{reading:.4f}"
-            if len(digits) > 12:
-                digits = f"{reading:.4e}"
+            if reading is not None and len(digits) > 10:
+                digits = f"{reading:.2e}"
+            if reading is not None and value.width() > 0 and value.fontMetrics().horizontalAdvance(digits) > value.width():
+                digits = f"{reading:.1e}"
             value.setText(digits)
 
     def expire(self):

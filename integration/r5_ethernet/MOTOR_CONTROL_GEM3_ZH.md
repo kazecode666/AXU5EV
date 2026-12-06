@@ -2,13 +2,15 @@
 
 GEM3 使用 JL2121、ETH-02 的 192.168.50.10/24 和 MAC `02:45:30:31:00:10`。电机控制 TCP 端口为 `5002`。应用身份为 `0x41585205`，沿用 [R5 在线 API schema 1](../ps_pl/AX05A_ONLINE_ZH.md)。
 
+AN706 使用 profile 3、独立 ADC schema 2，并在现有 `version`、`sample`、`diagnostics` 和 Trace 回复中扩展字段。校准与独立 QEP 命令见 [AN706 T5 接口合同](../../coordination/reports/ax03c_an706_t5.md)。
+
 ## 请求和回执
 
 客户端发送一行 ASCII，格式为 `id 操作 [参数...]\n`。固件回一行 JSON，含相同的正整数 `id`。一次连接内客户端按顺序发出请求并读取回执。请求最长 191 字节（不含 LF），也可用 CRLF。格式错误返回 `error: BAD_REQUEST`，无可读样本时返回 `NO_SAMPLE` 或 `NO_DIAGNOSTICS`。
 
 | 操作 | 回执 |
 | --- | --- |
-| `version` | 协议号 `protocol=1`、API `schema`、应用和 PL 身份、硬件 profile（1 SELFTEST，2 REAL）、PHY 初始化协商速率。 |
+| `version` | 协议号 `protocol=1`、API `schema`、应用和 PL 身份、硬件 profile（1 SELFTEST，2 REAL，3 AN706）、PHY 初始化协商速率。 |
 | `status` | 所选、确认及下发版本，所选模式、许可、清故障确认和停止待处理状态。 |
 | `sample` | `sample` 对象，包含 `sample_id`、50 MHz `tick`、`pl_sequence`、业务有效位、观测与实际生效回读。 |
 | `diagnostics` | 按需返回 80 字快照 `words`、PWM 采用比较值、实时状态与 IRQ/ACK/COMMIT 计数。字索引见线上 API 合同。 |

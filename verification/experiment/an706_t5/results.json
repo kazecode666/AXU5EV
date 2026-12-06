@@ -1,0 +1,82 @@
+{
+  "base_main": "4e5b33e5dd90255f5af291b375041d6108dd3adb",
+  "rtl_tool": "Vivado XSim 2026.1",
+  "short_rtl": [
+    "AN706_CHAIN PASS checks=2041152 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20",
+    "AN706_NO_POWER_DQ PASS split_faults=1 z_p0=1 reverse=1 abort_stop=1",
+    "AN706_AXIL_SPLIT PASS AW-first/W-first, full/partial STOP and IO disable",
+    "AN706_LOCK_LOSS PASS aggregate_immediate=1 split_valid_after_two_clocks=1",
+    "AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1",
+    "AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1"
+  ],
+  "continuous_rtl": {
+    "marker": "AN706_CONTINUOUS PASS consecutive=512 captures=512 pwm=512 checks=12865304",
+    "phase_ticks": {
+      "P0": 0,
+      "RAW_PUBLISHED": 271,
+      "PREPROCESS_IN": 272,
+      "PREPROCESS_OUT": 274,
+      "RETIRE": 275,
+      "IRQ": 300,
+      "JOIN": 334,
+      "FOC_FREEZE": 351,
+      "FOC_OUT": 667,
+      "PWM_APPLY": 2500,
+      "PWM_RETURN": 2504
+    },
+    "first_id": 500,
+    "last_id": 256000,
+    "period_ticks": 5000,
+    "pl_clock_hz": 50000000,
+    "external_power": "HARD_INHIBITED"
+  },
+  "legacy_r5": {
+    "runtime": 12,
+    "online": 7
+  },
+  "gem3": {
+    "tests": 6,
+    "passed": 6,
+    "an706_continuous_r5_irq_ack_safe_commit": 512
+  },
+  "studio": {
+    "100": {
+      "tests": 16,
+      "passed": 16
+    },
+    "125": {
+      "tests": 16,
+      "passed": 16
+    }
+  },
+  "r5_object_compile": {
+    "tool": "AMD Vitis 2026.1 Cortex-R5 GCC 13.4.0",
+    "flags": "-O2 -Wall -Wextra -Werror -DSDT -DARMR5",
+    "units": [
+      "firmware/r5/motor_control/ax04b/ax04b_adapter.c",
+      "firmware/r5/motor_control/ax04b/ax04b_main.c",
+      "firmware/r5/motor_control/ethernet/motor_control_ethernet.c"
+    ],
+    "frame_interrupt_stack_bytes": 1112,
+    "app_object_bss_bytes": 128808,
+    "trace_storage_bytes": 126976,
+    "elf_link": "NOT_RUN",
+    "cycles": "NOT_RUN"
+  },
+  "board": "NOT_RUN",
+  "arm_irq_commit_measurement": "NOT_RUN",
+  "t6_paired_sta": "NOT_RUN",
+  "sha256": {
+    "chain_first_1ms.vcd.gz": "2993a9cf9ccbe5126a5e4faf9f5314d532bce0b7c226ca0d8547d8cc19d38bee",
+    "chain_timing.csv": "8f9cb45074addbcedc459316afac88c5b0b3a5dde847b2a429b8739b49312544",
+    "continuous_timing.csv.gz": "25a2ecc1c26702ec867fa146702dc2f862cadba49bb4a9e6c7d5b2522a376bb0",
+    "studio_100.png": "c7823b7ebaae3c69a80f81d806c4202d8b3eb0f043ba364f477fcd2fde4e514a",
+    "studio_125.png": "1b771f57f6c4286c67b833f0ee07736f0461fdc2c516e2dba758df99dcab5c0a"
+  },
+  "source_sha256": {
+    "firmware/r5/motor_control/ax04b/ax04b_adapter.c": "c859aa4ee90f1b162cc36e2a6bd70af986d5249eb58b102456368f872e7bf163",
+    "firmware/r5/motor_control/ax04b/ax04b_main.c": "604de06ef7cd9e04aecb438a96d46df52994b9ed77a91b4547fbc1e084180652",
+    "firmware/r5/motor_control/ethernet/motor_control_ethernet.c": "e9fced1f1f9c22676d884565fb59b87fe82a32eda399af54eb4a161909915e69",
+    "verification/experiment/an706_t4/an706_chain_tb.sv": "aac4243c503d5900f6b346af8fe55732e31dfeb1c5b63a9266dc2ec799c74837"
+  }
+}
