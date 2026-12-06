@@ -1,0 +1,82 @@
+{
+  "reviewed_parent": "386ffb6df4aeace9a36ec0c0014cddb340d27754",
+  "studio_windows": {
+    "100": {
+      "tests_passed": 16,
+      "platform": "windows",
+      "window_device_pixel_ratio": 1.0,
+      "image_size_px": [
+        1390,
+        880
+      ],
+      "screenshots": [
+        "parameters",
+        "calibrating",
+        "result",
+        "error",
+        "live",
+        "invalid",
+        "diagnostics",
+        "advanced"
+      ]
+    },
+    "125": {
+      "tests_passed": 16,
+      "platform": "windows",
+      "window_device_pixel_ratio": 1.25,
+      "image_size_px": [
+        1738,
+        1100
+      ],
+      "screenshots": [
+        "parameters",
+        "calibrating",
+        "result",
+        "error",
+        "live",
+        "invalid",
+        "diagnostics",
+        "advanced"
+      ]
+    }
+  },
+  "gem3_host": {
+    "tests_passed": 7,
+    "continuous_100us_model_slots": 512,
+    "checks": [
+      "IRQ",
+      "exact ACK",
+      "non-driving reference commit"
+    ]
+  },
+  "r5_host": {
+    "AX04B": 12,
+    "AX05A_online": 7
+  },
+  "cortex_r5_objects": {
+    "compiler": "AMD Vitis 2026.1 GCC 13.4.0",
+    "profiles": [
+      "AN706",
+      "AN9238",
+      "SELFTEST",
+      "QEP Debug"
+    ],
+    "translation_units_per_profile": 3,
+    "an706_main_bss_bytes": 128840,
+    "trace_storage_bytes": 126976,
+    "irq_static_stack_bytes": 1112,
+    "read_sample_static_stack_bytes": 64
+  },
+  "inherited_evidence": {
+    "rtl_continuous_slots": 512,
+    "rtl_zero_current_calibration_frames": 1024
+  },
+  "NOT_RUN": [
+    "T6 ELF link/map",
+    "T6 bit/LTX/XSA/FSBL",
+    "T6 STA/DRC/CDC and netlist hard-inhibit checks",
+    "real board",
+    "electrical checks or power",
+    "on-target R5 IRQ-to-COMMIT"
+  ]
+}

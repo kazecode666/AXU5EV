@@ -1,5 +1,7 @@
 # AN706 T5 离线复审证据
 
+[PR #78 R1 报告](r1/README.md)包含本轮回归、两档窗口缩放及操作截图。
+
 | 范围 | 可复核证据 |
 | --- | --- |
 | P271 至 P4984 的原调度、AXI 独立 AW/W 和字节选通、锁失、故障、STOP、在途与复位 | [短程时序](chain_timing.csv) · [首 1 ms VCD](chain_first_1ms.vcd.gz) |

@@ -35,6 +35,7 @@ typedef struct {
     uint32_t config_version;
     uint32_t fault;
     bool an706;
+    bool qep_feedback_qualified;
 } Ax04bFeedback;
 
 typedef struct {

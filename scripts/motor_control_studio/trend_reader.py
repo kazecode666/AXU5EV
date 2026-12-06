@@ -1,9 +1,10 @@
 """Read one bounded page of the Studio trend CSV on a local file worker."""
 
 import csv
+import json
 from dataclasses import dataclass
 
-from .telemetry import (AN706_COLUMNS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
+from .telemetry import (AN706_COLUMNS, AN706_CSV_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
 
 @dataclass(frozen=True)
@@ -59,8 +60,17 @@ def read_page(path, start, limit=400):
             for flag in TREND_FLAGS:
                 sample[flag] = row[flag] == "1"
             if row.get("adc_schema") == "2":
-                sample["adc_schema"] = 2
-                sample["valid_mask"] = int(row.get("valid_mask") or 0)
+                for field in AN706_CSV_FIELDS:
+                    value = row.get(field)
+                    if value in ("True", "False"):
+                        sample[field] = value == "True"
+                    elif value:
+                        sample[field] = (json.loads(value) if field == "adc_lanes" else float(value)
+                                         if field == "encoder_angle_rad" else int(value))
+                # T5 initial trend used an unqualified column for I_sum.
+                prior_sum = row.get("current_sum_a")
+                if "current_sum_a [A]" not in row and prior_sum:
+                    sample["current_sum_a"] = float(prior_sum)
             for key, col in columns:
                 sample[key] = float(row[col]) if row[col] and row[key+"_valid"] == "1" else None
             timeline.append(sample)

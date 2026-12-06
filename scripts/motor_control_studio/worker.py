@@ -7,6 +7,7 @@ from time import monotonic
 from PySide6.QtCore import QThread, Signal
 
 from scripts.motor_control_client import Action, MotorControlClient, RequestError
+from .an706_panel import REQUESTS
 
 
 class Connection(QThread):
@@ -65,7 +66,13 @@ class Connection(QThread):
                             verb, *params = args
                             if verb in {"calibration-gains", "an706-config", "an706-zero", "qep-feedback"} and sequence < stop_sequence:
                                 continue
-                            data = client.request(verb, *params)
+                            try:
+                                data = client.request(verb, *params)
+                            except RequestError as error:
+                                if verb not in REQUESTS or identity["hardware_profile"] != 3:
+                                    raise
+                                self.event.emit("an706-request-error", (verb, error.code))
+                                continue
                             topic = "trace" if verb.startswith("trace-") else verb
                             if verb == "calibration-gains":
                                 if not data.get("staged"):

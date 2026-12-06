@@ -354,10 +354,20 @@ static inline void write_diag(uint32_t offset, uint32_t value)
     Xil_Out32((UINTPTR)ax04b_diag_base + offset, value);
 }
 
+static struct {
+    uint32_t previous_id, origin, epoch;
+    uint64_t previous_tick;
+    bool previous_ready, qualified;
+} an706_qep;
+
 static inline void stop_pl(void)
 {
     write_rt(AX04B_CONTROL, AX04B_STOP);
     completion_barrier();
+    if (ax04b_build_mode == AX04B_AN706) {
+        an706_qep.previous_ready = false;
+        an706_qep.qualified = false;
+    }
 }
 
 static Ax04bCommand stopped_command(void)
@@ -489,7 +499,31 @@ static Ax04bFeedback read_feedback(void)
     feedback.config_version = read_rt(AX04B_FB_CFG_VERSION);
     feedback.fault = read_rt(AX04B_FB_FAULT);
     feedback.an706 = ax04b_build_mode == AX04B_AN706;
+    feedback.qep_feedback_qualified = false;
     return feedback;
+}
+
+static void qualify_an706_qep(Ax04bFeedback *feedback, bool transport_invalid)
+{
+    const bool ready = !transport_invalid && (feedback->quality & AX04B_ENCODER_READY) != 0u &&
+        (feedback->fault & AX04B_AN706_FAULT_KNOWN) != 0u && read_rt(AX04B_IO_CONTROL) == 1u;
+    const uint32_t distance = feedback->id - an706_qep.previous_id;
+    const uint64_t age = feedback->tick - an706_qep.previous_tick;
+    // Skip the first qualifying observation: its P0 may predate the feedback enable.
+    // A repeat IRQ may invalidate feedback but does not count as a new observation.
+    if (!ready || distance != 0u || age != 0u) {
+        const bool qualified = ready && an706_qep.previous_ready &&
+            distance == AX04B_ID_STEP && age == AX04B_TICK_STEP;
+        if (qualified && !an706_qep.qualified) {
+            an706_qep.origin = feedback->raw_count;
+            ++an706_qep.epoch;
+        }
+        an706_qep.previous_id = feedback->id;
+        an706_qep.previous_tick = feedback->tick;
+        an706_qep.previous_ready = ready;
+        an706_qep.qualified = qualified;
+    }
+    feedback->qep_feedback_qualified = an706_qep.qualified;
 }
 
 static bool submit(const Ax04bReference *reference, FrameRecord *record
@@ -620,6 +654,9 @@ static void frame_interrupt(void *unused)
         observe_pl_permission(status, command);
     }
     const bool init_reset = command->init_reset_ticket != consumed_init_reset;
+    if (feedback.an706) {
+        qualify_an706_qep(&feedback, transport_invalid);
+    }
     const bool driver_reset = command->freset_ticket != consumed_freset;
 #ifdef AX05A_ONLINE
     const bool pi_reset = command->pi_reset_ticket != consumed_pi_reset;
@@ -691,8 +728,13 @@ static void frame_interrupt(void *unused)
         record.drive_permitted = allow_drive && !driver_reset &&
             effective.frame[AX04B_CMD_PWM] > 0.5 && effective.relcon &&
             effective.encon && !effective.oe_disable;
+        const uint32_t raw_count = feedback.raw_count;
+        if (feedback.qep_feedback_qualified) {
+            feedback.raw_count -= an706_qep.origin;
+        }
         ax04b_model_run(&feedback, &effective, transport_invalid, clear,
             record.start_delivered, init_reset, driver_reset, &result);
+        feedback.raw_count = raw_count;
         record.model_done_tick = pmu_tick();
         record.model_version = result.model_version;
         record.feedback_status = result.feedback_status;
@@ -818,6 +860,7 @@ static void frame_interrupt(void *unused)
             measured.safety_begin = pmu_tick();
         }
 #endif
+        feedback.qep_feedback_qualified = false;
         ax04b_model_run(&feedback, &stopped, false, false, false,
             discard_provisional_done, false, &result);
 #ifdef AX04B_TIMING
@@ -866,7 +909,9 @@ static void frame_interrupt(void *unused)
             .selected_iq_a = effective.frame[AX04B_CMD_IQ_TEST_REF],
             .fine_phase_rad = command->fine_phase_rad, .auto_phase_rad = result.value[3],
             .host_ready = result.host_ready,
-            .position_valid = result.position_valid, .speed_valid = result.speed_valid
+            .position_valid = result.position_valid, .speed_valid = result.speed_valid,
+            .qep_feedback_qualified = feedback.qep_feedback_qualified,
+            .qep_feedback_epoch = feedback.an706 ? an706_qep.epoch : 0u
         };
         if (move_pending_revision == 0u) {
             move_accept_baseline = result.host_accept_count;
@@ -1641,6 +1686,15 @@ static bool matching_ps_frame(Ax05aSample *sample)
             break;
         }
     }
+    if (sample->an706.present) {
+        sample->an706.qep_buffer_requested = read_rt(AX04B_IO_CONTROL) == 1u;
+        if (!sample->an706.qep_buffer_requested || !an706_qep.qualified ||
+            sample->ps.qep_feedback_epoch != an706_qep.epoch) {
+            sample->ps.qep_feedback_qualified = false;
+            sample->ps.position_valid = false;
+            sample->ps.speed_valid = false;
+        }
+    }
     maximum(&counters.max_service_mask, pmu_tick() - service_start);
     irq_unlock(cpsr);
     return found;
@@ -2033,6 +2087,11 @@ bool ax05a_trace_poll(void)
     if (sample.an706.present && (sample.groups & AX05A_ADC) == 0u) {
         sample.an706.valid_mask = 0u;
         sample.an706.raw_valid = false;
+    }
+    if (sample.an706.present && (sample.groups & AX05A_PS) == 0u) {
+        sample.ps.qep_feedback_qualified = false;
+        sample.ps.position_valid = false;
+        sample.ps.speed_valid = false;
     }
     if ((sample.groups & AX05A_FOC_REF) == 0u) {
         sample.an706.foc_vdc_valid = false;

@@ -138,12 +138,16 @@ class MotorControlNetworkTests(unittest.TestCase):
         with Loopback(c) as server, server.client() as client:
             self.assertEqual(client.request("version")["hardware_profile"], 3)
             initial = client.sample()
+            self.assertFalse(initial["position_valid"] or initial["speed_valid"])
+            self.assertIsNone(initial["position_mm"])
             self.assertEqual((initial["adc_schema"], initial["measurement_fault"], initial["vdc_v"]), (2, 4, 0.0))
             self.assertEqual((initial["ia_a"], initial["ib_a"], initial["ic_a"], initial["idc_a"]), (1, -2, 3, -1))
             self.assertEqual(initial["adc_lanes"][0], {"raw": 1, "bias_q16": 6553600,
                                                       "active_version": 19, "sample_version": 7})
             self.assertEqual((initial["qep_count"], initial["z_count"], initial["z_tick"]), (-125, -123, 100))
-            self.assertEqual(client.request("diagnostics")["diagnostic_epoch"], 0x41374301)
+            diagnostics = client.request("diagnostics")
+            self.assertEqual(diagnostics["diagnostic_epoch"], 0x41374301)
+            self.assertTrue(diagnostics["rt_quality"] & 1)
             self.assertEqual(client.command(Action.ARM)["decision"], 5)
             self.assertEqual(client.command(Action.ALIGN_START)["decision"], 5)
             self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 5)
@@ -207,6 +211,41 @@ class MotorControlNetworkTests(unittest.TestCase):
             self.assertEqual(after["rt_tick"] - before["rt_tick"], 512 * 5000)
             client.command(Action.STOP)
             self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+            c.fixture_an706_safe()
+
+    def test_an706_qep_restarts_without_motion_permission(self):
+        c = build_fixture(self.compiler, self.output, 3)
+        with Loopback(c) as server, server.client() as client:
+            def qep(count, fault, frames):
+                with server.lock:
+                    c.fixture_an706_qep(count, fault, frames)
+                return client.sample()
+
+            self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+            self.assertFalse(qep(1240, 0x0d, 1)["position_valid"])
+            first = qep(1250, 0x0d, 1)
+            self.assertTrue(first["qep_feedback_qualified"] and first["position_valid"])
+            self.assertEqual(first["position_mm"], 0)
+            self.assertFalse(first["speed_valid"])
+            positive = qep(1260, 0x0d, 50)
+            self.assertAlmostEqual(positive["position_mm"], .01)
+            self.assertTrue(positive["speed_valid"])
+            self.assertGreater(positive["speed_mm_s"], 0)
+            negative = qep(1245, 0x0f, 50)
+            self.assertAlmostEqual(negative["position_mm"], -.005)
+            self.assertLess(negative["speed_mm_s"], 0)
+            self.assertFalse(qep(1245, 4, 1)["position_valid"])
+            self.assertFalse(qep(1310, 0x0c, 1)["position_valid"])
+            self.assertFalse(qep(1320, 0x0c, 1)["speed_valid"])
+            client.command(Action.STOP)
+            self.assertIsNone(client.sample()["position_mm"])
+            self.assertFalse(qep(1320, 4, 1)["position_valid"])
+            self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+            self.assertFalse(qep(4510, 8, 1)["position_valid"])
+            restored = qep(4520, 8, 1)
+            self.assertEqual(restored["position_mm"], 0)
+            self.assertNotEqual(restored["qep_feedback_epoch"], first["qep_feedback_epoch"])
+            self.assertFalse(restored["speed_valid"])
             c.fixture_an706_safe()
 
     @classmethod

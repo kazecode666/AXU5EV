@@ -104,6 +104,12 @@ static void write_sample(Response *response, const Ax05aSample *sample)
         BOOL_FIELD(adc, raw_valid);
         BOOL_FIELD(adc, foc_vdc_valid);
         BOOL_FIELD(adc, z_seen);
+        BOOL_FIELD(adc, qep_buffer_requested);
+        append(response, ",\"qep_receiver_ready\":%s",
+            (sample->groups & AX05A_PS) == 0u ? "null" :
+            (sample->ps.quality & AX04B_ENCODER_READY) != 0u ? "true" : "false");
+        BOOL_FIELD(&sample->ps, qep_feedback_qualified);
+        UINT_FIELD(&sample->ps, qep_feedback_epoch);
         append(response, ",\"qep_count\":%" PRId32 ",\"z_count\":%" PRId32 ",\"z_tick\":%" PRIu64,
             adc->qep_count, adc->z_count, adc->z_tick);
         number(response, "idc_a", (adc->valid_mask & 8u) != 0u ? adc->idc_a : NAN);
@@ -142,8 +148,8 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     BOOL_FIELD(ps, alignment_done);
     BOOL_FIELD(ps, commit_accepted);
     BOOL_FIELD(ps, p0_valid);
-    REAL_FIELD(ps, position_mm);
-    REAL_FIELD(ps, speed_mm_s);
+    number(response, "position_mm", !adc->present || ps->position_valid ? ps->position_mm : NAN);
+    number(response, "speed_mm_s", !adc->present || ps->speed_valid ? ps->speed_mm_s : NAN);
     REAL_FIELD(ps, position_ref_mm);
     REAL_FIELD(ps, speed_ref_mm_s);
     REAL_FIELD(ps, position_loop_speed_ref_mm_s);

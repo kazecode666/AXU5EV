@@ -194,7 +194,8 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     u->sample_tick = feedback->tick;
     u->illegal_count = feedback->illegal_count;
     u->encoder_ready = !transport_invalid &&
-        (feedback->quality & AX04B_ENCODER_READY) != 0u;
+        (feedback->quality & AX04B_ENCODER_READY) != 0u &&
+        (!feedback->an706 || feedback->qep_feedback_qualified);
     u->current_valid = !transport_invalid && ax04b_current_qualified(feedback);
     u->ERRI_n = (feedback->fault & AX04B_ERRI) == 0u;
     u->ERRU_n = (feedback->fault & AX04B_ERRU) == 0u;

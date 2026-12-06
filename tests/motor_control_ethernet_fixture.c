@@ -110,6 +110,58 @@ EXPORT void fixture_an706_safe(void)
     assert(!safety.armed && pl.arms == 0u && pl.clears == 0u &&
            !(pl.offered_flags & (OUTPUT_BITS | AX04B_F_RESET)));
 }
+
+EXPORT void fixture_an706_qep(uint32_t count, uint32_t fault, unsigned frames)
+{
+    pl.feedback.raw_count = count;
+    pl.feedback.fault = fault;
+    pl.feedback.quality = 0x81u;
+    for (unsigned i = 0u; i < frames; ++i) {
+        frame(true);
+    }
+    observe();
+    observation[24] = count;
+}
+
+EXPORT void fixture_an706_refresh(void)
+{
+    frame(true);
+    observation[3] = pl.feedback.id;
+    observation[4] = (uint32_t)pl.feedback.tick;
+    observation[5] = (uint32_t)(pl.feedback.tick >> 32);
+    observation_seq = pl.feedback.sequence;
+}
+
+/* Explicit fixture outcome. This exercises firmware wire and operator workflow;
+ * RTL calibration behavior has its separate T4 numeric/1024-frame evidence. */
+EXPORT void fixture_an706_calibration(unsigned outcome)
+{
+    frame(true);
+    frame(true);
+    observe();
+    const uint32_t version = an706_shadow[11];
+    if (outcome == 1u) {
+        observation[26] = (observation[26] & ~(31u << 15)) | (an706_shadow[10] << 15);
+        for (unsigned i = 0u; i < 5u; ++i) {
+            observation[34u + i] = an706_shadow[i];
+            observation[i < 2u ? 39u + i : 75u + i] = version;
+        }
+    } else if (outcome == 2u) {
+        observation[2] = 0xd8u | (1u << 12);
+        observation[23] = 512u;
+    } else if (outcome == 3u) {
+        observation[2] = 0xd8u | (1u << 17);
+        observation[23] = 1024u;
+        observation[34] = 6553600u;
+        observation[35] = (uint32_t)-3932160;
+        observation[36] = (uint32_t)-1310720;
+        observation[39] = observation[40] = observation[77] = version;
+    } else if (outcome == 4u) {
+        observation[2] |= 1u << 13;
+    } else if (outcome == 5u) {
+        observation[2] |= 1u << 15;
+    }
+}
 #endif
 
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)

@@ -1,6 +1,7 @@
 """Exercise actual Studio widgets against the C firmware host loopback."""
 
 import argparse
+from contextlib import ExitStack
 import csv
 import json
 import os
@@ -87,48 +88,188 @@ class StudioTests(unittest.TestCase):
     def test_an706_feedback_diagnostics_and_trend(self):
         from scripts.motor_control_studio.trend_reader import PageStart, read_page
 
-        with Loopback(build_fixture(self.compiler, self.output, 3)) as board:
+        with Loopback(build_fixture(self.compiler, self.output, 3)) as board, ExitStack() as cleanup:
             window = self.setup_window(board)
+            cleanup.callback(self.close_window, window)
+            panel = window.an706_panel
+            self.assertEqual(self.app.platformName(), os.environ.get("QT_QPA_PLATFORM", "offscreen"))
+            if os.environ.get("STUDIO_EXPECTED_DPR"):
+                self.assertAlmostEqual(window.devicePixelRatioF(), float(os.environ["STUDIO_EXPECTED_DPR"]))
+
+            def capture(name):
+                if self.screenshots:
+                    QApplication.processEvents()
+                    self.assertTrue(window.grab().save(str(self.screenshots / f"an706-{name}.png")))
+
+            def result(outcome):
+                with board.lock:
+                    board.c.fixture_an706_calibration(outcome)
+
+            def submit(widget):
+                # The C fixture has a manually advanced PL clock.
+                with board.lock:
+                    board.c.fixture_an706_refresh()
+                until(widget.isEnabled)
+                with patch.object(panel, "confirmation", return_value=True):
+                    widget.click()
+                until(lambda: panel.operation and panel.operation.acknowledged)
+
+            def qep(count, fault, frames):
+                with board.lock:
+                    board.c.fixture_an706_qep(count, fault, frames)
+
             self.assertEqual(window.identity["adc_schema"], 2)
             self.assertTrue(window.actions[Action.STOP].isEnabled())
             self.assertFalse(window.actions[Action.ARM].isEnabled())
             self.assertFalse(window.actions[Action.ALIGN_START].isEnabled())
-            self.assertTrue(window.legacy_calibration.isHidden())
+            self.assertFalse(window.actions[Action.START].isVisible())
             self.assertEqual(window.monitor.values["vdc_v"].text(), "0.0000")
             self.assertEqual(window.monitor.values["idc_a"].text(), "-1.0000")
+            self.assertEqual(window.monitor.values["position_mm"].text(), "—")
             self.assertIn("CH3", window.monitor.values["ic_a"].toolTip())
-            window.send("request", "an706-config", 20, 31, "measured", *(0, 1000)*5)
-            until(lambda: "声明实测" in window.an706_submission.text())
-            window.send("request", "diagnostics")
+            for index, (use, bias, gain) in enumerate(panel.columns):
+                use.setChecked(True)
+                bias.setText(str(index - 2.5))
+                gain.setText("-0.01" if index == 1 else "0.02")
+            self.assertIn("5 路已填写", panel.preview_text.text())
+            with patch.object(panel, "confirmation", return_value=False) as confirmation:
+                panel.apply.click()
+                confirmation.assert_called_once()
+                self.assertIsNone(panel.operation)
+            capture("parameters")
+            submit(panel.apply)
+            self.assertEqual(panel.operation.version, 20)
+            self.assertFalse(panel.apply.isEnabled())
+            result(1)
+            until(lambda: "测量参数已生效" in panel.summary.text())
+
+            submit(panel.zero)
+            result(2)
+            until(lambda: panel.progress.value() == 512)
+            capture("calibrating")
+            self.assertTrue(panel.abort.isEnabled())
+            panel.abort.click()
+            until(lambda: panel.operation and panel.operation.acknowledged)
+            result(0)
+            until(lambda: panel.summary.text() == "标定已停止")
+
+            submit(panel.zero)
+            result(3)
+            until(lambda: "三相零偏标定完成" in panel.summary.text())
+            capture("result")
+            submit(panel.apply)
+            result(4)
+            until(lambda: "拒绝了配置" in panel.summary.text())
+            submit(panel.zero)
+            result(5)
+            until(lambda: "标定超时" in panel.summary.text())
+            capture("error")
+            submit(panel.apply)
+            result(0)
+            until(lambda: "等待结果超时" in panel.summary.text())
+
+            result(0)
+            submit(panel.qep)
+            qep(100, 0x0d, 1)
+            until(lambda: window.latest.get("qep_buffer_requested"))
+            self.assertEqual(window.monitor.values["position_mm"].text(), "—")
+            qep(110, 0x0d, 1)
+            until(lambda: "编码器反馈已开启" in panel.summary.text())
+            self.assertEqual(window.monitor.values["speed_mm_s"].text(), "—")
+            qep(125, 0x0f, 50)
+            until(lambda: window.latest.get("speed_valid"))
+            self.assertGreater(window.latest["position_mm"], 0)
+
+            window.tabs.setCurrentWidget(window.diagnostics)
             until(lambda: window.diagnostics.snapshot is not None)
-            self.assertIn("不可判定", window.diagnostics.fields["erri"].text())
-            self.assertIn("活动 v19 / 样本 v7", window.cal_snapshot.text())
-            self.assertIn("三相和 2 A", window.cal_snapshot.text())
+            self.assertFalse(window.diagnostics.advanced_toggle.isChecked())
             self.assertIn("未标定", window.diagnostics.fields["encoder_angle"].text())
+            adc = window.diagnostics.fields["an706_adc"]
+            until(lambda: adc.height() >= adc.fontMetrics().lineSpacing() * 7)
+            capture("diagnostics")
+            window.diagnostics.advanced_toggle.click()
+            self.assertEqual(window.diagnostics.raw.rowCount(), 80)
+            capture("advanced")
+            window.diagnostics.advanced_toggle.click()
+            window.tabs.setCurrentIndex(0)
             path = self.output / "an706_trend.csv"
-            trend = TrendCsv(path)
-            trend.append(window.latest)
-            trend.close()
-            rows, _ = read_page(path, PageStart())
-            self.assertEqual(rows[0][1]["vdc_v"], 0)
-            self.assertIsNone(rows[0][1]["foc_vdc_v"])
-            window.charts.set_preset((5, 6))
+            window.begin_trend(path)
+            window.charts.set_preset((0, 5, 6))
             for index in range(1, 7):
                 tick = window.latest["tick"]
-                board.advance(2000, index * 200)
+                qep(125 + index * 4, 0x0c, 2000)
                 until(lambda: window.latest["tick"] != tick)
             window.draw_trend()
-            self.assertGreaterEqual(len(window.charts.curves["idc_a"].getData()[0]), 7)
-            if self.screenshots:
-                target = self.screenshots / "an706-live.png"
-                self.assertTrue(window.grab().save(str(target)))
+            self.assertGreaterEqual(len(window.charts.curves["idc_a"].getData()[0]), 6)
+            self.assertGreaterEqual(len(window.charts.curves["current_sum_a"].getData()[0]), 6)
+            capture("live")
+            window.stop_trend_button.click()
+            rows, _ = read_page(path, PageStart())
+            self.assertEqual(rows[0][1]["vdc_v"], 0)
+            self.assertEqual(rows[0][1]["current_sum_a"], 2)
+            self.assertIsNone(rows[0][1]["foc_vdc_v"])
+            self.assertEqual(csv_rows(path)[-1]["qep_feedback_qualified"], "True")
+
+            window.tabs.setCurrentWidget(window.records)
+            window.records.start.click()
+            until(lambda: window.records.info.get("active"))
+            for now in range(100, 112, 2):
+                board.advance(20, now)
+            window.records.freeze.click()
+            until(window.records.download.isEnabled)
+            trace = self.output / "studio_an706_trace.ndjson"
+            window.records.begin_download(trace)
+            until(lambda: window.records.loaded is not None)
+            _, records = load_record(trace)
+            self.assertTrue(records)
+            self.assertTrue(all(record["qep_feedback_qualified"] and record["foc_vdc_v"] is None
+                                for record in records))
+            trace_csv = self.output / "studio_an706_trace.csv"
+            window.records.export_record(trace_csv)
+            self.assertEqual(len(csv_rows(trace_csv)), len(records))
+            self.assertEqual(int(csv_rows(trace_csv)[0]["adc_quality"]), records[0]["adc_quality"])
+            window.tabs.setCurrentIndex(0)
+
+            snapshot = dict(window.diagnostics.snapshot)
+            snapshot["pwm_compare"] = [0, 1250, 2500]
+            snapshot["pwm_receipt_coherent"] = True
+            snapshot["words"] = words = snapshot["words"].copy()
+            words[41], words[42:45] = 3, words[3:6]
+            words[49], words[50] = 1 << 24, 2 << 24
+            words[75], words[76] = 1 << 20, 2 << 20
+            values = snapshot_fields(snapshot, 3, None, None)
+            self.assertEqual(values["pwm_duty"], "0.00% / 50.00% / 100.00%")
+            self.assertEqual(values["voltage"], "1.0000 / 2.0000 V")
+            self.assertIn("Iq 2.0000 A", values["foc_reference"])
+            self.assertEqual(values["r5_reference"], "无请求")
+            self.assertEqual(values["pwm_stop"], "无快速禁止信号回读")
+            words[43] ^= 1
+            snapshot["pwm_receipt_coherent"] = False
+            self.assertEqual(snapshot_fields(snapshot, 3, None, None)["voltage"], "无同帧计算电压")
+            self.assertEqual(snapshot_fields(snapshot, 3, None, None)["pwm_duty"], "—")
+            window.diagnostics.received -= 5
+            window.diagnostics.refresh_age()
+            self.assertIn("历史诊断", window.diagnostics.stamp.text())
+
             with board.lock:
-                board.c.fixture_an706(0x0d, 0xd0, 0x81, 0)
+                board.c.fixture_an706(4, 0xd0, 0x81, 0)
             until(lambda: window.monitor.values["idc_a"].text() == "—")
             self.assertEqual(window.monitor.values["vdc_v"].text(), "0.0000")
+            self.assertIsNone(window.latest["current_sum_a"])
+            self.assertFalse(window.latest["position_valid"])
+            capture("invalid")
             self.assertTrue(window.monitor.values["vdc_v"].width() >=
                             window.monitor.values["vdc_v"].fontMetrics().horizontalAdvance("0.0000"))
             until(lambda: window.monitor.values["vdc_v"].text() == "—", seconds=2)
+            self.action(window, Action.STOP)
+            self.assertFalse(window.latest["position_valid"])
+            result(0)
+            submit(panel.apply)
+            board.reply_hook = lambda _: False
+            until(lambda: window.worker is None)
+            self.assertIsNone(panel.operation)
+            self.assertIn("断开", panel.summary.text())
+            self.assertTrue(all(field.text() == "—" for field in window.monitor.values.values()))
             self.close_window(window)
 
     def test_selftest_widgets_and_stop_during_download(self):
@@ -289,10 +430,11 @@ class StudioTests(unittest.TestCase):
                 self.close_window(window)
 
     def test_real_system_diagnostics(self):
-        with Loopback(build_fixture(self.compiler, self.output, 2)) as board:
+        with Loopback(build_fixture(self.compiler, self.output, 2)) as board, ExitStack() as cleanup:
             with board.lock:
                 board.c.fixture_real_diagnostics(0, 0, 0)
             window = self.setup_window(board)
+            cleanup.callback(self.close_window, window)
             window.resize(1080, 570)
             diag = window.diagnostics
             window.tabs.setCurrentWidget(diag)
@@ -321,7 +463,9 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(fields["ctrl_request"](), "未请求")
             self.assertIn("反馈不可判定", fields["erri"]())
             self.assertIn("反馈不可判定", fields["erru"]())
-            self.assertIn("ERRI、ERRU", window.live_state.text())
+            with board.lock:
+                board.c.fixture_real_diagnostics(0, 0, 0)
+            until(lambda: "ERRI、ERRU" in window.live_state.text())
             self.assertEqual(fields["offset_a"](), "未完成")
             self.assertEqual(fields["currents"](), "无有效电流")
             self.assertEqual(fields["z_count"](), "—")
@@ -763,6 +907,10 @@ class StudioTests(unittest.TestCase):
         self.assertTrue(records.charts.dq_empty)
         self.assertIsNone(records.charts.rows[0][1]["id_a"])
         self.assertIsNone(records.charts.rows[0][1]["iq_a"])
+
+        keep = [index for index, name in enumerate(header) if not name.startswith("current_sum_a")]
+        load([header[index] for index in keep], [row[index] for index in keep])
+        self.assertIsNone(records.charts.rows[0][1].get("current_sum_a"))
 
     def test_gain_preview_and_counter_endpoints(self):
         window = Studio()

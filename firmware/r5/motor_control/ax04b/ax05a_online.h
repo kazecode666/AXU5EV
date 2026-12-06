@@ -61,10 +61,11 @@ typedef struct {
     uint64_t z_tick;
     double idc_a, vdc_v, current_sum_a, foc_vdc_v;
     bool present, raw_valid, foc_vdc_valid, z_seen;
+    bool qep_buffer_requested;
 } Ax05aAn706;
 
 typedef struct {
-    uint32_t sample_id;
+    uint32_t sample_id, qep_feedback_epoch;
     uint64_t tick;
     uint32_t command_revision, quality, fault, stop_reason, mode, alignment_state;
     uint32_t commit_version, commit_target, commit_result, accepted_version, accepted_target;
@@ -74,6 +75,7 @@ typedef struct {
     double fine_phase_rad, auto_phase_rad;
     bool position_valid, speed_valid, reference_permitted, commit_accepted, p0_valid;
     bool host_ready, alignment_done;
+    bool qep_feedback_qualified;
 } Ax05aPsFrame;
 
 typedef struct {

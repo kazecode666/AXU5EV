@@ -23,12 +23,14 @@ DRIVE_FIELDS = (
     ("ctrl_en", "控制与反馈缓冲 (CTRL_EN)", "同时控制 U2 控制输出和 U3 反馈输入"),
     ("ctrl_request", "R5 缓冲请求", "驱动接口的缓冲使能请求，PL 输出另列。"),
     ("pwm_stop", "PWM 快速禁止", "PL 快速禁止逻辑，解除此位不构成输出许可"),
+    ("inhibit_latch", "禁止锁存", "控制接口的禁止锁存逻辑"),
     ("reference_valid", "PL 参考值有效性", "本次诊断记录的 PL 参考值状态。"),
     ("reference", "PL 收到的控制请求", "随 PL 参考值接收的控制标志，受保护逻辑约束。"),
     ("r5_reference", "R5 发出的控制请求", "取自 R5 最近处理的控制周期。"),
 )
 ENCODER_FIELDS = (
     ("qep_source", "输入状态", "根据输入缓冲状态和实验模式判断，物理输入以现场测量为准。"),
+    ("receiver_ready", "数字接收器", "数字输入达到稳定条件，物理接线需实测。"),
     ("qep_count", "累计计数 (QEP)", "诊断读取时的有符号累计计数。机械原点需另行设定。"),
     ("z_seen", "Z 标记", "编码器接收器锁存的已见标志"),
     ("z_count", "Z 锁存计数", "最近一次接收 Z 边沿锁存的有符号计数"),
@@ -65,13 +67,14 @@ class Diagnostics(QWidget):
         self.snapshot = None
         self.identity = {}
         self.last_reply = None
+        self.last_feedback_reply = None
         self.received = None
         self.output_alert = False
         self.fields = {}
         self.counter_cells = {}
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
-        self.read = button("读取诊断数据", lambda: send("request", "diagnostics"), "primary")
+        self.read = button("更新诊断", lambda: send("request", "diagnostics"), "primary")
         controls.addWidget(self.read)
         self.stamp = label("等待手动读取")
         controls.addWidget(self.stamp, 1)
@@ -92,10 +95,11 @@ class Diagnostics(QWidget):
         for col in (0, 1):
             grid.setColumnStretch(col, 1)
         drive = self.group(grid, 0, 0, "驱动与输出状态", DRIVE_FIELDS)
+        self.drive_grid = drive
         self.io_hint = label("PL 输出逻辑 · 物理输出待测")
         drive.addWidget(self.io_hint, len(DRIVE_FIELDS), 0, 1, 2)
-        self.group(grid, 0, 1, "驱动故障", FAULT_FIELDS)
-        self.group(grid, 1, 0, "编码器反馈", ENCODER_FIELDS)
+        self.fault_grid = self.group(grid, 0, 1, "驱动故障", FAULT_FIELDS)
+        self.encoder_grid = self.group(grid, 1, 0, "编码器反馈", ENCODER_FIELDS)
         adc = self.group(grid, 1, 1, "电流采样与校准", ())
         adc.setColumnStretch(2, 1)
         adc.addWidget(label("A 路"), 0, 1)
@@ -120,6 +124,7 @@ class Diagnostics(QWidget):
             ("rt_frame", "R5 最近处理的采样", "采样编号与采样时刻。时刻以 PL 上电时钟为基准。"),
             ("frozen_frame", "PL 诊断读数对应的采样", "本次诊断数据的采样编号和时刻。可与在线反馈来自不同采样。"),
         ))
+        self.realtime_group = realtime.parentWidget()
         for col, title in ((1, "累计"), (2, "增量")):
             realtime.addWidget(label(title), 2, col)
         for row, (key, title, tooltip) in enumerate(COUNTERS, 3):
@@ -132,7 +137,7 @@ class Diagnostics(QWidget):
             self.counter_cells[key] = total, delta
         realtime.addWidget(label("计数对比"), 8, 0)
         self.field(realtime, "counter_note", 8, 1, span=2)
-        self.group(grid, 2, 1, "PWM 与电压输出", PWM_FIELDS)
+        self.pwm_grid = self.group(grid, 2, 1, "PWM 与电压输出", PWM_FIELDS)
         grid.setRowStretch(3, 1)
         scroll.setWidget(content)
         self.stack.addWidget(scroll)
@@ -158,6 +163,7 @@ class Diagnostics(QWidget):
         detail.addLayout(contents, 1)
         self.stack.addWidget(advanced)
         self.advanced_toggle.toggled.connect(lambda shown: self.stack.setCurrentIndex(int(shown)))
+        self.set_identity({})
 
     def group(self, grid, row, col, title, terms):
         frame = QGroupBox(title)
@@ -187,6 +193,29 @@ class Diagnostics(QWidget):
         for widget in self.legacy_adc_widgets:
             widget.setVisible(not an706)
         self.fields["an706_adc"].setVisible(an706)
+        self.realtime_group.setVisible(not an706)
+        for row, (key, _, _) in enumerate(DRIVE_FIELDS):
+            show = key in {"inhibit_latch", "ctrl_request", "pwm_stop", "r5_reference"} if an706 else key != "inhibit_latch"
+            self.fields[key].setVisible(show)
+            self.drive_grid.itemAtPosition(row, 0).widget().setVisible(show)
+        for row, (key, heading, _) in enumerate(DRIVE_FIELDS):
+            term = self.drive_grid.itemAtPosition(row, 0).widget()
+            term.setText({"ctrl_request": "共享缓冲请求", "r5_reference": "控制器请求"}.get(key, heading)
+                         if an706 else heading)
+        self.fault_grid.itemAtPosition(0, 0).widget().setText("控制器保护判定" if an706 else FAULT_FIELDS[0][1])
+        for row, (key, heading, _) in enumerate(ENCODER_FIELDS):
+            if key in {"receiver_ready", "position"}:
+                term = self.encoder_grid.itemAtPosition(row, 0).widget()
+                if key == "receiver_ready":
+                    self.fields[key].setVisible(an706)
+                    term.setVisible(an706)
+                else:
+                    term.setText("相对位移" if an706 else "在线位置")
+            elif key == "z_time":
+                self.encoder_grid.itemAtPosition(row, 0).widget().setText("Z 锁存时间" if an706 else heading)
+        for row, (key, _, _) in enumerate(PWM_FIELDS):
+            if key == "foc_reference":
+                self.pwm_grid.itemAtPosition(row, 0).widget().setText("FOC 电流参考" if an706 else "FOC 参考值编号")
         self.refresh_overview()
         self.refresh_advanced()
 
@@ -195,13 +224,20 @@ class Diagnostics(QWidget):
         self.copy_reply.setEnabled(True)
         self.refresh_advanced()
 
+    def set_feedback_reply(self, request, response):
+        self.last_feedback_reply = {"request": request, "response": response}
+        self.copy_reply.setEnabled(True)
+        self.refresh_advanced()
+
     def clear_session(self):
-        self.identity = {}
+        self.advanced_toggle.setChecked(False)
+        self.set_identity({})
         self.clear_epoch("会话已断开 · 等待重新读取")
         self.overview.setText("会话已断开")
 
     def clear_epoch(self, reason):
         self.last_reply = None
+        self.last_feedback_reply = None
         self.copy_reply.setEnabled(False)
         self.fields["position"].setText("—")
         self.fields["speed"].setText("—")
@@ -259,9 +295,16 @@ class Diagnostics(QWidget):
     def refresh_age(self):
         if self.snapshot is not None:
             age = int(monotonic() - self.received)
-            self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
+            if self.identity.get("hardware_profile") == 3:
+                self.stamp.setText(f"{self.clock_time} 更新 · {age} s 前" if age < 5 else "历史诊断 · 请更新后判断当前状态")
+            else:
+                self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
 
     def refresh_overview(self):
+        if self.identity.get("hardware_profile") == 3:
+            self.overview.setText("仅反馈测试 · 设计为功率禁止 · 物理状态待测")
+            set_alert(self.overview, False)
+            return
         set_alert(self.overview, self.output_alert)
         if self.output_alert:
             self.overview.setText(f"上次 PL 读回 · {OUTPUT_ALERT}")
@@ -279,7 +322,7 @@ class Diagnostics(QWidget):
         for field, key, unit in (("position", "position_mm", "mm"), ("speed", "speed_mm_s", "mm/s")):
             reading = monitor.values[key].text()
             value = f"{reading} {unit}" if reading != "—" else "无有效在线反馈"
-            if monitor.received is not None:
+            if monitor.received is not None and self.identity.get("hardware_profile") != 3:
                 value += f" · #{sample['sample_id']}"
             if self.identity.get("hardware_profile") == 2 and reading != "—":
                 value += " · 物理反馈未确认"
@@ -289,6 +332,7 @@ class Diagnostics(QWidget):
         metadata = {key: value for key, value in (self.snapshot or {}).items() if key != "words"}
         self.raw_detail.setPlainText(self.as_json({
             "identity": self.identity, "diagnostics": metadata, "last_command_receipt": self.last_reply,
+            "last_feedback_receipt": self.last_feedback_reply,
         }))
 
     @staticmethod
@@ -299,4 +343,5 @@ class Diagnostics(QWidget):
         QApplication.clipboard().setText(self.as_json(self.snapshot))
 
     def copy_receipt(self):
-        QApplication.clipboard().setText(self.as_json(self.last_reply))
+        replies = {"command": self.last_reply, "feedback": self.last_feedback_reply}
+        QApplication.clipboard().setText(self.as_json(replies if self.last_feedback_reply else self.last_reply))
