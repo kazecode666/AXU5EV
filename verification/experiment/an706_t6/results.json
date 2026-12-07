@@ -1,0 +1,356 @@
+{
+  "capture": {
+    "timing_ns": {
+      "WNS": 1.049,
+      "TNS": 0.0,
+      "WHS": 0.013,
+      "THS": 0.0,
+      "WPWS": 9.458,
+      "TPWS": 0.0
+    },
+    "adc_input_slack_ns": {
+      "max": 9.368,
+      "min": 18.57
+    },
+    "external_port_exceptions": [
+      "adc_busy_i"
+    ],
+    "routed_nets": 7161,
+    "drc_checks": {
+      "PDCN-1569": 3,
+      "RTSTAT-10": 1
+    },
+    "cdc": {
+      "CDC-3": 10,
+      "CDC-9": 2,
+      "CDC-15": 4
+    },
+    "min_bus_skew_slack_ns": 19.561,
+    "resources": {
+      "CLB LUTs": 2591.0,
+      "CLB Registers": 5274.0,
+      "Block RAM Tile": 21.5,
+      "DSPs": 0.0
+    },
+    "io_pins": {
+      "j15": 25,
+      "j16": 11
+    },
+    "hard_inhibit": {
+      "j16_pwm_h_o[2]": "GND",
+      "j16_pwm_h_o[1]": "GND",
+      "j16_pwm_h_o[0]": "GND",
+      "j16_pwm_l_o[2]": "GND",
+      "j16_pwm_l_o[1]": "GND",
+      "j16_pwm_l_o[0]": "GND",
+      "j16_pwm_enable_o": "GND",
+      "j16_relcon_o": "GND",
+      "j16_encon_o": "GND",
+      "j16_f_reset_n_o": "VCC",
+      "j16_ctrl_enable_o": "GND"
+    },
+    "ps_pl0_mhz": 49.9995,
+    "ila": {
+      "capture_ila": {
+        "depth": 2048,
+        "widths": [
+          32,
+          96,
+          128,
+          128
+        ],
+        "uuid": "EB1A478EFE275BBDBA2E0B4B373B5764"
+      }
+    },
+    "files": {
+      "an706_capture.bit": "8c4dfd70ef3c509091c6c226a7a3718cde558ce622bdc92a27e8c13cc19d5e63",
+      "an706_capture.ltx": "6501d4b67cbb4c291e73939ea945d6102e50ad598e69b95bb584c30ad1621eb7",
+      "an706_capture.xsa": "78091c3a915734da14433dd3203be2bc6b2f519c70110a0f824425ee5ce7d899",
+      "capture_psu_init.tcl": "b1971c5de3df455da2a00e6e621bea1fa153c4ce2890fec36025b3e6e847e045"
+    },
+    "ltx_routed_checkpoint_readback": "MATCH"
+  },
+  "control": {
+    "timing_ns": {
+      "WNS": 0.77,
+      "TNS": 0.0,
+      "WHS": 0.01,
+      "THS": 0.0,
+      "WPWS": 4.0,
+      "TPWS": 0.0
+    },
+    "adc_input_slack_ns": {
+      "max": 9.473,
+      "min": 18.603
+    },
+    "external_port_exceptions": [
+      "adc_busy_i",
+      "j16_ctrl_enable_o",
+      "j16_erri_n_i",
+      "j16_erru_n_i",
+      "j16_qepa_i",
+      "j16_qepb_i",
+      "j16_qepz_i"
+    ],
+    "routed_nets": 153776,
+    "drc_checks": {
+      "DPIP-2": 274,
+      "DPOP-3": 210,
+      "DPOP-4": 312,
+      "PDCN-1569": 3,
+      "RTSTAT-10": 1
+    },
+    "cdc": {
+      "CDC-3": 15,
+      "CDC-9": 2,
+      "CDC-15": 4
+    },
+    "min_bus_skew_slack_ns": 9.4,
+    "resources": {
+      "CLB LUTs": 78884.0,
+      "CLB Registers": 95193.0,
+      "Block RAM Tile": 44.5,
+      "DSPs": 453.0
+    },
+    "io_pins": {
+      "j15": 25,
+      "j16": 16
+    },
+    "hard_inhibit": {
+      "j16_pwm_h_o[2]": "GND",
+      "j16_pwm_h_o[1]": "GND",
+      "j16_pwm_h_o[0]": "GND",
+      "j16_pwm_l_o[2]": "GND",
+      "j16_pwm_l_o[1]": "GND",
+      "j16_pwm_l_o[0]": "GND",
+      "j16_pwm_enable_o": "GND",
+      "j16_relcon_o": "GND",
+      "j16_encon_o": "GND",
+      "j16_f_reset_n_o": "VCC"
+    },
+    "ps_pl0_mhz": 49.9995,
+    "ila": {
+      "realtime_ila": {
+        "depth": 8192,
+        "widths": [
+          6,
+          32,
+          32,
+          128
+        ],
+        "uuid": "7AE3A892EF9156C397CEF9A000C42F3C"
+      }
+    },
+    "files": {
+      "ax04b_an706.bit": "ae09064df2bc30ba3be2b8041ed2ae0b6a78a683ad443f28f56bf88b968407fe",
+      "ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+      "ax04b_an706.xsa": "8dc9626ad8a5b1758569aa2b7f357fa88e9694032667d859cb3d3c88846b6c76",
+      "ax04b_realtime.elf": "b0177a08ab624d6ad8a63f6787e0c59c119772a1a9acb2ae5e3f1d2862b077d3",
+      "ax04b_realtime.map": "c25c51ec485dc7ff972d44ee3cf64f9b64aedc4ebb5f5ca5491128b5fd96e4bf",
+      "psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c",
+      "fsbl.elf": "8b39f6ef0fe1f09775d51a0e1ce72133bea6857ec63a3a77e969195f8e8f44e8",
+      "launch.json": "5e66ef676e2effc87f6cb5f2e90d4cf7d0101b8b0e12532126d0d2a4f2fadfc4"
+    },
+    "r5": {
+      "sections": {
+        ".vectors": [
+          "0x0",
+          "0x654"
+        ],
+        ".bootdata": [
+          "0x658",
+          "0x7d8"
+        ],
+        ".text": [
+          "0x100000",
+          "0x1253f0"
+        ],
+        ".data": [
+          "0x128ff8",
+          "0x12973c"
+        ],
+        ".bss": [
+          "0x200000",
+          "0x5001d8"
+        ],
+        ".heap": [
+          "0x5001d8",
+          "0x5401e0"
+        ],
+        ".stack": [
+          "0x5401e0",
+          "0x5555e0"
+        ]
+      },
+      "trace": {
+        "base": "0x2057f8",
+        "bytes": 126976
+      },
+      "dma": {
+        "base": "0x400000",
+        "bytes": 1048576
+      },
+      "irq_stack": {
+        "base": "0x5501e0",
+        "bytes": 16384
+      },
+      "stack": {
+        "base": "0x5401e0",
+        "bytes": 65536
+      },
+      "irq_call_chain": {
+        "reserved_bytes": 16384,
+        "chain_upper_bytes": 2024,
+        "compiler_frame_interrupt_bytes": 1112,
+        "max_chain": [
+          {
+            "function": "IRQHandler",
+            "stack_bytes": 96
+          },
+          {
+            "function": "IRQInterrupt",
+            "stack_bytes": 0
+          },
+          {
+            "function": "XScuGic_InterruptHandler",
+            "stack_bytes": 16
+          },
+          {
+            "function": "frame_interrupt",
+            "stack_bytes": 1112
+          },
+          {
+            "function": "ax04b_model_run",
+            "stack_bytes": 40
+          },
+          {
+            "function": "PL_Frame_IRQ",
+            "stack_bytes": 696
+          },
+          {
+            "function": "fmod",
+            "stack_bytes": 24
+          },
+          {
+            "function": "__ieee754_fmod",
+            "stack_bytes": 40
+          }
+        ],
+        "analyzed_functions": 41,
+        "runtime_watermark": "NOT_RUN",
+        "assumptions": "Configured non-nested fabric and GEM3 interrupts. Excludes assertion paths."
+      }
+    },
+    "startup": {
+      "fsbl": {
+        "processor": "psu_cortexa53_0",
+        "machine": "AArch64",
+        "elf_class": 64,
+        "byte_order": "little",
+        "entry": 4294705152
+      },
+      "application": {
+        "machine": "ARM",
+        "elf_class": 32,
+        "byte_order": "little",
+        "entry": 60,
+        "flags": 83887104,
+        "segments": [
+          {
+            "address": 0,
+            "file_bytes": 2008,
+            "memory_bytes": 2008,
+            "flags": 7
+          },
+          {
+            "address": 1048576,
+            "file_bytes": 173108,
+            "memory_bytes": 173108,
+            "flags": 7
+          },
+          {
+            "address": 2097152,
+            "file_bytes": 0,
+            "memory_bytes": 3495392,
+            "flags": 6
+          }
+        ],
+        "processor": "psu_cortexr5_0"
+      },
+      "launch": "Motor_Control_GEM3_AN706_NoPower_R01",
+      "status": "OFFLINE_STARTUP_CHECK_PASS",
+      "profile": "AN706",
+      "application_id": "0x41585205",
+      "build_mode": 3,
+      "model_version": "1.173",
+      "generated_r5": "generated/experiment/ax04b_r1_01/r5",
+      "sources_match": true,
+      "linked_sources": [
+        "AXU5EV_Motor_Control_System.c",
+        "AXU5EV_Motor_Control_System_data.c",
+        "rtGetInf.c",
+        "rtGetNaN.c",
+        "rt_nonfinite.c",
+        "ax04b_adapter.c",
+        "ax04b_main.c",
+        "motor_control_ethernet.c",
+        "eth_platform.c",
+        "eth_service.c"
+      ],
+      "workspace": "D:/Project/AXU5EV/.runtime/an706_control/R01/vitis",
+      "elf": "D:/Project/AXU5EV/.runtime/an706_control/R01/vitis/ax04b_realtime/build/ax04b_realtime.elf",
+      "map": "D:/Project/AXU5EV/.runtime/an706_control/R01/vitis/ax04b_realtime/build/ax04b_realtime.map",
+      "bitstream": "D:/Project/AXU5EV/.runtime/an706_control/R01/hardware/ax04b_an706.bit",
+      "ltx": "D:/Project/AXU5EV/.runtime/an706_control/R01/hardware/ax04b_an706.ltx",
+      "xsa": "D:/Project/AXU5EV/.runtime/an706_control/R01/hardware/ax04b_an706.xsa",
+      "hardware_source": "D:/Project/AXU5EV/.runtime/an706_control/R01/hardware",
+      "matching_reused_hardware": false,
+      "exported_xsa": "D:/Project/AXU5EV/.runtime/an706_control/R01/vitis/ax04b_platform/export/ax04b_platform/hw/ax04b_an706.xsa",
+      "psu_init": "D:/Project/AXU5EV/.runtime/an706_control/R01/vitis/ax04b_platform/hw/sdt/psu_init.tcl",
+      "matching_embedded_bit": true,
+      "bsp": {
+        "base": 2147491840,
+        "base_macro": "XPAR_AX04B_REALTIME_0_BASEADDR",
+        "diag_base": 2147483648,
+        "diag_macro": "XPAR_ADC_OBSERVER_0_BASEADDR",
+        "irq": 121,
+        "irq_sdt": 16473,
+        "irq_source": "D:/Project/AXU5EV/.runtime/an706_control/R01/vitis/ax04b_platform/psu_cortexr5_0/r5_standalone/bsp/hw_artifacts/psu_cortexr5_0_baremetal.dts",
+        "gic_base": 4177526784,
+        "irq_trigger": "high_level"
+      },
+      "irq_stack_bytes": 16384,
+      "arm_execution": "NOT_RUN",
+      "board_selftest": "NOT_RUN",
+      "real_io": "NOT_RUN",
+      "power_motion": "NOT_RUN",
+      "irq_commit_latency_measurement": "NOT_RUN",
+      "online_schema": 1,
+      "dq_extension_id": "0x41583501",
+      "gem3_base": "0xff0e0000",
+      "gem3_intid": 95,
+      "gem3_trigger": "high_level",
+      "gem3_priority": "0xa0",
+      "frame_priority": "0x90",
+      "tcp_port": 5002,
+      "board_ethernet": "NOT_RUN",
+      "network_irq_timing": "NOT_RUN"
+    },
+    "ltx_routed_checkpoint_readback": "MATCH",
+    "default_startup": "OFFLINE_STARTUP_CHECK_PASS"
+  },
+  "board": "NOT_RUN",
+  "baseline": "04039c5014383af3f9bd0cefe0bd5e817d96848d",
+  "regressions": {
+    "adc_xsim": "AN706_CAPTURE_PASS checks=3131711 decisions=28 max_latency_ns=5420",
+    "capture_candidate_xsim": "AN706_CAPTURE_WRAPPER_PASS frames=8 words=64 slot_ticks=5000 skipped=301",
+    "control_xsim": "AN706_CHAIN PASS checks=2041152 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20",
+    "continuous_xsim": "AN706_CONTINUOUS PASS consecutive=512 captures=512 pwm=512 checks=12865304",
+    "studio_100": "Ran 16 tests in 42.103s",
+    "studio_125_an706": "Ran 1 test in 23.554s",
+    "gem3_host": "Ran 7 tests in 12.345s",
+    "startup_tcl_mock": "AN706_STARTUP_TCL_MOCK_PASS capture=8 control=7 no_implicit_commands",
+    "vitis": "MOTOR_CONTROL_R5_BUILD_PASS",
+    "studio_baseline_abort": "Expected failure while waiting for committed calibration after ABORT"
+  }
+}

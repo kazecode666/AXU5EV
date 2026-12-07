@@ -6,12 +6,12 @@ set mc_root [file normalize [file join [file dirname [info script]] ../../..]]
 set mc_out [file normalize [lindex $argv 0]]
 set mc_stage [expr {$argc>1 ? [lindex $argv 1] : "validate"}]
 set mc_vendor [expr {$argc>2 ? [file normalize [lindex $argv 2]] : [file join $mc_root .runtime ax03b2 vendor_ps design_1.bd]}]
-if {$mc_stage ni {base integrate synth audit validate build all reports an706_route}} {error "unknown stage"}
+if {$mc_stage ni {base integrate synth audit validate build all reports an706_route an706_candidate}} {error "unknown stage"}
 set mc_profile [expr {[info exists ::env(MC_AX04B)] ? $::env(MC_AX04B) : "Legacy"}]
 if {$mc_profile ni {Legacy SELFTEST REAL AN706}} {error "unknown motor control profile: $mc_profile"}
-if {($mc_profile eq "AN706" && $mc_stage ni {base integrate synth an706_route}) ||
-    ($mc_stage eq "an706_route" && $mc_profile ne "AN706")} {
-    error "AN706 T4 supports base, integrate, synth and an706_route without deployment artifacts"
+if {($mc_profile eq "AN706" && $mc_stage ni {base integrate synth an706_route an706_candidate}) ||
+    ($mc_stage in {an706_route an706_candidate} && $mc_profile ne "AN706")} {
+    error "AN706 requires its dedicated route or candidate stage"
 }
 set mc_artifact [expr {$mc_profile eq "Legacy" ? "ax03b3_adc" : "ax04b_[string tolower $mc_profile]"}]
 source $mc_root/hardware/axu5ev/motor_control/bd/adc.tcl
@@ -41,8 +41,13 @@ proc mc_ax04b_verify_real_io {out} {
     }
     if {[llength $results] != 16} {error "AX04B REAL expected 16 J16 pin constraints"}
     set qep [get_cells -quiet -hier -filter {NAME =~ *encoder.receiver/sync1_reg* && ASYNC_REG == TRUE}]
-    set faults [get_cells -quiet -hier -filter {
-        (NAME =~ *ax04b_live.erri_sync_reg?0? || NAME =~ *ax04b_live.erru_sync_reg?0?) && ASYNC_REG == TRUE}]
+    if {$::mc_profile eq "AN706"} {
+        set faults [get_cells -quiet -hier -filter {
+            (NAME =~ *erri_diag_sync_reg?0? || NAME =~ *erru_diag_sync_reg?0?) && ASYNC_REG == TRUE}]
+    } else {
+        set faults [get_cells -quiet -hier -filter {
+            (NAME =~ *ax04b_live.erri_sync_reg?0? || NAME =~ *ax04b_live.erru_sync_reg?0?) && ASYNC_REG == TRUE}]
+    }
     if {[llength $qep] != 3 || [llength $faults] != 2} {
         error "AX04B REAL expected three ABZ and two fault first-stage registers"
     }
@@ -205,8 +210,8 @@ proc mc_audit {root out} {
     puts "ADC_CONSOLIDATION_SYNTH_AUDIT_PASS pins=$pin_count inputs=[llength $inputs]"
     close_project
 }
-if {$mc_stage in {base validate all an706_route}} {mc_base $mc_root $mc_out $mc_vendor}
-if {$mc_stage in {integrate validate all an706_route}} {
+if {$mc_stage in {base validate all an706_route an706_candidate}} {mc_base $mc_root $mc_out $mc_vendor}
+if {$mc_stage in {integrate validate all an706_route an706_candidate}} {
     mc_integrate $mc_root $mc_out
     if {$mc_profile ne "Legacy"} {
         set intent [open $mc_out/ax04b_build_profile.txt {WRONLY CREAT EXCL}]
@@ -227,9 +232,9 @@ if {$mc_stage in {integrate validate all an706_route}} {
 if {$mc_stage in {synth validate}} {mc_synth $mc_out}
 if {$mc_stage in {audit validate}} {mc_audit $mc_root $mc_out}
 if {$mc_stage in {build all}} {mc_build $mc_out}
-if {$mc_stage eq "an706_route"} {
+if {$mc_stage in {an706_route an706_candidate}} {
     source $mc_root/hardware/axu5ev/motor_control/an706_route.tcl
-    mc_an706_route $mc_out
+    mc_an706_route $mc_out [expr {$mc_stage eq "an706_candidate"}]
 }
 if {$mc_stage eq "reports"} {
     open_project $mc_out/project/ax02a_ps.xpr

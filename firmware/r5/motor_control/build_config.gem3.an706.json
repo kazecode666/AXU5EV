@@ -5,10 +5,10 @@
   "generated_r5": "generated/experiment/ax04b_r1_01/r5",
   "application_id": "0x41585205",
   "dq_extension_id": "0x41583501",
-  "xsa": ".runtime/experiment/final/GEM3_Control_REAL_IO_AN706_R01/hardware/ax04b_an706.xsa",
-  "bitstream": ".runtime/experiment/final/GEM3_Control_REAL_IO_AN706_R01/hardware/ax04b_an706.bit",
-  "ltx": ".runtime/experiment/final/GEM3_Control_REAL_IO_AN706_R01/hardware/ax04b_an706.ltx",
-  "workspace": ".runtime/experiment/final/GEM3_Control_REAL_IO_AN706_R01/vitis",
+  "xsa": ".runtime/an706_control/R01/hardware/ax04b_an706.xsa",
+  "bitstream": ".runtime/an706_control/R01/hardware/ax04b_an706.bit",
+  "ltx": ".runtime/an706_control/R01/hardware/ax04b_an706.ltx",
+  "workspace": ".runtime/an706_control/R01/vitis",
   "gem3_ethernet": true,
   "launch": "Motor_Control_GEM3_AN706_NoPower_R01"
 }

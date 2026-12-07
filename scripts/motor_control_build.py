@@ -62,8 +62,13 @@ if QEP_DEBUG:
     expected='REAL_IO_QEP_DEBUG_R02' if QEP_FEEDBACK else 'REAL_IO_QEP_DEBUG_R01'
     if QEP_CANDIDATE.name!=expected:
         raise ValueError('Use a separate '+expected+' candidate directory')
-WS=QEP_CANDIDATE/'vitis' if QEP_CANDIDATE else (ROOT/C['workspace']).resolve()
-XSA=QEP_CANDIDATE/'hardware/ax04b_real.xsa' if QEP_CANDIDATE else (ROOT/C['xsa']).resolve()
+an706_path=os.environ.get('MOTOR_CONTROL_AN706_CANDIDATE')
+if an706_path and PROFILE!='AN706':
+    raise ValueError('MOTOR_CONTROL_AN706_CANDIDATE applies only to AN706')
+AN706_CANDIDATE=Path(an706_path).resolve() if an706_path else None
+CANDIDATE=QEP_CANDIDATE or AN706_CANDIDATE
+WS=CANDIDATE/'vitis' if CANDIDATE else (ROOT/C['workspace']).resolve()
+XSA=(CANDIDATE/'hardware'/f'ax04b_{PROFILE.lower()}.xsa' if CANDIDATE else (ROOT/C['xsa']).resolve())
 PLATFORM_WS=(QEP_ROOT/C['qep_platform_workspace']).resolve() if QEP_FEEDBACK else WS
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
@@ -93,11 +98,13 @@ def ax04b_reused_hardware(files,prepare):
 
 def ax04b_hardware_set(prepare=False):
     """Require one Vivado candidate and compare the actual embedded bit."""
-    bit=XSA.with_suffix('.bit') if QEP_CANDIDATE else (ROOT/C['bitstream']).resolve()
-    ltx=XSA.with_suffix('.ltx') if QEP_CANDIDATE else (ROOT/C['ltx']).resolve()
+    bit=XSA.with_suffix('.bit') if CANDIDATE else (ROOT/C['bitstream']).resolve()
+    ltx=XSA.with_suffix('.ltx') if CANDIDATE else (ROOT/C['ltx']).resolve()
     stem=f'ax04b_{PROFILE.lower()}'
-    base=QEP_CANDIDATE or ROOT/('.runtime/experiment' if ETHERNET else '.runtime/experiment/ax04b')
-    if not XSA.is_relative_to(base.resolve()) or WS.parent!=XSA.parent.parent:
+    bases=[CANDIDATE or ROOT/('.runtime/experiment' if ETHERNET else '.runtime/experiment/ax04b')]
+    if PROFILE=='AN706' and not CANDIDATE:
+        bases.append(ROOT/'.runtime/an706_control')
+    if not any(XSA.is_relative_to(base.resolve()) for base in bases) or WS.parent!=XSA.parent.parent:
         raise ValueError('AX04B hardware and workspace must share one isolated candidate directory')
     if (XSA.name,bit.name,ltx.name)!=(stem+'.xsa',stem+'.bit',stem+'.ltx'):
         raise ValueError('Requested Vivado bundle does not match the chosen profile')
