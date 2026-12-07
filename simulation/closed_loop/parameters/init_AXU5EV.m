@@ -1,5 +1,10 @@
 % 唯一日常参数文件；停止后由START_HERE加载，运行中不要重新初始化。
 PMLSM_M1A_InitVersion=0; %#ok<NASGU> 失败时使旧标识失效
+if ~exist('AXU5EV_Simulation_Motor','var')
+    AXU5EV_Simulation_Motor='AUM3';
+end
+assert(any(strcmp(AXU5EV_Simulation_Motor,{'AUM3','AQM30-B2'})), ...
+    'AXU5EV:MotorProfile','Select AUM3 or AQM30-B2.');
 %% 常用仿真与上位机命令（mm、mm/s、Apeak）
 M1A_StopTime_s=5; % 仿真秒；长交互可在停止时延长
 Host_Target_mm=10; Host_Speed_mmps=0; Host_Id_A=0; Host_Iq_A=0;
@@ -30,15 +35,31 @@ M1A_PWM_Update_Delay_s=T_pwm/2;
 %% PI及运行限幅
 % Ki为连续积分增益，离散积分使用Ki*Ts；速度PI积分限幅与输出限幅不同。
 Tuning_Current_Xi=1/sqrt(2); Tuning_Speed_h=10; Tuning_Position_Separation=20;
-Tuning_Gains=design_PMLSM_three_loop(PMLSM_Rs_ohm,PMLSM_Ld_H, ...
-    PMLSM_M_kg,PMLSM_Kf_peak_N_per_Apeak,Ts_ACR,Ts_ASR,Ts_POS, ...
-    Tuning_Current_Xi,Tuning_Speed_h,Tuning_Position_Separation);
+if strcmp(AXU5EV_Simulation_Motor,'AQM30-B2')
+    [AQM30B2_Motor,Tuning_Gains]=axu5ev_aqm30b2_initial(Ts_ACR,Ts_ASR);
+    PMLSM_Rs_ohm=AQM30B2_Motor.Rs;
+    PMLSM_Ld_H=AQM30B2_Motor.Ld; PMLSM_Lq_H=AQM30B2_Motor.Lq;
+    PMLSM_M_kg=AQM30B2_Motor.mass;
+    PMLSM_tau_NN_m=AQM30B2_Motor.period_m;
+    PMLSM_Kf_peak_N_per_Apeak=AQM30B2_Motor.Kf;
+    PMLSM_psi_f_Wb=AQM30B2_Motor.psi;
+    Udc=AQM30B2_Motor.Udc;
+    Tuning_Current_Xi=Tuning_Gains.xi;
+else
+    Tuning_Gains=design_PMLSM_three_loop(PMLSM_Rs_ohm,PMLSM_Ld_H, ...
+        PMLSM_M_kg,PMLSM_Kf_peak_N_per_Apeak,Ts_ACR,Ts_ASR,Ts_POS, ...
+        Tuning_Current_Xi,Tuning_Speed_h,Tuning_Position_Separation);
+end
 Kp_ACR=Tuning_Gains.Kp_ACR; Ki_ACR=Tuning_Gains.Ki_ACR;
 Kaw_d=Tuning_Gains.Kaw_d; Kaw_q=Tuning_Gains.Kaw_q;
 Kp_ASR=Tuning_Gains.Kp_ASR; Ki_ASR=Tuning_Gains.Ki_ASR;
 Kaw_s=Tuning_Gains.Kaw_s; Kp_pos=Tuning_Gains.Kp_pos;
 
 Iq_int_limit=0.5; Speed_loop_Iq_Limit=1;
+if strcmp(AXU5EV_Simulation_Motor,'AQM30-B2')
+    Iq_int_limit=0.20; Speed_loop_Iq_Limit=0.30;
+    Iq_fric_start=0.40; Iq_fric_run=0.05;
+end
 Pos_deadband=0.02; V_pos_max_mmps=20;
 v_ff_eps=0.5; v_over_eps=3; v_ref_max=20;
 v_ref_set_rate_dn=50; v_ref_set_rate_up=50;
@@ -97,4 +118,5 @@ FOC_Fixed_Parameters=struct('Rs',PMLSM_Rs_ohm,'Ld',PMLSM_Ld_H,'Lq',PMLSM_Lq_H, .
 FOC_Fixed_Config=pmlsm_foc_fixed_config(FOC_Fixed_Parameters);
 
 %% 初始化成功标识（必须最后设置）
+AXU5EV_Active_Simulation_Motor=AXU5EV_Simulation_Motor;
 PMLSM_M1A_InitVersion=20261023;

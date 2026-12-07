@@ -1,5 +1,9 @@
 # AXU5EV 当前交接
 
+## Issue #80 · AQM30-B2 初始 PI
+
+按 1.9 kg 线圈质量假设复核 ξ/h 法，新增纯仿真可选 AQM30-B2，默认 AUM3。完成双向电流、速度、位置及速度限流恢复离线验证。末段 Ready 在低速纹波下间歇有效，实机测速与 ADC 延迟链待单独验证。[论文笔记 2.4 草稿](../docs/research/aqm30b2_section_2_4.md) · [验证报告及波形](../verification/experiment/issue80/README.md) · [结果索引](../verification/experiment/issue80/results.json)。实机候选冻结、功率硬禁止，生成和上板均为 `NOT_RUN`。
+
 ## Issue #74 · AX-03C AN706
 
 PR77 R2 限定范围技术复审已通过并合入 main。T5 加入 AN706 R5F、GEM3 和 Studio 适配，保留 T4 定相控制链和功率硬禁止。T6 配套构建及实体板待后续阶段。[R2 复审](https://github.com/kazecode666/AXU5EV/pull/77#pullrequestreview-6209621119) · [T5 接口及回归](reports/ax03c_an706_t5.md)
