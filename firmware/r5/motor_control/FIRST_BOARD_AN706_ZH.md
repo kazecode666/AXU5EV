@@ -9,7 +9,7 @@
 | A 独立采集 | `.runtime/adc/AN706_CAPTURE_R03` | `hardware/an706_capture.{bit,ltx,xsa}`，XSA 内的 PS 初始化和单个 `capture_ila` |
 | B 无功率控制 | `.runtime/an706_control/R01` | `hardware/ax04b_an706.{bit,ltx,xsa}`，`vitis/ax04b_realtime/build/ax04b_realtime.{elf,map}`，`vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf`，`vitis/ax04b_platform/hw/sdt/psu_init.tcl` |
 
-A 走独立 ILA 原码读回，PS 负责时钟和复位；这一阶段无需下载 R5 应用。B 使用配套的 A53 FSBL 和 R5_0 应用。AN9238 和 QEP Debug 使用各自原工作区，切换采集卡及镜像前断电。
+A 走独立 ILA 原码读回，PS 负责时钟和复位。这一阶段无需下载 R5 应用。B 使用配套的 A53 FSBL 和 R5_0 应用。Studio 的 **实验准备** 只列 SELFTEST 和 AN9238 REAL IO。AN706 的 A、B 均从本节的校验入口启动。B 在启动后才连接 Studio。
 
 B 的 Vivado 工程保存在 `.runtime/experiment/final/GEM3_Control_REAL_IO_AN706_R01/hardware/project`。交付目录使用较短的路径以便 Windows 工具链构建 A53 BSP，硬件三件套保持字节一致。
 
@@ -20,15 +20,29 @@ $a = '.runtime/adc/AN706_CAPTURE_R03'
 $b = '.runtime/an706_control/R01'
 $startup = ".runtime/an706_startup_$(Get-Date -Format yyyyMMdd_HHmmss)"
 python scripts/check_an706_candidates.py --capture $a --control $b --output $startup
+if ($LASTEXITCODE -ne 0) { throw 'AN706 文件校验失败，停止启动流程' }
+(Resolve-Path -LiteralPath $startup).Path.Replace('\', '/')
 ```
 
-确认输出 `AN706_BUNDLE_CHECK_PASS`，留存 `candidates.json`。脚本中的 `source` 路径使用 `Resolve-Path` 得到的本机绝对路径，在 XSDB 中用正斜杠。每次上电仍由操作者检查接线并选择相应工作区。准备脚本定义加载过程，只有显式调用过程才执行它。
+确认 `AN706_BUNDLE_CHECK_PASS`，保存 `candidates.json` 和实际输出目录。检查器对照仓库的已验收清单核对二进制、PS 初始化、链接 map、Vitis 启动项及布线报告。校验失败时根据报错核对原件和路径后再运行。新构建或重新导出可能改变 map、启动项和其他文件的字节内容，须独立验收。重新迁移原件后，在新目录复跑校验以更新脚本中的绝对路径。[候选 SHA-256 清单](../../../verification/experiment/an706_t6/results.json)
+
+下文 `source` 使用上一步打印的实际绝对目录，路径用正斜杠并加双引号。用本次生成的 `prepare_capture.tcl` 或 `prepare_control.tcl`。`source` 只定义过程，确认成功后另执行相应过程。首次启动以及改变接线、候选或脚本路径后重新核对。每次上电保持同一 JTAG 链只接一块目标板。
 
 ## A. 断电插接与独立采集
 
 1. 将 SW1 置于该板的 JTAG 启动状态（板卡指南为 `0000`）。保持 J16 空置。在断电条件下核对 AXU5EVB-E 与 AN706 型号、针 1、排针到位、5 V/3.3 V/GND 对应及电源短路或反向供电风险。确认 AN706 配置为并行、±5 V，核对 VDRIVE、参考地以及 CH6–8 的未用输入处置。
-2. 用开发板自身电源启动，在仅接一块目标板的 XSDB 会话连接 JTAG。载入 A 的 `prepare_capture.tcl`，执行 `an706_start_capture`。该过程加载匹配的 PS 初始化、A 的 bit、PS–PL 隔离与复位配置。遇到 Tcl 错误或厂商初始化超时，保存日志并停止本段。Vivado Hardware Manager 打开同一目标的配套 `an706_capture.ltx`。
-3. 约 30 ms 上电等待后，用 `probe0[26]` 触发发布，用 `probe0[22]` 上升沿触发转换。先用全速 ILA 检查 CONVST、同步 BUSY、CS、RD、锁存的 FIRSTDATA 和通道号。使用帧发布存储限定时可观察多个 100 µs 槽，窗口内显示的是选中的记录，间隔以 tick 为准。
+2. 用开发板自身电源启动。使用已运行的本机 `hw_server`，或先启动一个本机服务。打开 `xsdb.bat`，在 `xsdb%` 提示符逐条运行。根据 `jtag targets` 和 `targets` 确认唯一板卡、PL 及 A53_0，再执行示例最后两行。替换示例目录为本次实际输出。
+
+   ```tcl
+   connect -url tcp:127.0.0.1:3121
+   jtag targets
+   targets
+   source "D:/Project/AXU5EV/.runtime/an706_startup_20261207_153000/prepare_capture.tcl"
+   an706_start_capture
+   ```
+
+   过程依次执行 A53_0 的 `psu_init`、PL 的 `fpga -file`、A53_0 的 `psu_ps_pl_isolation_removal` 和 `psu_ps_pl_reset_config`。核对每步回执。任何错误或厂商初始化超时均停止本段并保存 XSDB 输出。Hardware Manager 连接同一已配置器件，关联 A 的 `an706_capture.ltx` 并刷新。
+3. 约 30 ms 上电等待后分两次观测。普通满速用 2048 点、50 MHz，名义窗口为 40.96 µs，短于 100 µs 槽间隔。以 `probe0[22]` 上升沿触发，触发点 256，检查 CONVST、同步 BUSY、CS、RD、锁存 FIRSTDATA、通道号和发布事件。在另一轮用 Basic Capture 将 `probe0[26]` 高电平设为存储限定，并用该发布位触发，采集跨槽的发布记录。用 `probe1` 的 tick 差换算时间，正常相邻槽相差 5000 tick。限定后的相邻行代表满足条件的事件，横轴索引不能直接换算为每行 20 ns。
 
 | A 探针 | 位域 |
 | --- | --- |
@@ -42,9 +56,30 @@ python scripts/check_an706_candidates.py --capture $a --control $b --output $sta
 ## B. 启动无功率控制候选
 
 1. 使用 B 的 Vitis 工作区启动 **Motor_Control_GEM3_AN706_NoPower_R01**。保留 J16 空置，开发板单独供电。等待 A53_0 FSBL 完成，Vitis 下载配套 ELF 并将 R5_0 停在入口。
-2. 在同一 XSDB 会话 `source` 经过检查的 `prepare_control.tcl`，执行 `an706_load_control_pl`。过程装入 B 的 bit、PS–PL 隔离与复位配置，并将选中目标交还 R5_0。核对文件路径和回执，再从 Vitis 手动 Resume R5_0。必要时加载同路径 `ax04b_an706.ltx`。后续同一候选重复上电可复用这一启动项和脚本。
+2. 在 **Vitis 本次 Debug 使用的 XSDB Console** 中逐条执行。先核对当前会话仍连接同一器件且 R5_0 暂停在入口。使用本次检查器输出的路径替换示例。
+
+   ```tcl
+   targets
+   source "D:/Project/AXU5EV/.runtime/an706_startup_20261207_153000/prepare_control.tcl"
+   an706_load_control_pl
+   targets
+   ```
+
+   过程选择 PL 并装入 B 的 bit，再选择 A53_0，载入配套 `psu_init.tcl`，执行 `psu_ps_pl_isolation_removal` 和 `psu_ps_pl_reset_config`，最后选回 R5_0。只有在 Vitis 确认 FSBL/ELF 成功、XSDB 初始化无错、收到 `Matched PL initialized` 且 R5_0 仍停在入口后，才从 Vitis 手动 Resume。任一步报错、超时或目标不符，保持暂停并保存日志。需要观测时关联 B 的 `ax04b_an706.ltx`。
 3. PC 与 GEM3 接隔离实验网，PC 可设 `192.168.50.20/24`，板端默认 `192.168.50.10:5002`。启动 `.\scripts\start_motor_control_studio.ps1`，看到 **AN706 · 仅反馈测试，电机不可运行**。首读核对 ADC 诊断 schema 2、AN706 profile 3、应用标识 `0x41585205`、接口 `0x41584201`、未 ARM、反馈请求关闭。需要 CLI 原始 JSON 时先断开 Studio，再分别保存 `version`、`status`、`diagnostics` 和 `sample` 输出。[Studio 操作说明](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md#an706-无功率反馈实验)
-4. B 的 100 MHz `realtime_ila` 用于控制时序。 `probe0[5:0]` 从低到高分别为 P0、发布帧、IRQ、活动参考有效、禁止、故障。 `probe1` 是槽编号，`probe2` 是活动参考目标，`probe3` 是 PWM 计数和内部占空相关状态。在正常无功率输入下可以出现电流/Vdc 遥测有效、FOC/PWM 参考无效。数字量核查使用 ILA、Studio 和诊断，现场输出电平由仪器独立确认。
+4. 用 `realtime_ila` 分段检查时序。8192 点、100 MHz 的名义窗口为 81.92 µs，本候选无存储限定。两次均以 `probe0[0]` 的 P0 上升沿触发，其余位不比较。
+
+   - **槽前段**将触发点设为 1024。观察 P0、发布/IRQ（IRQ 在 P300，约 6 µs）及 P2500 PWM 谷值（约 50 µs）。内部参考有效且确有采用时，核对谷值、采用标志和采用序号。无功率条件下，遥测可有效而 FOC/PWM 参考无效。
+   - **槽后段**将触发点设为 6144，以触发前约 61.44 µs 查看上一槽后半段，包含其谷值和 P4984 预算所在的区间。以 `probe1` 槽编号标注各次捕获。实际 PS→PL `COMMIT` 判定边沿没有引出。结合诊断前后 `irq_frames`、`exact_ack_count`、`overruns`、`commits`、`rejects` 的差量，以及带帧身份的 `commit_result`、接受版本和目标核对回执。两次捕获和计数仅用于分段观察及异常判断。实际接受相位仍须专门的同帧现场测量，93.68 µs 是预算。[诊断字段](../../../integration/ps_pl/AX05A_ONLINE_ZH.md) · [P300 到 P4984 的仿真证据](../../../coordination/reports/ax03c_an706_t4_r1.md)
+
+| B 探针 | 位域 |
+| --- | --- |
+| `probe0[5:0]` | 由低到高为 P0、发布帧、IRQ、活动参考有效、禁止、故障 |
+| `probe1`、`probe2` | P0 槽编号、活动参考目标 |
+| `probe3[25:0]` | 25 pending、24 PWM 采用、23 PWM 内部邮箱接受、22 started、21 峰值、20 谷值、19:6 PWM 计数、5:3 内部低边、2:0 内部高边 |
+| `probe3[106:26]` | 106:94 C 比较值、93:81 B 比较值、80:68 A 比较值、67:36 PWM 活动序号、35:29 许可、28:26 高边请求 |
+
+内部 PWM 探针用于数字时序，J16 物理电平由仪器独立确认。B 的 ILA 不含原始 A/B/Z。QEP 在线核对使用 Studio 或诊断读回，需要沿物理反馈链定位时另按 QEP Debug R02 指南切换。
 
 ## C. 五路测量与标定
 
@@ -68,5 +103,16 @@ python scripts/check_an706_candidates.py --capture $a --control $b --output $sta
 1. 获准后先核对 J16 电平和信号方向。确认 J16 输出侧、J2 功率与控制线已在驱动器端物理断开。只接经验证的 A/B/Z、必要的故障反馈和参考地。按 J16 接口板规格确认低压电平转换，严禁将 5 V、差分输出直接接到 FPGA 3.3 V 输入。共享请求 `CTRL_EN` 会同时作用于 U2 输出和 U3 输入，电气隔离据实际接线和测点确认。
 2. 点 **开启编码器反馈** 并确认隔离。建立连续资格后位置从本次反馈起点计算，速度在原 50 槽窗口建立后显示。安全行程内手动小幅正反移动，记录实际位移、两方向计数、非法跳变和通过 Z 时的锁存。名义尺度为 0.001 mm/有效计数和 30000 有效计数/电周期。独立电角仅作数字读数。真实方向、机械零位和电磁相位需另行核实。[AN706 T5 接口与资格](../../../coordination/reports/ax03c_an706_t5.md)
 3. 点击 **STOP 停止**，保存请求接受和实际停止确认、`rt_ctrl_enable=0`、`armed=false` 与 `stop_pending=false` 的回读，检查位置速度清空，人工确认共享缓冲恢复禁止。若从未接通或当前缓冲已关闭，ERRI/ERRU 可不可判定；按分路资格和聚合保护分别记录。有状态不符、接线异常、方向错误、重复非法跳变或断线时停止该段并保留记录。按断电顺序退出。
+
+## 切换候选
+
+先停止当前会话，保存记录，并确认反馈请求已撤销。独立采集 A 结束时关闭采集会话并断电。所有切换均在板卡和相关辅助电源断开后核对接线。重新上电时确认 SW1 仍走 JTAG，按目标候选加载成套文件并检查身份。
+
+| 目标 | 切换要求 |
+| --- | --- |
+| AN706 A ↔ B | J15 保持 AN706。切换后选本候选的启动过程、bit、LTX 和初始化，B 从配套 Vitis 启动项进入并在首次启动时保持 J16 空置。 |
+| AN9238 REAL IO R03 | 断电拔下 AN706，更换为 AN9238。Studio 实验准备选 REAL IO，使用 R03 的专用工作区和同套 `ax04b_real.*`、FSBL 与 ELF。[AN9238 R03 步骤](FIRST_BOARD_REAL_R03_ZH.md) |
+| QEP Debug R02 | 断电拔下 AN706。可按专用指南保持 J15 空置，使用 R02 的 Vitis 应用和其指定的 R01 REAL 硬件/平台。确认 J2 控制输出物理隔离，再接 J16 已验证的反馈。[QEP Debug R02 步骤](FIRST_BOARD_REAL_QEP_DEBUG_ZH.md) |
+| SELFTEST timing R02 | 断电移除实机 ADC/驱动接线，通过 Studio 实验准备选择 SELFTEST，使用其配套位流和应用。[SELFTEST timing 步骤](IRQ_TIMING_ZH.md) |
 
 本阶段离线验证包括约束、控制调度、匹配产物与无功率逻辑。实际输入性能、五路实测增益与极性、QEP 电气、实际 R5F IRQ 至 COMMIT 时限及功率运动均为 `NOT_RUN`。93.68 µs 是调度预算。

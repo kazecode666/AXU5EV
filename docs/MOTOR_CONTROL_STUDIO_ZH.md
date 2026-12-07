@@ -30,7 +30,7 @@ python -m venv .runtime/studio/venv
 | PR61 无功率内部自测 + dq | `GEM3_Control_SELFTEST_P61_R01` | `Motor_Control_GEM3_SELFTEST_P61_NoPower_R01` |
 | 真实输入、功率硬禁（B6-1） | `GEM3_Control_REAL_IO_R03` | `Motor_Control_GEM3_REAL_IO_NoPower_R03` |
 
-“实验准备”页核对本地候选并生成 XSDB 辅助文件。也可通过命令行生成到新路径。
+“实验准备”页只核对 SELFTEST 和 AN9238 REAL IO，并生成各自的 XSDB 辅助文件。也可通过命令行生成到新路径。
 
 ```powershell
 .\scripts\start_motor_control_studio.ps1 -Prepare SELFTEST -Output .\selftest_no_power.tcl
@@ -42,6 +42,8 @@ python -m venv .runtime/studio/venv
 ## 运行与回读
 
 ### AN706 无功率反馈实验
+
+AN706 采用独立的文件校验和 XSDB 启动流程。先按中文首板指南核对已验收文件，然后用 AN706 专用 Vitis 启动项及 `prepare_control.tcl` 完成启动。Studio 用于连接已经运行的 AN706。实验准备中的 REAL IO 对应 AN9238 R03。[AN706 启动和候选切换](../firmware/r5/motor_control/FIRST_BOARD_AN706_ZH.md)
 
 连接后，顶部显示“AN706 · 仅反馈测试，电机不可运行”。先检查底栏的相电流、母线电流和母线电压。三相分别采集。可在“通道与预设”中查看三相和 I_sum，以及采集 Vdc 与 FOC 同帧使用的 Vdc。有效的 0 V 会显示数字，未取得有效读数显示“—”。
 

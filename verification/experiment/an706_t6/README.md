@@ -29,6 +29,22 @@ Vitis 平台从完整候选的带 bit XSA 构建 A53 FSBL 与 R5 standalone BSP�
 
 准备入口验证 XSA 内嵌 bit 的字节内容、LTX 探针与导出的平台/启动项，并生成 XSDB 命令过程。离线 Tcl 测试核对载入脚本时只定义过程，以及在显式调用后的选择、PS 初始化、bit 和 PS–PL 初始化顺序。现场 R5 继续运行由操作者确认。
 
+### PR #79 R1 文件错配回归
+
+默认校验以已验收清单为基准。11 个磁盘文件和 A 从 XSA 提取的 PS 初始化均逐字节计算 SHA-256，覆盖两套 bit、LTX、XSA 及 B 的 ELF、map、FSBL、PS 初始化、Vitis 启动项。同时校验已审查报告压缩包的 SHA-256，将两套本地报告与归档中的 31 份条目比较，唯一排除的是本机 `Host` 表头。文件匹配且通过结构检查后才生成启动脚本。新生成或改写路径的 Vitis 文件可能有不同的 SHA-256，须按新候选复审。[已验收清单](results.json) · [R1 审查意见](https://github.com/kazecode666/AXU5EV/pull/79#pullrequestreview-6216522417)
+
+离线回归 6/6。已验收原件通过，待审查模式只生成清单，另四种错配均拒绝且没有输出启动文件。错配包括 bit 单字节改变、保持原探针映射仅换 UUID 的 LTX、AN9238 REAL R03 的有效 A53 FSBL，以及改动的完整候选 STA 报告。原工程、原有哈希和验收结果沿用 R1 审查基础。
+
+Windows Studio 的 SELFTEST/REAL 实验准备回归通过。实际 Qt 页面仍提供两项旧候选，并显示 AN706 应使用独立启动脚本。现场 XSDB 和 ILA 操作继续列为 `NOT_RUN`。
+
+```powershell
+$capture = '.runtime/adc/AN706_CAPTURE_R03'
+$control = '.runtime/an706_control/R01'
+$oldFsbl = '.runtime/experiment/final/GEM3_Control_REAL_IO_R03/vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf'
+$scratch = ".runtime/an706_checker_test_$(Get-Date -Format yyyyMMdd_HHmmss)"
+python verification/experiment/an706_t6/check_bundle_regression.py --capture $capture --control $control --other-fsbl $oldFsbl --output $scratch
+```
+
 ## 数字回归
 
 - AD7606 独立 XSim 3,131,711 项检查、28 次决策，最晚成功 5.42 µs（P271）。[采集逐帧记录](capture_frames.csv)
@@ -55,5 +71,7 @@ vivado -mode batch -source hardware/axu5ev/motor_control/build.tcl -tclargs "$co
 $env:MOTOR_CONTROL_CONFIG = (Resolve-Path firmware/r5/motor_control/build_config.gem3.an706.json).Path
 $env:MOTOR_CONTROL_AN706_CANDIDATE = $control
 vitis -s scripts/motor_control_build.py
-python scripts/check_an706_candidates.py --capture $capture --control $control --output $verification
+python scripts/check_an706_candidates.py --capture $capture --control $control --output $verification --record-unreviewed
 ```
+
+重建后的结构检查收据为 `AN706_UNREVIEWED_MANIFEST_WRITTEN`，输出目录仅包含新的 `candidates.json`。它用于提交新候选审查，仓库已验收清单继续用于默认启动校验。

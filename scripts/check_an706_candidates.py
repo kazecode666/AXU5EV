@@ -16,6 +16,7 @@ from motor_control_studio.prepare import tcl_path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "firmware/r5/motor_control/build_config.gem3.an706.json"
+EVIDENCE = ROOT / "verification/experiment/an706_t6"
 ARM_BIN = Path("E:/AMDDesignTools/2026.1/Vitis/gnu/armr5/nt/gcc-arm-none-eabi/bin")
 
 
@@ -32,6 +33,36 @@ def column(result, pattern):
 
 def sha(path):
     return sha256(path.read_bytes()).hexdigest()
+
+
+def bitstream_files(candidate, stem):
+    return tuple(candidate / "hardware" / f"{stem}.{kind}" for kind in ("bit", "ltx", "xsa"))
+
+
+def control_startup_files(candidate):
+    app = candidate / "vitis/ax04b_realtime"
+    platform = candidate / "vitis/ax04b_platform"
+    elf = app / "build/ax04b_realtime.elf"
+    return (elf, elf.with_suffix(".map"), platform / "hw/sdt/psu_init.tcl",
+            platform / "export/ax04b_platform/sw/boot/fsbl.elf", app / "_ide/launch.json")
+
+
+def require_fingerprint(member, actual, expected):
+    require(actual == expected, f"SHA-256 mismatch: {member} (expected {expected}, found {actual})")
+
+
+def review_reports(capture, control, expected):
+    archive = EVIDENCE / "routed_reports.zip"
+    require_fingerprint(archive.name, sha(archive), expected)
+    candidates = {"capture": capture, "control": control}
+    with ZipFile(archive) as reports:
+        for member in reports.namelist():
+            candidate, name = member.split("/")
+            data = (candidates[candidate] / "hardware/reports" / name).read_bytes()
+            # The published archive omits only the local host header.
+            data = b"\n".join(line for line in data.split(b"\n") if not line.startswith(b"| Host "))
+            require_fingerprint(f"{candidate}/reports/{name}", sha256(data).hexdigest(),
+                                sha256(reports.read(member)).hexdigest())
 
 
 def pin_audit(io, capture_only):
@@ -131,11 +162,9 @@ def read_reports(hardware, capture_only):
                 io_pins=pin_audit(reports / "io.rpt", capture_only), hard_inhibit=actual)
 
 
-def hardware_bundle(candidate, capture_only):
-    hardware = candidate / "hardware"
-    stem = "an706_capture" if capture_only else "ax04b_an706"
-    bit, ltx, xsa = (hardware / f"{stem}.{kind}" for kind in ("bit", "ltx", "xsa"))
-    result = read_reports(hardware, capture_only)
+def hardware_bundle(bitstream, capture_only):
+    bit, ltx, xsa = bitstream
+    result = read_reports(bit.parent, capture_only)
     with ZipFile(xsa) as archive:
         embedded = [name for name in archive.namelist() if name.endswith(".bit")]
         require(len(embedded) == 1 and archive.read(embedded[0]) == bit.read_bytes(), "XSA and bit differ")
@@ -178,9 +207,8 @@ def hardware_bundle(candidate, capture_only):
                 f"LTX probe {i} width differs")
         require([net["name"] for net in pin["nets"]] == ["design_1_i/" + signal],
                 f"LTX probe {i} net differs")
-    result.update(ps_pl0_mhz=clock_mhz, ila={name: dict(depth=int(depth), widths=widths, uuid=cores[0]["uuid"])},
-                  files={p.name: sha(p) for p in (bit, ltx, xsa)})
-    return bit, init, result
+    result.update(ps_pl0_mhz=clock_mhz, ila={name: dict(depth=int(depth), widths=widths, uuid=cores[0]["uuid"])})
+    return init, result
 
 
 def elf_layout(elf, arm_bin):
@@ -238,34 +266,64 @@ def main():
     parser.add_argument("--control", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--arm-bin", type=Path, default=ARM_BIN)
+    parser.add_argument("--record-unreviewed", action="store_true",
+                        help="Record structurally checked files for future review. Generates no startup scripts.")
     args = parser.parse_args()
     capture, control = args.capture.resolve(), args.control.resolve()
-    capture_bit, capture_init, capture_result = hardware_bundle(capture, True)
-    control_bit, control_init, control_result = hardware_bundle(control, False)
+    capture_bits = bitstream_files(capture, "an706_capture")
+    control_bits = bitstream_files(control, "ax04b_an706")
+    startup_files = control_startup_files(control)
+    capture_hashes = {path.name: sha(path) for path in capture_bits}
+    control_hashes = {path.name: sha(path) for path in (*control_bits, *startup_files)}
+    capture_init_name = "capture_psu_init.tcl"
+    reviewed = None if args.record_unreviewed else json.loads((EVIDENCE / "results.json").read_text(encoding="utf-8"))
+    require(args.record_unreviewed or isinstance(reviewed, dict), "Invalid reviewed manifest")
+    if reviewed is not None:
+        for candidate, hashes in (("capture", capture_hashes), ("control", control_hashes)):
+            expected = reviewed[candidate]["files"]
+            names = hashes.keys() | ({capture_init_name} if candidate == "capture" else set())
+            require(names == expected.keys(), f"Unexpected reviewed manifest entries: {candidate}")
+            for name, digest in hashes.items():
+                require_fingerprint(f"{candidate}/{name}", digest, expected[name])
+        review_reports(capture, control, reviewed["routed_reports_zip_sha256"])
+
+    capture_init, capture_result = hardware_bundle(capture_bits, True)
+    control_init, control_result = hardware_bundle(control_bits, False)
+    capture_hashes[capture_init_name] = sha256(capture_init).hexdigest()
+    if reviewed is not None:
+        require_fingerprint(f"capture/{capture_init_name}", capture_hashes[capture_init_name],
+                            reviewed["capture"]["files"][capture_init_name])
+
     env = dict(os.environ, MOTOR_CONTROL_CONFIG=str(CONFIG), MOTOR_CONTROL_AN706_CANDIDATE=str(control))
     startup = json.loads(subprocess.check_output(
         [sys.executable, ROOT / "scripts/motor_control_build.py", "--check-startup"], env=env, text=True))
-    elf = Path(startup["elf"])
-    init = Path(startup["psu_init"])
+    elf, mapping, init, _, _ = startup_files
+    require((elf, mapping, init) == tuple(Path(startup[name]) for name in ("elf", "map", "psu_init")),
+            "Vitis startup checker resolved a different file set")
     require(init.read_bytes().replace(b"\r\n", b"\n") == control_init.replace(b"\r\n", b"\n"),
             "Vitis PS initialization differs from the selected XSA")
-    fsbl = control / "vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf"
-    launch = control / "vitis/ax04b_realtime/_ide/launch.json"
-    startup_files = (elf, Path(startup["map"]), init, fsbl, launch)
     control_result.update(r5=elf_layout(elf, args.arm_bin), startup=startup)
     control_result["r5"]["irq_call_chain"] = check_irq_stack(elf, args.arm_bin, control_result["r5"]["irq_stack"]["bytes"])
-    control_result["files"].update({path.name: sha(path) for path in startup_files})
+    capture_result["files"] = capture_hashes
+    control_result["files"] = control_hashes
 
-    args.output.mkdir(parents=True)
-    capture_init_path = args.output / "capture_psu_init.tcl"
-    capture_init_path.write_bytes(capture_init)
-    capture_result["files"][capture_init_path.name] = sha(capture_init_path)
-    write_launch(args.output / "prepare_capture.tcl", "an706_start_capture", capture_bit, capture_init_path)
-    write_launch(args.output / "prepare_control.tcl", "an706_load_control_pl", control_bit, init)
-    results = dict(capture=capture_result, control=control_result, board="NOT_RUN")
-    (args.output / "candidates.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-    print(f"AN706_BUNDLE_CHECK_PASS {args.output / 'candidates.json'}")
+    output = args.output.resolve()
+    output.mkdir(parents=True)
+    if reviewed is not None:
+        capture_init_path = output / capture_init_name
+        capture_init_path.write_bytes(capture_init)
+        write_launch(output / "prepare_capture.tcl", "an706_start_capture", capture_bits[0], capture_init_path)
+        write_launch(output / "prepare_control.tcl", "an706_load_control_pl", control_bits[0], init)
+    results = dict(capture=capture_result, control=control_result, board="NOT_RUN",
+                   verification="REVIEWED_MATCH" if reviewed is not None else "UNREVIEWED")
+    receipt = output / "candidates.json"
+    receipt.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    marker = "AN706_BUNDLE_CHECK_PASS" if reviewed is not None else "AN706_UNREVIEWED_MANIFEST_WRITTEN"
+    print(f"{marker} {receipt}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"AN706_CHECK_FAILED: {exc}") from exc

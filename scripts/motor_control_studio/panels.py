@@ -295,7 +295,8 @@ class Preparation(QWidget):
         controls.addWidget(self.save)
         controls.addStretch()
         layout.addLayout(controls)
-        layout.addWidget(label("选择用于准备的本地候选。运行中的硬件模式以 TCP 读回为准。"))
+        layout.addWidget(label("此页准备 SELFTEST 和 AN9238 REAL IO。AN706 请按中文首板指南使用独立启动脚本。"
+                               "运行中的候选以 TCP 读回为准。"))
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         layout.addWidget(self.details, 1)
