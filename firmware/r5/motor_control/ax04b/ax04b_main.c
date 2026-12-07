@@ -1920,6 +1920,14 @@ static bool an706_idle(void)
         (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED;
 }
 
+uint64_t ax05a_an706_receipt_tick(void)
+{
+    const uint32_t cpsr = irq_lock();
+    const uint64_t tick = last_feedback.tick;
+    irq_unlock(cpsr);
+    return tick;
+}
+
 bool ax05a_an706_configure(uint32_t version, uint32_t enable,
     const int32_t bias[AN706_LANES], const int32_t gain[AN706_LANES])
 {

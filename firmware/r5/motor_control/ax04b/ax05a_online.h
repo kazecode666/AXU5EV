@@ -126,6 +126,7 @@ AX05A_API bool ax05a_trace_read(uint32_t capture_id, uint32_t index, Ax05aSample
 AX05A_API bool ax05a_an706_configure(uint32_t version, uint32_t enable,
     const int32_t bias[AN706_LANES], const int32_t gain[AN706_LANES]);
 AX05A_API bool ax05a_an706_calibration(uint32_t operation, uint32_t version);
+AX05A_API uint64_t ax05a_an706_receipt_tick(void);
 #undef AX05A_API
 
 #endif

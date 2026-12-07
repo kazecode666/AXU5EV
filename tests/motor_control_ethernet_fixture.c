@@ -10,6 +10,10 @@
 #define EXPORT
 #endif
 
+#if AX04B_BUILD_MODE == 3
+static uint32_t active_enable, active_bias[AN706_LANES], active_version[AN706_LANES];
+#endif
+
 static void observe(void)
 {
     set_observation(pl.feedback.id, pl.feedback.tick);
@@ -44,13 +48,13 @@ static void observe(void)
     observation[15] = 0x02000000u;
     observation[17] = 7u;
     observation[24] = (uint32_t)-125;
-    observation[26] = (pl.feedback.fault << 20) | (31u << 15) | 3u;
+    observation[26] = (pl.feedback.fault << 20) | (active_enable << 15) | 3u;
     observation[27] = (uint32_t)-123;
     observation[28] = 100u;
-    observation[34] = 6553600u;
-    observation[39] = observation[40] = 19u;
-    observation[77] = 19u;
-    observation[78] = observation[79] = 7u;
+    for (unsigned i = 0u; i < AN706_LANES; ++i) {
+        observation[34u + i] = active_bias[i];
+        observation[i < 2u ? 39u + i : 75u + i] = active_version[i];
+    }
 #endif
 }
 
@@ -58,6 +62,11 @@ EXPORT void fixture_boot(void)
 {
     boot();
 #if AX04B_BUILD_MODE == 3
+    active_enable = 31u;
+    for (unsigned i = 0u; i < AN706_LANES; ++i) {
+        active_bias[i] = i == 0u ? 6553600u : 0u;
+        active_version[i] = i < 3u ? 19u : 7u;
+    }
     pl.feedback.quality = 0x81u;
     pl.feedback.fault = AX04B_AN706_FAULT;
     frame(true);
@@ -138,28 +147,36 @@ EXPORT void fixture_an706_calibration(unsigned outcome)
 {
     frame(true);
     frame(true);
-    observe();
     const uint32_t version = an706_shadow[11];
     if (outcome == 1u) {
-        observation[26] = (observation[26] & ~(31u << 15)) | (an706_shadow[10] << 15);
-        for (unsigned i = 0u; i < 5u; ++i) {
-            observation[34u + i] = an706_shadow[i];
-            observation[i < 2u ? 39u + i : 75u + i] = version;
+        active_enable = an706_shadow[10];
+        for (unsigned i = 0u; i < AN706_LANES; ++i) {
+            active_bias[i] = an706_shadow[i];
+            active_version[i] = version;
         }
-    } else if (outcome == 2u) {
+    } else if (outcome == 3u) {
+        active_bias[0] = 6553600u;
+        active_bias[1] = (uint32_t)-3932160;
+        active_bias[2] = (uint32_t)-1310720;
+        active_version[0] = active_version[1] = active_version[2] = version;
+    } else if (outcome == 6u) {
+        active_enable = 0u;
+    }
+    observe();
+    if (outcome == 2u) {
         observation[2] = 0xd8u | (1u << 12);
         observation[23] = 512u;
     } else if (outcome == 3u) {
         observation[2] = 0xd8u | (1u << 17);
         observation[23] = 1024u;
-        observation[34] = 6553600u;
-        observation[35] = (uint32_t)-3932160;
-        observation[36] = (uint32_t)-1310720;
-        observation[39] = observation[40] = observation[77] = version;
     } else if (outcome == 4u) {
         observation[2] |= 1u << 13;
     } else if (outcome == 5u) {
         observation[2] |= 1u << 15;
+    } else if (outcome == 6u) {
+        observation[2] = 0x80u;
+    } else if (outcome == 7u) {
+        observation[2] |= (1u << 15) | (1u << 16);
     }
 }
 #endif

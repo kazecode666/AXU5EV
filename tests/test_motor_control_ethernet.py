@@ -159,13 +159,15 @@ class MotorControlNetworkTests(unittest.TestCase):
                 client.request("an706-config", 7, 31, "nominal", *(0, 1000)*5)
             submission = client.request("an706-config", 7, 31, "measured", *(0, 1000)*5)
             self.assertEqual((submission["gain_source"], submission["version"]), ("operator_measured", 7))
+            self.assertEqual(submission["receipt_tick"], initial["tick"])
             self.assertEqual((c.fixture_an706_register(5), c.fixture_an706_register(10),
                               c.fixture_an706_register(11), c.fixture_an706_register(12)), (1000, 31, 7, 1))
-            client.request("an706-zero", 19, "isolated", "zero-current")
+            self.assertEqual(client.request("an706-zero", 19, "isolated", "zero-current")["receipt_tick"],
+                             initial["tick"])
             self.assertEqual((c.fixture_an706_register(11), c.fixture_an706_register(12)), (19, 2))
-            client.request("an706-abort")
+            self.assertEqual(client.request("an706-abort")["receipt_tick"], initial["tick"])
             self.assertEqual(c.fixture_an706_register(12), 4)
-            client.request("an706-clear")
+            self.assertEqual(client.request("an706-clear")["receipt_tick"], initial["tick"])
             self.assertEqual(c.fixture_an706_register(12), 8)
             for fault in (4, 13, 14, 15, 12, 8):
                 with server.lock:
@@ -209,8 +211,13 @@ class MotorControlNetworkTests(unittest.TestCase):
             for key in ("irq_frames", "exact_ack_count", "commits"):
                 self.assertEqual(after[key] - before[key], 512, key)
             self.assertEqual(after["rt_tick"] - before["rt_tick"], 512 * 5000)
-            client.command(Action.STOP)
+            stop = client.command(Action.STOP)
+            self.assertEqual(stop["receipt_tick"], after["rt_tick"])
+            self.assertTrue(stop["stop_pending"])
+            self.assertFalse(stop["armed"])
             self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+            server.advance(2, 110)
+            self.assertFalse(client.request("status")["stop_pending"])
             c.fixture_an706_safe()
 
     def test_an706_qep_restarts_without_motion_permission(self):

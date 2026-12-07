@@ -1,5 +1,7 @@
 # AN706 T5 · PR #78 R1 验证
 
+[R2 收尾](../r2_followup/README.md)补充零偏回填和操作执行确认。
+
 修订基于初次复审提交 `386ffb6df4aeace9a36ec0c0014cddb340d27754`。覆盖 QEP 反馈资格、系统诊断和记录、Studio 操作流程。[技术审查](https://github.com/kazecode666/AXU5EV/pull/78#pullrequestreview-6210832963) · [Studio 操作要求](https://github.com/kazecode666/AXU5EV/pull/78#issuecomment-7458202697) · [使用说明](../../../../docs/MOTOR_CONTROL_STUDIO_ZH.md#an706-无功率反馈实验)
 
 ## QEP 反馈资格

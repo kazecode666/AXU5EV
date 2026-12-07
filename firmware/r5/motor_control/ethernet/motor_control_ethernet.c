@@ -459,6 +459,11 @@ static bool i32_arg(const char **text, int32_t *value)
     return true;
 }
 
+static void write_an706_receipt_tick(Response *response)
+{
+    append(response, ",\"receipt_tick\":%" PRIu64, ax05a_an706_receipt_tick());
+}
+
 static const char *an706_dispatch(Response *response, const char *verb, const char *args)
 {
     uint32_t version, enable;
@@ -493,6 +498,7 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
     } else {
         return "BAD_REQUEST";
     }
+    write_an706_receipt_tick(response);
     return NULL;
 }
 #endif
@@ -513,6 +519,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
             return "QEP_FEEDBACK_DENIED";
         }
         append(response, ",\"rt_ctrl_enable\":1");
+#ifdef MOTOR_CONTROL_AN706
+        write_an706_receipt_tick(response);
+#endif
         return NULL;
     }
 #endif
@@ -543,6 +552,11 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         UINT_FIELD(&reply, decision);
         UINT_FIELD(&reply, accepted_revision);
         write_status(response, &status);
+#ifdef MOTOR_CONTROL_AN706
+        if (request.action == AX05A_STOP && reply.decision == AX05A_ACCEPTED) {
+            write_an706_receipt_tick(response);
+        }
+#endif
         return NULL;
     }
     if (strcmp(verb, "trace-start") == 0) {

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from scripts.motor_control_client import Action, Mode
 
-from .an706_panel import An706Panel, REQUESTS
+from .an706_panel import An706Panel
 from .gains import GainDialog
 from .monitor import FeedbackStrip
 from .charts import Charts
@@ -442,6 +442,11 @@ class Studio(QMainWindow):
         self.requested.setText(f"已请求{heading}" + (f"\n{detail}" if detail else ""))
         if action == Action.STOP:
             self.report("正在提交停机命令。")
+            if self.is_an706():
+                ticket = self.an706_panel.start_stop()
+                self.monitor.clear_values("等待停止后的反馈")
+                self.send("command", action, mode, revision, values, ticket)
+                return
         self.send("command", action, mode, revision, values)
 
     def preview_gains(self):
@@ -486,6 +491,8 @@ class Studio(QMainWindow):
             self.refresh_controls()
         elif topic == "status":
             self.update_status(data)
+            if self.is_an706():
+                self.an706_panel.update_status(data)
         elif topic == "reply":
             action, reply = data
             self.diagnostics.set_reply(action, reply)
@@ -496,10 +503,7 @@ class Studio(QMainWindow):
                                  f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
             self.update_status(reply)
             if action == Action.STOP:
-                if self.is_an706() and index == 0:
-                    self.an706_panel.reset("已停止 · 编码器反馈已关闭")
-                    self.monitor.clear_values("等待停止后的反馈")
-                self.report(f"停机命令{decision}。")
+                self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
         elif topic == "sample":
             self.latest = data
             if self.timeline.append(data):
@@ -510,12 +514,16 @@ class Studio(QMainWindow):
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
-            self.monitor.update_sample(data)
+            stop = self.an706_panel.operation if self.is_an706() else None
+            stopping = stop is not None and stop.verb == "stop"
+            self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False) if stopping else data)
             self.diagnostics.update_live(self.monitor, data)
             self.save_trend_sample(data)
             self.redraw = True
             if self.is_an706():
                 self.an706_panel.update_sample(data)
+                if stopping and self.an706_panel.operation is None:
+                    self.report(self.an706_panel.summary.text())
                 self.sample_line.setText("实时反馈")
                 self.sample_line.setToolTip("")
             else:
@@ -556,12 +564,10 @@ class Studio(QMainWindow):
                 f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）"
                 " · 来源未验证 · 已应用值无回读")
             self.report("已暂存 Q24 增益（来源未验证）。正式 R03 校准须使用实测带符号增益，并确认真实零流及物理隔离。")
-        elif topic in REQUESTS:
-            self.diagnostics.set_feedback_reply(topic, data)
-            self.an706_panel.receipt(topic)
-        elif topic == "an706-request-error":
-            self.diagnostics.set_feedback_reply(data[0], {"error": data[1]})
-            self.an706_panel.receipt(*data)
+        elif topic == "an706-operation-reply":
+            ticket, verb, response = data
+            self.diagnostics.set_feedback_reply(verb, response)
+            self.an706_panel.receipt(ticket, verb, response)
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":

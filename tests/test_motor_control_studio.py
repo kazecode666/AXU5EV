@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 import csv
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -148,25 +149,91 @@ class StudioTests(unittest.TestCase):
             until(lambda: panel.progress.value() == 512)
             capture("calibrating")
             self.assertTrue(panel.abort.isEnabled())
-            panel.abort.click()
+            with board.lock:
+                panel.abort.click()
+                board.c.fixture_an706_calibration(0)
             until(lambda: panel.operation and panel.operation.acknowledged)
+            abort = panel.operation
+            until(lambda: panel.sample["tick"] == abort.receipt_tick)
+            self.assertIn("正在确认标定停止", panel.summary.text())
+            result(2)
+            until(lambda: panel.sample["tick"] - abort.receipt_tick >= 10000)
+            self.assertIs(panel.operation, abort)
             result(0)
-            until(lambda: panel.summary.text() == "标定已停止")
+            until(lambda: panel.summary.text() == "已确认当前标定停止")
 
             submit(panel.zero)
             result(3)
             until(lambda: "三相零偏标定完成" in panel.summary.text())
+            self.assertEqual([bias.text() for _, bias, _ in panel.columns], ["100", "-60", "-20", "0.5", "1.5"])
+            gain_drafts = [gain.text() for _, _, gain in panel.columns]
+            self.assertEqual(gain_drafts, ["0.02", "-0.01", "0.02", "0.02", "0.02"])
+            self.assertIn("A 100", panel.active.text())
+            self.assertIn("Idc 0.5", panel.active.text())
+            self.assertIn("Vdc 1.5", panel.active.text())
             capture("result")
             submit(panel.apply)
+            with board.lock:
+                board.c.fixture_an706_register.restype = ctypes.c_uint32
+                self.assertEqual([board.c.fixture_an706_register(index) for index in range(3)],
+                                 [100 << 16, (-60 << 16) & 0xffffffff, (-20 << 16) & 0xffffffff])
+            result(1)
+            until(lambda: "测量参数已生效" in panel.summary.text())
+            self.assertEqual([lane["bias_q16"] for lane in panel.sample["adc_lanes"][:3]],
+                             [100 << 16, -60 << 16, -20 << 16])
+
+            submit(panel.apply)
+            previous = panel.operation
             result(4)
             until(lambda: "拒绝了配置" in panel.summary.text())
+            # The operator clicks while a newer PL snapshot is still undisplayed.
+            with board.lock, patch.object(panel, "confirmation", return_value=True):
+                panel.apply.click()
+                board.c.fixture_an706_calibration(4)
+            current = panel.operation
+            self.assertNotEqual(current.version, previous.version)
+            panel.receipt(previous.ticket, previous.verb, {"error": "AN706_CONFIG_DENIED"})
+            self.assertIs(panel.operation, current)
+            until(lambda: current.acknowledged and panel.sample["tick"] == current.receipt_tick)
+            with board.lock:
+                board.c.fixture_an706_refresh()
+            until(lambda: panel.sample["tick"] == current.receipt_tick + 5000)
+            self.assertTrue(panel.sample["adc_quality"] & (1 << 13))
+            self.assertIn("正在确认生效", panel.summary.text())
+            result(1)
+            until(lambda: "测量参数已生效" in panel.summary.text())
+
             submit(panel.zero)
             result(5)
             until(lambda: "标定超时" in panel.summary.text())
             capture("error")
-            submit(panel.apply)
-            result(0)
+            with board.lock, patch.object(panel, "confirmation", return_value=True):
+                panel.zero.click()
+                board.c.fixture_an706_calibration(5)
+            retry = panel.operation
+            until(lambda: retry.acknowledged and panel.sample["tick"] == retry.receipt_tick)
+            self.assertIn("等待有效样本", panel.summary.text())
+            result(2)
+            until(lambda: panel.progress.value() == 512)
+            retry.deadline = monotonic()
             until(lambda: "等待结果超时" in panel.summary.text())
+            self.assertFalse(panel.zero.isEnabled() or panel.apply.isEnabled())
+            self.assertTrue(panel.abort.isEnabled())
+            self.assertTrue(window.actions[Action.STOP].isEnabled())
+            capture("timeout-busy")
+            panel.abort.click()
+            until(lambda: panel.operation and panel.operation.acknowledged)
+            abort = panel.operation
+            result(2)
+            until(lambda: panel.sample["tick"] - abort.receipt_tick >= 10000)
+            self.assertIn("正在确认标定停止", panel.summary.text())
+            self.assertFalse(panel.zero.isEnabled())
+            capture("cancel-pending")
+            result(0)
+            until(lambda: "已确认当前标定停止" in panel.summary.text())
+            submit(panel.zero)
+            result(7)
+            until(lambda: "拒绝了本次请求" in panel.summary.text())
 
             result(0)
             submit(panel.qep)
@@ -253,7 +320,8 @@ class StudioTests(unittest.TestCase):
 
             with board.lock:
                 board.c.fixture_an706(4, 0xd0, 0x81, 0)
-            until(lambda: window.monitor.values["idc_a"].text() == "—")
+            until(lambda: window.monitor.values["idc_a"].text() == "—" and
+                  window.monitor.values["vdc_v"].text() == "0.0000")
             self.assertEqual(window.monitor.values["vdc_v"].text(), "0.0000")
             self.assertIsNone(window.latest["current_sum_a"])
             self.assertFalse(window.latest["position_valid"])
@@ -262,14 +330,43 @@ class StudioTests(unittest.TestCase):
                             window.monitor.values["vdc_v"].fontMetrics().horizontalAdvance("0.0000"))
             until(lambda: window.monitor.values["vdc_v"].text() == "—", seconds=2)
             self.action(window, Action.STOP)
+            self.assertTrue(window.control["stop_pending"])
+            self.assertIn("正在确认停机", panel.summary.text())
+            self.assertFalse(panel.apply.isEnabled() or panel.zero.isEnabled())
+            capture("stop-pending")
             self.assertFalse(window.latest["position_valid"])
             result(0)
+            until(lambda: not window.control["stop_pending"])
+            with board.lock:
+                board.c.fixture_an706_refresh()
+            until(lambda: "控制器已停止" in panel.summary.text())
+            self.assertFalse(window.control["stop_pending"])
+            self.assertIn("物理状态待测", panel.summary.text())
+            capture("stop-confirmed")
+            submit(panel.clear)
+            result(6)
+            until(lambda: "五路换算已停用" in panel.summary.text())
+            self.assertIn("A —", panel.active.text())
+            self.assertEqual([gain.text() for _, _, gain in panel.columns], gain_drafts)
+            capture("cleared")
             submit(panel.apply)
-            board.reply_hook = lambda _: False
+            window.disconnect_button.click()
             until(lambda: window.worker is None)
             self.assertIsNone(panel.operation)
             self.assertIn("断开", panel.summary.text())
             self.assertTrue(all(field.text() == "—" for field in window.monitor.values.values()))
+            result(1)
+            window.connect_button.click()
+            until(lambda: window.worker is not None and panel.sample is not None)
+            self.assertEqual([gain.text() for _, _, gain in panel.columns], gain_drafts)
+            self.assertIn("A 100", panel.active.text())
+            self.assertIsNone(panel.operation)
+            self.assertIn("增益为本地草稿", panel.summary.text())
+            self.action(window, Action.STOP)
+            self.assertIn("正在确认停机", panel.summary.text())
+            board.reply_hook = lambda _: False
+            until(lambda: window.worker is None)
+            self.assertIn("结果无法确认", panel.summary.text())
             self.close_window(window)
 
     def test_selftest_widgets_and_stop_during_download(self):
