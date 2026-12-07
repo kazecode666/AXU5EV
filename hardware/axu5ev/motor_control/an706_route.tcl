@@ -1,6 +1,12 @@
-# T4 离线布线、时序与约束证据。停止在布线报告。
-proc mc_an706_route {out} {
+# T4 路由复现和 T6 无功率交付共用实现策略。
+proc mc_an706_route {out {export_candidate 0}} {
     open_project $out/project/ax02a_ps.xpr
+    if {$export_candidate} {
+        if {![mc_foc_observation]} {error "AN706 GEM3 candidate requires schema 2 observations"}
+        open_bd_design [get_files */design_1.bd]
+        mc_ax04b_check_ila
+        close_bd_design [current_bd_design]
+    }
     set synth [current_run -synthesis]
     set impl [current_run -implementation]
     set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE Default $impl
@@ -15,7 +21,29 @@ proc mc_an706_route {out} {
     if {![string match {*Complete*} [get_property STATUS $impl]]} {error "AN706 route failed"}
     open_run $impl
     mc_an706_report $out
+    if {$export_candidate} {mc_an706_export $out $impl}
     close_project
+}
+
+proc mc_an706_export {out impl} {
+    foreach delay {max min} {
+        set slack [get_property SLACK [get_timing_paths -delay_type $delay -max_paths 1]]
+        if {$slack eq "" || $slack < 0} {error "AN706 candidate fails $delay timing: $slack"}
+    }
+    mc_ax04b_verify_real_io $out
+    report_methodology -file $out/reports/methodology.rpt
+    report_clocks -file $out/reports/clocks.rpt
+    write_debug_probes $out/ax04b_an706.ltx
+    close_design
+    launch_runs $impl -to_step write_bitstream -jobs 2
+    wait_on_run $impl
+    if {![string match {*write_bitstream Complete*} [get_property STATUS $impl]]} {
+        error "AN706 bitstream failed: [get_property STATUS $impl]"
+    }
+    open_run $impl
+    file copy [get_property DIRECTORY $impl]/design_1_wrapper.bit $out/ax04b_an706.bit
+    write_hw_platform -fixed -include_bit -file $out/ax04b_an706.xsa
+    puts "AN706_COMPLETE_CANDIDATE_PASS $out/ax04b_an706.xsa"
 }
 
 proc mc_an706_report {out} {
@@ -71,10 +99,17 @@ proc mc_an706_audit_veto {reports} {
     report_timing -from $commands -to $clear -delay_type max -max_paths 4 -nworst 1 -input_pins \
         -file $reports/ps_revoke_recovery.rpt
 
+    mc_an706_audit_hard_inhibit $reports
+    puts "AN706_R1_ROUTED_VETO_AUDIT_PASS"
+}
+
+proc mc_an706_audit_hard_inhibit {reports {capture_only 0}} {
+    set outputs {{j16_pwm_h_o[*]} 3 GND {j16_pwm_l_o[*]} 3 GND
+        j16_pwm_enable_o 1 GND j16_relcon_o 1 GND j16_encon_o 1 GND j16_f_reset_n_o 1 VCC}
+    if {$capture_only} {lappend outputs j16_ctrl_enable_o 1 GND}
     set checks [open $reports/power_hard_inhibit.txt w]
     puts $checks "Post-route OBUF input drivers"
-    foreach {pattern count expected} {{j16_pwm_h_o[*]} 3 GND {j16_pwm_l_o[*]} 3 GND
-        j16_pwm_enable_o 1 GND j16_relcon_o 1 GND j16_encon_o 1 GND j16_f_reset_n_o 1 VCC} {
+    foreach {pattern count expected} $outputs {
         set ports [get_ports $pattern]
         if {[llength $ports] != $count} {error "AN706 invalid port count for $pattern"}
         foreach port $ports {
@@ -90,7 +125,6 @@ proc mc_an706_audit_veto {reports} {
         }
     }
     close $checks
-    puts "AN706_R1_ROUTED_VETO_AUDIT_PASS"
 }
 
 proc mc_an706_critical_paths {reports} {

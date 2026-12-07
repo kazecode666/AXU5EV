@@ -26,7 +26,8 @@ module an706_capture #(
     output logic [31:0]  convst_count_o,
     output logic [31:0]  timeout_count_o,
     output logic [31:0]  read_error_count_o,
-    output logic [31:0]  skipped_count_o
+    output logic [31:0]  skipped_count_o,
+    output wire  [21:0]  read_debug_o
 );
     localparam logic [2:0] OK = 3'd0, NOT_READY = 3'd1, BUSY_NO_RISE = 3'd2,
                            BUSY_NO_FALL = 3'd3, FIRSTDATA_ERROR = 3'd4,
@@ -58,6 +59,9 @@ module an706_capture #(
                        state_q == ADC_RESET || state_q == RESET_GUARD;
 
     assign adc_os_o = 3'b000;
+    // ILA visibility comes from the timed and synchronized receiver registers.
+    assign read_debug_o = {busy_sync_q, capture_first_q, channel_q,
+                           state_q == READ_LOW && delay_q == 6'd3, capture_db_q};
 
     always_ff @(posedge clk_i) begin
         // The first synchronizer stage has no fanout other than stage two.

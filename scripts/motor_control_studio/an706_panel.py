@@ -34,6 +34,7 @@ class Operation:
     version: int = 0
     mask: int = 0
     biases: tuple = ()
+    phase_before: tuple = ()
     receipt_tick: int | None = None
     stopped_status: bool = False
     timed_out: bool = False
@@ -51,6 +52,7 @@ class An706Panel(QGroupBox):
         self.tickets = count(1)
         self.issued_version = None
         self.load_biases = True
+        self.bias_sync_required = False
         self.sample = None
         self.received = 0.0
         self.columns = []
@@ -99,6 +101,8 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.feedback, 12, 0, 1, 4)
         self.active = label("生效零偏 · 等待反馈")
         grid.addWidget(self.active, 13, 0, 1, 4)
+        self.sync_bias = button("同步生效零偏", self.sync_phase_biases)
+        grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.update_controls()
 
     def confirmation(self, title, text):
@@ -134,6 +138,9 @@ class An706Panel(QGroupBox):
         abort_waiting = pending and self.operation.verb == "an706-abort" and self.operation.timed_out
         for widget in (self.apply, self.zero, self.qep, self.clear):
             widget.setEnabled(available and not pending and not busy)
+        self.apply.setEnabled(available and not pending and not busy and not self.bias_sync_required)
+        self.sync_bias.setVisible(self.bias_sync_required)
+        self.sync_bias.setEnabled(available and not pending and not busy)
         self.abort.setEnabled(zero_pending or abort_waiting or busy and not pending)
         for use, _, _ in self.columns:
             use.setEnabled(not pending)
@@ -149,8 +156,8 @@ class An706Panel(QGroupBox):
         self.issued_version = next_version
         return next_version
 
-    def new_operation(self, verb, status, version=0, mask=0, biases=()):
-        op = Operation(verb, next(self.tickets), monotonic() + 3.0, version, mask, biases)
+    def new_operation(self, verb, status, version=0, mask=0, biases=(), phase_before=()):
+        op = Operation(verb, next(self.tickets), monotonic() + 3.0, version, mask, biases, phase_before)
         self.operation = op
         self.summary.setText(status)
         set_alert(self.summary, False)
@@ -159,14 +166,16 @@ class An706Panel(QGroupBox):
         self.update_controls()
         return op.ticket
 
-    def begin(self, verb, status, *args, version=0, mask=0, biases=()):
+    def begin(self, verb, status, *args, version=0, mask=0, biases=(), phase_before=()):
         if self.sample is None or monotonic() - self.received >= .75:
             self.finish("反馈已过期，请等待新的读数。", True)
             return
-        ticket = self.new_operation(verb, status, version, mask, biases)
+        ticket = self.new_operation(verb, status, version, mask, biases, phase_before)
         self.send("an706-operation", ticket, verb, *args)
 
     def configure(self):
+        if self.bias_sync_required:
+            return
         pairs, mask = [], 0
         try:
             for index, (use, bias, gain) in enumerate(self.columns):
@@ -195,12 +204,14 @@ class An706Panel(QGroupBox):
             return
         if self.confirmation("确认无功率零流", "确认外部驱动和动力已物理隔离，且三相实际为零电流？") and self.sample:
             version = self.next_version()
-            self.begin("an706-zero", "正在零偏标定…", version, "isolated", "zero-current", version=version)
+            self.begin("an706-zero", "正在零偏标定…", version, "isolated", "zero-current", version=version,
+                       phase_before=self.phase_settings(self.sample))
 
     def cancel(self):
         if self.abort.isEnabled():
-            version = self.operation.version if self.operation else 0
-            ticket = self.new_operation("an706-abort", "正在发送取消请求…", version)
+            op = self.operation
+            ticket = self.new_operation("an706-abort", "正在发送取消请求…", op.version if op else 0,
+                                        phase_before=op.phase_before if op else ())
             self.send("an706-operation", ticket, "an706-abort")
 
     def clear_calibration(self):
@@ -213,8 +224,11 @@ class An706Panel(QGroupBox):
 
     def start_stop(self):
         op = self.operation
-        calibration_version = op.version if op and op.verb in {"an706-zero", "an706-abort", "stop"} else 0
-        return self.new_operation("stop", "正在发送 STOP…", calibration_version)
+        calibration = op if op and op.verb in {"an706-zero", "an706-abort", "stop"} else None
+        if not calibration and self.sample and self.sample["adc_quality"] & CAL_BUSY:
+            self.bias_sync_required = True
+        return self.new_operation("stop", "正在发送 STOP…", calibration.version if calibration else 0,
+                                  phase_before=calibration.phase_before if calibration else ())
 
     def update_status(self, status):
         op = self.operation
@@ -255,6 +269,22 @@ class An706Panel(QGroupBox):
                 "qep-feedback": "反馈请求已接受 · 正在确认",
             }[verb])
 
+    @staticmethod
+    def phase_settings(sample):
+        phases = tuple((lane["active_version"], lane["bias_q16"]) for lane in sample["adc_lanes"][:3])
+        return sample["active_enable"] & 7, phases
+
+    def copy_biases(self, sample, count):
+        for index, (_, edit, _) in enumerate(self.columns[:count]):
+            if sample["active_enable"] & (1 << index):
+                edit.setText(format(Decimal(sample["adc_lanes"][index]["bias_q16"]) / 65536, "f"))
+
+    def sync_phase_biases(self):
+        if self.sync_bias.isEnabled() and monotonic() - self.received < .75:
+            self.copy_biases(self.sample, 3)
+            self.bias_sync_required = False
+            self.finish("已同步生效三相零偏 · 增益草稿已保留")
+
     def show_active_biases(self, sample):
         enabled = sample["active_enable"]
         biases = tuple(format(Decimal(lane["bias_q16"]) / 65536, "f") for lane in sample["adc_lanes"])
@@ -264,12 +294,9 @@ class An706Panel(QGroupBox):
             for index, (name, bias) in enumerate(zip(names, biases))))
         if self.load_biases:
             self.load_biases = False
-            for index, (_, bias_input, _) in enumerate(self.columns):
-                if enabled & (1 << index):
-                    bias_input.setText(biases[index])
+            self.copy_biases(sample, len(self.columns))
             if self.summary.text() == "等待反馈":
                 self.summary.setText("已读取生效配置 · 增益为本地草稿")
-        return biases
 
     def update_sample(self, sample):
         if self.sample is None or self.sample["tick"] != sample["tick"]:
@@ -277,7 +304,7 @@ class An706Panel(QGroupBox):
         self.sample = sample
         if monotonic() - self.received >= .75:
             return
-        biases = self.show_active_biases(sample)
+        self.show_active_biases(sample)
         if not sample.get("qep_buffer_requested"):
             self.feedback.setText("编码器反馈未开启")
         elif not sample.get("qep_feedback_qualified"):
@@ -294,12 +321,9 @@ class An706Panel(QGroupBox):
             return
         quality = sample["adc_quality"]
         active = sample["adc_lanes"]
-        phases_done = (op.version != 0 and sample["active_enable"] & 7 == 7 and
-                       quality & CAL_DONE and not quality & CAL_BUSY and sample["cal_samples"] == 1024 and
-                       all(lane["active_version"] == op.version for lane in active[:3]))
-        if phases_done and op.verb in {"an706-zero", "an706-abort", "stop"}:
-            for (_, bias_input, _), bias in zip(self.columns[:3], biases):
-                bias_input.setText(bias)
+        phases_committed = (op.version != 0 and sample["active_enable"] & 7 == 7 and
+                            quality & CAL_DONE and not quality & CAL_BUSY and
+                            all(lane["active_version"] == op.version for lane in active[:3]))
         if op.verb == "an706-config":
             if quality & (1 << 13):
                 self.finish("参数未生效，控制器拒绝了配置。", True)
@@ -317,16 +341,33 @@ class An706Panel(QGroupBox):
                 self.finish("标定超时：有效零流样本不足，请检查采集和接线。", True)
             elif quality & CAL_FAILED:
                 self.finish("标定失败：采样中断。", True)
-            elif phases_done:
+            elif phases_committed and sample["cal_samples"] == 1024:
+                self.copy_biases(sample, 3)
+                self.bias_sync_required = False
                 self.finish("三相零偏标定完成 · 已核对活动结果")
         elif op.verb == "an706-abort" and not quality & CAL_BUSY:
-            self.finish("标定已先完成，保留生效零偏。" if phases_done else "已确认当前标定停止")
+            # ABORT can clear the sample counter after an already committed result.
+            if phases_committed:
+                self.copy_biases(sample, 3)
+                self.bias_sync_required = False
+                self.finish("标定已先完成，保留生效零偏。")
+            elif op.phase_before == self.phase_settings(sample):
+                self.finish("已确认当前标定停止")
+            else:
+                self.bias_sync_required = True
+                self.finish("标定已停止，结果未知。应用参数前请同步生效零偏。", True)
         elif op.verb == "an706-clear" and sample["active_enable"] == 0:
             self.finish("标定已清除，五路换算已停用")
         elif op.verb == "qep-feedback" and sample.get("qep_feedback_qualified"):
             self.finish("编码器反馈已开启 · 请检查位移和方向")
         elif op.verb == "stop" and op.stopped_status and sample.get("qep_buffer_requested") is False and not quality & CAL_BUSY:
-            self.finish("控制器已停止 · 反馈请求已撤销 · 物理状态待测")
+            if phases_committed:
+                self.copy_biases(sample, 3)
+                self.bias_sync_required = False
+            elif op.phase_before and op.phase_before != self.phase_settings(sample):
+                self.bias_sync_required = True
+            suffix = " · 请同步生效零偏" if self.bias_sync_required else ""
+            self.finish("控制器已停止 · 反馈请求已撤销 · 物理状态待测" + suffix)
 
     def tick(self):
         op = self.operation
@@ -352,6 +393,7 @@ class An706Panel(QGroupBox):
     def reset(self, message):
         self.sample = None
         self.load_biases = True
+        self.bias_sync_required = False
         self.finish(message)
         self.active.setText("生效零偏 · 等待反馈")
         self.feedback.setText("编码器反馈状态未知")

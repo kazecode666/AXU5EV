@@ -1,9 +1,8 @@
-# For the standalone core with clk_i constrained to 20 ns. When integrated,
-# bind these constraints to the instance and its actual P0 clock and I/O ports.
-set an706_clk [get_clocks -of_objects [get_ports clk_i]]
+# Same RD-derived contract for the standalone core and the PS-clocked test.
 set an706_db [get_ports {adc_db_i[*] adc_first_i}]
 set an706_controls [get_ports {adc_rd_n_o adc_cs_n_o adc_convst_o adc_reset_o}]
 set an706_capture_regs [get_cells -hier -filter {NAME =~ *capture_db_q_reg* || NAME =~ *capture_first_q_reg*}]
+set an706_clk [get_clocks -of_objects [get_pins -of_objects $an706_capture_regs -filter {REF_PIN_NAME == C}]]
 set an706_busy_meta [get_cells -hier -filter {NAME =~ *busy_meta_q_reg}]
 if {[llength $an706_clk] != 1 || [llength $an706_db] != 17 ||
     [llength $an706_controls] != 4 || [llength $an706_capture_regs] != 17 ||

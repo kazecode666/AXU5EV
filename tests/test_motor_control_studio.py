@@ -182,6 +182,47 @@ class StudioTests(unittest.TestCase):
             self.assertEqual([lane["bias_q16"] for lane in panel.sample["adc_lanes"][:3]],
                              [100 << 16, -60 << 16, -20 << 16])
 
+            # Make the draft stale, then commit exactly as the operator clicks
+            # Cancel. The real C reply is sent after this hidden PL completion.
+            panel.columns[0][1].setText("3")
+            submit(panel.zero)
+            result(2)
+            until(lambda: panel.progress.value() == 512)
+            version = panel.operation.version
+            with board.lock:
+                panel.abort.click()
+                board.c.fixture_an706_calibration(3)
+            until(lambda: panel.operation and panel.operation.acknowledged)
+            abort = panel.operation
+            until(lambda: panel.sample["tick"] == abort.receipt_tick)
+            self.assertEqual(panel.columns[0][1].text(), "3")
+            result(8)
+            until(lambda: "标定已先完成" in panel.summary.text())
+            self.assertEqual(panel.sample["cal_samples"], 0)
+            self.assertEqual(panel.sample["adc_lanes"][0]["active_version"], version)
+            self.assertEqual(panel.columns[0][1].text(), "100")
+            capture("abort-after-commit")
+            submit(panel.apply)
+            self.assertEqual(board.c.fixture_an706_register(0), 100 << 16)
+            result(1)
+            until(lambda: "测量参数已生效" in panel.summary.text())
+
+            # A calibration started without this panel has no tracked version.
+            panel.columns[0][1].setText("4")
+            result(2)
+            until(panel.abort.isEnabled)
+            panel.abort.click()
+            until(lambda: panel.operation and panel.operation.acknowledged)
+            result(0)
+            until(lambda: panel.bias_sync_required)
+            self.assertIn("结果未知", panel.summary.text())
+            self.assertFalse(panel.apply.isEnabled())
+            capture("abort-sync-required")
+            panel.sync_bias.click()
+            self.assertTrue(panel.apply.isEnabled())
+            self.assertEqual(panel.columns[0][1].text(), "100")
+            self.assertEqual([gain.text() for _, _, gain in panel.columns], gain_drafts)
+
             submit(panel.apply)
             previous = panel.operation
             result(4)

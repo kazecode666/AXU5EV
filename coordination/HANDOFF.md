@@ -6,6 +6,8 @@ PR77 R2 限定范围技术复审已通过并合入 main。T5 加入 AN706 R5F、
 
 PR #78 R1 修订增加 QEP 反馈资格与测速重建、五路物理量校准表单、已生效结果核对、诊断读回和值资格及 I_sum 记录。T6 在用户合并 T5 后开始。[PR #78](https://github.com/kazecode666/AXU5EV/pull/78) · [R1 验证和截图](../verification/experiment/an706_t5/r1/README.md)
 
+PR #78 R3 最终复审通过，合并提交为 04039c5014383af3f9bd0cefe0bd5e817d96848d。T6 两套匹配候选及启动检查见[离线验收](../verification/experiment/an706_t6/README.md)和[中文现场步骤](../firmware/r5/motor_control/FIRST_BOARD_AN706_ZH.md)。上板、物理 ADC/QEP 和 R5F 实测留给获准后的分段现场验收。
+
 PR #69、PR #75 和 PR #76 已合入 main。T1/T2 协议最晚成功相位为 P271（5.42 µs），规格内仿真激励最慢为 5.28 µs。T3 的统一模型及独立 AN706 HDL 已完成数值、定点、checkhdl 和生成 RTL 验证。[采集复审](https://github.com/kazecode666/AXU5EV/pull/75#pullrequestreview-6202362107) · [统一模型报告](reports/ax03c_an706_t3.md)
 
 T4 独立板级 profile `AN706` 已接入 AD7606、生成预处理、PS 实时参考和 PWM。R1 分离无功率遥测与控制许可，完成 1024 帧零流标定回归，恢复 QEP Z 和独立编码器角，分路报告 ERRI/ERRU，并提供 schema 2 活动偏置、版本与启用位。联合仿真核对 P300 IRQ、P334 会合、P351 冻结、P667 结果、P2500 谷值、P2504 反馈以及 P4984 最晚 COMMIT。外部功率硬禁止，T5/T6 在 T4 复审后接续。实物电气、R5 截止实测和功率运动均为 `NOT_RUN`。[T4 PR #77](https://github.com/kazecode666/AXU5EV/pull/77) · [R1 接口、时序与回归](reports/ax03c_an706_t4_r1.md) · [T4 原始报告](reports/ax03c_an706_t4.md) · [T1/T2 报告](reports/ax03c_an706_t1_t2.md)

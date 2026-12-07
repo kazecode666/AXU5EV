@@ -177,6 +177,10 @@ EXPORT void fixture_an706_calibration(unsigned outcome)
         observation[2] = 0x80u;
     } else if (outcome == 7u) {
         observation[2] |= (1u << 15) | (1u << 16);
+    } else if (outcome == 8u) {
+        /* ABORT resets cal_count, but it leaves a prior commit and CAL_DONE. */
+        observation[2] = 0xd8u | (1u << 17);
+        observation[23] = 0u;
     }
 }
 #endif
