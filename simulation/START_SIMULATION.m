@@ -15,7 +15,11 @@ if bdIsLoaded(AXU5EV_Startup_Model)
         return;
     end
 end
-if ~evalin('base','exist(''PMLSM_M1A_InitVersion'',''var'')==1')
+if ~evalin('base','exist(''AXU5EV_Simulation_Motor'',''var'')==1')
+    assignin('base','AXU5EV_Simulation_Motor','AUM3');
+end
+if ~evalin('base',['exist(''PMLSM_M1A_InitVersion'',''var'')==1 && PMLSM_M1A_InitVersion==20261023 && ' ...
+        'exist(''AXU5EV_Active_Simulation_Motor'',''var'')==1 && strcmp(AXU5EV_Active_Simulation_Motor,AXU5EV_Simulation_Motor)'])
     evalin('base','init_AXU5EV;');
 end
 axu5ev_prepare(evalin('base','AXU5EV_Backend'));

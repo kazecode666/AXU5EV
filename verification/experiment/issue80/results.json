@@ -1,0 +1,17 @@
+{
+  "issue": 80,
+  "base": "8e8ad1e999f639415f19ff724a2d5b8e62b1acb2",
+  "environment": "MATLAB/Simulink R2026b Update 1",
+  "current": {"status": "PASS", "evidence": "current.csv"},
+  "speed": {"status": "PASS", "evidence": "speed.csv"},
+  "position": {"status": "BASIC_TRACKING_PASS", "sustained_ready": false, "evidence": "position.csv"},
+  "speed_output_saturation_recovery": {"status": "PASS", "evidence": "speed_limit.csv"},
+  "fixed_float_comparison": {"status": "RUN", "scope": "closed-loop samples; current and duty agree, instantaneous applied-voltage differences recorded", "evidence": "float.csv"},
+  "aum3": "SHORT_SMOKE_PASS",
+  "hardware": "NOT_RUN",
+  "rtl": "NOT_RUN",
+  "hdl_ert_generation": "NOT_RUN",
+  "vivado_vitis": "NOT_RUN",
+  "report": "README.md",
+  "waveforms": "waveforms.png"
+}
