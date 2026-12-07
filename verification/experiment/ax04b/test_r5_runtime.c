@@ -39,6 +39,9 @@ static void *irq_data;
 static uint32_t observation[80], frozen_observation[80], observation_seq;
 static bool frozen;
 static uint32_t diagnostic_finishes;
+#if AX04B_BUILD_MODE == 3
+static uint32_t an706_shadow[13];
+#endif
 #endif
 
 typedef struct {
@@ -90,7 +93,8 @@ uint32_t Xil_In32(UINTPTR address)
             return observation_seq;
         }
         assert(frozen);
-        if (offset == 4u) return UINT32_C(0x4d430003);
+        if (offset == 4u) return AX04B_BUILD_MODE == AX04B_AN706 ?
+            UINT32_C(0x41374301) : UINT32_C(0x4d430003);
         if (offset == 8u) return 1u;
         const unsigned index = (unsigned)(offset - 12u) / 4u;
         if (index == 79u) {
@@ -155,6 +159,12 @@ uint32_t Xil_In32(UINTPTR address)
 
 void Xil_Out32(UINTPTR address, uint32_t value)
 {
+#if AX04B_BUILD_MODE == 3
+    if (address >= AX04B_DIAG_BASE + 0x100u && address <= AX04B_DIAG_BASE + 0x130u) {
+        an706_shadow[(address - AX04B_DIAG_BASE - 0x100u) / 4u] = value;
+        return;
+    }
+#endif
     if (address >= AX04B_DIAG_BASE + CAL_OFFSET_A &&
         address <= AX04B_DIAG_BASE + CAL_CONTROL) {
         return; /* Legacy observer's calibration shadow is outside this test. */
@@ -355,7 +365,7 @@ static uint32_t frame(bool new_identity)
     }
     ++pl.feedback.sequence;
     pl.status |= AX04B_PENDING | AX04B_FRAME_SEEN;
-    pl.phase = 76u;
+    pl.phase = AX04B_BUILD_MODE == AX04B_AN706 ? 300u : 76u;
     const uint32_t before = pl.status;
     const uint32_t previous_acks = pl.acknowledgments;
     pl.irq_masked = true; /* BSP masks it throughout this callback. */

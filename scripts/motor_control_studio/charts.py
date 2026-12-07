@@ -141,7 +141,8 @@ class Charts(QWidget):
         menu = QMenu(button)
         presets = QActionGroup(menu)
         for title, indices in (("电流监视", (0, 1)), ("三相电流", (0,)), ("dq 电流", (1,)),
-                               ("速度与位置", (3, 2)), ("五图总览", tuple(range(5)))):
+                               ("速度与位置", (3, 2)), ("母线电流与电压", (5, 6)),
+                               ("五图总览", tuple(range(5)))):
             action = menu.addAction(title)
             presets.addAction(action)
             action.setCheckable(True)

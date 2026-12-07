@@ -33,6 +33,8 @@ class Connection(QThread):
                 identity = client.request("version")
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, 0x41585205):
                     raise RequestError("候选身份或协议版本不匹配")
+                if identity.get("hardware_profile") == 3 and identity.get("adc_schema") != 2:
+                    raise RequestError("AN706 诊断版本不匹配")
                 self.event.emit("connected", identity)
                 self.event.emit("status", client.request("status"))
                 next_sample = monotonic()
@@ -54,11 +56,24 @@ class Connection(QThread):
                         if kind == "command":
                             if sequence < stop_sequence:
                                 continue
-                            action, mode, revision, values = args
+                            action, mode, revision, values, *operation_ticket = args
                             if action == Action.STOP:
                                 stop_sequence = sequence
                             reply = client.command(action, mode, revision, **values)
+                            if operation_ticket:
+                                result = reply if reply["decision"] == 0 else {"error": "STOP_DENIED"}
+                                self.event.emit("an706-operation-reply", (operation_ticket[0], "stop", result))
+                                next_status = monotonic()
                             self.event.emit("reply", (action, reply))
+                        elif kind == "an706-operation":
+                            if sequence < stop_sequence:
+                                continue
+                            ticket, verb, *params = args
+                            try:
+                                data = client.request(verb, *params)
+                            except RequestError as error:
+                                data = {"error": error.code}
+                            self.event.emit("an706-operation-reply", (ticket, verb, data))
                         elif kind == "request":
                             verb, *params = args
                             if verb == "calibration-gains" and sequence < stop_sequence:

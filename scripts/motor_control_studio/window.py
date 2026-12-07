@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from scripts.motor_control_client import Action, Mode
 
+from .an706_panel import An706Panel
 from .gains import GainDialog
 from .monitor import FeedbackStrip
 from .charts import Charts
@@ -80,6 +81,7 @@ class Studio(QMainWindow):
         self.tabs.addTab(self.records, "实验记录")
         self.diagnostics = Diagnostics(self.send)
         self.tabs.addTab(self.diagnostics, "系统诊断")
+        self.tabs.currentChanged.connect(self.read_visible_diagnostics)
         self.tabs.addTab(Preparation(), "实验准备")
         layout.addWidget(self.tabs, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
@@ -156,6 +158,7 @@ class Studio(QMainWindow):
         state_layout.addWidget(self.frame_receipt)
         self.frame_receipt.hide()
         details.toggled.connect(self.frame_receipt.setVisible)
+        self.legacy_state = state
         controls.addWidget(state)
         commands = QGroupBox("模式与给定")
         command_layout = QVBoxLayout(commands)
@@ -182,27 +185,32 @@ class Studio(QMainWindow):
         self.receipt = label("等待控制器响应", "response")
         command_layout.addWidget(self.requested)
         command_layout.addWidget(self.receipt)
+        self.legacy_commands = commands
         controls.addWidget(commands)
 
         setup = QGroupBox("标定与复位")
         setup_layout = QVBoxLayout(setup)
+        self.legacy_calibration = QWidget()
+        legacy_layout = QVBoxLayout(self.legacy_calibration)
+        legacy_layout.setContentsMargins(0, 0, 0, 0)
         gains = QHBoxLayout()
         self.gain_a = QLineEdit(placeholderText="实测 A 路")
         self.gain_b = QLineEdit(placeholderText="实测 B 路")
         self.gain_button = button("暂存 Q24", self.send_gains)
         for field in (self.gain_a, self.gain_b, self.gain_button):
             gains.addWidget(field)
-        setup_layout.addLayout(gains)
+        legacy_layout.addLayout(gains)
         hint = label("REAL R03 须 J16 空置、真实零流。校准将请求打开共享缓冲。")
         hint.setToolTip("确认独立参考与 A/B 实测增益。A/count = 有符号 Q24 ÷ 2²⁴。详见 R03 首板步骤。")
-        setup_layout.addWidget(hint)
-        preview = button("A/count ⇄ Q24 换算", self.preview_gains)
+        legacy_layout.addWidget(hint)
+        self.gain_preview_button = button("A/count ⇄ Q24 换算", self.preview_gains)
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
-        setup_layout.addWidget(self.gain_status)
+        legacy_layout.addWidget(self.gain_status)
+        setup_layout.addWidget(self.legacy_calibration)
         self.cal_read = button("读取 ADC 数据", lambda: self.send("request", "diagnostics"))
         cal_tools = QHBoxLayout()
         cal_tools.addWidget(self.cal_read)
-        cal_tools.addWidget(preview)
+        cal_tools.addWidget(self.gain_preview_button)
         setup_layout.addLayout(cal_tools)
         self.cal_snapshot = label(feedback_table("等待手动读取"))
         setup_layout.addWidget(self.cal_snapshot)
@@ -217,7 +225,11 @@ class Studio(QMainWindow):
         phase.addWidget(self.fine)
         phase.addWidget(self.action_button(Action.FINE_PHASE))
         setup_layout.addLayout(phase)
+        self.legacy_setup = setup
         controls.addWidget(setup)
+        self.an706_panel = An706Panel(self.send)
+        controls.addWidget(self.an706_panel)
+        self.an706_panel.hide()
         controls.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -258,7 +270,8 @@ class Studio(QMainWindow):
         self.start_trend_button = button("开始保存趋势", self.choose_trend_file)
         self.stop_trend_button = button("停止保存趋势", self.stop_trend)
         self.trend_status = label("PC 趋势 CSV · 未保存")
-        locate = button("反馈标定", lambda: scroll.verticalScrollBar().setValue(setup.y()))
+        locate = button("反馈标定", lambda: scroll.ensureWidgetVisible(
+            self.an706_panel if self.is_an706() else setup))
         recording_bar.addWidget(locate)
         recording_bar.addWidget(self.start_trend_button)
         recording_bar.addWidget(self.stop_trend_button)
@@ -324,6 +337,7 @@ class Studio(QMainWindow):
         if worker is not None:
             worker.deleteLater()
         self.disconnecting = False
+        self.an706_panel.reset("连接已断开，待处理结果无法确认。")
         self.identity, self.control, self.latest = {}, {}, {}
         self.stop_trend()
         self.timeline.interrupt()
@@ -362,7 +376,12 @@ class Studio(QMainWindow):
     def refresh_controls(self):
         connected = bool(self.identity) and not self.disconnecting
         ready = connected and bool(self.control)
-        real = self.identity.get("hardware_profile") == 2
+        profile = self.identity.get("hardware_profile")
+        real = profile in (2, 3)
+        self.an706_panel.setVisible(connected and profile == 3)
+        self.an706_panel.setEnabled(ready)
+        for widget in (self.legacy_state, self.legacy_commands, self.legacy_setup):
+            widget.setVisible(profile != 3)
         self.connect_button.setEnabled(self.worker is None)
         self.disconnect_button.setEnabled(self.worker is not None and not self.disconnecting)
         self.host.setEnabled(self.worker is None)
@@ -389,7 +408,17 @@ class Studio(QMainWindow):
         self.actions[Action.SETPOINT].setEnabled(ready and not real and selected and board_mode == draft
                                                  and draft in (Mode.POSITION, Mode.CURRENT, Mode.SPEED))
         for widget in (self.gain_a, self.gain_b, self.gain_button):
-            widget.setEnabled(ready and real)
+            widget.setEnabled(ready and profile == 2)
+        if profile == 3:
+            for action, button_widget in self.actions.items():
+                button_widget.setEnabled(action == Action.STOP and connected)
+
+    def is_an706(self):
+        return self.identity.get("hardware_profile") == 3
+
+    def read_visible_diagnostics(self, _index):
+        if self.is_an706() and self.tabs.currentWidget() is self.diagnostics:
+            self.send("request", "diagnostics")
 
     def send(self, kind, *args):
         if self.worker is not None and self.identity and not self.disconnecting:
@@ -413,6 +442,11 @@ class Studio(QMainWindow):
         self.requested.setText(f"已请求{heading}" + (f"\n{detail}" if detail else ""))
         if action == Action.STOP:
             self.report("正在提交停机命令。")
+            if self.is_an706():
+                ticket = self.an706_panel.start_stop()
+                self.monitor.clear_values("等待停止后的反馈")
+                self.send("command", action, mode, revision, values, ticket)
+                return
         self.send("command", action, mode, revision, values)
 
     def preview_gains(self):
@@ -433,6 +467,7 @@ class Studio(QMainWindow):
     def on_event(self, topic, data):
         if topic == "connected":
             self.identity = data
+            self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
             self.profile_badge.setProperty("online", True)
@@ -442,6 +477,12 @@ class Studio(QMainWindow):
             self.identity_line.setToolTip(
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
+            if self.is_an706():
+                self.identity_line.setText("设备已连接")
+                self.identity_line.setToolTip("")
+                self.monitor.values["position_mm"].setToolTip("本次开启反馈后的相对位移")
+                self.monitor.values["speed_mm_s"].setToolTip("反馈连续时的测量速度")
+                self.read_visible_diagnostics(self.tabs.currentIndex())
             if data["hardware_profile"] == 2:
                 for key in ("position_mm", "speed_mm_s"):
                     self.monitor.values[key].setToolTip("R5 数字反馈 · REAL IO 物理反馈未确认")
@@ -450,6 +491,8 @@ class Studio(QMainWindow):
             self.refresh_controls()
         elif topic == "status":
             self.update_status(data)
+            if self.is_an706():
+                self.an706_panel.update_status(data)
         elif topic == "reply":
             action, reply = data
             self.diagnostics.set_reply(action, reply)
@@ -460,24 +503,38 @@ class Studio(QMainWindow):
                                  f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
             self.update_status(reply)
             if action == Action.STOP:
-                self.report(f"停机命令{decision}。实际运行状态见窗口顶部。")
+                self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
         elif topic == "sample":
             self.latest = data
             if self.timeline.append(data):
+                if self.is_an706():
+                    self.an706_panel.reset("设备采样已重启，待处理结果无法确认。")
                 self.diagnostics.clear_epoch("采样计时重新开始，请重新读取诊断数据")
                 self.cal_snapshot.setText(feedback_table("采样计时重新开始，请重新读取诊断数据"))
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
-            self.monitor.update_sample(data)
+            stop = self.an706_panel.operation if self.is_an706() else None
+            stopping = stop is not None and stop.verb == "stop"
+            self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False) if stopping else data)
             self.diagnostics.update_live(self.monitor, data)
             self.save_trend_sample(data)
             self.redraw = True
-            self.sample_line.setText(f"采样 #{data['sample_id']}")
-            self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz） · 有效组 0x{data['groups']:X}")
+            if self.is_an706():
+                self.an706_panel.update_sample(data)
+                if stopping and self.an706_panel.operation is None:
+                    self.report(self.an706_panel.summary.text())
+                self.sample_line.setText("实时反馈")
+                self.sample_line.setToolTip("")
+            else:
+                self.sample_line.setText(f"采样 #{data['sample_id']}")
+                self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz） · 有效组 0x{data['groups']:X}")
             self.update_frame(data)
         elif topic == "sample_gap":
             self.diagnostics.previous = None
+            if self.is_an706():
+                self.an706_panel.sample = None
+                self.an706_panel.update_controls()
             self.monitor.clear_values("暂无有效采样")
             self.timeline.interrupt()
             self.redraw = True
@@ -489,7 +546,8 @@ class Studio(QMainWindow):
             self.frame_receipt.setText("暂无有效采样")
         elif topic == "diagnostics":
             self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
-            self.report(f"已读取诊断数据 #{data['sequence']}。" if self.diagnostics.snapshot else STALE)
+            self.report(("诊断已更新。" if self.is_an706() else f"已读取诊断数据 #{data['sequence']}。")
+                        if self.diagnostics.snapshot else STALE)
         elif topic == "trace":
             self.records.update_trace(data)
         elif topic == "progress":
@@ -506,6 +564,10 @@ class Studio(QMainWindow):
                 f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）"
                 " · 来源未验证 · 已应用值无回读")
             self.report("已暂存 Q24 增益（来源未验证）。正式 R03 校准须使用实测带符号增益，并确认真实零流及物理隔离。")
+        elif topic == "an706-operation-reply":
+            ticket, verb, response = data
+            self.diagnostics.set_feedback_reply(verb, response)
+            self.an706_panel.receipt(ticket, verb, response)
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
@@ -514,6 +576,8 @@ class Studio(QMainWindow):
                 self.cal_snapshot.setText(feedback_table(STALE))
 
     def refresh_feedback(self):
+        if self.is_an706():
+            self.an706_panel.tick()
         if self.monitor.expire():
             self.diagnostics.update_live(self.monitor, self.latest)
             self.live_state.setText("在线状态已过期")
@@ -539,6 +603,22 @@ class Studio(QMainWindow):
             set_alert(self.live_state, False)
             self.frame_receipt.setText("控制读数已过期")
             return
+        profile = self.identity.get("hardware_profile")
+        if profile == 3:
+            fault = sample.get("fault", 0)
+            set_alert(self.live_state, bool(fault & 4) and bool(sample.get("qep_buffer_requested")))
+            if not sample.get("qep_buffer_requested"):
+                message = "编码器反馈未开启"
+            elif not fault & 8:
+                message = "驱动器状态不可判定"
+            elif fault & 4:
+                message = "驱动器保护 · 仍可查看测量值"
+            elif not sample.get("qep_feedback_qualified"):
+                message = "编码器反馈正在建立"
+            else:
+                message = "反馈已开启"
+            self.live_state.setText(message)
+            return
         if not sample["groups"] & 1:
             self.live_state.setText("运行状态未知")
             set_alert(self.live_state, False)
@@ -546,7 +626,7 @@ class Studio(QMainWindow):
             return
         set_alert(self.live_state, bool(sample["fault"]))
         mode = MODES.get(sample["mode"], "未知模式")
-        self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'])}")
+        self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'], profile)}")
         adopted = f"#{sample['p0_version']} · 采样 #{sample['p0_target']}" if sample["p0_valid"] else "—"
         committed = (f"#{sample['accepted_version']} · 目标采样 #{sample['accepted_target']}" if sample["commit_accepted"]
                      else f"未确认（结果 {sample['commit_result']}）")
@@ -569,7 +649,7 @@ class Studio(QMainWindow):
         self.charts.set_window(self.trend_window.currentData())
 
     def choose_trend_file(self):
-        profile = {1: "SELFTEST", 2: "REAL_IO"}.get(self.identity.get("hardware_profile"), "GEM3")
+        profile = {1: "SELFTEST", 2: "REAL_IO", 3: "AN706"}.get(self.identity.get("hardware_profile"), "GEM3")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         path, _ = QFileDialog.getSaveFileName(self, "保存 PC 实时趋势",
                                               f"motor_control_{profile}_trend_{stamp}.csv", "CSV (*.csv)")

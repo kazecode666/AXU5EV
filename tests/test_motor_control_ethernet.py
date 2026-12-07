@@ -50,6 +50,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False):
     subprocess.run([compiler, "-std=c11", "-DAX05A_ONLINE=1", "-DMOTOR_CONTROL_ETHERNET=1",
                     *(["-DAX04B_TIMING=1", "-DXPAR_CPU_CORE_CLOCK_FREQ_HZ=499994995u"] if timing else []),
                     *(["-DAX04B_QEP_FEEDBACK=1"] if qep else []),
+                    *(["-DMOTOR_CONTROL_AN706=1"] if mode == 3 else []),
                     f"-DAX04B_BUILD_MODE={mode}", "-DAX04B_APPLICATION_ID=0x41585205u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
@@ -131,6 +132,129 @@ class Loopback:
             self.c.fixture_advance(frames, now_ms)
 
 class MotorControlNetworkTests(unittest.TestCase):
+    def test_an706_schema2_qualification_calibration_and_qep(self):
+        c = build_fixture(self.compiler, self.output, 3)
+        c.fixture_an706_register.restype = ctypes.c_uint32
+        with Loopback(c) as server, server.client() as client:
+            self.assertEqual(client.request("version")["hardware_profile"], 3)
+            initial = client.sample()
+            self.assertFalse(initial["position_valid"] or initial["speed_valid"])
+            self.assertIsNone(initial["position_mm"])
+            self.assertEqual((initial["adc_schema"], initial["measurement_fault"], initial["vdc_v"]), (2, 4, 0.0))
+            self.assertEqual((initial["ia_a"], initial["ib_a"], initial["ic_a"], initial["idc_a"]), (1, -2, 3, -1))
+            self.assertEqual(initial["adc_lanes"][0], {"raw": 1, "bias_q16": 6553600,
+                                                      "active_version": 19, "sample_version": 7})
+            self.assertEqual((initial["qep_count"], initial["z_count"], initial["z_tick"]), (-125, -123, 100))
+            diagnostics = client.request("diagnostics")
+            self.assertEqual(diagnostics["diagnostic_epoch"], 0x41374301)
+            self.assertTrue(diagnostics["rt_quality"] & 1)
+            self.assertEqual(client.command(Action.ARM)["decision"], 5)
+            self.assertEqual(client.command(Action.ALIGN_START)["decision"], 5)
+            self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 5)
+            self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+            self.assertEqual(client.command(Action.CALIBRATE)["decision"], 5)
+            with self.assertRaisesRegex(RequestError, "ZERO_CONFIRMATION_REQUIRED"):
+                client.request("an706-zero", 19, "isolated")
+            with self.assertRaisesRegex(RequestError, "BAD_REQUEST"):
+                client.request("an706-config", 7, 31, "nominal", *(0, 1000)*5)
+            submission = client.request("an706-config", 7, 31, "measured", *(0, 1000)*5)
+            self.assertEqual((submission["gain_source"], submission["version"]), ("operator_measured", 7))
+            self.assertEqual(submission["receipt_tick"], initial["tick"])
+            self.assertEqual((c.fixture_an706_register(5), c.fixture_an706_register(10),
+                              c.fixture_an706_register(11), c.fixture_an706_register(12)), (1000, 31, 7, 1))
+            self.assertEqual(client.request("an706-zero", 19, "isolated", "zero-current")["receipt_tick"],
+                             initial["tick"])
+            self.assertEqual((c.fixture_an706_register(11), c.fixture_an706_register(12)), (19, 2))
+            self.assertEqual(client.request("an706-abort")["receipt_tick"], initial["tick"])
+            self.assertEqual(c.fixture_an706_register(12), 4)
+            self.assertEqual(client.request("an706-clear")["receipt_tick"], initial["tick"])
+            self.assertEqual(c.fixture_an706_register(12), 8)
+            for fault in (4, 13, 14, 15, 12, 8):
+                with server.lock:
+                    c.fixture_an706(fault, 0xd8, 0x81, 0)
+                sample = client.sample()
+                self.assertEqual(sample["measurement_fault"], fault)
+                self.assertEqual(sample["vdc_v"], 0.0)
+                self.assertIsNone(sample["ic_a"])
+                self.assertIsNone(sample["foc_vdc_v"])
+            for variant, expected in ((1, 48.0), (2, None)):
+                with server.lock:
+                    c.fixture_an706(8, 0xff, 0x8f, variant)
+                self.assertEqual(client.sample()["foc_vdc_v"], expected)
+            self.assertEqual(client.request("diagnostics")["commits"], 2)
+            with server.lock:
+                c.fixture_an706(8, 0xff, 0x8f, 4)
+            self.assertEqual(client.request("diagnostics")["commits"], 2)
+            for variant in (3, 5):
+                with server.lock:
+                    c.fixture_an706(8, 0xff, 0x81, variant)
+                with self.assertRaisesRegex(RequestError, "NO_SAMPLE"):
+                    client.sample()
+            with server.lock:
+                c.fixture_an706(4, 0xff, 0x81, 0)
+            client.request("trace-start", 15)
+            for index in range(1, 5):
+                server.advance(1, index * 5)
+            info = client.request("trace-stop")
+            self.assertGreaterEqual(info["count"], 3)
+            path = self.output / "an706_trace.ndjson"
+            client.download(path)
+            records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()][1:]
+            self.assertEqual(len(records), info["count"])
+            self.assertTrue(all(row["vdc_v"] == 0.0 and row["foc_vdc_v"] is None and
+                                row["adc_lanes"][4]["active_version"] == 7 for row in records))
+            with server.lock:
+                c.fixture_an706(8, 0xff, 0x8f, 0)
+            before = client.request("diagnostics")
+            server.advance(512, 100)
+            after = client.request("diagnostics")
+            for key in ("irq_frames", "exact_ack_count", "commits"):
+                self.assertEqual(after[key] - before[key], 512, key)
+            self.assertEqual(after["rt_tick"] - before["rt_tick"], 512 * 5000)
+            stop = client.command(Action.STOP)
+            self.assertEqual(stop["receipt_tick"], after["rt_tick"])
+            self.assertTrue(stop["stop_pending"])
+            self.assertFalse(stop["armed"])
+            self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+            server.advance(2, 110)
+            self.assertFalse(client.request("status")["stop_pending"])
+            c.fixture_an706_safe()
+
+    def test_an706_qep_restarts_without_motion_permission(self):
+        c = build_fixture(self.compiler, self.output, 3)
+        with Loopback(c) as server, server.client() as client:
+            def qep(count, fault, frames):
+                with server.lock:
+                    c.fixture_an706_qep(count, fault, frames)
+                return client.sample()
+
+            self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+            self.assertFalse(qep(1240, 0x0d, 1)["position_valid"])
+            first = qep(1250, 0x0d, 1)
+            self.assertTrue(first["qep_feedback_qualified"] and first["position_valid"])
+            self.assertEqual(first["position_mm"], 0)
+            self.assertFalse(first["speed_valid"])
+            positive = qep(1260, 0x0d, 50)
+            self.assertAlmostEqual(positive["position_mm"], .01)
+            self.assertTrue(positive["speed_valid"])
+            self.assertGreater(positive["speed_mm_s"], 0)
+            negative = qep(1245, 0x0f, 50)
+            self.assertAlmostEqual(negative["position_mm"], -.005)
+            self.assertLess(negative["speed_mm_s"], 0)
+            self.assertFalse(qep(1245, 4, 1)["position_valid"])
+            self.assertFalse(qep(1310, 0x0c, 1)["position_valid"])
+            self.assertFalse(qep(1320, 0x0c, 1)["speed_valid"])
+            client.command(Action.STOP)
+            self.assertIsNone(client.sample()["position_mm"])
+            self.assertFalse(qep(1320, 4, 1)["position_valid"])
+            self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+            self.assertFalse(qep(4510, 8, 1)["position_valid"])
+            restored = qep(4520, 8, 1)
+            self.assertEqual(restored["position_mm"], 0)
+            self.assertNotEqual(restored["qep_feedback_epoch"], first["qep_feedback_epoch"])
+            self.assertFalse(restored["speed_valid"])
+            c.fixture_an706_safe()
+
     @classmethod
     def setUpClass(cls):
         if not hasattr(cls, "compiler"):

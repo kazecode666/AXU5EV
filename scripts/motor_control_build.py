@@ -20,8 +20,8 @@ from ax02a_build_ttc_characterize import symbols
 ROOT=Path(__file__).resolve().parents[1]
 C=json.loads(Path(os.environ.get('MOTOR_CONTROL_CONFIG',ROOT/'firmware/r5/motor_control/build_config.json')).read_text(encoding='utf-8-sig'))
 PROFILE=C.get('profile','Legacy')
-if PROFILE not in ('Legacy','SELFTEST','REAL'):
-    raise ValueError('Motor-control profile must be Legacy, SELFTEST or REAL')
+if PROFILE not in ('Legacy','SELFTEST','REAL','AN706'):
+    raise ValueError('Motor-control profile must be Legacy, SELFTEST, REAL or AN706')
 AX04B=PROFILE!='Legacy'
 ETHERNET=C.get('gem3_ethernet',False)
 TIMING=C.get('irq_timing',False)
@@ -31,7 +31,7 @@ APP='ax04b_realtime' if AX04B else 'motor_control_observer'
 PLATFORM='ax04b_platform' if AX04B else 'motor_control_platform'
 LAUNCH=C.get('launch','ax04b_realtime_manual' if AX04B else 'motor_control_manual')
 APP_ID=int(C['application_id'],0) if AX04B else None
-RTL_MODE={'SELFTEST':1,'REAL':2}
+RTL_MODE={'SELFTEST':1,'REAL':2,'AN706':3}
 IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
@@ -39,6 +39,8 @@ AX05A=C.get('online_schema')==1
 if AX05A and (not AX04B or APP_ID!=(0x41585205 if ETHERNET else 0x41585204)):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
+if PROFILE=='AN706' and (not AX05A or not ETHERNET or AX05A_DQ!='0x41583501'):
+    raise ValueError('AN706 requires the matched GEM3 application and dq observation build')
 QEP_DEBUG=C.get('qep_debug',False)
 QEP_FEEDBACK=C.get('qep_feedback',False)
 if QEP_FEEDBACK and (not QEP_DEBUG or 'qep_platform_workspace' not in C or 'hardware_source' not in C):
@@ -151,6 +153,11 @@ def ax04b_hardware_set(prepare=False):
         settings={'ax04b_realtime_0':{'SELFTEST':test},
                   'adc_observer_0':{'TEST_INPUT':test,'TEST_ABZ':test},
                   'realtime_ila':{'C_DATA_DEPTH':'8192','C_NUM_OF_PROBES':str(len(widths))}}
+        if PROFILE=='AN706':
+            settings['ax04b_realtime_0']['AN706_PROFILE']='1'
+            settings['adc_observer_0']={}
+            if 'ax03c_an706_observer' not in modules['adc_observer_0'].get('VLNV',''):
+                raise ValueError('XSA lacks the AN706 schema 2 observer')
         if QEP_DEBUG:
             settings['adc_observer_0']['ENCODER_FEEDBACK']='1'
             settings['realtime_ila']['C_EN_STRG_QUAL']='1'
@@ -280,7 +287,7 @@ def ax04b_check_startup():
         if initialized_word(elf,'ax04b_'+key)!=value:
             raise ValueError('ELF identity/binding mismatch: '+key)
     linked=symbols(elf)
-    if ('motor_control_qep_feedback_enable' in linked)!=QEP_FEEDBACK:
+    if ('motor_control_qep_feedback_enable' in linked)!=(QEP_FEEDBACK or PROFILE=='AN706'):
         raise ValueError('ELF QEP feedback entry does not match the selected candidate')
     required={'PL_Frame_IRQ','Service_Request','AXU5EV_Motor_Control_System_initialize',
               'XScuGic_InterruptHandler','_irq_stack_end','__irq_stack'}
@@ -493,6 +500,8 @@ def build(resume):
             flags+=' -DAX04B_TIMING=1'
         if QEP_FEEDBACK:
             flags+=' -DAX04B_QEP_FEEDBACK=1'
+        if PROFILE=='AN706':
+            flags+=' -DMOTOR_CONTROL_AN706=1'
         app.set_app_config(key='USER_COMPILE_OTHER_FLAGS',values=flags)
         link_flags=f'-Wl,-Map={APP}.map'
         if ETHERNET:

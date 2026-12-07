@@ -10,7 +10,8 @@ from .style import CURVE_COLORS
 
 TICK_HZ = 50_000_000
 TICK_MASK = (1 << 64) - 1
-PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 设计为功率禁止"}
+PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 设计为功率禁止",
+            3: "AN706 · 仅反馈测试，电机不可运行"}
 
 # label, field, validity group, optional quality flag, color
 PANELS = (
@@ -18,6 +19,7 @@ PANELS = (
         ("Ia", "ia_a", 2, "current_valid", CURVE_COLORS[0]),
         ("Ib", "ib_a", 2, "current_valid", CURVE_COLORS[1]),
         ("Ic", "ic_a", 2, "current_valid", CURVE_COLORS[2]),
+        ("I_sum", "current_sum_a", 2, None, CURVE_COLORS[3]),
     )),
     ("dq 电流", "A", (
         ("Id", "id_a", 8, None, CURVE_COLORS[0]),
@@ -37,17 +39,42 @@ PANELS = (
         ("Ud", "ud_v", 8, None, CURVE_COLORS[0]),
         ("Uq", "uq_v", 8, None, CURVE_COLORS[3]),
     )),
+    ("母线电流", "A", (("Idc", "idc_a", 2, None, CURVE_COLORS[0]),)),
+    ("母线电压", "V", (
+        ("采集", "vdc_v", 2, None, CURVE_COLORS[0]),
+        ("FOC 使用", "foc_vdc_v", 4, None, CURVE_COLORS[1]),
+    )),
 )
 SERIES = tuple(line for _, _, lines in PANELS for line in lines)
 TREND_FLAGS = ("current_valid", "position_valid", "speed_valid")
 TREND_COLUMNS = tuple(
     f"{line[1]} [{unit}]" for _, unit, lines in PANELS for line in lines
 )
+AN706_CHANNEL_BITS = {"ia_a": 0, "ib_a": 1, "ic_a": 2, "idc_a": 3, "vdc_v": 4, "current_sum_a": 5}
+AN706_COLUMNS = {"idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
+AN706_CSV_FIELDS = ("adc_schema", "adc_quality", "valid_mask", "raw_valid", "active_enable", "measurement_fault",
+                    "cal_samples", "foc_vdc_valid", "convst_count", "encoder_version", "phase_count",
+                    "qep_buffer_requested", "qep_receiver_ready", "qep_feedback_qualified", "qep_feedback_epoch",
+                    "qep_count", "z_seen", "z_count", "z_tick", "encoder_angle_valid", "encoder_angle_rad", "adc_lanes")
+
+
+def an706_csv(sample):
+    if sample.get("adc_schema") != 2:
+        return (None,) * len(AN706_CSV_FIELDS)
+    return tuple(json.dumps(sample[field], separators=(",", ":")) if field == "adc_lanes" and field in sample
+                 else sample.get(field) for field in AN706_CSV_FIELDS)
 
 
 def measured(sample, series):
     _, field, group, flag, _ = series
-    if not sample or not sample.get("groups", 0) & group or (flag and not sample.get(flag)):
+    if not sample or not sample.get("groups", 0) & group:
+        return None
+    if sample.get("adc_schema") == 2 and field in AN706_CHANNEL_BITS:
+        if not sample.get("valid_mask", 0) & (1 << AN706_CHANNEL_BITS[field]):
+            return None
+    elif flag and not sample.get(flag):
+        return None
+    if field == "foc_vdc_v" and sample.get("foc_vdc_valid") is False:
         return None
     value = sample.get(field)
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
@@ -63,7 +90,7 @@ class TrendCsv:
         self.writer = csv.writer(self.stream)
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
-                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS))
+                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS))
         except OSError:
             self.stream.close()
             raise
@@ -72,7 +99,7 @@ class TrendCsv:
         values = [measured(sample, line) for line in SERIES]
         self.writer.writerow((sample["tick"], sample["sample_id"], sample["groups"],
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
-                              *(int(value is not None) for value in values), *values))
+                              *(int(value is not None) for value in values), *values, *an706_csv(sample)))
         self.count += 1
 
     def close(self):
@@ -90,6 +117,7 @@ class Timeline:
         self.elapsed_ticks = 0
         self.last_tick = None
         self.last_id = None
+        self.last_qep_epoch = None
 
     def interrupt(self):
         if self.rows and self.rows[-1][1] is not None:
@@ -100,6 +128,7 @@ class Timeline:
         restarted = False
         tick = sample["tick"]
         sample_id = sample.get("sample_id")
+        qep_epoch = sample.get("qep_feedback_epoch")
         if self.last_tick is not None:
             delta = (tick - self.last_tick) & TICK_MASK
             if not delta:
@@ -113,12 +142,14 @@ class Timeline:
                 if self.last_id is not None and sample_id is not None:
                     frames, remainder = divmod(delta, 5000)
                     id_mismatch = remainder != 0 or (sample_id - self.last_id - frames * 500) % 2**32 != 0
-                if delta > self.gap * self.frequency or id_mismatch or tick < self.last_tick:
+                if (delta > self.gap * self.frequency or id_mismatch or tick < self.last_tick
+                        or qep_epoch != self.last_qep_epoch):
                     self.interrupt()
                 self.elapsed_ticks += delta
         self.rows.append((self.elapsed_ticks / self.frequency, sample))
         self.last_id = sample_id
         self.last_tick = tick
+        self.last_qep_epoch = qep_epoch
         if self.window is not None:
             cutoff = (self.elapsed_ticks - self.window * self.frequency) / self.frequency
             while self.rows[0][0] < cutoff:
@@ -146,7 +177,7 @@ def load_record(path):
 
 def export_csv(path, info, rows):
     fields = ("capture_id", "tick", "sample_id", "groups", "elapsed_s",
-              "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES))
+              "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES), *AN706_CSV_FIELDS)
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(fields)
@@ -154,4 +185,4 @@ def export_csv(path, info, rows):
             elapsed = ((row["tick"] - rows[0]["tick"]) & TICK_MASK) / info["pl_ticks_hz"]
             writer.writerow((info["capture_id"], row["tick"], row["sample_id"], row["groups"], elapsed,
                              *(row.get(flag) for flag in fields[5:8]),
-                             *(measured(row, line) for line in SERIES)))
+                             *(measured(row, line) for line in SERIES), *an706_csv(row)))

@@ -64,7 +64,11 @@ def stop_reason(code):
     return STOP_REASONS[code] if 0 <= code < len(STOP_REASONS) else f"未知代码 ({code})"
 
 
-def fault_summary(code):
+def fault_summary(code, profile=None):
+    if profile == 3:
+        lanes = "/".join(name for bit, name in enumerate(("ERRI", "ERRU")) if flag(code, bit))
+        detail = (lanes or "分路未判故障") if flag(code, 3) else "分路不可判定"
+        return f"{'聚合禁止' if flag(code, 2) else '聚合未禁止'} · {detail} (0x{code:02X})"
     if not code:
         return "无帧故障 (0x00)"
     names = [name for bit, name in enumerate(("ERRI", "ERRU")) if flag(code, bit)]
@@ -89,6 +93,8 @@ def counter_deltas(previous, current):
 
 
 def snapshot_fields(data, profile, previous, deltas):
+    if profile == 3:
+        return an706_snapshot_fields(data)
     words = data["words"]
     quality = words[2]
     io = words[78]
@@ -195,3 +201,63 @@ def snapshot_fields(data, profile, previous, deltas):
         if extended and foc and flag(words[41], 0) else "无有效计算电压",
     )
     return out
+
+
+def an706_snapshot_fields(data):
+    words = data["words"]
+    quality, state = words[2], words[26]
+    fault = data["rt_fault"]
+    rt_seen = flag(data["status"], 6)
+    foc = (words[41] & 6) == 2 and words[42:45] == words[3:6]
+    period, deadtime = data["pwm_period"], data["pwm_deadtime"]
+    compare = data.get("pwm_compare", [])
+    adopted = (data.get("pwm_receipt_coherent") and period > 0 and len(compare) == 3 and
+               all(0 <= 2 * value <= period for value in compare))
+    z_seen = flag(state, 0)
+    lines = []
+    for lane, name in enumerate(("Ia", "Ib", "Ic", "Idc", "Vdc")):
+        value = words[10 + lane] if lane == 4 else signed32(words[10 + lane])
+        reading = f"{value / 2**24:.5g} {'V' if lane == 4 else 'A'}" if flag(quality, lane) else "无效"
+        lines.append(f"{name}　{reading}　零偏 {signed32(words[34+lane])/2**16:.3f} count"
+                     f"　{'启用' if flag(state, 15+lane) else '停用'}")
+    receipts = [name for bit, name in enumerate(("进行中", "配置拒绝", "取消或失败", "超时", "START 拒绝", "完成"), 12)
+                if flag(quality, bit)]
+    cal = f"零偏标定 {words[23]} / 1024　{'、'.join(receipts) or '等待'}"
+    frozen_tick = tick64(words, 4)
+    current_sum = signed32(words[16]) * 256.0 + words[15] / 2**24
+    sum_text = f"三相和 {current_sum:.5g} A" if flag(quality, 5) else "三相和 —"
+    adc_details = "\n".join([*lines, sum_text, cal,
+                             f"FOC 使用 Vdc {words[55] / 2**24:.5g} V" if foc else "FOC 使用 Vdc —"])
+    readback = {
+        "an706_adc": adc_details, "output_warning": "设计为功率禁止 · 物理输出待测", "output_alert": False,
+        "ctrl_request": request(bool(data["rt_ctrl_enable"])), "ctrl_en": "无实际输出回读", "f_reset": "无实际输出回读",
+        "pwm_en": "无实际输出回读", "relcon": "无实际输出回读", "encon": "无实际输出回读",
+        "pwm_stop": "无快速禁止信号回读",
+        "inhibit_latch": "保持禁止" if flag(data["status"], 1) else "未锁存禁止",
+        "reference_valid": "有效" if flag(data["status"], 4) else "无效",
+        "r5_reference": reference_requests(((data["rt_drive_flags"] >> 1) & 1) |
+                                           ((data["rt_drive_flags"] >> 3) & 0x1E)) if rt_seen else "—",
+        "fault_summary": ("聚合保护有效" if flag(fault, 2) else "未触发聚合保护") if rt_seen else "等待反馈",
+        "stop_reason": stop_reason(data["stop_reason"]),
+        "qep_source": "已请求开启 · 物理接线待确认" if data["rt_ctrl_enable"] else "编码器反馈未开启",
+        "receiver_ready": ("数字接收器就绪" if flag(data["rt_quality"], 0) else "数字接收器未就绪") if rt_seen else "—",
+        "qep_count": f"{signed32(words[24])} count", "z_seen": "已见" if z_seen else "未见",
+        "z_count": str(signed32(words[27])) if z_seen else "—", "z_time": seconds(tick64(words, 28)) if z_seen else "—",
+        "illegal": str(words[25]), "encoder_angle": (
+            f"{signed32(words[31]) + words[30]/2**32:.5f} rad · 未标定"
+            if flag(state, 1) else "无有效电角"),
+        "foc_angle": f"{signed32(words[52])+words[51]/2**32:.5f} rad" if foc else "无同帧控制角",
+        "foc_reference": (f"Id {signed32(words[49])/2**24:.4f} A / Iq {signed32(words[50])/2**24:.4f} A"
+                          if foc else "—"), "pwm_period": f"{period / 100:.3f} µs" if period else "—",
+        "deadtime": f"{(deadtime & 0xffff)/100:.3f} / {(deadtime >> 16)/100:.3f} µs" if period else "—",
+        "pwm_permission": pwm_permission(data.get("pwm_use_permission"), period),
+        "pwm_adopted": "有有效采用记录" if adopted else "未取得有效采用记录",
+        "pwm_duty": " / ".join(f"{200 * value / period:.2f}%" for value in compare) if adopted else "—",
+        "voltage": " / ".join(f"{signed32(value) / 2**20:.4f}" for value in words[75:77]) + " V"
+        if foc and flag(words[41], 0) else "无同帧计算电压",
+        "frozen_frame": f"#{words[3]} · {seconds(frozen_tick)}",
+        "rt_frame": f"#{data['rt_sample_id']} · {seconds(data['rt_tick'])}" if rt_seen else "等待实时帧",
+    }
+    for bit, name in enumerate(("erri", "erru")):
+        readback[name] = ("低有效判故障" if flag(fault, bit) else "未判故障") if rt_seen and flag(fault, 3) else "不可判定"
+    return readback

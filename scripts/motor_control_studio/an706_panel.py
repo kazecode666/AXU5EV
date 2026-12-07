@@ -1,0 +1,357 @@
+"""Operator workflow for AN706. Confirmation uses the existing live sample stream."""
+
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
+from itertools import count
+from time import monotonic
+
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar
+
+from .panels import button, label
+from .style import set_alert
+
+LANES = ("A 相电流", "B 相电流", "C 相电流", "母线电流", "母线电压")
+MASK32 = (1 << 32) - 1
+MASK64 = (1 << 64) - 1
+CAL_BUSY, CAL_FAILED, CAL_TIMEOUT, CAL_DENIED, CAL_DONE = (1 << bit for bit in (12, 14, 15, 16, 17))
+
+
+def fixed_value(text, bits):
+    value = Decimal(text)
+    if not value.is_finite() or abs(value) > 32768:
+        raise ValueError
+    scaled = int((value * (1 << bits)).to_integral_value(rounding=ROUND_HALF_EVEN))
+    if not -2**31 <= scaled < 2**31:
+        raise ValueError
+    return scaled
+
+
+@dataclass
+class Operation:
+    verb: str
+    ticket: int
+    deadline: float
+    version: int = 0
+    mask: int = 0
+    biases: tuple = ()
+    receipt_tick: int | None = None
+    stopped_status: bool = False
+    timed_out: bool = False
+
+    @property
+    def acknowledged(self):
+        return self.receipt_tick is not None
+
+
+class An706Panel(QGroupBox):
+    def __init__(self, send):
+        super().__init__("反馈与标定")
+        self.send = send
+        self.operation = None
+        self.tickets = count(1)
+        self.issued_version = None
+        self.load_biases = True
+        self.sample = None
+        self.received = 0.0
+        self.columns = []
+        grid = QGridLayout(self)
+        for col, title in enumerate(("参数草稿", "启用", "零偏 (count)", "增益 / count")):
+            heading = label(title)
+            heading.setWordWrap(False)
+            grid.addWidget(heading, 0, col)
+        for row, name in enumerate(LANES, 1):
+            use, bias, gain = QCheckBox(), QLineEdit(), QLineEdit()
+            use.setAccessibleName(f"启用{name}")
+            bias.setAccessibleName(f"{name}零偏")
+            gain.setAccessibleName(f"{name}增益")
+            bias.setPlaceholderText("count")
+            gain.setPlaceholderText("V/count" if row == 5 else "A/count")
+            for field in (bias, gain):
+                field.setMaximumWidth(112)
+                field.setMinimumWidth(60)
+                field.setMaxLength(24)
+                field.textChanged.connect(self.preview)
+            use.toggled.connect(self.preview)
+            channel = label(f"{name} ({'V' if row == 5 else 'A'})")
+            channel.setWordWrap(False)
+            grid.addWidget(channel, row, 0)
+            grid.addWidget(use, row, 1)
+            grid.addWidget(bias, row, 2)
+            grid.addWidget(gain, row, 3)
+            self.columns.append((use, bias, gain))
+        self.preview_text = label("填写需要启用的通道。增益使用实测值。")
+        grid.addWidget(self.preview_text, 6, 0, 1, 4)
+        self.apply = button("应用参数", self.configure, "primary")
+        self.zero = button("三相零偏标定", self.start_zero)
+        self.abort = button("取消标定", self.cancel)
+        self.qep = button("开启编码器反馈", self.enable_qep)
+        self.clear = button("清除标定", self.clear_calibration)
+        for index, widget in enumerate((self.apply, self.zero, self.abort, self.qep, self.clear)):
+            grid.addWidget(widget, 7 + index // 2, (index % 2) * 2, 1, 2)
+        self.summary = label("等待反馈")
+        self.feedback = label("编码器反馈未开启")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1024)
+        self.progress.setFormat("%p%")
+        self.progress.hide()
+        grid.addWidget(self.summary, 10, 0, 1, 4)
+        grid.addWidget(self.progress, 11, 0, 1, 4)
+        grid.addWidget(self.feedback, 12, 0, 1, 4)
+        self.active = label("生效零偏 · 等待反馈")
+        grid.addWidget(self.active, 13, 0, 1, 4)
+        self.update_controls()
+
+    def confirmation(self, title, text):
+        return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+
+    def preview(self):
+        count, invalid = 0, []
+        for index, (use, bias, gain) in enumerate(self.columns):
+            bias.setEnabled(use.isChecked() and self.operation is None)
+            gain.setEnabled(use.isChecked() and self.operation is None)
+            if not use.isChecked():
+                continue
+            try:
+                bias_value = fixed_value(bias.text(), 16)
+                gain_value = fixed_value(gain.text(), 24)
+                if not gain_value or index == 4 and gain_value < 0:
+                    raise ValueError
+                gain.setToolTip(f"换算后 {gain_value / 2**24:.10g} {'V' if index == 4 else 'A'}/count")
+                bias.setToolTip(f"换算后 {bias_value / 2**16:.10g} count")
+                count += 1
+            except (InvalidOperation, ValueError):
+                gain.setToolTip("增益超出范围、量化为零，或母线电压增益为负。")
+                invalid.append(LANES[index])
+        self.preview_text.setText("请检查 " + "、".join(invalid) if invalid else
+                                  f"{count} 路已填写 · 悬停可查看换算值" if count else "填写需要启用的通道。")
+
+    def update_controls(self):
+        available = self.sample is not None and monotonic() - self.received < .75
+        pending = self.operation is not None
+        busy = self.sample is not None and bool(self.sample["adc_quality"] & CAL_BUSY)
+        zero_pending = pending and self.operation.verb == "an706-zero"
+        abort_waiting = pending and self.operation.verb == "an706-abort" and self.operation.timed_out
+        for widget in (self.apply, self.zero, self.qep, self.clear):
+            widget.setEnabled(available and not pending and not busy)
+        self.abort.setEnabled(zero_pending or abort_waiting or busy and not pending)
+        for use, _, _ in self.columns:
+            use.setEnabled(not pending)
+        self.preview()
+
+    def next_version(self):
+        versions = {lane["active_version"] for lane in self.sample["adc_lanes"]}
+        versions.update(lane["sample_version"] for lane in self.sample["adc_lanes"])
+        previous = self.issued_version if self.issued_version is not None else max(versions)
+        next_version = (previous + 1) & MASK32 or 1
+        while next_version in versions:
+            next_version = (next_version + 1) & MASK32 or 1
+        self.issued_version = next_version
+        return next_version
+
+    def new_operation(self, verb, status, version=0, mask=0, biases=()):
+        op = Operation(verb, next(self.tickets), monotonic() + 3.0, version, mask, biases)
+        self.operation = op
+        self.summary.setText(status)
+        set_alert(self.summary, False)
+        self.progress.setVisible(verb == "an706-zero")
+        self.progress.setValue(0)
+        self.update_controls()
+        return op.ticket
+
+    def begin(self, verb, status, *args, version=0, mask=0, biases=()):
+        if self.sample is None or monotonic() - self.received >= .75:
+            self.finish("反馈已过期，请等待新的读数。", True)
+            return
+        ticket = self.new_operation(verb, status, version, mask, biases)
+        self.send("an706-operation", ticket, verb, *args)
+
+    def configure(self):
+        pairs, mask = [], 0
+        try:
+            for index, (use, bias, gain) in enumerate(self.columns):
+                if use.isChecked():
+                    b, g = fixed_value(bias.text(), 16), fixed_value(gain.text(), 24)
+                    if not g or index == 4 and g < 0:
+                        raise ValueError(LANES[index])
+                    mask |= 1 << index
+                    pairs.extend((b, g))
+                else:
+                    pairs.extend((0, 0))
+        except (InvalidOperation, ValueError):
+            self.finish("参数无效。请检查零偏、增益范围及极性。", True)
+            return
+        if not mask:
+            self.finish("请至少启用一个通道。", True)
+            return
+        if self.confirmation("确认实测参数", "确认启用通道的零偏、增益和极性来自独立实测？") and self.sample:
+            version = self.next_version()
+            self.begin("an706-config", "正在应用测量参数…", version, mask, "measured", *pairs,
+                       version=version, mask=mask, biases=tuple(pairs[::2]))
+
+    def start_zero(self):
+        if self.sample is None or self.sample["active_enable"] & 7 != 7:
+            self.finish("请先应用三相实测增益并启用三相。", True)
+            return
+        if self.confirmation("确认无功率零流", "确认外部驱动和动力已物理隔离，且三相实际为零电流？") and self.sample:
+            version = self.next_version()
+            self.begin("an706-zero", "正在零偏标定…", version, "isolated", "zero-current", version=version)
+
+    def cancel(self):
+        if self.abort.isEnabled():
+            version = self.operation.version if self.operation else 0
+            ticket = self.new_operation("an706-abort", "正在发送取消请求…", version)
+            self.send("an706-operation", ticket, "an706-abort")
+
+    def clear_calibration(self):
+        if self.confirmation("清除标定", "确认停用全部五路换算？"):
+            self.begin("an706-clear", "正在清除标定…")
+
+    def enable_qep(self):
+        if self.confirmation("开启编码器反馈", "确认动力已物理隔离，J16 控制输出已断开？"):
+            self.begin("qep-feedback", "正在开启编码器反馈…", "enable")
+
+    def start_stop(self):
+        op = self.operation
+        calibration_version = op.version if op and op.verb in {"an706-zero", "an706-abort", "stop"} else 0
+        return self.new_operation("stop", "正在发送 STOP…", calibration_version)
+
+    def update_status(self, status):
+        op = self.operation
+        if op and op.verb == "stop" and op.acknowledged:
+            op.stopped_status = not status["armed"] and not status["stop_pending"]
+
+    def receipt(self, ticket, verb, response):
+        op = self.operation
+        if op is None or (op.ticket, op.verb) != (ticket, verb) or op.acknowledged:
+            return
+        error = response.get("error")
+        if error:
+            messages = {
+                "AN706_CONFIG_DENIED": "参数未提交。请检查通道参数并确认设备已停止。",
+                "AN706_CALIBRATION_DENIED": "标定未开始。请检查停机状态和三相测量配置。",
+                "QEP_FEEDBACK_DENIED": "编码器反馈未开启。请等待停机完成后重试。",
+                "STOP_DENIED": "控制器未接受 STOP，请重试。",
+            }
+            if verb == "an706-abort":
+                op.timed_out = True
+                self.summary.setText("取消请求未获接受。标定结果未确认，可重试取消或按 STOP。")
+                set_alert(self.summary, True)
+                self.update_controls()
+                return
+            self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True)
+            return
+        receipt_tick = response.get("receipt_tick")
+        if type(receipt_tick) is not int or not 0 <= receipt_tick <= MASK64:
+            return
+        op.receipt_tick = receipt_tick
+        if not op.timed_out:
+            self.summary.setText({
+                "stop": "STOP 已接受 · 正在确认停机",
+                "an706-config": "参数请求已接受 · 正在确认生效",
+                "an706-zero": "标定请求已接受 · 等待有效样本",
+                "an706-abort": "取消请求已接受 · 正在确认标定停止",
+                "an706-clear": "清除请求已接受 · 正在确认",
+                "qep-feedback": "反馈请求已接受 · 正在确认",
+            }[verb])
+
+    def show_active_biases(self, sample):
+        enabled = sample["active_enable"]
+        biases = tuple(format(Decimal(lane["bias_q16"]) / 65536, "f") for lane in sample["adc_lanes"])
+        names = ("A", "B", "C", "Idc", "Vdc")
+        self.active.setText("生效零偏 (count)\n" + "　".join(
+            f"{name} {bias if enabled & (1 << index) else '—'}"
+            for index, (name, bias) in enumerate(zip(names, biases))))
+        if self.load_biases:
+            self.load_biases = False
+            for index, (_, bias_input, _) in enumerate(self.columns):
+                if enabled & (1 << index):
+                    bias_input.setText(biases[index])
+            if self.summary.text() == "等待反馈":
+                self.summary.setText("已读取生效配置 · 增益为本地草稿")
+        return biases
+
+    def update_sample(self, sample):
+        if self.sample is None or self.sample["tick"] != sample["tick"]:
+            self.received = monotonic()
+        self.sample = sample
+        if monotonic() - self.received >= .75:
+            return
+        biases = self.show_active_biases(sample)
+        if not sample.get("qep_buffer_requested"):
+            self.feedback.setText("编码器反馈未开启")
+        elif not sample.get("qep_feedback_qualified"):
+            self.feedback.setText("编码器反馈正在建立或不可用")
+        elif not sample.get("speed_valid"):
+            self.feedback.setText("已开启编码器反馈 · 正在建立测速窗口")
+        else:
+            self.feedback.setText("位置为本次反馈相对位移 · 接线与方向以实测为准")
+        self.update_controls()
+        op = self.operation
+        # P2504 may still expose the preceding slot when GEM3 sends the reply.
+        # Two P0 slots after its IRQ watermark are beyond the request boundary.
+        if op is None or not op.acknowledged or not 10000 <= (sample["tick"] - op.receipt_tick) & MASK64 < 2**63:
+            return
+        quality = sample["adc_quality"]
+        active = sample["adc_lanes"]
+        phases_done = (op.version != 0 and sample["active_enable"] & 7 == 7 and
+                       quality & CAL_DONE and not quality & CAL_BUSY and sample["cal_samples"] == 1024 and
+                       all(lane["active_version"] == op.version for lane in active[:3]))
+        if phases_done and op.verb in {"an706-zero", "an706-abort", "stop"}:
+            for (_, bias_input, _), bias in zip(self.columns[:3], biases):
+                bias_input.setText(bias)
+        if op.verb == "an706-config":
+            if quality & (1 << 13):
+                self.finish("参数未生效，控制器拒绝了配置。", True)
+            elif sample["active_enable"] == op.mask and all(lane["active_version"] == op.version and
+                                                            lane["bias_q16"] == bias
+                                                            for lane, bias in zip(active, op.biases)):
+                self.finish("测量参数已生效 · 增益来源由操作者确认")
+        elif op.verb == "an706-zero":
+            self.progress.setValue(sample["cal_samples"])
+            if quality & CAL_DENIED:
+                self.finish("标定未开始：控制器拒绝了本次请求。", True)
+            elif quality & CAL_BUSY:
+                return
+            elif quality & CAL_TIMEOUT:
+                self.finish("标定超时：有效零流样本不足，请检查采集和接线。", True)
+            elif quality & CAL_FAILED:
+                self.finish("标定失败：采样中断。", True)
+            elif phases_done:
+                self.finish("三相零偏标定完成 · 已核对活动结果")
+        elif op.verb == "an706-abort" and not quality & CAL_BUSY:
+            self.finish("标定已先完成，保留生效零偏。" if phases_done else "已确认当前标定停止")
+        elif op.verb == "an706-clear" and sample["active_enable"] == 0:
+            self.finish("标定已清除，五路换算已停用")
+        elif op.verb == "qep-feedback" and sample.get("qep_feedback_qualified"):
+            self.finish("编码器反馈已开启 · 请检查位移和方向")
+        elif op.verb == "stop" and op.stopped_status and sample.get("qep_buffer_requested") is False and not quality & CAL_BUSY:
+            self.finish("控制器已停止 · 反馈请求已撤销 · 物理状态待测")
+
+    def tick(self):
+        op = self.operation
+        if op and not op.timed_out and monotonic() >= op.deadline:
+            if op.verb in {"an706-zero", "an706-abort", "stop"}:
+                op.timed_out = True
+                self.summary.setText("等待结果超时，执行状态未知。" +
+                                     ("可重试 STOP。" if op.verb == "stop" else "可取消标定或按 STOP。"))
+                set_alert(self.summary, True)
+            else:
+                self.finish("等待结果超时，无法确认生效。请检查连接或按 STOP。", True)
+        if self.sample is None or monotonic() - self.received >= .75:
+            self.active.setText("生效零偏 · 反馈不可用")
+        self.update_controls()
+
+    def finish(self, message, failed=False):
+        self.operation = None
+        self.progress.hide()
+        self.summary.setText(message)
+        set_alert(self.summary, failed)
+        self.update_controls()
+
+    def reset(self, message):
+        self.sample = None
+        self.load_biases = True
+        self.finish(message)
+        self.active.setText("生效零偏 · 等待反馈")
+        self.feedback.setText("编码器反馈状态未知")

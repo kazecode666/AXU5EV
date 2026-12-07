@@ -13,6 +13,7 @@
 enum {
     AX04B_SELFTEST = 1,
     AX04B_REAL = 2,
+    AX04B_AN706 = 3,
     AX04B_NM_PER_COUNT = 1000,
     AX04B_ID_STEP = 500,
     AX04B_TICK_STEP = 5000
@@ -74,7 +75,9 @@ enum {
     AX04B_PAIR_COMPLETE = 1u << 8,
     AX04B_ENCODER_REVERSE = 1u << 9,
     AX04B_ERRI = 1u << 0,
-    AX04B_ERRU = 1u << 1
+    AX04B_ERRU = 1u << 1,
+    AX04B_AN706_FAULT = 1u << 2,
+    AX04B_AN706_FAULT_KNOWN = 1u << 3
 };
 
 enum {

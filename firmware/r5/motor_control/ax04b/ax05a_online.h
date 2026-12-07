@@ -47,8 +47,25 @@ enum {
     AX05A_ALL = AX05A_PS | AX05A_ADC | AX05A_FOC_REF | AX05A_DQ
 };
 
+enum { AN706_LANES = 5, AN706_DIAG_SCHEMA = 2 };
+#define AN706_DIAG_IDENT UINT32_C(0x41374331)
+#define AN706_DIAG_EPOCH UINT32_C(0x41374301)
+
 typedef struct {
-    uint32_t sample_id;
+    uint32_t valid_mask, active_enable, cal_samples, fault;
+    uint32_t sample_version[AN706_LANES], active_version[AN706_LANES];
+    int32_t active_bias_q16[AN706_LANES];
+    int16_t raw[AN706_LANES];
+    uint32_t convst_count, encoder_version, phase_count;
+    int32_t qep_count, z_count;
+    uint64_t z_tick;
+    double idc_a, vdc_v, current_sum_a, foc_vdc_v;
+    bool present, raw_valid, foc_vdc_valid, z_seen;
+    bool qep_buffer_requested;
+} Ax05aAn706;
+
+typedef struct {
+    uint32_t sample_id, qep_feedback_epoch;
     uint64_t tick;
     uint32_t command_revision, quality, fault, stop_reason, mode, alignment_state;
     uint32_t commit_version, commit_target, commit_result, accepted_version, accepted_target;
@@ -58,6 +75,7 @@ typedef struct {
     double fine_phase_rad, auto_phase_rad;
     bool position_valid, speed_valid, reference_permitted, commit_accepted, p0_valid;
     bool host_ready, alignment_done;
+    bool qep_feedback_qualified;
 } Ax05aPsFrame;
 
 typedef struct {
@@ -72,6 +90,7 @@ typedef struct {
     uint32_t foc_reference_version;
     double id_ref_a, iq_ref_a, electrical_angle_rad;
     double id_a, iq_a, ud_v, uq_v;
+    Ax05aAn706 an706;
 } Ax05aSample;
 
 typedef struct {
@@ -81,6 +100,7 @@ typedef struct {
     uint64_t rt_tick;
     uint32_t pwm_status, pwm_adopted_sequence, pwm_compare[3], pwm_period, pwm_deadtime, pwm_use_permission;
     bool pwm_receipt_coherent;
+    uint32_t diagnostic_schema, diagnostic_epoch;
 } Ax05aDiagnostics;
 
 typedef struct {
@@ -103,6 +123,10 @@ AX05A_API bool ax05a_trace_poll(void);
 AX05A_API void ax05a_trace_stop(void);
 AX05A_API Ax05aTraceInfo ax05a_trace_info(void);
 AX05A_API bool ax05a_trace_read(uint32_t capture_id, uint32_t index, Ax05aSample *sample);
+AX05A_API bool ax05a_an706_configure(uint32_t version, uint32_t enable,
+    const int32_t bias[AN706_LANES], const int32_t gain[AN706_LANES]);
+AX05A_API bool ax05a_an706_calibration(uint32_t operation, uint32_t version);
+AX05A_API uint64_t ax05a_an706_receipt_tick(void);
 #undef AX05A_API
 
 #endif

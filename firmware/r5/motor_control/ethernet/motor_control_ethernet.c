@@ -78,9 +78,10 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     BOOL_FIELD(sample, calibration_done_a);
     BOOL_FIELD(sample, calibration_done_b);
     BOOL_FIELD(sample, encoder_angle_valid);
-    REAL_FIELD(sample, ia_a);
-    REAL_FIELD(sample, ib_a);
-    REAL_FIELD(sample, ic_a);
+    const Ax05aAn706 *adc = &sample->an706;
+    number(response, "ia_a", !adc->present || (adc->valid_mask & 1u) ? sample->ia_a : NAN);
+    number(response, "ib_a", !adc->present || (adc->valid_mask & 2u) ? sample->ib_a : NAN);
+    number(response, "ic_a", !adc->present || (adc->valid_mask & 4u) ? sample->ic_a : NAN);
     REAL_FIELD(sample, id_ref_a);
     REAL_FIELD(sample, iq_ref_a);
     REAL_FIELD(sample, id_a);
@@ -91,6 +92,39 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     REAL_FIELD(sample, offset_b_counts);
     REAL_FIELD(sample, encoder_angle_rad);
     REAL_FIELD(sample, electrical_angle_rad);
+    if (adc->present) {
+        append(response, ",\"adc_schema\":%u", AN706_DIAG_SCHEMA);
+        UINT_FIELD(adc, valid_mask);
+        UINT_FIELD(adc, active_enable);
+        UINT_FIELD(adc, cal_samples);
+        append(response, ",\"measurement_fault\":%" PRIu32, adc->fault);
+        UINT_FIELD(adc, convst_count);
+        UINT_FIELD(adc, encoder_version);
+        UINT_FIELD(adc, phase_count);
+        BOOL_FIELD(adc, raw_valid);
+        BOOL_FIELD(adc, foc_vdc_valid);
+        BOOL_FIELD(adc, z_seen);
+        BOOL_FIELD(adc, qep_buffer_requested);
+        append(response, ",\"qep_receiver_ready\":%s",
+            (sample->groups & AX05A_PS) == 0u ? "null" :
+            (sample->ps.quality & AX04B_ENCODER_READY) != 0u ? "true" : "false");
+        BOOL_FIELD(&sample->ps, qep_feedback_qualified);
+        UINT_FIELD(&sample->ps, qep_feedback_epoch);
+        append(response, ",\"qep_count\":%" PRId32 ",\"z_count\":%" PRId32 ",\"z_tick\":%" PRIu64,
+            adc->qep_count, adc->z_count, adc->z_tick);
+        number(response, "idc_a", (adc->valid_mask & 8u) != 0u ? adc->idc_a : NAN);
+        number(response, "vdc_v", (adc->valid_mask & 16u) != 0u ? adc->vdc_v : NAN);
+        number(response, "current_sum_a", (adc->valid_mask & 32u) != 0u ? adc->current_sum_a : NAN);
+        number(response, "foc_vdc_v", adc->foc_vdc_valid ? adc->foc_vdc_v : NAN);
+        append(response, ",\"adc_lanes\":[");
+        for (unsigned i = 0u; i < AN706_LANES; ++i) {
+            append(response, "%s{\"raw\":%d,\"bias_q16\":%" PRId32
+                ",\"active_version\":%" PRIu32 ",\"sample_version\":%" PRIu32 "}",
+                i == 0u ? "" : ",", (int)adc->raw[i], adc->active_bias_q16[i],
+                adc->active_version[i], adc->sample_version[i]);
+        }
+        append(response, "]");
+    }
     const Ax05aPsFrame *ps = &sample->ps;
     UINT_FIELD(ps, command_revision);
     UINT_FIELD(ps, mode);
@@ -114,8 +148,8 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     BOOL_FIELD(ps, alignment_done);
     BOOL_FIELD(ps, commit_accepted);
     BOOL_FIELD(ps, p0_valid);
-    REAL_FIELD(ps, position_mm);
-    REAL_FIELD(ps, speed_mm_s);
+    number(response, "position_mm", !adc->present || ps->position_valid ? ps->position_mm : NAN);
+    number(response, "speed_mm_s", !adc->present || ps->speed_valid ? ps->speed_mm_s : NAN);
     REAL_FIELD(ps, position_ref_mm);
     REAL_FIELD(ps, speed_ref_mm_s);
     REAL_FIELD(ps, position_loop_speed_ref_mm_s);
@@ -127,6 +161,10 @@ static void write_sample(Response *response, const Ax05aSample *sample)
 static void write_diagnostics(Response *response, const Ax05aDiagnostics *diag)
 {
     UINT_FIELD(diag, sequence);
+    if (diag->diagnostic_schema == AN706_DIAG_SCHEMA) {
+        UINT_FIELD(diag, diagnostic_schema);
+        UINT_FIELD(diag, diagnostic_epoch);
+    }
     UINT_FIELD(diag, status);
     UINT_FIELD(diag, irq_frames);
     UINT_FIELD(diag, exact_ack_count);
@@ -406,6 +444,65 @@ static const char *timing_dispatch(Response *response, const char *verb, const c
 }
 #endif
 
+#ifdef MOTOR_CONTROL_AN706
+static bool i32_arg(const char **text, int32_t *value)
+{
+    char *end;
+    errno = 0;
+    const intmax_t word = strtoimax(*text, &end, 10);
+    if (end == *text || errno != 0 || word < INT32_MIN || word > INT32_MAX ||
+        (*end && !isspace((unsigned char)*end))) {
+        return false;
+    }
+    *text = skip_space(end);
+    *value = (int32_t)word;
+    return true;
+}
+
+static void write_an706_receipt_tick(Response *response)
+{
+    append(response, ",\"receipt_tick\":%" PRIu64, ax05a_an706_receipt_tick());
+}
+
+static const char *an706_dispatch(Response *response, const char *verb, const char *args)
+{
+    uint32_t version, enable;
+    if (strcmp(verb, "an706-config") == 0) {
+        int32_t bias[AN706_LANES], gain[AN706_LANES];
+        if (!uint_arg(&args, &version) || !uint_arg(&args, &enable) || strncmp(args, "measured ", 9) != 0) {
+            return "BAD_REQUEST";
+        }
+        args = skip_space(args + 9);
+        for (unsigned i = 0u; i < AN706_LANES; ++i) {
+            if (!i32_arg(&args, &bias[i]) || !i32_arg(&args, &gain[i])) {
+                return "BAD_REQUEST";
+            }
+        }
+        if (*args || !ax05a_an706_configure(version, enable, bias, gain)) {
+            return "AN706_CONFIG_DENIED";
+        }
+        append(response, ",\"submitted\":true,\"gain_source\":\"operator_measured\",\"version\":%" PRIu32, version);
+    } else if (strcmp(verb, "an706-zero") == 0) {
+        if (!uint_arg(&args, &version) || strcmp(args, "isolated zero-current") != 0) {
+            return "ZERO_CONFIRMATION_REQUIRED";
+        }
+        if (!ax05a_an706_calibration(2u, version)) {
+            return "AN706_CALIBRATION_DENIED";
+        }
+        append(response, ",\"submitted\":true,\"version\":%" PRIu32, version);
+    } else if (strcmp(verb, "an706-abort") == 0 || strcmp(verb, "an706-clear") == 0) {
+        if (*args || !ax05a_an706_calibration(strcmp(verb, "an706-abort") == 0 ? 4u : 8u, 0u)) {
+            return "BAD_REQUEST";
+        }
+        append(response, ",\"submitted\":true");
+    } else {
+        return "BAD_REQUEST";
+    }
+    write_an706_receipt_tick(response);
+    return NULL;
+}
+#endif
+
 static const char *dispatch(Response *response, const char *verb, const char *args)
 {
 #ifdef AX04B_TIMING
@@ -413,7 +510,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         return timing_dispatch(response, verb, args);
     }
 #endif
-#ifdef AX04B_QEP_FEEDBACK
+#if defined(AX04B_QEP_FEEDBACK) || defined(MOTOR_CONTROL_AN706)
     if (strcmp(verb, "qep-feedback") == 0) {
         if (strcmp(args, "enable") != 0) {
             return "BAD_REQUEST";
@@ -422,7 +519,15 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
             return "QEP_FEEDBACK_DENIED";
         }
         append(response, ",\"rt_ctrl_enable\":1");
+#ifdef MOTOR_CONTROL_AN706
+        write_an706_receipt_tick(response);
+#endif
         return NULL;
+    }
+#endif
+#ifdef MOTOR_CONTROL_AN706
+    if (strncmp(verb, "an706-", 6) == 0) {
+        return an706_dispatch(response, verb, args);
     }
 #endif
     if (strcmp(verb, "calibration-gains") == 0) {
@@ -447,6 +552,11 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         UINT_FIELD(&reply, decision);
         UINT_FIELD(&reply, accepted_revision);
         write_status(response, &status);
+#ifdef MOTOR_CONTROL_AN706
+        if (request.action == AX05A_STOP && reply.decision == AX05A_ACCEPTED) {
+            write_an706_receipt_tick(response);
+        }
+#endif
         return NULL;
     }
     if (strcmp(verb, "trace-start") == 0) {
@@ -472,7 +582,8 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         }
         append(response, ",\"capture_id\":%" PRIu32 ",\"index\":%" PRIu32 ",\"records\":[", id, index);
         unsigned count = 0;
-        while (index < info.count && count < TRACE_BATCH) {
+        const unsigned batch = hardware_profile == AX04B_AN706 ? 1u : TRACE_BATCH;
+        while (index < info.count && count < batch) {
             Ax05aSample sample;
             if (!ax05a_trace_read(id, index, &sample)) {
                 return "TRACE_UNAVAILABLE";
@@ -498,6 +609,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
             AX05A_DQ_IDENT, link_speed);
 #ifdef AX04B_QEP_FEEDBACK
         append(response, ",\"qep_feedback\":true");
+#endif
+#ifdef MOTOR_CONTROL_AN706
+        append(response, ",\"adc_schema\":%u,\"qep_feedback\":true", AN706_DIAG_SCHEMA);
 #endif
 #ifdef AX04B_TIMING
         append(response, ",\"timing_schema\":%u", AX04B_TIMING_SCHEMA);

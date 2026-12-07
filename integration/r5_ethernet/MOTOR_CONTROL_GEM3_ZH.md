@@ -2,13 +2,19 @@
 
 GEM3 使用 JL2121、ETH-02 的 192.168.50.10/24 和 MAC `02:45:30:31:00:10`。电机控制 TCP 端口为 `5002`。应用身份为 `0x41585205`，沿用 [R5 在线 API schema 1](../ps_pl/AX05A_ONLINE_ZH.md)。
 
+AN706 使用 profile 3、独立 ADC schema 2，并在现有 `version`、`sample`、`diagnostics` 和 Trace 回复中扩展字段。校准与独立 QEP 命令见 [AN706 T5 接口合同](../../coordination/reports/ax03c_an706_t5.md)。
+
+AN706 的 `qep_buffer_requested` 是 0x90 控制寄存器的请求读回，`qep_receiver_ready` 是匹配的 R5 帧中数字接收器就绪位，缺匹配帧时为 `null`。`qep_feedback_qualified` 表示已建立连续反馈资格，`qep_feedback_epoch` 随资格重新建立递增。有效位置以该段首帧为相对起点。无资格时，位置与速度有效位为假，数值为 `null`。反馈资格建立后，速度还需等待原测速窗口。原始 QEP 计数、Z 锁存和独立编码器角保持数字诊断含义，实际方向、机械零位和接线状态以现场验证为准。
+
+AN706 参数、标定、编码器反馈及 STOP 请求的接受回执增加 `receipt_tick`。它取自请求处理结束后最近的 R5 IRQ 帧，单位为 50 MHz tick。P2504 诊断银行可保留前一槽，因此 Studio 从相对该时标前进至少 10000 tick 的有效快照核对结果。STOP 另需请求接受后的 `status` 确认 `armed=false` 和 `stop_pending=false`，并核对反馈请求撤销和标定停止。物理缓冲及输出状态以现场测量为准。
+
 ## 请求和回执
 
 客户端发送一行 ASCII，格式为 `id 操作 [参数...]\n`。固件回一行 JSON，含相同的正整数 `id`。一次连接内客户端按顺序发出请求并读取回执。请求最长 191 字节（不含 LF），也可用 CRLF。格式错误返回 `error: BAD_REQUEST`，无可读样本时返回 `NO_SAMPLE` 或 `NO_DIAGNOSTICS`。
 
 | 操作 | 回执 |
 | --- | --- |
-| `version` | 协议号 `protocol=1`、API `schema`、应用和 PL 身份、硬件 profile（1 SELFTEST，2 REAL）、PHY 初始化协商速率。 |
+| `version` | 协议号 `protocol=1`、API `schema`、应用和 PL 身份、硬件 profile（1 SELFTEST，2 REAL，3 AN706）、PHY 初始化协商速率。 |
 | `status` | 所选、确认及下发版本，所选模式、许可、清故障确认和停止待处理状态。 |
 | `sample` | `sample` 对象，包含 `sample_id`、50 MHz `tick`、`pl_sequence`、业务有效位、观测与实际生效回读。 |
 | `diagnostics` | 按需返回 80 字快照 `words`、PWM 采用比较值、实时状态与 IRQ/ACK/COMMIT 计数。字索引见线上 API 合同。 |

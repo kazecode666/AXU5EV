@@ -33,6 +33,10 @@ uint64_t ax04b_join_words(uint32_t low, uint32_t high)
 
 bool ax04b_current_qualified(const Ax04bFeedback *feedback)
 {
+    if (feedback->an706) {
+        return (feedback->quality & 0x9fu) == 0x8fu &&
+            (feedback->fault & 0xfu) == AX04B_AN706_FAULT_KNOWN;
+    }
     const uint32_t required = AX04B_CURRENT_VALID | AX04B_CAL_DONE_A |
         AX04B_CAL_DONE_B | AX04B_CAPTURE_A | AX04B_CAPTURE_B | AX04B_PAIR_COMPLETE;
     return (feedback->quality & (required | AX04B_CLIP)) == required;
@@ -40,6 +44,9 @@ bool ax04b_current_qualified(const Ax04bFeedback *feedback)
 
 bool ax04b_feedback_contract(const Ax04bFeedback *feedback, unsigned mode)
 {
+    if (mode == AX04B_AN706) {
+        return (feedback->quality & ~0x8fu) == 0u && (feedback->fault & ~0xfu) == 0u;
+    }
     const bool test = (feedback->quality & AX04B_TEST_SOURCE) != 0u;
     /* The experiment ERT instance has its encoder direction set to forward. */
     return (mode == AX04B_SELFTEST || mode == AX04B_REAL) &&
@@ -187,10 +194,16 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     u->sample_tick = feedback->tick;
     u->illegal_count = feedback->illegal_count;
     u->encoder_ready = !transport_invalid &&
-        (feedback->quality & AX04B_ENCODER_READY) != 0u;
+        (feedback->quality & AX04B_ENCODER_READY) != 0u &&
+        (!feedback->an706 || feedback->qep_feedback_qualified);
     u->current_valid = !transport_invalid && ax04b_current_qualified(feedback);
     u->ERRI_n = (feedback->fault & AX04B_ERRI) == 0u;
     u->ERRU_n = (feedback->fault & AX04B_ERRU) == 0u;
+    /* One model input also carries the aggregate veto. Telemetry keeps the real bits. */
+    if (feedback->an706 && (feedback->fault & (AX04B_AN706_FAULT | AX04B_AN706_FAULT_KNOWN)) !=
+        AX04B_AN706_FAULT_KNOWN) {
+        u->ERRI_n = false;
+    }
     u->clear_fault = clear;
     u->request_relcon = command->relcon;
     u->request_encon = command->encon;

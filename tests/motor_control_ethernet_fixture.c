@@ -10,6 +10,10 @@
 #define EXPORT
 #endif
 
+#if AX04B_BUILD_MODE == 3
+static uint32_t active_enable, active_bias[AN706_LANES], active_version[AN706_LANES];
+#endif
+
 static void observe(void)
 {
     set_observation(pl.feedback.id, pl.feedback.tick);
@@ -26,12 +30,50 @@ static void observe(void)
     if (ax04b_build_mode == AX04B_REAL) {
         observation[41] = 0u; /* Inhibited REAL has no qualified FOC capture. */
     }
+#if AX04B_BUILD_MODE == 3
+    memset(observation, 0, sizeof(observation));
+    observation[0] = AN706_DIAG_IDENT;
+    observation[1] = AN706_DIAG_SCHEMA;
+    observation[2] = 0xffu;
+    observation[3] = pl.feedback.id;
+    observation[4] = (uint32_t)pl.feedback.tick;
+    observation[5] = (uint32_t)(pl.feedback.tick >> 32);
+    observation[6] = 0xfffe0001u;
+    observation[7] = 0xfffc0003u;
+    observation[8] = 0u;
+    observation[10] = 0x01000000u;
+    observation[11] = 0xfe000000u;
+    observation[12] = 0x03000000u;
+    observation[13] = 0xff000000u;
+    observation[15] = 0x02000000u;
+    observation[17] = 7u;
+    observation[24] = (uint32_t)-125;
+    observation[26] = (pl.feedback.fault << 20) | (active_enable << 15) | 3u;
+    observation[27] = (uint32_t)-123;
+    observation[28] = 100u;
+    for (unsigned i = 0u; i < AN706_LANES; ++i) {
+        observation[34u + i] = active_bias[i];
+        observation[i < 2u ? 39u + i : 75u + i] = active_version[i];
+    }
+#endif
 }
 
 EXPORT void fixture_boot(void)
 {
     boot();
+#if AX04B_BUILD_MODE == 3
+    active_enable = 31u;
+    for (unsigned i = 0u; i < AN706_LANES; ++i) {
+        active_bias[i] = i == 0u ? 6553600u : 0u;
+        active_version[i] = i < 3u ? 19u : 7u;
+    }
+    pl.feedback.quality = 0x81u;
+    pl.feedback.fault = AX04B_AN706_FAULT;
+    frame(true);
+    frame(true);
+#else
     qualified_history();
+#endif
 #ifdef AX04B_QEP_FEEDBACK
     pl.feedback.fault = AX04B_ERRI | AX04B_ERRU;
     pl.feedback.quality &= ~(uint32_t)AX04B_CURRENT_VALID;
@@ -41,6 +83,103 @@ EXPORT void fixture_boot(void)
     observe();
     motor_control_net_identity(ax04b_application_id, ax04b_build_mode, 1000);
 }
+
+#if AX04B_BUILD_MODE == 3
+EXPORT void fixture_an706(uint32_t fault, uint32_t adc_quality, uint32_t frame_quality, unsigned variant)
+{
+    pl.feedback.fault = fault;
+    pl.feedback.quality = frame_quality;
+    if (variant == 4u) pl.status |= AX04B_LIVE_INVALID;
+    else pl.status &= ~(uint32_t)AX04B_LIVE_INVALID;
+    frame(true);
+    observe();
+    observation[2] = adc_quality;
+    if (variant == 1u || variant == 2u) {
+        observation[41] = 3u;
+        observation[42] = observation[3];
+        observation[43] = observation[4] + (variant == 1u ? 0u : 5000u);
+        observation[44] = observation[5];
+        observation[55] = 0x30000000u;
+    } else if (variant == 3u) {
+        observation[1] = 3u;
+    } else if (variant == 5u) {
+        observation[3] -= 1000u;
+        observation[4] -= 10000u;
+    }
+}
+
+EXPORT uint32_t fixture_an706_register(unsigned index)
+{
+    assert(index < sizeof(an706_shadow) / sizeof(an706_shadow[0]));
+    return an706_shadow[index];
+}
+
+EXPORT void fixture_an706_safe(void)
+{
+    assert(!safety.armed && pl.arms == 0u && pl.clears == 0u &&
+           !(pl.offered_flags & (OUTPUT_BITS | AX04B_F_RESET)));
+}
+
+EXPORT void fixture_an706_qep(uint32_t count, uint32_t fault, unsigned frames)
+{
+    pl.feedback.raw_count = count;
+    pl.feedback.fault = fault;
+    pl.feedback.quality = 0x81u;
+    for (unsigned i = 0u; i < frames; ++i) {
+        frame(true);
+    }
+    observe();
+    observation[24] = count;
+}
+
+EXPORT void fixture_an706_refresh(void)
+{
+    frame(true);
+    observation[3] = pl.feedback.id;
+    observation[4] = (uint32_t)pl.feedback.tick;
+    observation[5] = (uint32_t)(pl.feedback.tick >> 32);
+    observation_seq = pl.feedback.sequence;
+}
+
+/* Explicit fixture outcome. This exercises firmware wire and operator workflow;
+ * RTL calibration behavior has its separate T4 numeric/1024-frame evidence. */
+EXPORT void fixture_an706_calibration(unsigned outcome)
+{
+    frame(true);
+    frame(true);
+    const uint32_t version = an706_shadow[11];
+    if (outcome == 1u) {
+        active_enable = an706_shadow[10];
+        for (unsigned i = 0u; i < AN706_LANES; ++i) {
+            active_bias[i] = an706_shadow[i];
+            active_version[i] = version;
+        }
+    } else if (outcome == 3u) {
+        active_bias[0] = 6553600u;
+        active_bias[1] = (uint32_t)-3932160;
+        active_bias[2] = (uint32_t)-1310720;
+        active_version[0] = active_version[1] = active_version[2] = version;
+    } else if (outcome == 6u) {
+        active_enable = 0u;
+    }
+    observe();
+    if (outcome == 2u) {
+        observation[2] = 0xd8u | (1u << 12);
+        observation[23] = 512u;
+    } else if (outcome == 3u) {
+        observation[2] = 0xd8u | (1u << 17);
+        observation[23] = 1024u;
+    } else if (outcome == 4u) {
+        observation[2] |= 1u << 13;
+    } else if (outcome == 5u) {
+        observation[2] |= 1u << 15;
+    } else if (outcome == 6u) {
+        observation[2] = 0x80u;
+    } else if (outcome == 7u) {
+        observation[2] |= (1u << 15) | (1u << 16);
+    }
+}
+#endif
 
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 {
