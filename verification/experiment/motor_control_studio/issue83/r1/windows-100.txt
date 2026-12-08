@@ -1,0 +1,37 @@
+test_an706_diagnostic_comparison_across_sample_id_wrap (__main__.StudioTests.test_an706_diagnostic_comparison_across_sample_id_wrap) ... ok
+test_an706_feedback_diagnostics_and_trend (__main__.StudioTests.test_an706_feedback_diagnostics_and_trend) ... ok
+test_an706_raw_observation_offline (__main__.StudioTests.test_an706_raw_observation_offline) ... ok
+test_an706_window_expires_repeats_and_recovers (__main__.StudioTests.test_an706_window_expires_repeats_and_recovers) ... ok
+test_csv_channel_schema (__main__.StudioTests.test_csv_channel_schema) ... ok
+test_csv_review_pages_and_png (__main__.StudioTests.test_csv_review_pages_and_png) ... ok
+test_diagnostic_decode_uses_contract_and_no_invalid_pwm (__main__.StudioTests.test_diagnostic_decode_uses_contract_and_no_invalid_pwm) ... ok
+test_gain_preview_and_counter_endpoints (__main__.StudioTests.test_gain_preview_and_counter_endpoints) ... ok
+test_global_feedback_lifetime (__main__.StudioTests.test_global_feedback_lifetime) ... ok
+test_live_window_switch_preserves_history_when_paused (__main__.StudioTests.test_live_window_switch_preserves_history_when_paused) ... ok
+test_monitor_width_across_signed_readings (__main__.StudioTests.test_monitor_width_across_signed_readings) ... ok
+test_preparation_script_offline (__main__.StudioTests.test_preparation_script_offline) ... ok
+test_real_system_diagnostics (__main__.StudioTests.test_real_system_diagnostics) ... ok
+test_real_widgets_calibrate_without_motion (__main__.StudioTests.test_real_widgets_calibrate_without_motion) ... ok
+test_selftest_widgets_and_stop_during_download (__main__.StudioTests.test_selftest_widgets_and_stop_during_download) ... ok
+test_tick_restart_discards_cursor_manual_view_and_statistics (__main__.StudioTests.test_tick_restart_discards_cursor_manual_view_and_statistics) ... ok
+test_validity_and_tick_gaps (__main__.StudioTests.test_validity_and_tick_gaps) ... ok
+test_visible_statistics_timebase_and_gaps (__main__.StudioTests.test_visible_statistics_timebase_and_gaps) ... ok
+test_wrap_gap_and_vertical_zoom_preserve_horizontal_view (__main__.StudioTests.test_wrap_gap_and_vertical_zoom_preserve_horizontal_view) ... ok
+AX04B WAIT app=41585205 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B WAIT app=41585205 mode=2 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B REAL provisional no-power calibration requested, output disabled
+AX04B WAIT app=41585205 mode=2 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B CAL DENIED: supply measured REAL Q24 gains with g first
+AX04B REAL provisional no-power calibration requested, output disabled
+AX04B WAIT app=41585205 mode=1 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+----------------------------------------------------------------------
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B clear requested on the next clean frame
+AX04B internal SELFTEST armed
+Ran 19 tests in 100.759s
+
+OK

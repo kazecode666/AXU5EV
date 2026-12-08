@@ -1,6 +1,6 @@
 """Decode the existing AX-04B / AX-05A readbacks for presentation."""
 
-from .telemetry import TICK_HZ
+from .telemetry import ADC_VOLTS_PER_COUNT, TICK_HZ
 
 DQ_IDENT = 0x41583501
 PWM_HZ = 100_000_000  # Nominal pwm_parameters::CLOCK_HZ
@@ -84,12 +84,21 @@ def counter_deltas(previous, current):
     frames, remainder = divmod(ticks, 5000)
     changes = [current[key] - previous[key] for key, _, _ in COUNTERS]
     id_step = current["rt_sample_id"] - previous["rt_sample_id"]
-    # A reset or numeric wrap cannot be distinguished with these fields alone.
-    if (frames <= 0 or remainder or id_step != frames * 500 or changes[0] != frames
+    an706 = current["words"][:2] == [0x41374331, 2]
+    expected_step = frames * 500
+    id_ok = id_step == expected_step
+    if an706:
+        # An increasing PL tick and a window shorter than one ID cycle can
+        # identify a normal ID wrap. Cumulative counter wraps remain invalid.
+        id_ok = 0 < expected_step < 2**32 and id_step % 2**32 == expected_step
+    irq_ok = (0 < changes[0] <= frames and flag(previous["status"], 6) and flag(current["status"], 6)
+              if an706 else changes[0] == frames)
+    if (frames <= 0 or remainder or not id_ok or not irq_ok
             or previous["words"][:2] != current["words"][:2]
             or any(delta < 0 or delta > frames for delta in changes)):
         return None, "端点不可比"
-    return changes, "与上次手动读取比较"
+    note = "与上次手动读取比较 · 跨采样 ID 回卷" if an706 and id_step < 0 else "与上次手动读取比较"
+    return changes, note
 
 
 def snapshot_fields(data, profile, previous, deltas):
@@ -228,8 +237,19 @@ def an706_snapshot_fields(data):
     sum_text = f"三相和 {current_sum:.5g} A" if flag(quality, 5) else "三相和 —"
     adc_details = "\n".join([*lines, sum_text, cal,
                              f"FOC 使用 Vdc {words[55] / 2**24:.5g} V" if foc else "FOC 使用 Vdc —"])
+    raw_valid = (quality & 0x780) == 0x80  # Same qualification as R5 read_an706.
+    error = (quality >> 8) & 7
+    raw_lines = [f"手动快照 · 采集{'有效' if raw_valid else '无效'} · ADC 错误码 {error}"
+                 + (" · 本槽撤销" if flag(quality, 11) else ""),
+                 f"CONVST {words[22]} · 冻结帧 #{words[3]} · tick {frozen_tick}",
+                 "带符号原码 / 名义输入电压（±5 V）"]
+    for lane in range(8):
+        packed = (words[6 + lane // 2] >> (16 * (lane % 2))) & 0xffff
+        raw = packed - 65536 if packed & 0x8000 else packed
+        value = f"{raw} count / {raw * ADC_VOLTS_PER_COUNT:+.6f} V" if raw_valid else "— / —"
+        raw_lines.append(f"CH{lane + 1}   {value}")
     readback = {
-        "an706_adc": adc_details, "output_warning": "设计为功率禁止 · 物理输出待测", "output_alert": False,
+        "an706_raw": "\n".join(raw_lines), "an706_adc": adc_details, "output_warning": "设计为功率禁止 · 物理输出待测", "output_alert": False,
         "ctrl_request": request(bool(data["rt_ctrl_enable"])), "ctrl_en": "无实际输出回读", "f_reset": "无实际输出回读",
         "pwm_en": "无实际输出回读", "relcon": "无实际输出回读", "encon": "无实际输出回读",
         "pwm_stop": "无快速禁止信号回读",

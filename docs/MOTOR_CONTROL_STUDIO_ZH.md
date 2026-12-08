@@ -59,6 +59,10 @@ AN706 采用独立的文件校验和 XSDB 启动流程。先按中文首板指�
 
 趋势 CSV 和 Trace 导出保留各通道有效性、标定进度、QEP/Z 状态和配置活动偏置等。Trace NDJSON 保留原协议记录和采样身份。读取早期 CSV 时，缺失的新增通道留空。[AN706 回归与界面截图](../verification/experiment/an706_t5/r1/README.md)
 
+在实时页或记录回看中，从“通道与预设”选择 **AN706 ADC 原码** 或 **AN706 ADC 名义输入电压**。CH1–5 按 `adc_lanes` 与 `raw_valid` 显示，有效零码、负码按原样显示。±5 V 量程的电压仅用 `10/65536 V/count` 从原码计算。PC 实时趋势约 10 Hz，固件 Trace 约 500 Hz，按实际 tick 显示时间。统计按当前视野的有效样本计算。四路电流输入与 Vdc 输入的直流电平不同，要观察毫伏级波动，可用“通道与预设 → AN706 单通道观测”选原码或电压及通道。纵轴自动缩放，数值仍为有直流分量的原始读数。观察波动用总体 σ 和峰峰值，RMS 含直流。再次选择 ADC 原码或名义输入电压预设可恢复五路总览。保存趋势或导出 Trace CSV 时勾选“展开 ADC 列”，可追加五路 count 和名义 V 平铺列，`adc_lanes` 保留。PC 趋势 CSV 保存收到的每包，含可能重复的包。实时和回看曲线按采样身份去重。超过 0.75 秒未收到新帧时标记过期、清空当前读数并断开曲线；新帧到达后继续记录。
+
+普通系统诊断的八路读数来自同一次手动冻结快照，CH6–8 只出现在这个快照内。页面显示 ADC 错误码、CONVST、帧 ID 和 tick。快照超过 5 秒时将原码区标为过期。实时控制与通信区显示 IRQ、ACK、overrun、COMMIT 和拒绝累计值，两次手动读数通过端点身份和计数检查后显示增量。AN706 的 32 位采样 ID 约每 859 秒回卷一次。连续的 64 位 tick、匹配的 ID 步进和单调计数可确认正常回卷，计数倒退或疑似复位时显示端点不可比。物理量增益与极性另按独立参考核对。[首板记录与五路名义推导](../verification/experiment/an706_board_feedback/20261208/README.md)
+
 ### SELFTEST 与 AN9238 REAL IO
 
 PR61 的 A/B/C 验收先用 Studio 完成 STOP、校准、CURRENT 选择与确认、CLEAR 和 ARM。断开 Studio 后再用 CLI 采 A、执行单次 START、采 B/C 并显式 STOP。Studio 和 CLI 不并发连接。用业务 sample 的 `mode` 核对实际运行。[实板验收记录](../coordination/reports/motor_control_gem3.md#pr61-无功率-current-实板验收)
