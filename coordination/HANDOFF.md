@@ -1,5 +1,9 @@
 # AXU5EV 当前交接
 
+## Issue #83 · AN706 Control R01 无功率原码首测
+
+2026-12-08，使用 AN706 R01 完成 CH1–5 原码采集、GEM3 通信及记录。更换 Ia 跳线并移动公共 GND 后异常消失，单项根因待确认。四份原始记录、复算、统计和五路名义增益见[首板归档](../verification/experiment/an706_board_feedback/20261208/README.md)。实际斜率/极性、非零响应、三相自动零偏、QEP、IRQ→COMMIT 实测及功率控制仍待验收。用户已下电，保持修正后的接线和 R01 冻结成果。
+
 ## Issue #80 · AQM30-B2 初始 PI
 
 按 1.9 kg 线圈质量假设复核 ξ/h 法，新增纯仿真可选 AQM30-B2，默认 AUM3。完成双向电流、速度、位置及速度限流恢复离线验证。末段 Ready 在低速纹波下间歇有效，实机测速与 ADC 延迟链待单独验证。[论文笔记 2.4 草稿](../docs/research/aqm30b2_section_2_4.md) · [验证报告及波形](../verification/experiment/issue80/README.md) · [结果索引](../verification/experiment/issue80/results.json)。实机候选冻结、功率硬禁止，生成和上板均为 `NOT_RUN`。

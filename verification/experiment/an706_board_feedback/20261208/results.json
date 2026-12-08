@@ -1,0 +1,381 @@
+{
+  "issue": 83,
+  "tick_hz": 50000000,
+  "nominal_v_per_count": 0.000152587890625,
+  "recordings": {
+    "initial_trend": {
+      "sha256": "682d7f88f8c665c1c4c95d75fa5b7e0628940c4973f20433730175965dd34665",
+      "rows": 415,
+      "raw_valid_rows": 415,
+      "unique_raw_valid_rows": 415,
+      "duplicate_identity_rows": 0,
+      "duplicate_tick_rows": 0,
+      "duplicate_sample_id_rows": 0,
+      "start_tick": 85176265000,
+      "end_tick": 87451520000,
+      "duration_s": 45.5051,
+      "interval_ticks": {
+        "min": 5095000,
+        "median": 5495000.0,
+        "max": 6525000
+      },
+      "inconsistent_or_nonmonotonic_step": 0,
+      "adc_error_code": {
+        "0": 415
+      },
+      "slot_revoked": {
+        "True": 415
+      },
+      "physical_valid_mask": {
+        "0": 415
+      },
+      "active_enable": {
+        "0": 415
+      },
+      "measurement_fault": {
+        "4": 415
+      },
+      "channels": {
+        "CH1 Ia": {
+          "min_count": 11980,
+          "max_count": 11989,
+          "peak_to_peak_count": 9,
+          "mean_count": 11984.233734939759,
+          "std_population_count": 1.656187893743226,
+          "mean_nominal_v": 1.828648946371423,
+          "last_minus_first_quarter_count": -0.36893203883482784
+        },
+        "CH2 Ib": {
+          "min_count": 10837,
+          "max_count": 10854,
+          "peak_to_peak_count": 17,
+          "mean_count": 10846.349397590362,
+          "std_population_count": 3.0554463911433336,
+          "mean_nominal_v": 1.6550215755600528,
+          "last_minus_first_quarter_count": -0.38834951456374256
+        },
+        "CH3 Ic": {
+          "min_count": 10853,
+          "max_count": 10869,
+          "peak_to_peak_count": 16,
+          "mean_count": 10861.913253012048,
+          "std_population_count": 3.0255447019030837,
+          "mean_nominal_v": 1.6573964314288403,
+          "last_minus_first_quarter_count": 0.6310679611651722
+        },
+        "CH4 Idc": {
+          "min_count": 10872,
+          "max_count": 10891,
+          "peak_to_peak_count": 19,
+          "mean_count": 10879.978313253012,
+          "std_population_count": 3.073714764920359,
+          "mean_nominal_v": 1.6601529408650226,
+          "last_minus_first_quarter_count": 0.14563106796049397
+        },
+        "CH5 Vdc": {
+          "min_count": 3655,
+          "max_count": 3659,
+          "peak_to_peak_count": 4,
+          "mean_count": 3656.9542168674698,
+          "std_population_count": 0.7446679869578293,
+          "mean_nominal_v": 0.558006930064006,
+          "last_minus_first_quarter_count": 0.38834951456283306
+        }
+      },
+      "path": "raw/initial/AN706_MBDL4_PowerOn_Raw_60s.csv"
+    },
+    "initial_trace": {
+      "sha256": "be4b5e018225f075e7846f0622b31c110136eceff7381005e50189639e50fe4d",
+      "rows": 256,
+      "raw_valid_rows": 256,
+      "unique_raw_valid_rows": 256,
+      "duplicate_identity_rows": 0,
+      "duplicate_tick_rows": 0,
+      "duplicate_sample_id_rows": 0,
+      "start_tick": 89538285000,
+      "end_tick": 89563785000,
+      "duration_s": 0.51,
+      "interval_ticks": {
+        "min": 95000,
+        "median": 100000,
+        "max": 105000
+      },
+      "inconsistent_or_nonmonotonic_step": 0,
+      "adc_error_code": {
+        "0": 256
+      },
+      "slot_revoked": {
+        "True": 256
+      },
+      "physical_valid_mask": {
+        "0": 256
+      },
+      "active_enable": {
+        "0": 256
+      },
+      "measurement_fault": {
+        "4": 256
+      },
+      "channels": {
+        "CH1 Ia": {
+          "min_count": 11980,
+          "max_count": 11989,
+          "peak_to_peak_count": 9,
+          "mean_count": 11984.1953125,
+          "std_population_count": 1.561542675479524,
+          "mean_nominal_v": 1.8286430835723877,
+          "last_minus_first_quarter_count": -0.484375
+        },
+        "CH2 Ib": {
+          "min_count": 10838,
+          "max_count": 10857,
+          "peak_to_peak_count": 19,
+          "mean_count": 10846.6328125,
+          "std_population_count": 2.890910036622335,
+          "mean_nominal_v": 1.6550648212432861,
+          "last_minus_first_quarter_count": 0.046875
+        },
+        "CH3 Ic": {
+          "min_count": 10853,
+          "max_count": 10870,
+          "peak_to_peak_count": 17,
+          "mean_count": 10861.5703125,
+          "std_population_count": 2.8931049328262795,
+          "mean_nominal_v": 1.657344102859497,
+          "last_minus_first_quarter_count": -0.0625
+        },
+        "CH4 Idc": {
+          "min_count": 10873,
+          "max_count": 10889,
+          "peak_to_peak_count": 16,
+          "mean_count": 10879.96875,
+          "std_population_count": 3.099741672704356,
+          "mean_nominal_v": 1.660151481628418,
+          "last_minus_first_quarter_count": -0.671875
+        },
+        "CH5 Vdc": {
+          "min_count": 3655,
+          "max_count": 3659,
+          "peak_to_peak_count": 4,
+          "mean_count": 3657.18359375,
+          "std_population_count": 0.8109867970324409,
+          "mean_nominal_v": 0.5580419301986694,
+          "last_minus_first_quarter_count": 0.15625
+        }
+      },
+      "capture": {
+        "id": 11508,
+        "schema": 1,
+        "application_id": 1096307205,
+        "pl_interface_id": 1096303105,
+        "hardware_profile": 3,
+        "pl_ticks_hz": 50000000,
+        "dq_extension_id": 1096299777,
+        "channel_mask": 15,
+        "capture_id": 1,
+        "count": 256,
+        "missed": 4845,
+        "duplicates": 0,
+        "first_groups": 2,
+        "first_mode": 0,
+        "first_command_revision": 0,
+        "first_foc_reference_version": 0,
+        "first_id_ref_a": 0,
+        "first_iq_ref_a": 0,
+        "first_offset_a_counts": 0,
+        "first_offset_b_counts": 0,
+        "active": false,
+        "full": true,
+        "discontinuous": false
+      },
+      "path": "raw/initial/motor_control_record.ndjson"
+    },
+    "corrected_trend": {
+      "sha256": "c62078fcdd9a614ff15c4f839ab07e76bd988a66d63c2dd7f8393a14cf19f004",
+      "rows": 342,
+      "raw_valid_rows": 342,
+      "unique_raw_valid_rows": 342,
+      "duplicate_identity_rows": 0,
+      "duplicate_tick_rows": 0,
+      "duplicate_sample_id_rows": 0,
+      "start_tick": 11848560000,
+      "end_tick": 13704950000,
+      "duration_s": 37.1278,
+      "interval_ticks": {
+        "min": 5200000,
+        "median": 5445000,
+        "max": 5705000
+      },
+      "inconsistent_or_nonmonotonic_step": 0,
+      "adc_error_code": {
+        "0": 342
+      },
+      "slot_revoked": {
+        "True": 342
+      },
+      "physical_valid_mask": {
+        "0": 342
+      },
+      "active_enable": {
+        "0": 342
+      },
+      "measurement_fault": {
+        "4": 342
+      },
+      "channels": {
+        "CH1 Ia": {
+          "min_count": 10841,
+          "max_count": 10859,
+          "peak_to_peak_count": 18,
+          "mean_count": 10850.625730994152,
+          "std_population_count": 3.064651114556377,
+          "mean_nominal_v": 1.6556740922537463,
+          "last_minus_first_quarter_count": 0.9882352941185673
+        },
+        "CH2 Ib": {
+          "min_count": 10837,
+          "max_count": 10855,
+          "peak_to_peak_count": 18,
+          "mean_count": 10846.27485380117,
+          "std_population_count": 3.1715860877420994,
+          "mean_nominal_v": 1.6550102010805006,
+          "last_minus_first_quarter_count": 0.1411764705881069
+        },
+        "CH3 Ic": {
+          "min_count": 10853,
+          "max_count": 10870,
+          "peak_to_peak_count": 17,
+          "mean_count": 10861.330409356726,
+          "std_population_count": 3.072069869439735,
+          "mean_nominal_v": 1.6573074965449106,
+          "last_minus_first_quarter_count": -0.35294117647026724
+        },
+        "CH4 Idc": {
+          "min_count": 10871,
+          "max_count": 10887,
+          "peak_to_peak_count": 16,
+          "mean_count": 10879.333333333334,
+          "std_population_count": 3.074132787903089,
+          "mean_nominal_v": 1.6600545247395835,
+          "last_minus_first_quarter_count": 0.31764705882415
+        },
+        "CH5 Vdc": {
+          "min_count": 3655,
+          "max_count": 3659,
+          "peak_to_peak_count": 4,
+          "mean_count": 3656.406432748538,
+          "std_population_count": 0.7656855811754136,
+          "mean_nominal_v": 0.5579233448407803,
+          "last_minus_first_quarter_count": 0.30588235294089827
+        }
+      },
+      "path": "raw/corrected/AN706_MBDL4_PowerOn_Raw_Fixed_60s.csv"
+    },
+    "corrected_trace": {
+      "sha256": "6cd39edc9e8c13bb08e3b8cfff6b9acc064531e185c03bb0622d2434c353dc4a",
+      "rows": 256,
+      "raw_valid_rows": 256,
+      "unique_raw_valid_rows": 256,
+      "duplicate_identity_rows": 0,
+      "duplicate_tick_rows": 0,
+      "duplicate_sample_id_rows": 0,
+      "start_tick": 14204020000,
+      "end_tick": 14229520000,
+      "duration_s": 0.51,
+      "interval_ticks": {
+        "min": 100000,
+        "median": 100000,
+        "max": 100000
+      },
+      "inconsistent_or_nonmonotonic_step": 0,
+      "adc_error_code": {
+        "0": 256
+      },
+      "slot_revoked": {
+        "True": 256
+      },
+      "physical_valid_mask": {
+        "0": 256
+      },
+      "active_enable": {
+        "0": 256
+      },
+      "measurement_fault": {
+        "4": 256
+      },
+      "channels": {
+        "CH1 Ia": {
+          "min_count": 10837,
+          "max_count": 10856,
+          "peak_to_peak_count": 19,
+          "mean_count": 10850.32421875,
+          "std_population_count": 2.8791341497312066,
+          "mean_nominal_v": 1.6556280851364136,
+          "last_minus_first_quarter_count": -0.125
+        },
+        "CH2 Ib": {
+          "min_count": 10839,
+          "max_count": 10854,
+          "peak_to_peak_count": 15,
+          "mean_count": 10846.1875,
+          "std_population_count": 2.829117574439069,
+          "mean_nominal_v": 1.6549968719482422,
+          "last_minus_first_quarter_count": -0.265625
+        },
+        "CH3 Ic": {
+          "min_count": 10853,
+          "max_count": 10868,
+          "peak_to_peak_count": 15,
+          "mean_count": 10861.21484375,
+          "std_population_count": 2.8526191321460943,
+          "mean_nominal_v": 1.6572898626327515,
+          "last_minus_first_quarter_count": -0.859375
+        },
+        "CH4 Idc": {
+          "min_count": 10872,
+          "max_count": 10889,
+          "peak_to_peak_count": 17,
+          "mean_count": 10879.5546875,
+          "std_population_count": 3.175365613176497,
+          "mean_nominal_v": 1.660088300704956,
+          "last_minus_first_quarter_count": 0.671875
+        },
+        "CH5 Vdc": {
+          "min_count": 3655,
+          "max_count": 3659,
+          "peak_to_peak_count": 4,
+          "mean_count": 3656.58203125,
+          "std_population_count": 0.7349461708339172,
+          "mean_nominal_v": 0.5579501390457153,
+          "last_minus_first_quarter_count": 0.046875
+        }
+      },
+      "capture": {
+        "id": 2657,
+        "schema": 1,
+        "application_id": 1096307205,
+        "pl_interface_id": 1096303105,
+        "hardware_profile": 3,
+        "pl_ticks_hz": 50000000,
+        "dq_extension_id": 1096299777,
+        "channel_mask": 15,
+        "capture_id": 1,
+        "count": 256,
+        "missed": 4845,
+        "duplicates": 0,
+        "first_groups": 2,
+        "first_mode": 0,
+        "first_command_revision": 0,
+        "first_foc_reference_version": 0,
+        "first_id_ref_a": 0,
+        "first_iq_ref_a": 0,
+        "first_offset_a_counts": 0,
+        "first_offset_b_counts": 0,
+        "active": false,
+        "full": true,
+        "discontinuous": false
+      },
+      "path": "raw/corrected/AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson"
+    }
+  }
+}
