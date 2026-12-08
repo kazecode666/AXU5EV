@@ -7,7 +7,10 @@ from PySide6.QtGui import QActionGroup, QFontMetrics
 from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
-from .telemetry import PANELS, SERIES, TICK_HZ, measured
+from .telemetry import ADC_PANELS, ADC_SERIES, PANELS, SERIES, TICK_HZ, measured
+
+PLOT_PANELS = PANELS + ADC_PANELS
+PLOT_SERIES = SERIES + ADC_SERIES
 
 
 class ValueAxis(pg.AxisItem):
@@ -55,7 +58,7 @@ class Charts(QWidget):
         self.selection = QComboBox()
         self.dq_empty = True
         self.selection.setAccessibleName("统计通道")
-        for index, (title, unit, series) in enumerate(PANELS):
+        for index, (title, unit, series) in enumerate(PLOT_PANELS):
             chart = pg.PlotWidget(background=PLOT_BG, axisItems={"left": ValueAxis("left")})
             frame = QFrame(objectName="waveform")
             inset = QVBoxLayout(frame)
@@ -122,11 +125,14 @@ class Charts(QWidget):
             row, col = divmod(pos, 2) if len(indices) > 2 else (pos, 0)
             self.grid.addWidget(frame, row, col, 1, 2 if len(indices) <= 2 or index == 4 else 1)
             frame.show()
+        names = {line[1] for index in indices for line in PLOT_PANELS[index][2]}
+        if self.selection.currentData() not in names:
+            self.selection.setCurrentIndex(self.selection.findData(PLOT_PANELS[indices[0]][2][0][1]))
         self.update_titles()
         self.restore()
 
     def update_titles(self):
-        for chart, (title, _, series) in zip(self.plots, PANELS):
+        for chart, (title, _, series) in zip(self.plots, PLOT_PANELS):
             legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
                                for name, key, _, _, color in series if self.curves[key].isVisible())
             hint = "　当前无有效 dq 数据" if chart is self.plots[1] and self.dq_empty else ""
@@ -142,7 +148,7 @@ class Charts(QWidget):
         presets = QActionGroup(menu)
         for title, indices in (("电流监视", (0, 1)), ("三相电流", (0,)), ("dq 电流", (1,)),
                                ("速度与位置", (3, 2)), ("母线电流与电压", (5, 6)),
-                               ("五图总览", tuple(range(5)))):
+                               ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
             action = menu.addAction(title)
             presets.addAction(action)
             action.setCheckable(True)
@@ -150,7 +156,7 @@ class Charts(QWidget):
             action.triggered.connect(lambda _, selected=indices: self.set_preset(selected))
         menu.addSeparator()
         channels = menu.addMenu("显示通道")
-        for title, _, series in PANELS:
+        for title, _, series in PLOT_PANELS:
             group = channels.addMenu(title)
             for name, key, *_ in series:
                 action = group.addAction(name)
@@ -193,7 +199,7 @@ class Charts(QWidget):
             return
         nearest = int(np.abs(self.x - target).argmin())
         sample = self.rows[nearest][1]
-        title, unit, series = PANELS[index]
+        title, unit, series = PLOT_PANELS[index]
         parts = []
         for line in series:
             if self.curves[line[1]].isVisible():
@@ -218,7 +224,7 @@ class Charts(QWidget):
                 self.x[index] = tick / self.frequency
         self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
         dq_empty = True
-        for line in SERIES:
+        for line in PLOT_SERIES:
             data = np.array([measured(sample, line) for _, sample in self.rows], dtype=float)
             self.curves[line[1]].setData(self.x, data, connect="finite")
             if line in PANELS[1][2] and np.isfinite(data).any():
@@ -268,6 +274,6 @@ class Charts(QWidget):
         values = data[(self.x >= left) & (self.x <= right) & np.isfinite(data)] if data is not None else []
         result = f"{left:.4g} 至 {right:.4g} s　有效 {len(values)}"
         if len(values):
-            result += (f"　均值 {values.mean():.4g}　总体 σ {values.std():.4g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
-                       f"　峰峰 {np.ptp(values):.4g}　最小 {values.min():.4g}　最大 {values.max():.4g}")
+            result += (f"　均值 {values.mean():.7g}　总体 σ {values.std():.6g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
+                       f"　峰峰 {np.ptp(values):.4g}　最小 {values.min():.7g}　最大 {values.max():.7g}")
         self.stats.setText(result)

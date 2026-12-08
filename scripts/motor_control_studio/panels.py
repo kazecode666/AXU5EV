@@ -87,6 +87,10 @@ class Records(QWidget):
         self.export = button("导出 CSV", self.choose_export)
         self.export.setEnabled(False)
         files.addWidget(self.export)
+        self.flat_adc = QCheckBox("展开 ADC 列")
+        self.flat_adc.setToolTip("Trace CSV 追加 CH1–5 原码和名义输入电压")
+        self.flat_adc.hide()
+        files.addWidget(self.flat_adc)
         self.charts = Charts()
         files.addWidget(self.charts.channel_button())
         self.png = button("导出波形 PNG", self.choose_png)
@@ -192,6 +196,7 @@ class Records(QWidget):
             self.csv_next = following
             self.loaded = None
             self.export.setEnabled(False)
+            self.flat_adc.hide()
             self.charts.frequency = TICK_HZ
             self.charts.show_rows(rows_in_page)
             self.charts.restore()
@@ -238,6 +243,7 @@ class Records(QWidget):
         profile = PROFILES.get(info.get("hardware_profile"), "未知候选")
         self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
         self.export.setEnabled(True)
+        self.flat_adc.setVisible(info.get("hardware_profile") == 3)
 
     def choose_export(self):
         path, _ = QFileDialog.getSaveFileName(self, "导出记录", "motor_control_record.csv", "CSV (*.csv)")
@@ -246,7 +252,7 @@ class Records(QWidget):
 
     def export_record(self, path):
         try:
-            export_csv(path, *self.loaded)
+            export_csv(path, *self.loaded, flat_adc=self.flat_adc.isChecked() and self.loaded[0].get("hardware_profile") == 3)
             self.report(f"CSV 已保存：{path}")
         except (ValueError, OSError) as error:
             self.report(f"CSV 导出失败：{error}")

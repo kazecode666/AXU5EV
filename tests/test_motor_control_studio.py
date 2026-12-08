@@ -86,6 +86,105 @@ class StudioTests(unittest.TestCase):
         window.actions[action].click()
         until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
+    def test_an706_raw_observation_offline(self):
+        from scripts.motor_control_studio.telemetry import ADC_SERIES, ADC_VOLTS_PER_COUNT, export_csv
+        from scripts.motor_control_studio.trend_reader import PageStart, read_page
+
+        window = Studio("127.0.0.1", 0)
+        window.resize(1240, 840)
+        window.show()
+        self.addCleanup(self.close_window, window)
+        self.assertIsNone(window.worker)
+        if os.environ.get("STUDIO_EXPECTED_DPR"):
+            self.assertAlmostEqual(window.devicePixelRatioF(), float(os.environ["STUDIO_EXPECTED_DPR"]))
+        sample = dict(tick=100000, sample_id=10000, groups=0, adc_schema=2, raw_valid=True,
+                      active_enable=0, valid_mask=0, current_valid=False, position_valid=False, speed_valid=False,
+                      adc_lanes=[{"raw": raw} for raw in (-32768, 0, 12, 30, 100)])
+        self.assertEqual([measured(sample, line) for line in ADC_SERIES][:7],
+                         [-32768, 0, 12, 30, 100, -5.0, 0.0])
+        self.assertIsNone(measured(dict(sample, raw_valid=False), ADC_SERIES[0]))
+        self.assertIsNone(measured(dict(sample, adc_schema=1), ADC_SERIES[0]))
+        self.assertIsNone(measured(dict(sample, adc_lanes=[{"raw": 65535}]), ADC_SERIES[0]))
+        next_sample = dict(sample, tick=5100000, sample_id=510000, raw_valid=False)
+        last = dict(sample, tick=10100000, sample_id=1010000)
+        timeline = Timeline()
+        for row in (sample, sample, next_sample, last):
+            timeline.append(row)
+        self.assertEqual(len(timeline.rows), 3)
+        self.assertFalse(timeline.append(dict(last, tick=10105000)))
+        window.charts.show_rows(timeline.rows, 10)
+        window.charts.set_preset((7,))
+        window.charts.stats_action.setChecked(True)
+        window.charts.update_stats()
+        self.assertIn("有效 2", window.charts.stats.text())
+        self.assertIn("峰峰 0", window.charts.stats.text())
+        self.assertTrue(timeline.append(dict(sample, tick=0, sample_id=0)))
+        self.assertEqual(len(timeline.rows), 1)
+        writer = TrendCsv(self.output / "raw_flat_trend.csv", flat_adc=True)
+        self.addCleanup(writer.close)
+        for row in (sample, next_sample, last):
+            writer.append(row)
+        writer.close()
+        saved = csv_rows(self.output / "raw_flat_trend.csv")
+        self.assertEqual(saved[0]["adc_ch2_raw [count]"], "0")
+        self.assertEqual(saved[0]["adc_ch1_input_v [V]"], "-5.0")
+        self.assertEqual(saved[1]["adc_ch1_raw [count]"], "")
+        self.assertEqual(len(json.loads(saved[0]["adc_lanes"])), 5)
+        rows, _ = read_page(self.output / "raw_flat_trend.csv", PageStart())
+        self.assertEqual(measured(rows[0][1], ADC_SERIES[7]), 12 * ADC_VOLTS_PER_COUNT)
+        self.assertIsNone(measured(rows[1][1], ADC_SERIES[7]))
+        flat = self.output / "raw_flat_trace.csv"
+        export_csv(flat, {"capture_id": 1, "pl_ticks_hz": 50000000}, [sample, next_sample], flat_adc=True)
+        self.assertEqual(csv_rows(flat)[0]["adc_ch2_input_v [V]"], "0.0")
+        self.assertEqual(csv_rows(flat)[1]["adc_ch2_input_v [V]"], "")
+        if self.screenshots:
+            reference = ROOT / "verification/experiment/an706_board_feedback/20261208/raw/corrected"
+            window.tabs.setCurrentWidget(window.records)
+            window.records.open_record(reference / "AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson")
+            for preset, name in ((7, "adc-raw-trace"), (8, "adc-voltage-trace")):
+                chart = window.records.charts
+                chart.set_preset((preset,))
+                chart.stats_action.setChecked(True)
+                QApplication.processEvents()
+                self.assertIn("有效 256", chart.stats.text())
+                self.assertTrue(window.grab().save(str(self.screenshots / (name + ".png"))))
+
+        diag = window.diagnostics
+        window.tabs.setCurrentWidget(diag)
+        diag.set_identity({"hardware_profile": 3, "application_id": 0x41585205, "pl_interface_id": 0x41584201})
+        words = [0] * 80
+        words[0:10] = [0x41374331, 2, 0x8C0, 10000, 100000, 0, 0x8000, 0, 0, 0x7FFFFFEE]
+        words[22] = 20
+        snap = dict(words=words, diagnostic_epoch=0x41374301, status=64, rt_fault=0, rt_tick=100000,
+                    rt_sample_id=10000, rt_ctrl_enable=False, rt_drive_flags=0, rt_quality=0, stop_reason=0,
+                    pwm_period=0, pwm_deadtime=0, irq_frames=20, exact_ack_count=20, overruns=0, commits=0, rejects=0)
+        diag.update_snapshot(snap)
+        self.assertIn("CH1   -32768 count / -5.000000 V", diag.fields["an706_raw"].text())
+        self.assertIn("CH2   0 count / +0.000000 V", diag.fields["an706_raw"].text())
+        self.assertIn("CH7   -18 count", diag.fields["an706_raw"].text())
+        self.assertIn("CH8   32767 count", diag.fields["an706_raw"].text())
+        self.assertTrue(diag.realtime_group.isVisible())
+        after = dict(snap, rt_tick=115000, rt_sample_id=11500, irq_frames=22, exact_ack_count=22, overruns=1)
+        diag.update_snapshot(after)
+        self.assertEqual(diag.counter_cells["overruns"][1].text(), "+1")
+        QApplication.processEvents()
+        scroll = diag.findChild(QScrollArea)
+        self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+        adc = diag.fields["an706_raw"]
+        self.assertGreaterEqual(adc.height(), 11 * adc.fontMetrics().lineSpacing())
+        scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
+        if self.screenshots:
+            QApplication.processEvents()
+            self.assertTrue(window.grab().save(str(self.screenshots / "adc-raw-diagnostics.png")))
+        diag.received -= 6
+        diag.refresh_age()
+        self.assertIn("已过期", diag.fields["an706_raw"].text())
+        invalid = words.copy()
+        invalid[2] |= 2 << 8
+        diag.update_snapshot(dict(snap, words=invalid))
+        self.assertIn("错误码 2", diag.fields["an706_raw"].text())
+        self.assertIn("CH1   — / —", diag.fields["an706_raw"].text())
+
     def test_an706_feedback_diagnostics_and_trend(self):
         from scripts.motor_control_studio.trend_reader import PageStart, read_page
 

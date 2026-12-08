@@ -1,0 +1,9 @@
+test_an706_raw_observation_offline (__main__.StudioTests.test_an706_raw_observation_offline) ... ok
+test_an706_feedback_diagnostics_and_trend (__main__.StudioTests.test_an706_feedback_diagnostics_and_trend) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 23.535s
+
+OK
+AX04B WAIT app=41585205 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace

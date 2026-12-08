@@ -275,6 +275,9 @@ class Studio(QMainWindow):
         recording_bar.addWidget(locate)
         recording_bar.addWidget(self.start_trend_button)
         recording_bar.addWidget(self.stop_trend_button)
+        self.trend_flat_adc = QCheckBox("展开 ADC 列")
+        self.trend_flat_adc.setToolTip("追加 CH1–5 带符号原码与名义输入电压列，保留 adc_lanes")
+        recording_bar.addWidget(self.trend_flat_adc)
         recording_bar.addWidget(self.trend_status, 1)
         recording_bar.addWidget(self.sample_line)
         trend_layout.addLayout(recording_bar)
@@ -389,6 +392,8 @@ class Studio(QMainWindow):
         self.diagnostics.read.setEnabled(connected)
         self.cal_read.setEnabled(connected)
         self.start_trend_button.setEnabled(connected and self.trend_file is None)
+        self.trend_flat_adc.setVisible(profile == 3)
+        self.trend_flat_adc.setEnabled(self.trend_file is None)
         self.stop_trend_button.setEnabled(self.trend_file is not None)
         draft = Mode(self.mode.currentData())
         board_mode = self.control.get("selected_mode")
@@ -525,7 +530,7 @@ class Studio(QMainWindow):
                 if stopping and self.an706_panel.operation is None:
                     self.report(self.an706_panel.summary.text())
                 self.sample_line.setText("实时反馈")
-                self.sample_line.setToolTip("")
+                self.sample_line.setToolTip("PC 轮询约 10 Hz · CH1–5 连续记录；CH6–8 见手动诊断")
             else:
                 self.sample_line.setText(f"采样 #{data['sample_id']}")
                 self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz） · 有效组 0x{data['groups']:X}")
@@ -579,6 +584,10 @@ class Studio(QMainWindow):
         if self.is_an706():
             self.an706_panel.tick()
         if self.monitor.expire():
+            if self.is_an706():
+                self.sample_line.setText("实时反馈已过期")
+                self.timeline.interrupt()
+                self.redraw = True
             self.diagnostics.update_live(self.monitor, self.latest)
             self.live_state.setText("在线状态已过期")
             set_alert(self.live_state, False)
@@ -661,7 +670,7 @@ class Studio(QMainWindow):
         if not self.identity or self.disconnecting or self.trend_file is not None:
             return
         try:
-            self.trend_file = TrendCsv(path)
+            self.trend_file = TrendCsv(path, flat_adc=self.is_an706() and self.trend_flat_adc.isChecked())
         except OSError as error:
             self.report(f"无法开始保存趋势：{error}")
             return

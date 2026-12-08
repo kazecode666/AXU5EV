@@ -45,7 +45,17 @@ PANELS = (
         ("FOC 使用", "foc_vdc_v", 4, None, CURVE_COLORS[1]),
     )),
 )
+ADC_VOLTS_PER_COUNT = 10 / 65536
+ADC_LABELS = ("CH1 Ia", "CH2 Ib", "CH3 Ic", "CH4 Idc", "CH5 Vdc")
+ADC_PANELS = tuple(
+    (title, unit, tuple((label, f"adc_ch{index}_{suffix}", 0, None, color)
+                        for index, (label, color) in enumerate(zip(ADC_LABELS, (*CURVE_COLORS[:4], "#8055A6")), 1)))
+    for title, unit, suffix in (("AN706 ADC 原码", "count", "raw"), ("AN706 ADC 名义输入电压（±5 V）", "V", "input_v"))
+)
 SERIES = tuple(line for _, _, lines in PANELS for line in lines)
+ADC_SERIES = tuple(line for _, _, lines in ADC_PANELS for line in lines)
+ADC_FLAT_COLUMNS = tuple(f"{line[1]} [{unit}]" for _, unit, lines in ADC_PANELS for line in lines)
+
 TREND_FLAGS = ("current_valid", "position_valid", "speed_valid")
 TREND_COLUMNS = tuple(
     f"{line[1]} [{unit}]" for _, unit, lines in PANELS for line in lines
@@ -65,8 +75,23 @@ def an706_csv(sample):
                  else sample.get(field) for field in AN706_CSV_FIELDS)
 
 
+def adc_value(sample, field):
+    if not sample or sample.get("adc_schema") != 2 or sample.get("raw_valid") is not True:
+        return None
+    lanes = sample.get("adc_lanes")
+    index = int(field[6]) - 1   # Names assigned by ADC_PANELS, CH1–5 only.
+    if not isinstance(lanes, (tuple, list)) or index >= len(lanes) or not isinstance(lanes[index], dict):
+        return None
+    raw = lanes[index].get("raw")
+    if type(raw) is not int or not -32768 <= raw <= 32767:
+        return None
+    return raw if field.endswith("_raw") else raw * ADC_VOLTS_PER_COUNT
+
+
 def measured(sample, series):
     _, field, group, flag, _ = series
+    if field.startswith("adc_ch"):
+        return adc_value(sample, field)
     if not sample or not sample.get("groups", 0) & group:
         return None
     if sample.get("adc_schema") == 2 and field in AN706_CHANNEL_BITS:
@@ -83,14 +108,16 @@ def measured(sample, series):
 class TrendCsv:
     """Persist each received sample independently of drawing and firmware Trace."""
 
-    def __init__(self, path):
+    def __init__(self, path, flat_adc=False):
         self.path = path
+        self.flat_adc = flat_adc
         self.count = 0
         self.stream = path.open("x", encoding="utf-8-sig", newline="")
         self.writer = csv.writer(self.stream)
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
-                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS))
+                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS,
+                                  *(ADC_FLAT_COLUMNS if flat_adc else ())))
         except OSError:
             self.stream.close()
             raise
@@ -99,7 +126,8 @@ class TrendCsv:
         values = [measured(sample, line) for line in SERIES]
         self.writer.writerow((sample["tick"], sample["sample_id"], sample["groups"],
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
-                              *(int(value is not None) for value in values), *values, *an706_csv(sample)))
+                              *(int(value is not None) for value in values), *values, *an706_csv(sample),
+                              *(flat_adc_values(sample) if self.flat_adc else ())))
         self.count += 1
 
     def close(self):
@@ -131,7 +159,9 @@ class Timeline:
         qep_epoch = sample.get("qep_feedback_epoch")
         if self.last_tick is not None:
             delta = (tick - self.last_tick) & TICK_MASK
-            if not delta:
+            repeated_raw_id = (sample.get("adc_schema") == 2 and delta <= TICK_MASK // 2
+                               and sample_id is not None and sample_id == self.last_id)
+            if not delta or repeated_raw_id:
                 return False
             if delta > TICK_MASK // 2:
                 restarted = True
@@ -175,14 +205,19 @@ def load_record(path):
     return info, rows
 
 
-def export_csv(path, info, rows):
+def flat_adc_values(sample):
+    return tuple(measured(sample, line) for line in ADC_SERIES)
+
+
+def export_csv(path, info, rows, flat_adc=False):
     fields = ("capture_id", "tick", "sample_id", "groups", "elapsed_s",
               "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES), *AN706_CSV_FIELDS)
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(fields)
+        writer.writerow((*fields, *(ADC_FLAT_COLUMNS if flat_adc else ())))
         for row in rows:
             elapsed = ((row["tick"] - rows[0]["tick"]) & TICK_MASK) / info["pl_ticks_hz"]
             writer.writerow((info["capture_id"], row["tick"], row["sample_id"], row["groups"], elapsed,
                              *(row.get(flag) for flag in fields[5:8]),
-                             *(measured(row, line) for line in SERIES), *an706_csv(row)))
+                             *(measured(row, line) for line in SERIES), *an706_csv(row),
+                             *(flat_adc_values(row) if flat_adc else ())))

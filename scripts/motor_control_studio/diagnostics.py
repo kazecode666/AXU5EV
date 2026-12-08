@@ -119,7 +119,10 @@ class Diagnostics(QWidget):
         adc.addWidget(label("查看增益暂存与换算，请转到实时运行 · 反馈标定。"), 8, 0, 1, 3)
         self.legacy_adc_widgets = [adc.itemAt(index).widget() for index in range(adc.count())]
         self.field(adc, "an706_adc", 0, 0, span=3)
+        self.field(adc, "an706_raw", 1, 0, span=3,
+                   tooltip="CH1–8 来自本次手动冻结快照。在线趋势只有 CH1–5。")
         self.fields["an706_adc"].hide()
+        self.fields["an706_raw"].hide()
         realtime = self.group(grid, 2, 0, "实时控制与通信", (
             ("rt_frame", "R5 最近处理的采样", "采样编号与采样时刻。时刻以 PL 上电时钟为基准。"),
             ("frozen_frame", "PL 诊断读数对应的采样", "本次诊断数据的采样编号和时刻。可与在线反馈来自不同采样。"),
@@ -193,7 +196,7 @@ class Diagnostics(QWidget):
         for widget in self.legacy_adc_widgets:
             widget.setVisible(not an706)
         self.fields["an706_adc"].setVisible(an706)
-        self.realtime_group.setVisible(not an706)
+        self.fields["an706_raw"].setVisible(an706)
         for row, (key, _, _) in enumerate(DRIVE_FIELDS):
             show = key in {"inhibit_latch", "ctrl_request", "pwm_stop", "r5_reference"} if an706 else key != "inhibit_latch"
             self.fields[key].setVisible(show)
@@ -250,6 +253,8 @@ class Diagnostics(QWidget):
         for key, reading in self.fields.items():
             if key not in ("position", "speed"):
                 reading.setText("—")
+        for key in ("an706_adc", "an706_raw"):
+            self.fields[key].setMinimumHeight(0)
         for pair in self.counter_cells.values():
             for reading in pair:
                 reading.setText("—")
@@ -270,7 +275,11 @@ class Diagnostics(QWidget):
         values = snapshot_fields(data, profile, self.previous, delta)
         for key, value in values.items():
             if key in self.fields:
-                self.fields[key].setText(value)
+                reading = self.fields[key]
+                reading.setText(value)
+                if key in ("an706_adc", "an706_raw"):
+                    # Let the outer scroll area carry all rows even at 125% DPI.
+                    reading.setMinimumHeight((value.count("\n") + 1) * reading.fontMetrics().lineSpacing() + 4)
         self.io_hint.setText(values["output_warning"])
         self.output_alert = values["output_alert"]
         self.fields["counter_note"].setText(note)
@@ -297,12 +306,17 @@ class Diagnostics(QWidget):
             age = int(monotonic() - self.received)
             if self.identity.get("hardware_profile") == 3:
                 self.stamp.setText(f"{self.clock_time} 更新 · {age} s 前" if age < 5 else "历史诊断 · 请更新后判断当前状态")
+                if age >= 5:
+                    self.fields["an706_raw"].setText("ADC 手动快照已过期 · 请更新诊断")
             else:
                 self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
 
     def refresh_overview(self):
         if self.identity.get("hardware_profile") == 3:
-            self.overview.setText("仅反馈测试 · 设计为功率禁止 · 物理状态待测")
+            app = self.identity.get("application_id")
+            interface = self.identity.get("pl_interface_id")
+            ids = f" · 应用 0x{app:08X} / 接口 0x{interface:08X}" if app is not None and interface is not None else ""
+            self.overview.setText("AN706 · 仅反馈测试 · 设计为功率禁止 · 物理状态待测" + ids)
             set_alert(self.overview, False)
             return
         set_alert(self.overview, self.output_alert)
