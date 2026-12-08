@@ -1,0 +1,15 @@
+{
+  "profile": "AN706",
+  "online_schema": 1,
+  "model_version": "1.173",
+  "generated_r5": "generated/experiment/ax04b_r1_01/r5",
+  "application_id": "0x41585206",
+  "dq_extension_id": "0x41583501",
+  "xsa": ".runtime/an706_control/R02_NOMINAL/hardware/ax04b_an706.xsa",
+  "bitstream": ".runtime/an706_control/R02_NOMINAL/hardware/ax04b_an706.bit",
+  "ltx": ".runtime/an706_control/R02_NOMINAL/hardware/ax04b_an706.ltx",
+  "workspace": ".runtime/an706_control/R02_NOMINAL/vitis",
+  "gem3_ethernet": true,
+  "launch": "Motor_Control_GEM3_AN706_NoPower_R02_NOMINAL",
+  "an706_nominal": true
+}

@@ -43,6 +43,8 @@ python -m venv .runtime/studio/venv
 
 ### AN706 无功率反馈实验
 
+专用 R02_NOMINAL 连接后显示「名义参数 · 无功率」，仅启用 CH1–3 的名义增益应用与三相自动零偏。现场步骤和数据保存见 [R02_NOMINAL F1～F5](../firmware/r5/motor_control/FIRST_BOARD_AN706_NOMINAL_ZH.md)。
+
 AN706 采用独立的文件校验和 XSDB 启动流程。先按中文首板指南核对已验收文件，然后用 AN706 专用 Vitis 启动项及 `prepare_control.tcl` 完成启动。Studio 用于连接已经运行的 AN706。实验准备中的 REAL IO 对应 AN9238 R03。[AN706 启动和候选切换](../firmware/r5/motor_control/FIRST_BOARD_AN706_ZH.md)
 
 连接后，顶部显示“AN706 · 仅反馈测试，电机不可运行”。先检查底栏的相电流、母线电流和母线电压。三相分别采集。可在“通道与预设”中查看三相和 I_sum，以及采集 Vdc 与 FOC 同帧使用的 Vdc。有效的 0 V 会显示数字，未取得有效读数显示“—”。

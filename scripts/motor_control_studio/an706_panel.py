@@ -48,6 +48,7 @@ class An706Panel(QGroupBox):
     def __init__(self, send):
         super().__init__("反馈与标定")
         self.send = send
+        self.nominal = False
         self.operation = None
         self.tickets = count(1)
         self.issued_version = None
@@ -105,6 +106,16 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.update_controls()
 
+    def set_nominal(self, enabled):
+        was_nominal, self.nominal = self.nominal, enabled
+        self.apply.setText("应用名义参数" if enabled else "应用参数")
+        if enabled or was_nominal:
+            for index, (use, bias, gain) in enumerate(self.columns):
+                phase = enabled and index < 3
+                use.setChecked(phase)
+                bias.setText(("10851.358", "10846.756", "10862.156")[index] if phase else "")
+                gain.setText("0.00346790660511364" if phase else "")
+
     def confirmation(self, title, text):
         return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                                     QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
@@ -113,7 +124,7 @@ class An706Panel(QGroupBox):
         count, invalid = 0, []
         for index, (use, bias, gain) in enumerate(self.columns):
             bias.setEnabled(use.isChecked() and self.operation is None)
-            gain.setEnabled(use.isChecked() and self.operation is None)
+            gain.setEnabled(use.isChecked() and self.operation is None and not self.nominal)
             if not use.isChecked():
                 continue
             try:
@@ -142,8 +153,9 @@ class An706Panel(QGroupBox):
         self.sync_bias.setVisible(self.bias_sync_required)
         self.sync_bias.setEnabled(available and not pending and not busy)
         self.abort.setEnabled(zero_pending or abort_waiting or busy and not pending)
+        self.qep.setEnabled(self.qep.isEnabled() and not self.nominal)
         for use, _, _ in self.columns:
-            use.setEnabled(not pending)
+            use.setEnabled(not pending and not self.nominal)
         self.preview()
 
     def next_version(self):
@@ -193,14 +205,17 @@ class An706Panel(QGroupBox):
         if not mask:
             self.finish("请至少启用一个通道。", True)
             return
-        if self.confirmation("确认实测参数", "确认启用通道的零偏、增益和极性来自独立实测？") and self.sample:
+        title, question = ("确认名义参数", "确认动力和直流母线已物理隔离、J16 空置、三相实际为零电流？名义增益和极性待实测。") if self.nominal else (
+            "确认实测参数", "确认启用通道的零偏、增益和极性来自独立实测？")
+        if self.confirmation(title, question) and self.sample:
             version = self.next_version()
-            self.begin("an706-config", "正在应用测量参数…", version, mask, "measured", *pairs,
+            source = "nominal" if self.nominal else "measured"
+            self.begin("an706-config", "正在应用参数…", version, mask, source, *pairs,
                        version=version, mask=mask, biases=tuple(pairs[::2]))
 
     def start_zero(self):
         if self.sample is None or self.sample["active_enable"] & 7 != 7:
-            self.finish("请先应用三相实测增益并启用三相。", True)
+            self.finish("请先应用三相增益并启用三相。", True)
             return
         if self.confirmation("确认无功率零流", "确认外部驱动和动力已物理隔离，且三相实际为零电流？") and self.sample:
             version = self.next_version()
@@ -254,6 +269,11 @@ class An706Panel(QGroupBox):
                 self.update_controls()
                 return
             self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True)
+            return
+        if verb == "an706-config" and self.nominal and (
+                response.get("gain_source") != "nominal" or response.get("version") != op.version or
+                response.get("submitted") is not True):
+            self.finish("名义来源或版本回执不匹配，无法确认生效。", True)
             return
         receipt_tick = response.get("receipt_tick")
         if type(receipt_tick) is not int or not 0 <= receipt_tick <= MASK64:
@@ -330,10 +350,12 @@ class An706Panel(QGroupBox):
         if op.verb == "an706-config":
             if quality & (1 << 13):
                 self.finish("参数未生效，控制器拒绝了配置。", True)
-            elif sample["active_enable"] == op.mask and all(lane["active_version"] == op.version and
-                                                            lane["bias_q16"] == bias
-                                                            for lane, bias in zip(active, op.biases)):
-                self.finish("测量参数已生效 · 增益来源由操作者确认")
+            elif (sample["active_enable"] == op.mask and
+                  (not self.nominal or sample.get("gain_source") == "nominal") and
+                  all(lane["active_version"] == op.version and lane["bias_q16"] == bias
+                      for lane, bias in zip(active, op.biases))):
+                self.finish("名义参数已生效 · 增益与极性待实测" if self.nominal else
+                            "测量参数已生效 · 增益来源由操作者确认")
         elif op.verb == "an706-zero":
             self.progress.setValue(sample["cal_samples"])
             if quality & CAL_DENIED:

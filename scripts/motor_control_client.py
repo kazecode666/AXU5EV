@@ -181,7 +181,9 @@ def main():
     config.add_argument("version", type=int)
     config.add_argument("enable_mask", type=int)
     config.add_argument("coefficients", nargs=10, type=int)
-    config.add_argument("--measured", action="store_true", required=True)
+    source = config.add_mutually_exclusive_group(required=True)
+    source.add_argument("--measured", action="store_true")
+    source.add_argument("--nominal", action="store_true")
     zero = commands.add_parser("an706-zero", help="request explicit no-power 1024-frame zero calibration")
     zero.add_argument("version", type=int)
     zero.add_argument("--isolated", action="store_true", required=True)
@@ -212,7 +214,7 @@ def main():
             elif args.verb == "calibration-gains":
                 result = client.request("calibration-gains", args.gain_a_q24, args.gain_b_q24)
             elif args.verb == "an706-config":
-                result = client.request(args.verb, args.version, args.enable_mask, "measured", *args.coefficients)
+                result = client.request(args.verb, args.version, args.enable_mask, "nominal" if args.nominal else "measured", *args.coefficients)
             elif args.verb == "an706-zero":
                 result = client.request(args.verb, args.version, "isolated", "zero-current")
             elif args.verb == "download":

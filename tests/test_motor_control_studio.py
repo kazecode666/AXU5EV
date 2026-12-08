@@ -287,6 +287,25 @@ class StudioTests(unittest.TestCase):
                 window.stop_trend()
                 self.assertEqual(len(csv_rows(log)), 6 if first_expiry == "sample" else 5)
 
+    def test_an706_nominal_candidate_confirms_active_sample(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, nominal=True)) as board:
+            window = self.setup_window(board)
+            try:
+                panel = window.an706_panel
+                self.assertTrue(panel.nominal)
+                self.assertFalse(panel.qep.isEnabled())
+                self.assertEqual(panel.apply.text(), "应用名义参数")
+                with patch.object(panel, "confirmation", return_value=True):
+                    panel.apply.click()
+                until(lambda: panel.operation and panel.operation.acknowledged)
+                self.assertIn("确认生效", panel.summary.text())
+                with board.lock:
+                    board.c.fixture_an706_calibration(1)
+                until(lambda: "名义参数已生效" in panel.summary.text())
+                self.assertEqual(window.latest["gain_source"], "nominal")
+            finally:
+                self.close_window(window)
+
     def test_an706_feedback_diagnostics_and_trend(self):
         from scripts.motor_control_studio.trend_reader import PageStart, read_page
 
