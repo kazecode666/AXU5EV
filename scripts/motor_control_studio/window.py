@@ -510,8 +510,15 @@ class Studio(QMainWindow):
             if action == Action.STOP:
                 self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
         elif topic == "sample":
+            self.expire_live_feedback()
+            self.save_trend_sample(data)
+            previous_tick = self.timeline.last_tick
+            restarted = self.timeline.append(data)
+            if self.timeline.last_tick == previous_tick:
+                # Logging received packets is independent of eligibility for live display.
+                return
             self.latest = data
-            if self.timeline.append(data):
+            if restarted:
                 if self.is_an706():
                     self.an706_panel.reset("设备采样已重启，待处理结果无法确认。")
                 self.diagnostics.clear_epoch("采样计时重新开始，请重新读取诊断数据")
@@ -523,7 +530,6 @@ class Studio(QMainWindow):
             stopping = stop is not None and stop.verb == "stop"
             self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False) if stopping else data)
             self.diagnostics.update_live(self.monitor, data)
-            self.save_trend_sample(data)
             self.redraw = True
             if self.is_an706():
                 self.an706_panel.update_sample(data)
@@ -537,18 +543,8 @@ class Studio(QMainWindow):
             self.update_frame(data)
         elif topic == "sample_gap":
             self.diagnostics.previous = None
-            if self.is_an706():
-                self.an706_panel.sample = None
-                self.an706_panel.update_controls()
             self.monitor.clear_values("暂无有效采样")
-            self.timeline.interrupt()
-            self.redraw = True
-            self.latest = {}
-            self.diagnostics.update_live(self.monitor, self.latest)
-            self.live_state.setText("运行状态未知")
-            set_alert(self.live_state, False)
-            self.sample_line.setText("暂无可用样本")
-            self.frame_receipt.setText("暂无有效采样")
+            self.invalidate_live_feedback("暂无可用样本", "运行状态未知", "暂无有效采样")
         elif topic == "diagnostics":
             self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
             self.report(("诊断已更新。" if self.is_an706() else f"已读取诊断数据 #{data['sequence']}。")
@@ -580,18 +576,27 @@ class Studio(QMainWindow):
                 self.diagnostics.update_live(self.monitor, self.latest)
                 self.cal_snapshot.setText(feedback_table(STALE))
 
+    def invalidate_live_feedback(self, sample_status, live_status, receipt_status):
+        self.timeline.interrupt()
+        self.latest = {}
+        self.redraw = True
+        if self.is_an706():
+            self.an706_panel.invalidate_sample()
+        self.diagnostics.update_live(self.monitor, self.latest)
+        self.sample_line.setText(sample_status)
+        self.sample_line.setToolTip("")
+        self.live_state.setText(live_status)
+        self.frame_receipt.setText(receipt_status)
+        set_alert(self.live_state, False)
+
+    def expire_live_feedback(self):
+        if self.monitor.expire():
+            self.invalidate_live_feedback("实时反馈已过期", "在线状态已过期", "控制读数已过期")
+
     def refresh_feedback(self):
+        self.expire_live_feedback()
         if self.is_an706():
             self.an706_panel.tick()
-        if self.monitor.expire():
-            if self.is_an706():
-                self.sample_line.setText("实时反馈已过期")
-                self.timeline.interrupt()
-                self.redraw = True
-            self.diagnostics.update_live(self.monitor, self.latest)
-            self.live_state.setText("在线状态已过期")
-            set_alert(self.live_state, False)
-            self.frame_receipt.setText("控制读数已过期")
         self.diagnostics.refresh_age()
 
     def update_status(self, status):

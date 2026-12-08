@@ -91,6 +91,7 @@ class Charts(QWidget):
         bar.setContentsMargins(0, 0, 0, 0)
         self.stats = QLabel()
         self.stats.setWordWrap(True)
+        self.stats.setToolTip("RMS 含直流分量。观察噪声与波动时看总体 σ 和峰峰值。")
         bar.addWidget(self.selection)
         bar.addWidget(self.stats, 1)
         outer.addWidget(self.stats_bar)
@@ -146,6 +147,7 @@ class Charts(QWidget):
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(button)
         presets = QActionGroup(menu)
+        adc_presets, channel_actions = {}, {}
         for title, indices in (("电流监视", (0, 1)), ("三相电流", (0,)), ("dq 电流", (1,)),
                                ("速度与位置", (3, 2)), ("母线电流与电压", (5, 6)),
                                ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
@@ -153,8 +155,27 @@ class Charts(QWidget):
             presets.addAction(action)
             action.setCheckable(True)
             action.setChecked(indices == self.indices)
-            action.triggered.connect(lambda _, selected=indices: self.set_preset(selected))
+            if indices[0] >= len(PANELS):
+                adc_presets[indices] = action
+                action.triggered.connect(lambda _, selected=indices: adc_view(selected))
+            else:
+                action.triggered.connect(lambda _, selected=indices: self.set_preset(selected))
+
+        def adc_view(indices, solo=None):
+            adc_presets[indices].setChecked(True)
+            for _, key, *_ in PLOT_PANELS[indices[0]][2]:
+                channel_actions[key].setChecked(solo is None or key == solo)
+            self.set_preset(indices)
+            if solo is not None:
+                self.selection.setCurrentIndex(self.selection.findData(solo))
+
         menu.addSeparator()
+        solo_menu = menu.addMenu("AN706 单通道观测")
+        for indices, name in (((7,), "原码"), ((8,), "名义输入电压")):
+            units_menu = solo_menu.addMenu(name)
+            for name, key, *_ in PLOT_PANELS[indices[0]][2]:
+                action = units_menu.addAction(name)
+                action.triggered.connect(lambda _, selected=indices, field=key: adc_view(selected, field))
         channels = menu.addMenu("显示通道")
         for title, _, series in PLOT_PANELS:
             group = channels.addMenu(title)
@@ -162,6 +183,7 @@ class Charts(QWidget):
                 action = group.addAction(name)
                 action.setCheckable(True)
                 action.setChecked(True)
+                channel_actions[key] = action
                 action.toggled.connect(self.curves[key].setVisible)
                 action.toggled.connect(self.update_titles)
         pl = menu.addAction("原 PL 时间 (s)")
@@ -269,11 +291,14 @@ class Charts(QWidget):
         if self.stats_bar.isHidden():
             return
         left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
-        curve = self.curves[self.selection.currentData()]
+        field = self.selection.currentData()
+        curve = self.curves[field]
         data = curve.yData
         values = data[(self.x >= left) & (self.x <= right) & np.isfinite(data)] if data is not None else []
         result = f"{left:.4g} 至 {right:.4g} s　有效 {len(values)}"
         if len(values):
             result += (f"　均值 {values.mean():.7g}　总体 σ {values.std():.6g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
                        f"　峰峰 {np.ptp(values):.4g}　最小 {values.min():.7g}　最大 {values.max():.7g}")
+        if len(values) and field.startswith("adc_ch"):
+            result += "　RMS 含直流"
         self.stats.setText(result)

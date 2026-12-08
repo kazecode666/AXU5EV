@@ -18,7 +18,6 @@ class FeedbackStrip(QFrame):
 
     def __init__(self):
         super().__init__(objectName="feedbackStrip")
-        self.last_tick = None
         self.received = None
         self.values = {}
         self.series = {line[1]: line for line in SERIES}
@@ -48,15 +47,11 @@ class FeedbackStrip(QFrame):
             value.setText("—")
 
     def reset_session(self):
-        self.last_tick = None
         self.clear_values("等待本次连接的有效样本")
 
     def update_sample(self, sample):
-        if sample["tick"] != self.last_tick:
-            self.received = monotonic()
-            self.last_tick = sample["tick"]
-        if self.received is None or self.expire():
-            return
+        # Studio only forwards samples accepted by its live timeline.
+        self.received = monotonic()
         self.status.setText("在线反馈\n实时")
         self.setToolTip("在线 sample · 按同帧有效组及通道有效位显示")
         for key, value in self.values.items():

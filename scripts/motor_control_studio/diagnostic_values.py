@@ -84,15 +84,21 @@ def counter_deltas(previous, current):
     frames, remainder = divmod(ticks, 5000)
     changes = [current[key] - previous[key] for key, _, _ in COUNTERS]
     id_step = current["rt_sample_id"] - previous["rt_sample_id"]
-    # A reset or numeric wrap cannot be distinguished with these fields alone.
     an706 = current["words"][:2] == [0x41374331, 2]
+    expected_step = frames * 500
+    id_ok = id_step == expected_step
+    if an706:
+        # An increasing PL tick and a window shorter than one ID cycle can
+        # identify a normal ID wrap. Cumulative counter wraps remain invalid.
+        id_ok = 0 < expected_step < 2**32 and id_step % 2**32 == expected_step
     irq_ok = (0 < changes[0] <= frames and flag(previous["status"], 6) and flag(current["status"], 6)
               if an706 else changes[0] == frames)
-    if (frames <= 0 or remainder or id_step != frames * 500 or not irq_ok
+    if (frames <= 0 or remainder or not id_ok or not irq_ok
             or previous["words"][:2] != current["words"][:2]
             or any(delta < 0 or delta > frames for delta in changes)):
         return None, "端点不可比"
-    return changes, "与上次手动读取比较"
+    note = "与上次手动读取比较 · 跨采样 ID 回卷" if an706 and id_step < 0 else "与上次手动读取比较"
+    return changes, note
 
 
 def snapshot_fields(data, profile, previous, deltas):

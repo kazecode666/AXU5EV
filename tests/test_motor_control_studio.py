@@ -23,7 +23,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QScrollArea
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton
 
 from scripts.motor_control_client import Action, Mode
 from scripts.motor_control_studio import prepare
@@ -137,16 +137,32 @@ class StudioTests(unittest.TestCase):
         export_csv(flat, {"capture_id": 1, "pl_ticks_hz": 50000000}, [sample, next_sample], flat_adc=True)
         self.assertEqual(csv_rows(flat)[0]["adc_ch2_input_v [V]"], "0.0")
         self.assertEqual(csv_rows(flat)[1]["adc_ch2_input_v [V]"], "")
+        reference = ROOT / "verification/experiment/an706_board_feedback/20261208/raw/corrected"
+        window.tabs.setCurrentWidget(window.records)
+        window.records.open_record(reference / "AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson")
+        chart = window.records.charts
+        tool = next(button for button in window.records.findChildren(QToolButton) if button.text() == "通道与预设")
+        menu = {action.text(): action for action in tool.menu().actions()}
+        menu["AN706 ADC 名义输入电压"].trigger()
+        chart.stats_action.setChecked(True)
+        QApplication.processEvents()
+        full_min, full_max = chart.plots[8].getViewBox().viewRange()[1]
+        self.assertGreater(full_max - full_min, 1.)
+        single_voltage = menu["AN706 单通道观测"].menu().actions()[1].menu()
+        next(action for action in single_voltage.actions() if action.text() == "CH1 Ia").trigger()
+        QApplication.processEvents()
+        single_min, single_max = chart.plots[8].getViewBox().viewRange()[1]
+        self.assertLess(single_max - single_min, 0.01)
+        self.assertEqual(chart.selection.currentData(), "adc_ch1_input_v")
+        self.assertIn("有效 256", chart.stats.text())
+        self.assertIn("RMS 含直流", chart.stats.text())
         if self.screenshots:
-            reference = ROOT / "verification/experiment/an706_board_feedback/20261208/raw/corrected"
-            window.tabs.setCurrentWidget(window.records)
-            window.records.open_record(reference / "AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson")
-            for preset, name in ((7, "adc-raw-trace"), (8, "adc-voltage-trace")):
-                chart = window.records.charts
-                chart.set_preset((preset,))
-                chart.stats_action.setChecked(True)
-                QApplication.processEvents()
-                self.assertIn("有效 256", chart.stats.text())
+            self.assertTrue(window.grab().save(str(self.screenshots / "adc-single-voltage.png")))
+        for label, name in (("AN706 ADC 原码", "adc-raw-trace"), ("AN706 ADC 名义输入电压", "adc-voltage-trace")):
+            menu[label].trigger()
+            QApplication.processEvents()
+            self.assertIn("有效 256", chart.stats.text())
+            if self.screenshots:
                 self.assertTrue(window.grab().save(str(self.screenshots / (name + ".png"))))
 
         diag = window.diagnostics
@@ -185,6 +201,92 @@ class StudioTests(unittest.TestCase):
         self.assertIn("错误码 2", diag.fields["an706_raw"].text())
         self.assertIn("CH1   — / —", diag.fields["an706_raw"].text())
 
+    def test_an706_diagnostic_comparison_across_sample_id_wrap(self):
+        slots = 2**32 // 500
+        before = dict(rt_tick=slots * 5000, rt_sample_id=slots * 500, status=64,
+                      irq_frames=slots, exact_ack_count=slots, commits=29, overruns=1,
+                      rejects=3, words=[0x41374331, 2])
+        after = dict(before, rt_tick=(slots + 2)*5000, rt_sample_id=704,
+                     irq_frames=slots+2, exact_ack_count=slots+2, commits=30)
+        delta, note = counter_deltas(before, after)
+        self.assertEqual(delta, [2, 2, 1, 0, 0])
+        self.assertIn("跨采样 ID 回卷", note)
+        bad = (dict(rt_tick=5000, rt_sample_id=500, irq_frames=1, exact_ack_count=1),
+               dict(rt_sample_id=500), dict(exact_ack_count=0), dict(status=0),
+               dict(rt_tick=after["rt_tick"] + 2**32 * 5000))
+        for reset_or_mismatch in bad:
+            self.assertEqual(counter_deltas(before, dict(after, **reset_or_mismatch)), (None, "端点不可比"))
+
+    def test_an706_window_expires_repeats_and_recovers(self):
+        for first_expiry in ("sample", "timer"):
+            with self.subTest(first_expiry=first_expiry):
+                window = Studio("127.0.0.1", 0)
+                self.addCleanup(self.close_window, window)
+                window.show()
+                window.timer.stop()
+                window.identity = {"hardware_profile": 3}
+                window.control = {"selected_revision": 1}
+                window.refresh_controls()
+                window.charts.set_preset((7,))
+                window.charts.stats_action.setChecked(True)
+                log = self.output / f"age-{first_expiry}.csv"
+                window.begin_trend(log)
+                self.addCleanup(window.stop_trend)
+                lanes = [{"raw": n, "bias_q16": 0, "active_version": 0, "sample_version": 0}
+                         for n in (10, -20, 0, 1, 2)]
+                sample = dict(tick=10000, sample_id=1000, adc_schema=2, raw_valid=True, adc_quality=0x80,
+                              groups=2, valid_mask=1, ia_a=0.125, current_valid=False,
+                              position_valid=False, speed_valid=False, active_enable=0, adc_lanes=lanes)
+                with patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.) as clock, \
+                     patch("scripts.motor_control_studio.an706_panel.monotonic", side_effect=lambda: clock.return_value):
+                    window.on_event("sample", sample)
+                    first_received = window.monitor.received
+                    clock.return_value = 1.4
+                    window.on_event("sample", sample)
+                    self.assertEqual(window.monitor.received, first_received)
+                    self.assertEqual(window.sample_line.text(), "实时反馈")
+                    self.assertEqual(window.monitor.values["ia_a"].text(), "0.1250")
+                    self.assertTrue(window.an706_panel.apply.isEnabled())
+                    self.assertEqual(len(window.timeline.rows), 1)
+                    clock.return_value = 1.76
+                    if first_expiry == "timer":
+                        window.timer.timeout.emit()
+                    else:
+                        window.on_event("sample", sample)
+                    self.assertIn("已过期", window.sample_line.text())
+                    self.assertIn("过期", window.monitor.status.text())
+                    self.assertTrue(all(v.text() == "—" for v in window.monitor.values.values()))
+                    self.assertIsNone(window.an706_panel.sample)
+                    self.assertFalse(window.an706_panel.apply.isEnabled())
+                    self.assertTrue(window.actions[Action.STOP].isEnabled())
+
+                    clock.return_value = 1.9
+                    window.on_event("sample", sample)
+                    window.on_event("sample", dict(sample, tick=15000))  # Same ID, different tick
+                    window.timer.timeout.emit()
+                    window.draw_trend()
+                    self.assertIn("已过期", window.sample_line.text())
+                    self.assertIsNone(window.monitor.received)
+                    self.assertFalse(window.latest)
+                    self.assertEqual(len(window.charts.rows), 2)
+                    self.assertIsNone(window.charts.rows[1][1])
+                    self.assertIn("有效 1", window.charts.stats.text())
+                    self.assertIn("均值 10", window.charts.stats.text())
+                    if self.screenshots and first_expiry == "sample":
+                        QApplication.processEvents()
+                        self.assertTrue(window.grab().save(str(self.screenshots / "an706-repeated-expired.png")))
+
+                    clock.return_value = 2.0
+                    window.on_event("sample", dict(sample, tick=15000, sample_id=1500, ia_a=0.25))
+                    window.draw_trend()
+                    self.assertEqual(window.sample_line.text(), "实时反馈")
+                    self.assertEqual(window.monitor.values["ia_a"].text(), "0.2500")
+                    self.assertTrue(window.an706_panel.apply.isEnabled())
+                    self.assertIsNone(window.charts.rows[1][1])
+                    self.assertIn("有效 2", window.charts.stats.text())
+                window.stop_trend()
+                self.assertEqual(len(csv_rows(log)), 6 if first_expiry == "sample" else 5)
+
     def test_an706_feedback_diagnostics_and_trend(self):
         from scripts.motor_control_studio.trend_reader import PageStart, read_page
 
@@ -206,10 +308,12 @@ class StudioTests(unittest.TestCase):
                     board.c.fixture_an706_calibration(outcome)
 
             def submit(widget):
-                # The C fixture has a manually advanced PL clock.
+                # The C fixture only advances on demand. Wait for the new PL
+                # tick to reach the UI before clicking a freshness-gated button.
+                previous_tick = window.timeline.last_tick
                 with board.lock:
                     board.c.fixture_an706_refresh()
-                until(widget.isEnabled)
+                until(lambda: window.timeline.last_tick != previous_tick and widget.isEnabled())
                 with patch.object(panel, "confirmation", return_value=True):
                     widget.click()
                 until(lambda: panel.operation and panel.operation.acknowledged)
@@ -253,10 +357,10 @@ class StudioTests(unittest.TestCase):
                 board.c.fixture_an706_calibration(0)
             until(lambda: panel.operation and panel.operation.acknowledged)
             abort = panel.operation
-            until(lambda: panel.sample["tick"] == abort.receipt_tick)
+            until(lambda: panel.sample and panel.sample["tick"] == abort.receipt_tick)
             self.assertIn("正在确认标定停止", panel.summary.text())
             result(2)
-            until(lambda: panel.sample["tick"] - abort.receipt_tick >= 10000)
+            until(lambda: panel.sample and panel.sample["tick"] - abort.receipt_tick >= 10000)
             self.assertIs(panel.operation, abort)
             result(0)
             until(lambda: panel.summary.text() == "已确认当前标定停止")
@@ -293,7 +397,7 @@ class StudioTests(unittest.TestCase):
                 board.c.fixture_an706_calibration(3)
             until(lambda: panel.operation and panel.operation.acknowledged)
             abort = panel.operation
-            until(lambda: panel.sample["tick"] == abort.receipt_tick)
+            until(lambda: panel.sample and panel.sample["tick"] == abort.receipt_tick)
             self.assertEqual(panel.columns[0][1].text(), "3")
             result(8)
             until(lambda: "标定已先完成" in panel.summary.text())
@@ -334,10 +438,10 @@ class StudioTests(unittest.TestCase):
             self.assertNotEqual(current.version, previous.version)
             panel.receipt(previous.ticket, previous.verb, {"error": "AN706_CONFIG_DENIED"})
             self.assertIs(panel.operation, current)
-            until(lambda: current.acknowledged and panel.sample["tick"] == current.receipt_tick)
+            until(lambda: current.acknowledged and panel.sample and panel.sample["tick"] == current.receipt_tick)
             with board.lock:
                 board.c.fixture_an706_refresh()
-            until(lambda: panel.sample["tick"] == current.receipt_tick + 5000)
+            until(lambda: panel.sample and panel.sample["tick"] == current.receipt_tick + 5000)
             self.assertTrue(panel.sample["adc_quality"] & (1 << 13))
             self.assertIn("正在确认生效", panel.summary.text())
             result(1)
@@ -351,7 +455,7 @@ class StudioTests(unittest.TestCase):
                 panel.zero.click()
                 board.c.fixture_an706_calibration(5)
             retry = panel.operation
-            until(lambda: retry.acknowledged and panel.sample["tick"] == retry.receipt_tick)
+            until(lambda: retry.acknowledged and panel.sample and panel.sample["tick"] == retry.receipt_tick)
             self.assertIn("等待有效样本", panel.summary.text())
             result(2)
             until(lambda: panel.progress.value() == 512)
@@ -365,7 +469,7 @@ class StudioTests(unittest.TestCase):
             until(lambda: panel.operation and panel.operation.acknowledged)
             abort = panel.operation
             result(2)
-            until(lambda: panel.sample["tick"] - abort.receipt_tick >= 10000)
+            until(lambda: panel.sample and panel.sample["tick"] - abort.receipt_tick >= 10000)
             self.assertIn("正在确认标定停止", panel.summary.text())
             self.assertFalse(panel.zero.isEnabled())
             capture("cancel-pending")
@@ -405,7 +509,7 @@ class StudioTests(unittest.TestCase):
             for index in range(1, 7):
                 tick = window.latest["tick"]
                 qep(125 + index * 4, 0x0c, 2000)
-                until(lambda: window.latest["tick"] != tick)
+                until(lambda: window.latest and window.latest["tick"] != tick)
             window.draw_trend()
             self.assertGreaterEqual(len(window.charts.curves["idc_a"].getData()[0]), 6)
             self.assertGreaterEqual(len(window.charts.curves["current_sum_a"].getData()[0]), 6)
@@ -474,7 +578,8 @@ class StudioTests(unittest.TestCase):
             self.assertIn("正在确认停机", panel.summary.text())
             self.assertFalse(panel.apply.isEnabled() or panel.zero.isEnabled())
             capture("stop-pending")
-            self.assertFalse(window.latest["position_valid"])
+            self.assertEqual(window.monitor.values["position_mm"].text(), "—")
+            self.assertFalse(window.latest.get("position_valid", False))
             result(0)
             until(lambda: not window.control["stop_pending"])
             with board.lock:
@@ -551,7 +656,7 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(window.grab().save(str(self.output / "studio_selftest.png")))
 
                 drawn = window.charts.curves["ia_a"].xData.copy()
-                before = window.latest["sample_id"]
+                before = window.timeline.last_id
                 trend_path = self.output / "motor_control_SELFTEST_trend.csv"
                 with patch("scripts.motor_control_studio.window.QFileDialog.getSaveFileName",
                            return_value=(str(trend_path), "CSV (*.csv)")) as dialog:
@@ -560,7 +665,7 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(window.stop_trend_button.isEnabled())
                 window.pause_draw.setChecked(True)
                 board.advance(20, 8)
-                until(lambda: window.latest["sample_id"] != before)
+                until(lambda: window.latest and window.latest["sample_id"] != before)
                 paused_sample = window.latest
                 self.assertGreater(window.trend_file.count, 0)
                 self.assertEqual(window.charts.curves["ia_a"].xData.tolist(), drawn.tolist())
@@ -607,9 +712,9 @@ class StudioTests(unittest.TestCase):
                     and int(row["groups"]) == paused_sample["groups"]
                     for row in trend_rows
                 ))
-                before = window.latest["sample_id"]
+                before = window.timeline.last_id
                 board.advance(20, 24)
-                until(lambda: window.latest["sample_id"] != before)
+                until(lambda: window.latest and window.latest["sample_id"] != before)
                 self.assertEqual(csv_rows(trend_path), trend_rows)
                 window.disconnect_button.click()
                 until(lambda: window.worker is None)

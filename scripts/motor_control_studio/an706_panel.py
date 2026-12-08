@@ -298,12 +298,15 @@ class An706Panel(QGroupBox):
             if self.summary.text() == "等待反馈":
                 self.summary.setText("已读取生效配置 · 增益为本地草稿")
 
+    def invalidate_sample(self):
+        self.sample = None
+        self.active.setText("生效零偏 · 反馈不可用")
+        self.feedback.setText("编码器反馈状态未知")
+        self.update_controls()
+
     def update_sample(self, sample):
-        if self.sample is None or self.sample["tick"] != sample["tick"]:
-            self.received = monotonic()
+        self.received = monotonic()
         self.sample = sample
-        if monotonic() - self.received >= .75:
-            return
         self.show_active_biases(sample)
         if not sample.get("qep_buffer_requested"):
             self.feedback.setText("编码器反馈未开启")
