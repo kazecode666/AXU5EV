@@ -23,7 +23,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QToolButton
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QScrollArea, QToolButton
 
 from scripts.motor_control_client import Action, Mode
 from scripts.motor_control_studio import prepare
@@ -1213,6 +1213,59 @@ class StudioTests(unittest.TestCase):
                 self.assertEqual(angle.text(), "—")
             finally:
                 self.close_window(window)
+
+    def test_an706_unified_polarity_draft_after_reconnect(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True)) as board, ExitStack() as cleanup:
+            window = self.setup_window(board)
+            cleanup.callback(self.close_window, window)
+            panel = window.an706_panel
+            gains = [gain for _, _, gain in panel.columns[:3]]
+            positive = "0.00346790660511364"
+            self.assertEqual([gain.text() for gain in gains], [positive] * 3)
+            gains[0].setText(f"-{positive}")
+
+            def confirm_apply(answer):
+                self.assertTrue(panel.apply.isEnabled())
+                with patch.object(QMessageBox, "question", return_value=answer) as question:
+                    panel.apply.click()
+                question.assert_called_once()
+                dialog = question.call_args.args
+                self.assertIn("生效增益及极性未回读", dialog[2])
+                self.assertIn("有符号 Q24", dialog[2])
+                self.assertIn("Ia -58182 / Ib +58182 / Ic +58182", dialog[2])
+                self.assertEqual(dialog[3], QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+                self.assertEqual(dialog[4], QMessageBox.StandardButton.No)
+
+            def staged():
+                with board.lock:
+                    return tuple(board.c.fixture_an706_register(index) for index in (11, 5, 6, 7))
+
+            confirm_apply(QMessageBox.StandardButton.Yes)
+            until(lambda: panel.operation and panel.operation.acknowledged)
+            before = staged()
+            self.assertEqual(before[1:], (-58182, 58182, 58182))
+            with board.lock:
+                board.c.fixture_an706_calibration(1)
+            until(lambda: "名义参数已生效" in panel.summary.text())
+
+            window.disconnect_button.click()
+            until(lambda: window.worker is None)
+            window.connect_button.click()
+            until(lambda: panel.apply.isEnabled())
+            self.assertEqual([gain.text() for gain in gains], [f"-{positive}", positive, positive])
+            self.assertIn("生效极性未回读", panel.preview_text.text())
+
+            confirm_apply(QMessageBox.StandardButton.No)
+            self.assertIsNone(panel.operation)
+            self.assertEqual(staged(), before)
+            confirm_apply(QMessageBox.StandardButton.Yes)
+            until(lambda: panel.operation and panel.operation.acknowledged)
+            after = staged()
+            self.assertNotEqual(after[0], before[0])
+            self.assertEqual(after[1:], before[1:])
+            with board.lock:
+                board.c.fixture_an706_calibration(1)
+            until(lambda: "名义参数已生效" in panel.summary.text())
 
     def test_csv_review_pages_and_png(self):
         clock = patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.0)

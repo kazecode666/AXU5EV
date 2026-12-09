@@ -2,8 +2,10 @@
 param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-chain','an706-calibration','an706-continuous','an706-reverse','pwm-carrier')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
-      [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug)
+      [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
+      [ValidateSet('none','missing-phase','short-deadtime')][string]$PwmMutation='none')
 $ErrorActionPreference='Stop'
+if($PwmMutation -ne 'none' -and $Suite -ne 'pwm-carrier'){throw 'PWM mutations require pwm-carrier'}
 $axRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if(-not $RunDir){
  $localDirectory=if($Suite.StartsWith('ax04b-')){'.runtime/experiment/ax04b'}else{'.runtime/motor_control'}
@@ -88,6 +90,8 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   (Join-Path $axRoot 'hardware/axu5ev/motor_control/rtl/pwm/pwm_three_phase.sv'),
   (Join-Path $axRoot 'verification/experiment/issue89/pwm_carrier_tb.sv'))
  $top='pwm_carrier_tb'
+ if($PwmMutation -eq 'missing-phase'){$generics=@('-generic_top','MUTATION=1')}
+ if($PwmMutation -eq 'short-deadtime'){$generics=@('-generic_top','MUTATION=2')}
 }elseif($Suite -eq 'ax04b-axi'){
  $sources=@((Join-Path $axRoot 'hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv'),
             (Join-Path $axRoot 'verification/experiment/ax04b/ax04b_realtime_axi_tb.sv'))
@@ -115,6 +119,23 @@ if($BadAdoptionExpectation){$simArguments+=@('-testplusarg','BAD_ADOPT_EXPECTATI
 if($Suite -in @('an706-chain','an706-reverse')){
  $waveform=(Join-Path $axRoot 'verification/experiment/an706_t4/waveform.tcl').Replace('\','/')
  $simArguments=@('b2_interface','-tclbatch',$waveform)
+}
+if($PwmMutation -ne 'none'){
+ $diagnostic=if($PwmMutation -eq 'missing-phase'){
+  'PWM_SCOREBOARD_MISMATCH mutation=1 tick=100 phase=100 leg=2 high_side=1 actual=0 expected=1'
+ }else{
+  'PWM_SCOREBOARD_MISMATCH mutation=2 tick=599 phase=599 leg=0 high_side=0 actual=1 expected=0'
+ }
+ try {
+  $null=Invoke-B2Tool 'xsim' $simArguments $RunDir
+ } catch {
+  $log=Join-Path $RunDir 'xsim.console.log'
+  if(!(Test-Path -LiteralPath $log) -or
+      !(Select-String -LiteralPath $log -SimpleMatch ("Fatal: "+$diagnostic))){throw}
+  Write-Output "PWM_MUTATION_DETECTED $PwmMutation $diagnostic"
+  return
+ }
+ throw "PWM mutation escaped scoreboard: $PwmMutation"
 }
 $simulation=Invoke-B2Tool 'xsim' $simArguments $RunDir
 $ax04bMarker=if($RealQep){'REAL_QEP'}else{'REALTIME_AXI|CHAIN'}

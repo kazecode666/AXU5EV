@@ -14,7 +14,9 @@ R5 已在 Vitis 2026.1 编译与链接。工作区为 `.runtime/an706_control/R0
 
 原 [F28388D 初始化](../../../references/legacy/mil/PMSLM_Init_Params_MBDL4.m)以 100 MHz TBCLK、Up–Down TBPRD=5000、死区 100 拍为目标。[Simulink 参数](../../../simulation/closed_loop/parameters/init_AXU5EV.m)使用 100 µs PWM 和 1 µs 死区。[生产 PWM 时基](../../../hardware/axu5ev/motor_control/rtl/pwm/pwm_timebase.sv)周期为 10000 个 100 MHz 拍，峰值 5000，高/低死区均 100 拍。三者的目标一致，与 R01 诊断字段 `period=10000`、`deadtime=0x00640064` 对应。
 
-生产 RTL 的逐拍用例覆盖三个完整周期、比较端点 0/1/4999/5000、中间占空比、中心对齐、谷值原子三相更新、互补不重叠、短脉冲被死区抑制，以及权限撤销、快速禁止和复位。两向最小数字死区均为 100 个 10 ns 拍，即 **1.000 µs**。原完整链在 50 MHz 控制槽和 100 MHz PWM 的相关时钟仿真中检查 P0 后 50 µs 的实际 P2500 谷值采用，并覆盖定相 CONVST/IRQ、故障和 STOP 撤销。正反方向链均检查原 QEP/Z 数据与控制角。完整 30000 行 PWM 采样和链路 timing.csv 保存在本机 `.runtime/issue89`。精简输出见 [执行证据](offline_execution.txt)。
+R1 专项逐拍验证覆盖九个完整周期及三相六路实际脉宽、逐相双向 100 拍死区、跨谷值更新、极限占空比和非峰谷 STOP。缺相与死区少一拍均触发记分板失败。[复跑命令与完整证据](r1/README.md)
+
+原完整链在 50 MHz 控制槽和 100 MHz PWM 的相关时钟仿真中检查 P0 后 50 µs 的实际 P2500 谷值采用，并覆盖定相 CONVST/IRQ、故障和 STOP 撤销。正反方向链均检查原 QEP/Z 数据与控制角。[原链路执行证据](offline_execution.txt)
 
 现有 realtime ILA 是 8192 × 100 MHz，覆盖 81.92 µs。保留布线候选不动时，可触发并分窗观察相位，单次窗口覆盖不了整周期。下一次需要数字跨周期观测时，优先评审在 100 MHz 域为内部 U/V/W 互补边沿锁存自由运行 tick，配对相邻同向边沿测周期、相反输出边沿测死区，保存通道、方向和溢出标志。若直接将 198 位探针加深到 16384，额外约 1.62 Mbit（理论至少约 44 个 36 Kib RAM 块，实际受端口宽度和布局约束），还需重新检查 probe 路由和时序。时间戳方案亦需单独进行资源、CDC 与时序评审。外部回环未核对备用引脚、电平和隔离，本轮没有接线方案。内部数字证据不签核驱动器传播延迟、栅极电平或功率死区。
 
