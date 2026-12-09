@@ -49,6 +49,7 @@ class An706Panel(QGroupBox):
         super().__init__("反馈与标定")
         self.send = send
         self.nominal = False
+        self.unified = False
         self.operation = None
         self.tickets = count(1)
         self.issued_version = None
@@ -106,7 +107,8 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.update_controls()
 
-    def set_nominal(self, enabled):
+    def set_nominal(self, enabled, unified=False):
+        was_unified, self.unified = self.unified, unified
         was_nominal, self.nominal = self.nominal, enabled
         self.apply.setText("应用名义参数" if enabled else "应用参数")
         if enabled or was_nominal:
@@ -114,7 +116,8 @@ class An706Panel(QGroupBox):
                 phase = enabled and index < 3
                 use.setChecked(phase)
                 bias.setText(("10851.358", "10846.756", "10862.156")[index] if phase else "")
-                gain.setText("0.00346790660511364" if phase else "")
+                if not (phase and was_unified and unified):
+                    gain.setText("0.00346790660511364" if phase else "")
 
     def confirmation(self, title, text):
         return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -124,7 +127,7 @@ class An706Panel(QGroupBox):
         count, invalid = 0, []
         for index, (use, bias, gain) in enumerate(self.columns):
             bias.setEnabled(use.isChecked() and self.operation is None)
-            gain.setEnabled(use.isChecked() and self.operation is None and not self.nominal)
+            gain.setEnabled(use.isChecked() and self.operation is None and (not self.nominal or self.unified))
             if not use.isChecked():
                 continue
             try:
@@ -138,8 +141,11 @@ class An706Panel(QGroupBox):
             except (InvalidOperation, ValueError):
                 gain.setToolTip("增益超出范围、量化为零，或母线电压增益为负。")
                 invalid.append(LANES[index])
-        self.preview_text.setText("请检查 " + "、".join(invalid) if invalid else
-                                  f"{count} 路已填写 · 悬停可查看换算值" if count else "填写需要启用的通道。")
+        message = ("请检查 " + "、".join(invalid) if invalid else
+                   f"{count} 路已填写 · 悬停可查看换算值" if count else "填写需要启用的通道。")
+        if self.unified:
+            message += " · 增益为本地草稿，生效极性未回读"
+        self.preview_text.setText(message)
 
     def update_controls(self):
         available = self.sample is not None and monotonic() - self.received < .75
@@ -153,7 +159,7 @@ class An706Panel(QGroupBox):
         self.sync_bias.setVisible(self.bias_sync_required)
         self.sync_bias.setEnabled(available and not pending and not busy)
         self.abort.setEnabled(zero_pending or abort_waiting or busy and not pending)
-        self.qep.setEnabled(self.qep.isEnabled() and not self.nominal)
+        self.qep.setEnabled(self.qep.isEnabled() and (not self.nominal or self.unified))
         for use, _, _ in self.columns:
             use.setEnabled(not pending and not self.nominal)
         self.preview()
@@ -196,6 +202,8 @@ class An706Panel(QGroupBox):
                     if not g or index == 4 and g < 0:
                         raise ValueError(LANES[index])
                     mask |= 1 << index
+                    if self.unified and abs(g) != 58182:
+                        raise ValueError(LANES[index])
                     pairs.extend((b, g))
                 else:
                     pairs.extend((0, 0))
@@ -207,6 +215,11 @@ class An706Panel(QGroupBox):
             return
         title, question = ("确认名义参数", "确认动力和直流母线已物理隔离、J16 空置、三相实际为零电流？名义增益和极性待实测。") if self.nominal else (
             "确认实测参数", "确认启用通道的零偏、增益和极性来自独立实测？")
+        if self.unified:
+            gains = " / ".join(f"{phase} {gain:+d}" for phase, gain in zip(("Ia", "Ib", "Ic"), pairs[1:6:2]))
+            question = (f"生效增益及极性未回读。将应用本地草稿的有符号 Q24 增益。\n{gains}\n\n"
+                        "确认上述极性符合已确认方向，动力和直流母线已隔离，"
+                        "J16 控制输出已断开且三相实际零流？")
         if self.confirmation(title, question) and self.sample:
             version = self.next_version()
             source = "nominal" if self.nominal else "measured"

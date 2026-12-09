@@ -449,6 +449,7 @@ class Studio(QMainWindow):
             self.report("正在提交停机命令。")
             if self.is_an706():
                 ticket = self.an706_panel.start_stop()
+                self.monitor.values["encoder_angle_rad"].setText("—")
                 self.monitor.clear_values("等待停止后的反馈")
                 self.send("command", action, mode, revision, values, ticket)
                 return
@@ -472,7 +473,8 @@ class Studio(QMainWindow):
     def on_event(self, topic, data):
         if topic == "connected":
             self.identity = data
-            self.an706_panel.set_nominal(data.get("application_id") == 0x41585206)
+            app_id = data.get("application_id")
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207), unified=app_id == 0x41585207)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -484,7 +486,8 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
+                self.identity_line.setText("名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
+                                           "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
                 self.identity_line.setToolTip("")
                 self.monitor.values["position_mm"].setToolTip("本次开启反馈后的相对位移")
                 self.monitor.values["speed_mm_s"].setToolTip("反馈连续时的测量速度")
@@ -529,7 +532,8 @@ class Studio(QMainWindow):
                 self.charts.restore()
             stop = self.an706_panel.operation if self.is_an706() else None
             stopping = stop is not None and stop.verb == "stop"
-            self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False) if stopping else data)
+            self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False,
+                                            encoder_angle_valid=False) if stopping else data)
             self.diagnostics.update_live(self.monitor, data)
             self.redraw = True
             if self.is_an706():

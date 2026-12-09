@@ -1,9 +1,11 @@
 [CmdletBinding()]
-param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-chain','an706-calibration','an706-continuous')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
+param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-chain','an706-calibration','an706-continuous','an706-reverse','pwm-carrier')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
-      [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug)
+      [switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
+      [ValidateSet('none','missing-phase','short-deadtime')][string]$PwmMutation='none')
 $ErrorActionPreference='Stop'
+if($PwmMutation -ne 'none' -and $Suite -ne 'pwm-carrier'){throw 'PWM mutations require pwm-carrier'}
 $axRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if(-not $RunDir){
  $localDirectory=if($Suite.StartsWith('ax04b-')){'.runtime/experiment/ax04b'}else{'.runtime/motor_control'}
@@ -52,7 +54,7 @@ if($QepDebug -and -not $RealQep){throw 'QepDebug uses the RealQep stimulus'}
 if($RealQep -and ($Suite -ne 'ax04b-chain' -or $Ax04bMode -ne 'REAL' -or -not $Ax05aObservation)){
  throw 'RealQep requires ax04b-chain, REAL and Ax05aObservation'
 }
-$an706=$Suite -in @('an706-chain','an706-calibration','an706-continuous')
+$an706=$Suite -in @('an706-chain','an706-calibration','an706-continuous','an706-reverse')
 if($Suite -eq 'ax04b-chain' -or $an706){
  $experimentKinds=if($an706){@('handwritten','experiment','an706')}else{@('handwritten','experiment')}
  $sources=@(Get-Content -LiteralPath $manifest | ForEach-Object {
@@ -72,6 +74,7 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   $top='an706_chain_tb'
   $sources += @(Join-Path $axRoot 'verification/adc/an706/ad7606_model.sv')
   $sources += @(Join-Path $axRoot 'verification/experiment/an706_t4/an706_chain_tb.sv')
+  if($Suite -eq 'an706-reverse'){$generics=@('-generic_top','ENCODER_REVERSE=1')}
   if($Suite -eq 'an706-calibration'){$generics=@('-generic_top','CAL_ONLY=1')}
   if($Suite -eq 'an706-continuous'){$generics=@('-generic_top','CONTINUOUS_FRAMES=512')}
  }else{
@@ -81,6 +84,14 @@ if($Suite -eq 'ax04b-chain' -or $an706){
  if($Ax04bMode -eq 'REAL' -and -not $an706){$generics=@('-generic_top','SELFTEST=0')}
  if($RealQep){$generics+=@('-generic_top','REAL_QEP=1')}
  if($QepDebug){$defines+=@('-d','AX04B_QEP_DEBUG')}
+}elseif($Suite -eq 'pwm-carrier'){
+ $sources=@(
+  (Join-Path $axRoot 'hardware/axu5ev/motor_control/rtl/pwm/pwm_timebase.sv'),
+  (Join-Path $axRoot 'hardware/axu5ev/motor_control/rtl/pwm/pwm_three_phase.sv'),
+  (Join-Path $axRoot 'verification/experiment/issue89/pwm_carrier_tb.sv'))
+ $top='pwm_carrier_tb'
+ if($PwmMutation -eq 'missing-phase'){$generics=@('-generic_top','MUTATION=1')}
+ if($PwmMutation -eq 'short-deadtime'){$generics=@('-generic_top','MUTATION=2')}
 }elseif($Suite -eq 'ax04b-axi'){
  $sources=@((Join-Path $axRoot 'hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv'),
             (Join-Path $axRoot 'verification/experiment/ax04b/ax04b_realtime_axi_tb.sv'))
@@ -105,20 +116,39 @@ $debug=if($an706){'typical'}else{'off'}
 $elaborate=Invoke-B2Tool 'xelab' (@(('work.'+$top),'-s','b2_interface','-debug',$debug,'-timescale','1ns/1ps')+$generics) $RunDir
 $simArguments=@('b2_interface','-runall')
 if($BadAdoptionExpectation){$simArguments+=@('-testplusarg','BAD_ADOPT_EXPECTATION')}
-if($Suite -eq 'an706-chain'){
+if($Suite -in @('an706-chain','an706-reverse')){
  $waveform=(Join-Path $axRoot 'verification/experiment/an706_t4/waveform.tcl').Replace('\','/')
  $simArguments=@('b2_interface','-tclbatch',$waveform)
 }
+if($PwmMutation -ne 'none'){
+ $diagnostic=if($PwmMutation -eq 'missing-phase'){
+  'PWM_SCOREBOARD_MISMATCH mutation=1 tick=100 phase=100 leg=2 high_side=1 actual=0 expected=1'
+ }else{
+  'PWM_SCOREBOARD_MISMATCH mutation=2 tick=599 phase=599 leg=0 high_side=0 actual=1 expected=0'
+ }
+ try {
+  $null=Invoke-B2Tool 'xsim' $simArguments $RunDir
+ } catch {
+  $log=Join-Path $RunDir 'xsim.console.log'
+  if(!(Test-Path -LiteralPath $log) -or
+      !(Select-String -LiteralPath $log -SimpleMatch ("Fatal: "+$diagnostic))){throw}
+  Write-Output "PWM_MUTATION_DETECTED $PwmMutation $diagnostic"
+  return
+ }
+ throw "PWM mutation escaped scoreboard: $PwmMutation"
+}
 $simulation=Invoke-B2Tool 'xsim' $simArguments $RunDir
 $ax04bMarker=if($RealQep){'REAL_QEP'}else{'REALTIME_AXI|CHAIN'}
-$marker=@($simulation -split '\r?\n' | Where-Object {$_ -match "^(MOTOR_(CHAIN|MAPPER|TIMING_RTL)_PASS|AX04B_(${ax04bMarker}) PASS|AN706_(CHAIN|CALIBRATION|CONTINUOUS) PASS) "})
+$marker=@($simulation -split '\r?\n' | Where-Object {$_ -match "^(MOTOR_(CHAIN|MAPPER|TIMING_RTL|PWM_CARRIER)_PASS|AX04B_(${ax04bMarker}) PASS|AN706_(CHAIN|CALIBRATION|CONTINUOUS) PASS) "})
 if($marker.Count -ne 1){throw 'New interface simulation did not produce its PASS marker'}
 $summary=[ordered]@{status='PASS';scope='ADC_QEP_FOC_PWM';pass_marker=$marker[0];run_dir=$RunDir;board='NOT_RUN';old_pr24_b1_regression='NOT_RUN'}
+if($Suite -eq 'pwm-carrier'){$summary.scope='AN706_PRODUCTION_PWM_INTERNAL_CARRIER'}
 if($Suite -eq 'timing-preflight'){$summary.scope='TIMING_TESTBENCH_PREFLIGHT_NOT_SDF'}
 if($Suite -eq 'ax04b-chain'){$summary.scope='AX04B_ADC_IRQ_AXI_FOC_PWM';$summary.mode=$Ax04bMode}
 if($RealQep){$summary.scope='AX04B_REAL_ABZ_DYNAMIC';$summary.qep_debug=[bool]$QepDebug}
 if($Suite -eq 'ax04b-axi'){$summary.scope='AX04B_ATOMIC_FEEDBACK_AND_REFERENCE'}
 if($an706){$summary.scope='AN706_ADC_IRQ_AXI_FOC_PWM'}
+if($Suite -eq 'an706-reverse'){$summary.scope='AN706_REVERSE_RAW_QEP_AND_CONTROL_ANGLE'}
 if($Suite -eq 'an706-calibration'){$summary.scope='AN706_NO_POWER_1024_REAL_CADENCE_FRAMES'}
 if($Suite -eq 'an706-continuous'){$summary.scope='AN706_512_CONSECUTIVE_INTERNAL_PWM_FRAMES'}
 [IO.File]::WriteAllText((Join-Path $RunDir 'summary.json'),($summary|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))

@@ -1,0 +1,25 @@
+PR #90 R1, 2026-12-09, Windows · actual console excerpts
+
+== XSim / pwm-carrier / none ==
+****** xsim v2026.1 (64-bit)
+MOTOR_PWM_CARRIER_PASS complete_periods=9 stop_phase=3457 rearm_valley=40000 six_outputs=1
+$finish called at time : 962463 ns : File "D:/Project/AXU5EV/verification/experiment/issue89/pwm_carrier_tb.sv" Line 120
+
+== XSim / pwm-carrier / missing-phase ==
+****** xsim v2026.1 (64-bit)
+Fatal: PWM_SCOREBOARD_MISMATCH mutation=1 tick=100 phase=100 leg=2 high_side=1 actual=0 expected=1
+Time: 51116 ns  Iteration: 0  Process: /pwm_carrier_tb(MUTATION=1)/Initial31_7  Scope: pwm_carrier_tb(MUTATION=1).Block31_8.Block51_9.Block51_10.Block101_13  File: D:/Project/AXU5EV/verification/experiment/issue89/pwm_carrier_tb.sv Line: 103
+$finish called at time : 51116 ns
+
+== XSim / pwm-carrier / short-deadtime ==
+****** xsim v2026.1 (64-bit)
+Fatal: PWM_SCOREBOARD_MISMATCH mutation=2 tick=599 phase=599 leg=0 high_side=0 actual=1 expected=0
+Time: 56106 ns  Iteration: 0  Process: /pwm_carrier_tb(MUTATION=2)/Initial31_7  Scope: pwm_carrier_tb(MUTATION=2).Block31_8.Block51_9.Block51_10.Block101_13  File: D:/Project/AXU5EV/verification/experiment/issue89/pwm_carrier_tb.sv Line: 103
+$finish called at time : 56106 ns
+
+== Studio / native Windows Qt, generated C and TCP loopback ==
+test_an706_unified_polarity_draft_after_reconnect (__main__.StudioTests.test_an706_unified_polarity_draft_after_reconnect) ... ok
+test_an706_unified_studio_profile (__main__.StudioTests.test_an706_unified_studio_profile) ... ok
+test_encoder_angle_strip_qualification_and_wrap (__main__.StudioTests.test_encoder_angle_strip_qualification_and_wrap) ... ok
+Ran 24 tests in 124.627s
+OK

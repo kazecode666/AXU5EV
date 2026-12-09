@@ -1,0 +1,112 @@
+Issue #89 Windows offline evidence (tool excerpts; no hardware execution)
+
+[pwm_carrier/xsim.console.log]
+MOTOR_PWM_CARRIER_PASS periods=3 clocks=30000 min_lh_cycles=100 min_hl_cycles=100
+
+[unified_forward/xsim.console.log]
+AN706_CHAIN PASS checks=2041152 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20
+AN706_UNIFIED_FRAME_PASS reverse=0 mask=0x27 foc=0
+AN706_NO_POWER_DQ PASS split_faults=1 z_p0=1 reverse=1 abort_stop=1
+AN706_AXIL_SPLIT PASS AW-first/W-first, full/partial STOP and IO disable
+AN706_LOCK_LOSS PASS aggregate_immediate=1 split_valid_after_two_clocks=1
+AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1
+
+[unified_reverse/xsim.console.log]
+AN706_CHAIN PASS checks=2041152 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20
+AN706_UNIFIED_FRAME_PASS reverse=1 mask=0x27 foc=0
+AN706_NO_POWER_DQ PASS split_faults=1 z_p0=1 reverse=1 abort_stop=1
+AN706_AXIL_SPLIT PASS AW-first/W-first, full/partial STOP and IO disable
+AN706_LOCK_LOSS PASS aggregate_immediate=1 split_valid_after_two_clocks=1
+AN706_RESET PASS inflight_discarded=1 invalid_first_irq=1
+
+[signed_gain/xsim.console.log]
+AN706_SIGNED_GAIN_PASS
+AN706_CAL_FIXTURE_PASS version=19 samples=1024
+AN706_CAL_FIXTURE_PASS version=20 samples=1024
+AN706_NOMINAL_RTL_PASS replay=3165 calibration_windows=2
+
+[pwm_carrier/pwm_samples.csv]
+30000 recorded clocks; zero high/low overlap.
+triplet,phase,high_bits,low_bits,active_sequence
+1,0,0,0,1
+1,499,7,0,1
+1,500,6,0,1
+1,600,6,1,1
+1,4999,0,7,1
+1,5000,0,7,1
+1,9500,6,0,1
+1,9600,7,0,1
+1,9999,7,0,1
+2,0,0,0,2
+3,0,4,0,3
+3,9999,5,2,3
+
+[host_final.log]
+test_an706_generated_travel_boundaries (__main__.MotorControlNetworkTests.test_an706_generated_travel_boundaries) ... ok
+test_an706_nominal_source_and_no_power (__main__.MotorControlNetworkTests.test_an706_nominal_source_and_no_power) ... ok
+test_an706_qep_restarts_without_motion_permission (__main__.MotorControlNetworkTests.test_an706_qep_restarts_without_motion_permission) ... ok
+test_an706_schema2_qualification_calibration_and_qep (__main__.MotorControlNetworkTests.test_an706_schema2_qualification_calibration_and_qep) ... ok
+test_an706_unified_no_power_and_direction (__main__.MotorControlNetworkTests.test_an706_unified_no_power_and_direction) ... ok
+test_debug_qep_feedback_without_calibration (__main__.MotorControlNetworkTests.test_debug_qep_feedback_without_calibration) ... ok
+test_real_calibrates_and_rejects_running_commands (__main__.MotorControlNetworkTests.test_real_calibrates_and_rejects_running_commands) ... ok
+test_stream_commands_and_trace (__main__.MotorControlNetworkTests.test_stream_commands_and_trace) ... ok
+test_timing_early_stop_and_events_after_detail_capacity (__main__.MotorControlNetworkTests.test_timing_early_stop_and_events_after_detail_capacity) ... ok
+test_timing_window_and_trace_ownership (__main__.MotorControlNetworkTests.test_timing_window_and_trace_ownership) ... ok
+Ran 10 tests in 17.334s
+OK
+
+[qt_final.log]
+test_an706_diagnostic_comparison_across_sample_id_wrap (__main__.StudioTests.test_an706_diagnostic_comparison_across_sample_id_wrap) ... ok
+test_an706_feedback_diagnostics_and_trend (__main__.StudioTests.test_an706_feedback_diagnostics_and_trend) ... ok
+test_an706_nominal_candidate_confirms_active_sample (__main__.StudioTests.test_an706_nominal_candidate_confirms_active_sample) ... ok
+test_an706_nominal_trend_reopens_in_records (__main__.StudioTests.test_an706_nominal_trend_reopens_in_records) ... ok
+test_an706_raw_observation_offline (__main__.StudioTests.test_an706_raw_observation_offline) ... ok
+test_an706_unified_studio_profile (__main__.StudioTests.test_an706_unified_studio_profile) ... ok
+test_an706_window_expires_repeats_and_recovers (__main__.StudioTests.test_an706_window_expires_repeats_and_recovers) ... ok
+test_csv_channel_schema (__main__.StudioTests.test_csv_channel_schema) ... ok
+test_csv_review_pages_and_png (__main__.StudioTests.test_csv_review_pages_and_png) ... ok
+test_diagnostic_decode_uses_contract_and_no_invalid_pwm (__main__.StudioTests.test_diagnostic_decode_uses_contract_and_no_invalid_pwm) ... ok
+test_encoder_angle_strip_qualification_and_wrap (__main__.StudioTests.test_encoder_angle_strip_qualification_and_wrap) ... ok
+test_gain_preview_and_counter_endpoints (__main__.StudioTests.test_gain_preview_and_counter_endpoints) ... ok
+test_global_feedback_lifetime (__main__.StudioTests.test_global_feedback_lifetime) ... ok
+test_live_window_switch_preserves_history_when_paused (__main__.StudioTests.test_live_window_switch_preserves_history_when_paused) ... ok
+test_monitor_width_across_signed_readings (__main__.StudioTests.test_monitor_width_across_signed_readings) ... ok
+test_preparation_script_offline (__main__.StudioTests.test_preparation_script_offline) ... ok
+test_real_system_diagnostics (__main__.StudioTests.test_real_system_diagnostics) ... ok
+test_real_widgets_calibrate_without_motion (__main__.StudioTests.test_real_widgets_calibrate_without_motion) ... ok
+test_selftest_widgets_and_stop_during_download (__main__.StudioTests.test_selftest_widgets_and_stop_during_download) ... ok
+test_tick_restart_discards_cursor_manual_view_and_statistics (__main__.StudioTests.test_tick_restart_discards_cursor_manual_view_and_statistics) ... ok
+test_validity_and_tick_gaps (__main__.StudioTests.test_validity_and_tick_gaps) ... ok
+test_visible_statistics_timebase_and_gaps (__main__.StudioTests.test_visible_statistics_timebase_and_gaps) ... ok
+test_wrap_gap_and_vertical_zoom_preserve_horizontal_view (__main__.StudioTests.test_wrap_gap_and_vertical_zoom_preserve_horizontal_view) ... ok
+Ran 23 tests in 44.358s
+OK
+
+[R03_UNIFIED/build.log]
+****** Vitis v2026.1 (64-bit)
+[12/12] Linking C executable ax04b_realtime.elf
+Build Finished successfully
+MOTOR_CONTROL_R5_BUILD_PASS
+
+[check_R01/candidates.json]
+verification=REVIEWED_MATCH board=NOT_RUN
+
+[check_R02/nominal_startup.json]
+status=OFFLINE_STARTUP_CHECK_PASS
+profile=AN706
+application_id=0x41585206
+workspace=D:/Project/AXU5EV/.runtime/an706_control/R02_NOMINAL/vitis
+launch=Motor_Control_GEM3_AN706_NoPower_R02_NOMINAL
+sources_match=True
+matching_embedded_bit=True
+static_irq_stack_bytes=2024/16384
+
+[check_R03/nominal_startup.json]
+status=OFFLINE_STARTUP_CHECK_PASS
+profile=AN706
+application_id=0x41585207
+workspace=D:/Project/AXU5EV/.runtime/an706_control/R03_UNIFIED/vitis
+launch=Motor_Control_GEM3_AN706_NoPower_R03_UNIFIED
+sources_match=True
+matching_embedded_bit=True
+static_irq_stack_bytes=2024/16384

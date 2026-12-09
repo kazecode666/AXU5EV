@@ -1,0 +1,20 @@
+{
+  "application_id": "0x41585207",
+  "launch": "Motor_Control_GEM3_AN706_NoPower_R03_UNIFIED",
+  "baseline": "cbcea532c3ac1cab01beaf3820be190a1202f987",
+  "files": {
+    "R01/hardware/ax04b_an706.bit": "ae09064df2bc30ba3be2b8041ed2ae0b6a78a683ad443f28f56bf88b968407fe",
+    "R01/hardware/ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "R01/hardware/ax04b_an706.xsa": "8dc9626ad8a5b1758569aa2b7f357fa88e9694032667d859cb3d3c88846b6c76",
+    "R01/vitis/ax04b_realtime/build/ax04b_realtime.elf": "b0177a08ab624d6ad8a63f6787e0c59c119772a1a9acb2ae5e3f1d2862b077d3",
+    "R01/vitis/ax04b_realtime/build/ax04b_realtime.map": "c25c51ec485dc7ff972d44ee3cf64f9b64aedc4ebb5f5ca5491128b5fd96e4bf",
+    "R01/vitis/ax04b_platform/hw/sdt/psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c",
+    "R01/vitis/ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf": "8b39f6ef0fe1f09775d51a0e1ce72133bea6857ec63a3a77e969195f8e8f44e8",
+    "R03_UNIFIED/hardware/ax04b_an706.bit": "ae09064df2bc30ba3be2b8041ed2ae0b6a78a683ad443f28f56bf88b968407fe",
+    "R03_UNIFIED/hardware/ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "R03_UNIFIED/hardware/ax04b_an706.xsa": "8dc9626ad8a5b1758569aa2b7f357fa88e9694032667d859cb3d3c88846b6c76",
+    "R03_UNIFIED/vitis/ax04b_realtime/build/ax04b_realtime.elf": "b294e196cd963fd37f076a95632394bfb63bc3cb33670c80db27061f3a3698e3",
+    "R03_UNIFIED/vitis/ax04b_realtime/build/ax04b_realtime.map": "b94c6d95ddea6792dbb34a42ef1a3a43c3f93daa19faff5c78bec89d1738e772",
+    "R03_UNIFIED/vitis/ax04b_realtime/_ide/launch.json": "4e3f42cb43c31017c5bf6f910bed94a863f27a03a6d15754baf87b171dff0006"
+  }
+}

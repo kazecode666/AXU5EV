@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0);
+module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -44,7 +44,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
     ax03c_an706_observer #(.ADC_POWER_WAIT_CYCLES(50), .CAL_WINDOW_FRAMES(CAL_ONLY ? 2048 : 4),
-        .SAMPLE_ID_INITIAL(32'hfffffe0c),.ENCODER_INITIAL_COUNT(START_COUNT)) adc (
+        .SAMPLE_ID_INITIAL(32'hfffffe0c),.ENCODER_INITIAL_COUNT(START_COUNT),.ENCODER_REVERSE(ENCODER_REVERSE)) adc (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
         .adc_reset_o(adc_reset),.adc_cs_n_o(adc_cs),.adc_rd_n_o(adc_rd),.adc_os_o(),
@@ -114,10 +114,17 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         return scaled[42:30];
     endfunction
 
+    function automatic signed [63:0] encoder_theta(input logic [31:0] count);
+        int unsigned phase_count;
+        phase_count=count % 30000;
+        if (ENCODER_REVERSE && phase_count!=0) phase_count=30000-phase_count;
+        return (64'(phase_count)*64'sd943231700270+64'sd524288) >>> 20;
+    endfunction
+
     function automatic signed [39:0] biased_theta(input logic [31:0] count);
         logic signed [63:0] theta;
-        theta=(64'(count)*64'sd943231700270+64'sd524288) >>> 20;
-        return 40'(theta+64'sh1_0000_0000-TURN_Q32);
+        theta=encoder_theta(count)+64'sh1_0000_0000;
+        return 40'(theta>=TURN_Q32 ? theta-TURN_Q32 : theta);
     endfunction
 
     always @(posedge clk) if (rst_n) begin
@@ -495,7 +502,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         read_diag('h7c,actual_word);
         check(actual_word==captured_z_lo,"Z tick tied to captured index edge");
         read_diag('h84,actual_word);
-        check(actual_word==32'(biased_theta(START_COUNT+1)+TURN_Q32-64'h1_0000_0000),
+        check(actual_word==32'(encoder_theta(START_COUNT+1)),
             "diagnostic encoder angle follows the slot position independently of FOC");
         read_diag('h148,actual_word);
 
@@ -513,6 +520,25 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         #1; check(pwm_stop,"sub-cycle driver fault is covered by the asynchronous interlock");
         #1; erri_n=1;
         read_fault_frame(4'b1000);
+
+        stage="unified_no_bus";
+        put(0,'h128,7);
+        put(0,'h12c,27);
+        put(0,'h130,1);
+        for (int i=0; i<2; i++) begin
+            receive_frame();
+            check(ctrl_enable && quality[0] && !quality[1] && !armed && pwm_stop,
+                "raw encoder path stays available and FOC is vetoed with CH5 off");
+            put(1,'h80,sequence_number);
+        end
+        at_phase(2511);
+        read_diag('h00,actual_word);
+        read_diag('h14,actual_word);
+        check(actual_word[5:0]==6'h27, "three independent phases plus I_sum with Idc/Vdc invalid");
+        read_diag('h74,actual_word);
+        check(actual_word[1] && actual_word[19:15]==7, "same snapshot has qualified encoder angle and three phases");
+        read_diag('h148,actual_word);
+        $display("AN706_UNIFIED_FRAME_PASS reverse=%0d mask=0x27 foc=0",ENCODER_REVERSE);
 
         stage="no_power_cancel";
         put(1,'h84,1);
@@ -540,7 +566,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         read_rt('h04,actual_word);
         check(actual_word==3,"AN706 distinct PS profile");
         receive_frame();
-        check(!quality[1],"startup frame still publishes IRQ");
+        check(!quality[1] && quality[9]==ENCODER_REVERSE,"startup IRQ publishes the encoder direction");
         put(1,'h80,sequence_number);
         configure_adc();
         if (CAL_ONLY) no_power_calibration();

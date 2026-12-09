@@ -730,7 +730,10 @@ static void frame_interrupt(void *unused)
             effective.encon && !effective.oe_disable;
         const uint32_t raw_count = feedback.raw_count;
         if (feedback.qep_feedback_qualified) {
-            feedback.raw_count -= an706_qep.origin;
+            /* Use the PL angle path's direction at the generated model boundary.
+             * Unsigned subtraction preserves count wrap; diagnostics keep the raw count. */
+            feedback.raw_count = (feedback.quality & AX04B_ENCODER_REVERSE) != 0u ?
+                an706_qep.origin - raw_count : raw_count - an706_qep.origin;
         }
         ax04b_model_run(&feedback, &effective, transport_invalid, clear,
             record.start_delivered, init_reset, driver_reset, &result);

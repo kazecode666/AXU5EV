@@ -12,7 +12,8 @@ module ax03c_an706_observer #(
     parameter integer ADC_POWER_WAIT_CYCLES = 1_500_000,
     parameter integer CAL_WINDOW_FRAMES = 2048,
     parameter [31:0] SAMPLE_ID_INITIAL = 32'd500,
-    parameter [31:0] ENCODER_INITIAL_COUNT = 32'd0
+    parameter [31:0] ENCODER_INITIAL_COUNT = 32'd0,
+    parameter bit ENCODER_REVERSE = 1'b0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK",
        X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi_aclk, ASSOCIATED_BUSIF s_axi, ASSOCIATED_RESET s_axi_aresetn, FREQ_HZ 49999500" *)
@@ -417,7 +418,8 @@ module ax03c_an706_observer #(
     wire frame_good = measurement_current && !slot_revoked && !revoke_now &&
         !phase_cal && measured_foc_good &&
         slot_qep_ready && slot_illegal==previous_illegal;
-    wire [31:0] frame_quality = {24'd0, raw_seen && raw_good, 2'd0, 1'b0,
+    // 方向与本槽原始计数一起发布，R5 的相对位置/限位与生成角使用同一方向。
+    wire [31:0] frame_quality = {22'd0, ENCODER_REVERSE, 1'b0, raw_seen && raw_good, 2'd0, 1'b0,
         frame_good,frame_good,frame_good,slot_qep_ready};
     wire fault_diag_valid = (&fault_diag_ready) && ax04b_ctrl_enable_i;
     wire [31:0] frame_fault = {28'd0, fault_diag_valid, ax04b_fault_o,
@@ -454,7 +456,7 @@ module ax03c_an706_observer #(
     AX04_Angle_Encoder_Angle angle_path (
         .clk(s_axi_aclk), .reset(!s_axi_aresetn), .clk_enable(1'b1),
         .sample_strobe(ax04b_frame_o), .count(slot_count), .ready(slot_qep_ready),
-        .zero_count(32'd0), .phase_offset_count(16'd0), .direction(1'b0), .config_version(32'd0),
+        .zero_count(32'd0), .phase_offset_count(16'd0), .direction(ENCODER_REVERSE), .config_version(32'd0),
         .theta_q32(encoder_theta), .valid(angle_valid), .result_strobe(angle_strobe),
         .version(encoder_version), .phase_count(encoder_phase), .ce_out());
     // 用本槽生成角回执更新诊断。整圈角独立于参考选择及控制偏置。

@@ -492,9 +492,17 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
             }
         }
 #ifdef MOTOR_CONTROL_AN706_NOMINAL
-        if (enable != 7u || gain[0] != 58182 || gain[1] != 58182 || gain[2] != 58182 ||
-            bias[3] != 0 || gain[3] != 0 || bias[4] != 0 || gain[4] != 0) {
+        if (enable != 7u || bias[3] != 0 || gain[3] != 0 || bias[4] != 0 || gain[4] != 0) {
             return "AN706_CONFIG_DENIED";
+        }
+        for (unsigned i = 0u; i < 3u; ++i) {
+#ifdef MOTOR_CONTROL_AN706_UNIFIED
+            if (gain[i] != 58182 && gain[i] != -58182) {
+#else
+            if (gain[i] != 58182) {
+#endif
+                return "AN706_CONFIG_DENIED";
+            }
         }
 #endif
         if (*args || !ax05a_an706_configure(version, enable, bias, gain)) {
@@ -529,7 +537,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         return timing_dispatch(response, verb, args);
     }
 #endif
-#if defined(AX04B_QEP_FEEDBACK) || (defined(MOTOR_CONTROL_AN706) && !defined(MOTOR_CONTROL_AN706_NOMINAL))
+#if defined(AX04B_QEP_FEEDBACK) || defined(MOTOR_CONTROL_AN706_UNIFIED) || (defined(MOTOR_CONTROL_AN706) && !defined(MOTOR_CONTROL_AN706_NOMINAL))
     if (strcmp(verb, "qep-feedback") == 0) {
         if (strcmp(args, "enable") != 0) {
             return "BAD_REQUEST";
@@ -629,7 +637,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 #ifdef AX04B_QEP_FEEDBACK
         append(response, ",\"qep_feedback\":true");
 #endif
-#ifdef MOTOR_CONTROL_AN706_NOMINAL
+#ifdef MOTOR_CONTROL_AN706_UNIFIED
+        append(response, ",\"adc_schema\":%u,\"an706_nominal\":true,\"qep_feedback\":true", AN706_DIAG_SCHEMA);
+#elif defined(MOTOR_CONTROL_AN706_NOMINAL)
         append(response, ",\"adc_schema\":%u,\"an706_nominal\":true,\"qep_feedback\":false", AN706_DIAG_SCHEMA);
 #elif defined(MOTOR_CONTROL_AN706)
         append(response, ",\"adc_schema\":%u,\"qep_feedback\":true", AN706_DIAG_SCHEMA);
