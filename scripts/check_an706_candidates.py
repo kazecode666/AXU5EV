@@ -295,6 +295,8 @@ def main():
                             reviewed["capture"]["files"][capture_init_name])
 
     env = dict(os.environ, MOTOR_CONTROL_CONFIG=str(CONFIG), MOTOR_CONTROL_AN706_CANDIDATE=str(control))
+    if reviewed is not None:
+        env["MOTOR_CONTROL_AN706_REVIEWED_BASELINE"] = reviewed["baseline"]
     startup = json.loads(subprocess.check_output(
         [sys.executable, ROOT / "scripts/motor_control_build.py", "--check-startup"], env=env, text=True))
     elf, mapping, init, _, _ = startup_files

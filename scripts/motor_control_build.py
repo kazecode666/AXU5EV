@@ -328,7 +328,13 @@ def ax04b_check_startup():
                                   mapping.read_text(),re.M))
     for source in sources:
         imported=WS/APP/source.name
-        if not imported.is_file() or imported.read_bytes()!=source.read_bytes():
+        expected=source.read_bytes()
+        baseline=os.environ.get('MOTOR_CONTROL_AN706_REVIEWED_BASELINE')
+        if PROFILE=='AN706' and not AN706_NOMINAL and baseline and source.name=='motor_control_ethernet.c':
+            # The reviewed R01 ELF predates the R02 nominal protocol changes.
+            expected=subprocess.check_output(['git','show',baseline+':'+source.relative_to(ROOT).as_posix()],
+                                             cwd=ROOT)
+        if not imported.is_file() or imported.read_bytes()!=expected:
             raise ValueError('Vitis imported source differs from selected source: '+source.name)
         if source.suffix=='.c' and source.name+'.obj' not in loaded_objects:
             raise ValueError('Selected translation unit is absent from linker map: '+source.name)
