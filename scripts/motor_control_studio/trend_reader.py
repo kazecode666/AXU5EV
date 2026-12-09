@@ -62,7 +62,9 @@ def read_page(path, start, limit=400):
             if row.get("adc_schema") == "2":
                 for field in AN706_CSV_FIELDS:
                     value = row.get(field)
-                    if value in ("True", "False"):
+                    if field == "gain_source" and value:
+                        sample[field] = value
+                    elif value in ("True", "False"):
                         sample[field] = value == "True"
                     elif value:
                         sample[field] = (json.loads(value) if field == "adc_lanes" else float(value)

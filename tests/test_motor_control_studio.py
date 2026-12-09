@@ -1234,6 +1234,45 @@ class StudioTests(unittest.TestCase):
             for cell in cells.values():
                 self.assertLessEqual(cell.fontMetrics().horizontalAdvance(cell.text()), cell.width())
 
+    def test_an706_nominal_trend_reopens_in_records(self):
+        from scripts.motor_control_studio.trend_reader import PageStart, read_page
+
+        path = self.output / "nominal_review_trend.csv"
+        sample = dict(tick=5000, sample_id=500, groups=2, adc_schema=2, valid_mask=0x27,
+                      active_enable=7, raw_valid=True, current_valid=True, position_valid=False,
+                      speed_valid=False, ia_a=0.125, ib_a=-0.25, ic_a=0.0625, current_sum_a=-0.0625)
+        trend = TrendCsv(path)
+        try:
+            trend.append(sample)
+            trend.append(dict(sample, tick=10000, sample_id=1000, gain_source="nominal"))
+        finally:
+            trend.close()
+
+        rows, next_page = read_page(path, PageStart())
+        self.assertIsNone(next_page)
+        self.assertNotIn("gain_source", rows[0][1])
+        self.assertEqual(rows[1][1]["gain_source"], "nominal")
+
+        legacy = self.output / "legacy_an706_review_trend.csv"
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            header, blank, _ = csv.reader(stream)
+        source = header.index("gain_source")
+        with legacy.open("x", encoding="utf-8-sig", newline="") as stream:
+            csv.writer(stream).writerows([row[:source] + row[source+1:] for row in (header, blank)])
+        legacy_rows, _ = read_page(legacy, PageStart())
+        self.assertNotIn("gain_source", legacy_rows[0][1])
+
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        records = window.records
+        window.tabs.setCurrentWidget(records)
+        records.open_record(path)
+        until(lambda: records.csv_job is None)
+        self.assertEqual(records.charts.rows[-1][1]["gain_source"], "nominal")
+        for key in ("ia_a", "ib_a", "ic_a", "current_sum_a"):
+            self.assertEqual(records.charts.curves[key].yData.tolist(), [sample[key]] * 2)
+
     def test_csv_channel_schema(self):
         window = Studio()
         self.addCleanup(self.close_window, window)

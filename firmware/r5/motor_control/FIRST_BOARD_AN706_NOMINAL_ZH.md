@@ -29,7 +29,11 @@ if ($LASTEXITCODE -ne 0) { throw 'R02_NOMINAL 配套校验失败' }
 ## F1 · 条件、身份及校准前记录
 
 1. 断电核对修正后的 CH1–5 接线和模拟参考地。保持 J16 空置、直流母线与电机动力物理隔离。AN706 沿用并行 ±5 V，MBDL4 仅用稳定的 24 V 辅助供电。确认三相真实零流。[原操作说明 C 段](FIRST_BOARD_AN706_ZH.md)
-2. 确认 Studio 显示「名义参数 · 无功率」，`version` 为应用 `0x41585206`、profile 3、PL `0x41584201`、ADC schema 2、`an706_nominal=true`、`qep_feedback=false`。检查 `armed=false`、`stop_pending=false`、`rt_ctrl_enable=0`、`qep_buffer_requested=false` 。核对诊断 `words[78]` 的 bit 7–9、11 为 0（PWM_EN、RELCON、ENCON、CTRL_EN），bit 10 为 1（F_Reset_n 未断言）。初始 `active_enable=0`。原码需有 `raw_valid=true` 且无 ADC 错误，换算资格另看 `valid_mask` 和同帧版本。保存身份、状态、样本和诊断。
+2. 确认 Studio 显示「名义参数 · 无功率」，`version` 为应用 `0x41585206`、profile 3、PL `0x41584201`、ADC schema 2、`an706_nominal=true`、`qep_feedback=false`。核对以下无功率状态，保存身份、状态、样本和诊断。
+
+   - `status` 回读 `armed=false`、`stop_pending=false`。诊断回读 `rt_ctrl_enable=0`、`pwm_use_permission=0`。诊断 JSON 的 `status` 整数应为 bit 1 置位（禁止锁存）、bit 2–4 清零（ARM、排队参考和活动参考均无效），`rt_quality` bit 1 清零（当槽无控制电流资格）。
+   - 样本回读 `qep_buffer_requested=false`，初始 `active_enable=0`。原码需有 `raw_valid=true` 且无 ADC 错误，换算资格另看 `valid_mask` 和同帧版本。
+   - schema 2 的 `words[39–40, 77–79]` 依次是 CH1–5 活动配置版本，`words[78]` 对应 CH4。实际输出引脚无回读，以上字段用于核对请求、禁止和控制资格。无功率条件以物理隔离和已加载的 R01 验收 bit 指纹为依据。[AN706 schema 2 合同](../../../coordination/reports/ax03c_an706_t4_r1.md#新增诊断合同)
 3. 点「应用名义参数」，确认隔离和零流。Studio 预填历史 E3 三相偏置 10851.358、10846.756、10862.156 count。三相增益为 +0.00346790660511364 A/count（Q24 58182），正号为图示参考。CH4 可记录 Idc 原码，CH4、CH5 换算关闭。CH5 的名义 Q24 51200 只作参考。QEP 保持关闭。
 4. 等待「名义参数已生效」，检查活动掩码 7、三相活动偏置和版本。需要保存原始提交回执时，可用以下 CLI 代替 Studio APPLY。示例用于新启动候选，已有配置时选与活动及结果各版本不同的新值。核对 `submitted=true`、`gain_source=nominal` 和提交版本，随后在比 `receipt_tick` 至少晚 10000 PL ticks 的快照核对掩码、活动偏置和版本。PL 没有增益系数读回。保存提交回执或 Studio 状态、活动快照、短趋势和诊断。
 
@@ -58,6 +62,6 @@ python verification/experiment/an706_board_feedback/20261208/followup/recompute.
 
 ## F5 · 清除与停机
 
-先「清除标定」，待确认 `active_enable=0`，再按 STOP。核对 `armed=false`、`stop_pending=false`、`rt_ctrl_enable=0`、`qep_buffer_requested=false`、校准忙位清除、输出禁止位，以及后续样本五路仍停用。保持无功率，保存完整诊断、状态和样本。诊断 JSON 可发在聊天里，由 ChatGPT 整理归档。
+先「清除标定」，待确认 `active_enable=0`，再按 STOP。等待 `armed=false`、`stop_pending=false`，核对 `rt_ctrl_enable=0`、`pwm_use_permission=0`，并按 F1 检查诊断的禁止锁存、参考及控制资格。检查后续样本中 `qep_buffer_requested=false`、校准忙位清零、五路仍停用。保持物理隔离，保存完整诊断、状态和样本。诊断 JSON 可发在聊天里，由 ChatGPT 整理归档。
 
-QEP 可在后续获准后走 [独立 QEP Debug R02](FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)。接入前核对电平转换和 J16 输出物理隔离。
+后续 QEP 获准后，优先退出 R02_NOMINAL，完成 STOP 和断电，保持 J15 的 AN706 接线，并切换至 AN706 R01 配套启动项。按 [AN706 R01 的 D 段](FIRST_BOARD_AN706_ZH.md#d-qep-反馈与结束)核对 J16 反馈的电平转换、参考地和 J16 输出侧物理隔离，再启用独立反馈。若需要单独定位 QEP，可按 [切换合同](FIRST_BOARD_AN706_ZH.md#切换候选)断电拔下 AN706，使用 [AN9238 REAL 平台上的独立 QEP Debug R02](FIRST_BOARD_REAL_QEP_DEBUG_ZH.md)及其配套硬件和固件。

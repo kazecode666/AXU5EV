@@ -2,7 +2,7 @@
 
 ## Issue #85 · AN706 名义换算与零偏准备
 
-T1～T4 进入 ChatGPT Review。无功率候选 R02_NOMINAL 复用 R01 硬件、A53 FSBL 和 PS 初始化，使用独立 R5 ELF 与启动项。E1～E4 原件已校验归档。现场 F1～F5 为 `NOT_RUN`，用户另行授权后执行。[交付和离线证据](reports/ax03c_an706_t8.md) · [F1～F5 中文操作说明](../firmware/r5/motor_control/FIRST_BOARD_AN706_NOMINAL_ZH.md)
+PR #86 的 R1 修订完成后交 ChatGPT R2 Review。F1/F5 已按 AN706 schema 2 核对，名义参数趋势可在 Studio 回看。无功率候选 R02_NOMINAL 复用 R01 硬件、A53 FSBL 和 PS 初始化，使用独立 R5 ELF 与启动项。E1～E4 原件已校验归档。现场 F1～F5 为 `NOT_RUN`，用户另行授权后执行。[交付和离线证据](reports/ax03c_an706_t8.md) · [F1～F5 中文操作说明](../firmware/r5/motor_control/FIRST_BOARD_AN706_NOMINAL_ZH.md)
 
 ## Issue #83 · AN706 Control R01 无功率原码首测
 
