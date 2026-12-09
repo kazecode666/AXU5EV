@@ -31,7 +31,10 @@ class Connection(QThread):
         try:
             with MotorControlClient(self.host, self.port, timeout=1.2) as client:
                 identity = client.request("version")
-                if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, 0x41585205):
+                nominal = (identity.get("hardware_profile") == 3 and
+                           identity.get("an706_nominal") is True and identity.get("qep_feedback") is False)
+                expected_app = 0x41585206 if nominal else 0x41585205
+                if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, expected_app):
                     raise RequestError("候选身份或协议版本不匹配")
                 if identity.get("hardware_profile") == 3 and identity.get("adc_schema") != 2:
                     raise RequestError("AN706 诊断版本不匹配")

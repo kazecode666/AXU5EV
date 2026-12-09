@@ -25,6 +25,9 @@ if PROFILE not in ('Legacy','SELFTEST','REAL','AN706'):
 AX04B=PROFILE!='Legacy'
 ETHERNET=C.get('gem3_ethernet',False)
 TIMING=C.get('irq_timing',False)
+AN706_NOMINAL=C.get('an706_nominal',False)
+if AN706_NOMINAL and (PROFILE!='AN706' or not ETHERNET):
+    raise ValueError('Nominal current validation requires AN706 GEM3')
 if TIMING and (PROFILE!='SELFTEST' or not ETHERNET):
     raise ValueError('IRQ timing requires the GEM3 SELFTEST candidate')
 APP='ax04b_realtime' if AX04B else 'motor_control_observer'
@@ -36,7 +39,7 @@ IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
 AX05A=C.get('online_schema')==1
-if AX05A and (not AX04B or APP_ID!=(0x41585205 if ETHERNET else 0x41585204)):
+if AX05A and (not AX04B or APP_ID!=(0x41585206 if AN706_NOMINAL else 0x41585205 if ETHERNET else 0x41585204)):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
 if PROFILE=='AN706' and (not AX05A or not ETHERNET or AX05A_DQ!='0x41583501'):
@@ -66,10 +69,15 @@ an706_path=os.environ.get('MOTOR_CONTROL_AN706_CANDIDATE')
 if an706_path and PROFILE!='AN706':
     raise ValueError('MOTOR_CONTROL_AN706_CANDIDATE applies only to AN706')
 AN706_CANDIDATE=Path(an706_path).resolve() if an706_path else None
+if AN706_NOMINAL and (AN706_CANDIDATE is None or AN706_CANDIDATE.name!='R02_NOMINAL'):
+    raise ValueError('Use a separate R02_NOMINAL candidate directory')
 CANDIDATE=QEP_CANDIDATE or AN706_CANDIDATE
 WS=CANDIDATE/'vitis' if CANDIDATE else (ROOT/C['workspace']).resolve()
 XSA=(CANDIDATE/'hardware'/f'ax04b_{PROFILE.lower()}.xsa' if CANDIDATE else (ROOT/C['xsa']).resolve())
 PLATFORM_WS=(QEP_ROOT/C['qep_platform_workspace']).resolve() if QEP_FEEDBACK else WS
+if AN706_NOMINAL:
+    PLATFORM_WS=CANDIDATE.with_name('R01')/'vitis'
+REUSE_PLATFORM=QEP_FEEDBACK or AN706_NOMINAL
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
 if ETHERNET and not AX05A_DQ:
@@ -441,16 +449,16 @@ def build(resume):
     client=vitis.create_client()
     try:
         client.set_workspace(str(WS))
-        if QEP_FEEDBACK:
+        if REUSE_PLATFORM:
             export=PLATFORM_WS/PLATFORM/'export'
             if ('export=SUCCESS' not in (export/'.buildstatus').read_text() or
                 (export/PLATFORM/'hw'/XSA.name).read_bytes()!=XSA.read_bytes()):
-                raise ValueError('QEP firmware requires the accepted matching R01 platform')
+                raise ValueError('Firmware requires the accepted matching R01 platform')
             client.add_platform_repos(str(export))
         elif ETHERNET:
             from eth01_lwip_overlay import prepare
             client.add_embedded_sw_repo(level='LOCAL',path=str(prepare(ROOT,WS.parent,deferred_gem=True)))
-        if not QEP_FEEDBACK:
+        if not REUSE_PLATFORM:
             if resume:
                 platform=client.get_component(name=PLATFORM)
             else:
@@ -509,6 +517,8 @@ def build(resume):
             flags+=' -DAX04B_QEP_FEEDBACK=1'
         if PROFILE=='AN706':
             flags+=' -DMOTOR_CONTROL_AN706=1'
+        if AN706_NOMINAL:
+            flags+=' -DMOTOR_CONTROL_AN706_NOMINAL=1'
         app.set_app_config(key='USER_COMPILE_OTHER_FLAGS',values=flags)
         link_flags=f'-Wl,-Map={APP}.map'
         if ETHERNET:
@@ -534,7 +544,7 @@ def build(resume):
         p['name']=LAUNCH
         fsbl_path=PLATFORM+'/export/'+PLATFORM+'/sw/boot/fsbl.elf'
         p['targetSetup']['zuInitialization']['usingFSBL']['fsblFile']=(
-            (PLATFORM_WS/fsbl_path).as_posix() if QEP_FEEDBACK else '${workspaceFolder}/'+fsbl_path)
+            (PLATFORM_WS/fsbl_path).as_posix() if REUSE_PLATFORM else '${workspaceFolder}/'+fsbl_path)
         p['targetSetup']['downloadElf'][0]['elfFile']='${workspaceFolder}/'+APP+'/build/'+APP+'.elf'
         launch['configurations']=[p]
         launch_path.write_text(json.dumps(launch,indent=2)+'\n',encoding='utf-8')

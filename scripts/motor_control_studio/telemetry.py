@@ -65,7 +65,7 @@ AN706_COLUMNS = {"idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
 AN706_CSV_FIELDS = ("adc_schema", "adc_quality", "valid_mask", "raw_valid", "active_enable", "measurement_fault",
                     "cal_samples", "foc_vdc_valid", "convst_count", "encoder_version", "phase_count",
                     "qep_buffer_requested", "qep_receiver_ready", "qep_feedback_qualified", "qep_feedback_epoch",
-                    "qep_count", "z_seen", "z_count", "z_tick", "encoder_angle_valid", "encoder_angle_rad", "adc_lanes")
+                    "qep_count", "z_seen", "z_count", "z_tick", "encoder_angle_valid", "encoder_angle_rad", "adc_lanes", "gain_source")
 
 
 def an706_csv(sample):

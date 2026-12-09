@@ -94,6 +94,11 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     REAL_FIELD(sample, electrical_angle_rad);
     if (adc->present) {
         append(response, ",\"adc_schema\":%u", AN706_DIAG_SCHEMA);
+#ifdef MOTOR_CONTROL_AN706_NOMINAL
+        if (adc->active_enable != 0u) {
+            append(response, ",\"gain_source\":\"nominal\"");
+        }
+#endif
         UINT_FIELD(adc, valid_mask);
         UINT_FIELD(adc, active_enable);
         UINT_FIELD(adc, cal_samples);
@@ -469,19 +474,33 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
     uint32_t version, enable;
     if (strcmp(verb, "an706-config") == 0) {
         int32_t bias[AN706_LANES], gain[AN706_LANES];
-        if (!uint_arg(&args, &version) || !uint_arg(&args, &enable) || strncmp(args, "measured ", 9) != 0) {
+#ifdef MOTOR_CONTROL_AN706_NOMINAL
+        const char source[] = "nominal ";
+        const char *gain_source = "nominal";
+#else
+        const char source[] = "measured ";
+        const char *gain_source = "operator_measured";
+#endif
+        if (!uint_arg(&args, &version) || !uint_arg(&args, &enable) ||
+            strncmp(args, source, sizeof(source) - 1u) != 0) {
             return "BAD_REQUEST";
         }
-        args = skip_space(args + 9);
+        args = skip_space(args + sizeof(source) - 1u);
         for (unsigned i = 0u; i < AN706_LANES; ++i) {
             if (!i32_arg(&args, &bias[i]) || !i32_arg(&args, &gain[i])) {
                 return "BAD_REQUEST";
             }
         }
+#ifdef MOTOR_CONTROL_AN706_NOMINAL
+        if (enable != 7u || gain[0] != 58182 || gain[1] != 58182 || gain[2] != 58182 ||
+            bias[3] != 0 || gain[3] != 0 || bias[4] != 0 || gain[4] != 0) {
+            return "AN706_CONFIG_DENIED";
+        }
+#endif
         if (*args || !ax05a_an706_configure(version, enable, bias, gain)) {
             return "AN706_CONFIG_DENIED";
         }
-        append(response, ",\"submitted\":true,\"gain_source\":\"operator_measured\",\"version\":%" PRIu32, version);
+        append(response, ",\"submitted\":true,\"gain_source\":\"%s\",\"version\":%" PRIu32, gain_source, version);
     } else if (strcmp(verb, "an706-zero") == 0) {
         if (!uint_arg(&args, &version) || strcmp(args, "isolated zero-current") != 0) {
             return "ZERO_CONFIRMATION_REQUIRED";
@@ -510,7 +529,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         return timing_dispatch(response, verb, args);
     }
 #endif
-#if defined(AX04B_QEP_FEEDBACK) || defined(MOTOR_CONTROL_AN706)
+#if defined(AX04B_QEP_FEEDBACK) || (defined(MOTOR_CONTROL_AN706) && !defined(MOTOR_CONTROL_AN706_NOMINAL))
     if (strcmp(verb, "qep-feedback") == 0) {
         if (strcmp(args, "enable") != 0) {
             return "BAD_REQUEST";
@@ -610,7 +629,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 #ifdef AX04B_QEP_FEEDBACK
         append(response, ",\"qep_feedback\":true");
 #endif
-#ifdef MOTOR_CONTROL_AN706
+#ifdef MOTOR_CONTROL_AN706_NOMINAL
+        append(response, ",\"adc_schema\":%u,\"an706_nominal\":true,\"qep_feedback\":false", AN706_DIAG_SCHEMA);
+#elif defined(MOTOR_CONTROL_AN706)
         append(response, ",\"adc_schema\":%u,\"qep_feedback\":true", AN706_DIAG_SCHEMA);
 #endif
 #ifdef AX04B_TIMING

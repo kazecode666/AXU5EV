@@ -1,0 +1,66 @@
+PR #86 R1 offline evidence | selected lines copied from actual tool output
+Local log root: D:/Project/AXU5EV/.runtime/an706_control/R02_NOMINAL
+
+[2026-12-08 | XSim targeted generated modules | rtl_nominal/xsim.console.log]
+Time resolution is 1 ps
+AN706_CAL_FIXTURE_PASS version=19 samples=1024
+AN706_CAL_FIXTURE_PASS version=20 samples=1024
+AN706_NOMINAL_RTL_PASS replay=3165 calibration_windows=2
+
+[2026-12-08 | Vitis Cortex-R5 build/link | build.log]
+****** Vitis v2026.1 (64-bit)
+Command: cmd.exe /C set CC= && set CXX= && empyro.bat build_app -s D:\Project\AXU5EV\.runtime\an706_control\R02_NOMINAL\vitis\ax04b_realtime\src -b D:\Project\AXU5EV\.runtime\an706_control\R02_NOMINAL\vitis\ax04b_realtime\build
+[12/12] Linking C executable ax04b_realtime.elf
+Build Finished successfully
+MOTOR_CONTROL_R5_BUILD_PASS
+
+[2026-12-08 | GCC GEM3 host loopback | host_final.log]
+test_an706_nominal_source_and_no_power (__main__.MotorControlNetworkTests.test_an706_nominal_source_and_no_power) ... ok
+test_an706_qep_restarts_without_motion_permission (__main__.MotorControlNetworkTests.test_an706_qep_restarts_without_motion_permission) ... ok
+test_an706_schema2_qualification_calibration_and_qep (__main__.MotorControlNetworkTests.test_an706_schema2_qualification_calibration_and_qep) ... ok
+test_debug_qep_feedback_without_calibration (__main__.MotorControlNetworkTests.test_debug_qep_feedback_without_calibration) ... ok
+test_real_calibrates_and_rejects_running_commands (__main__.MotorControlNetworkTests.test_real_calibrates_and_rejects_running_commands) ... ok
+test_stream_commands_and_trace (__main__.MotorControlNetworkTests.test_stream_commands_and_trace) ... ok
+test_timing_early_stop_and_events_after_detail_capacity (__main__.MotorControlNetworkTests.test_timing_early_stop_and_events_after_detail_capacity) ... ok
+test_timing_window_and_trace_ownership (__main__.MotorControlNetworkTests.test_timing_window_and_trace_ownership) ... ok
+Ran 8 tests in 13.687s
+OK
+
+[2026-12-08 | Windows Studio original suite summary | studio.log]
+Ran 20 tests in 97.072s
+OK
+
+[2026-12-09 | Windows Studio regression before fix | review_r1_red.log]
+test_an706_nominal_trend_reopens_in_records (__main__.StudioTests.test_an706_nominal_trend_reopens_in_records) ... ERROR
+ValueError: invalid literal for int() with base 10: 'nominal'
+Ran 1 test in 0.226s
+FAILED (errors=1)
+
+[2026-12-09 | Windows Studio after fix | review_r1_qt.log]
+test_an706_diagnostic_comparison_across_sample_id_wrap (__main__.StudioTests.test_an706_diagnostic_comparison_across_sample_id_wrap) ... ok
+test_an706_feedback_diagnostics_and_trend (__main__.StudioTests.test_an706_feedback_diagnostics_and_trend) ... ok
+test_an706_nominal_candidate_confirms_active_sample (__main__.StudioTests.test_an706_nominal_candidate_confirms_active_sample) ... ok
+test_an706_nominal_trend_reopens_in_records (__main__.StudioTests.test_an706_nominal_trend_reopens_in_records) ... ok
+test_an706_raw_observation_offline (__main__.StudioTests.test_an706_raw_observation_offline) ... ok
+test_an706_window_expires_repeats_and_recovers (__main__.StudioTests.test_an706_window_expires_repeats_and_recovers) ... ok
+test_csv_channel_schema (__main__.StudioTests.test_csv_channel_schema) ... ok
+test_csv_review_pages_and_png (__main__.StudioTests.test_csv_review_pages_and_png) ... ok
+test_diagnostic_decode_uses_contract_and_no_invalid_pwm (__main__.StudioTests.test_diagnostic_decode_uses_contract_and_no_invalid_pwm) ... ok
+test_gain_preview_and_counter_endpoints (__main__.StudioTests.test_gain_preview_and_counter_endpoints) ... ok
+test_global_feedback_lifetime (__main__.StudioTests.test_global_feedback_lifetime) ... ok
+test_live_window_switch_preserves_history_when_paused (__main__.StudioTests.test_live_window_switch_preserves_history_when_paused) ... ok
+test_monitor_width_across_signed_readings (__main__.StudioTests.test_monitor_width_across_signed_readings) ... ok
+test_preparation_script_offline (__main__.StudioTests.test_preparation_script_offline) ... ok
+test_real_system_diagnostics (__main__.StudioTests.test_real_system_diagnostics) ... ok
+test_real_widgets_calibrate_without_motion (__main__.StudioTests.test_real_widgets_calibrate_without_motion) ... ok
+test_selftest_widgets_and_stop_during_download (__main__.StudioTests.test_selftest_widgets_and_stop_during_download) ... ok
+test_tick_restart_discards_cursor_manual_view_and_statistics (__main__.StudioTests.test_tick_restart_discards_cursor_manual_view_and_statistics) ... ok
+test_validity_and_tick_gaps (__main__.StudioTests.test_validity_and_tick_gaps) ... ok
+test_visible_statistics_timebase_and_gaps (__main__.StudioTests.test_visible_statistics_timebase_and_gaps) ... ok
+test_wrap_gap_and_vertical_zoom_preserve_horizontal_view (__main__.StudioTests.test_wrap_gap_and_vertical_zoom_preserve_horizontal_view) ... ok
+Ran 21 tests in 113.555s
+OK
+
+[2026-12-09 | Candidate file verification | startup_review_r1.log]
+AN706_NOMINAL_BUNDLE_CHECK_PASS D:\Project\AXU5EV\.runtime\an706_control\R02_NOMINAL\startup_review_r1
+Full checker result: nominal_startup.json

@@ -22,7 +22,7 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
@@ -51,7 +51,9 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False):
                     *(["-DAX04B_TIMING=1", "-DXPAR_CPU_CORE_CLOCK_FREQ_HZ=499994995u"] if timing else []),
                     *(["-DAX04B_QEP_FEEDBACK=1"] if qep else []),
                     *(["-DMOTOR_CONTROL_AN706=1"] if mode == 3 else []),
-                    f"-DAX04B_BUILD_MODE={mode}", "-DAX04B_APPLICATION_ID=0x41585205u",
+                    *(['-DMOTOR_CONTROL_AN706_NOMINAL=1'] if nominal else []),
+                    f"-DAX04B_BUILD_MODE={mode}",
+                    f"-DAX04B_APPLICATION_ID={0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -218,6 +220,52 @@ class MotorControlNetworkTests(unittest.TestCase):
             self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
             server.advance(2, 110)
             self.assertFalse(client.request("status")["stop_pending"])
+            c.fixture_an706_safe()
+
+    def test_an706_nominal_source_and_no_power(self):
+        c = build_fixture(self.compiler, self.output, 3, nominal=True)
+        pairs = (711154598, 58182, 710853001, 58182, 711862256, 58182, 0, 0, 0, 0)
+        with Loopback(c) as board, board.client() as client:
+            identity = client.request("version")
+            self.assertEqual(identity["application_id"], 0x41585206)
+            self.assertTrue(identity["an706_nominal"])
+            self.assertFalse(identity["qep_feedback"])
+            for source in ("measured", "unknown"):
+                with self.assertRaisesRegex(RequestError, "BAD_REQUEST"):
+                    client.request("an706-config", 22, 7, source, *pairs)
+            for version, mask, coefficients in ((0, 7, pairs), (22, 31, pairs), (22, 7, (0,) * 10)):
+                with self.assertRaisesRegex(RequestError, "AN706_CONFIG_DENIED"):
+                    client.request("an706-config", version, mask, "nominal", *coefficients)
+            with self.assertRaises(RequestError):
+                client.request("qep-feedback", "enable")
+            reply = client.request("an706-config", 22, 7, "nominal", *pairs)
+            self.assertEqual((reply["gain_source"], reply["version"], reply["submitted"]), ("nominal", 22, True))
+            self.assertNotEqual(client.sample()["adc_lanes"][0]["active_version"], 22)
+            with board.lock:
+                c.fixture_an706_calibration(1)
+            sample = client.sample()
+            self.assertEqual((sample["active_enable"], sample["gain_source"]), (7, "nominal"))
+            self.assertEqual([lane["bias_q16"] for lane in sample["adc_lanes"]], list(pairs[::2]))
+            self.assertTrue(all(lane["active_version"] == 22 for lane in sample["adc_lanes"]))
+            for action in (Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START, Action.DRIVER_RESET):
+                self.assertEqual(client.command(action, Mode.CURRENT, 1)["decision"], 5, action)
+            for version in (23, 24):
+                client.request("an706-zero", version, "isolated", "zero-current")
+                with board.lock:
+                    c.fixture_an706_calibration(3)
+                calibrated = client.sample()
+                self.assertEqual(calibrated["cal_samples"], 1024)
+                self.assertEqual([lane["active_version"] for lane in calibrated["adc_lanes"]], [version] * 3 + [22] * 2)
+                self.assertEqual(calibrated["gain_source"], "nominal")
+            client.request("an706-clear")
+            with board.lock:
+                c.fixture_an706_calibration(6)
+            self.assertEqual(client.sample()["active_enable"], 0)
+            self.assertNotIn("gain_source", client.sample())
+            client.command(Action.STOP)
+            board.advance(2, 100)
+            self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
+            self.assertFalse(client.request("status")["armed"])
             c.fixture_an706_safe()
 
     def test_an706_qep_restarts_without_motion_permission(self):

@@ -1,5 +1,9 @@
 # AXU5EV 当前交接
 
+## Issue #85 · AN706 名义换算与零偏准备
+
+PR #86 的 R1 修订完成后交 ChatGPT R2 Review。F1/F5 已按 AN706 schema 2 核对，名义参数趋势可在 Studio 回看。无功率候选 R02_NOMINAL 复用 R01 硬件、A53 FSBL 和 PS 初始化，使用独立 R5 ELF 与启动项。E1～E4 原件已校验归档。现场 F1～F5 为 `NOT_RUN`，用户另行授权后执行。[交付和离线证据](reports/ax03c_an706_t8.md) · [F1～F5 中文操作说明](../firmware/r5/motor_control/FIRST_BOARD_AN706_NOMINAL_ZH.md)
+
 ## Issue #83 · AN706 Control R01 无功率原码首测
 
 2026-12-08，使用 AN706 R01 完成 CH1–5 原码采集、GEM3 通信及记录。更换 Ia 跳线并移动公共 GND 后异常消失，单项根因待确认。四份原始记录、复算、统计和五路名义增益见[首板归档](../verification/experiment/an706_board_feedback/20261208/README.md)。实际斜率/极性、非零响应、三相自动零偏、QEP、IRQ→COMMIT 实测及功率控制仍待验收。用户已下电，保持修正后的接线和 R01 冻结成果。
