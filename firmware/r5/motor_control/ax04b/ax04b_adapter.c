@@ -45,7 +45,7 @@ bool ax04b_current_qualified(const Ax04bFeedback *feedback)
 bool ax04b_feedback_contract(const Ax04bFeedback *feedback, unsigned mode)
 {
     if (mode == AX04B_AN706) {
-        return (feedback->quality & ~0x8fu) == 0u && (feedback->fault & ~0xfu) == 0u;
+        return (feedback->quality & ~(0x8fu | AX04B_ENCODER_REVERSE)) == 0u && (feedback->fault & ~0xfu) == 0u;
     }
     const bool test = (feedback->quality & AX04B_TEST_SOURCE) != 0u;
     /* The experiment ERT instance has its encoder direction set to forward. */

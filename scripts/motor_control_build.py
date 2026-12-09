@@ -26,6 +26,9 @@ AX04B=PROFILE!='Legacy'
 ETHERNET=C.get('gem3_ethernet',False)
 TIMING=C.get('irq_timing',False)
 AN706_NOMINAL=C.get('an706_nominal',False)
+AN706_UNIFIED=C.get('an706_unified',False)
+if AN706_UNIFIED and not AN706_NOMINAL:
+    raise ValueError('Unified feedback requires the AN706 nominal no-power configuration')
 if AN706_NOMINAL and (PROFILE!='AN706' or not ETHERNET):
     raise ValueError('Nominal current validation requires AN706 GEM3')
 if TIMING and (PROFILE!='SELFTEST' or not ETHERNET):
@@ -39,7 +42,8 @@ IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
 AX05A=C.get('online_schema')==1
-if AX05A and (not AX04B or APP_ID!=(0x41585206 if AN706_NOMINAL else 0x41585205 if ETHERNET else 0x41585204)):
+EXPECTED_APP_ID=0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
+if AX05A and (not AX04B or APP_ID!=EXPECTED_APP_ID):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
 if PROFILE=='AN706' and (not AX05A or not ETHERNET or AX05A_DQ!='0x41583501'):
@@ -69,8 +73,10 @@ an706_path=os.environ.get('MOTOR_CONTROL_AN706_CANDIDATE')
 if an706_path and PROFILE!='AN706':
     raise ValueError('MOTOR_CONTROL_AN706_CANDIDATE applies only to AN706')
 AN706_CANDIDATE=Path(an706_path).resolve() if an706_path else None
-if AN706_NOMINAL and (AN706_CANDIDATE is None or AN706_CANDIDATE.name!='R02_NOMINAL'):
-    raise ValueError('Use a separate R02_NOMINAL candidate directory')
+if AN706_NOMINAL:
+    candidate_name='R03_UNIFIED' if AN706_UNIFIED else 'R02_NOMINAL'
+    if AN706_CANDIDATE is None or AN706_CANDIDATE.name!=candidate_name:
+        raise ValueError('Use a separate '+candidate_name+' candidate directory')
 CANDIDATE=QEP_CANDIDATE or AN706_CANDIDATE
 WS=CANDIDATE/'vitis' if CANDIDATE else (ROOT/C['workspace']).resolve()
 XSA=(CANDIDATE/'hardware'/f'ax04b_{PROFILE.lower()}.xsa' if CANDIDATE else (ROOT/C['xsa']).resolve())
@@ -326,12 +332,12 @@ def ax04b_check_startup():
     sources=ax04b_sources()
     loaded_objects=set(re.findall(r'^LOAD[^\n]*[\\/]([^\\/\s]+\.obj)\s*$',
                                   mapping.read_text(),re.M))
+    baseline=os.environ.get('MOTOR_CONTROL_AN706_REVIEWED_BASELINE')
     for source in sources:
         imported=WS/APP/source.name
         expected=source.read_bytes()
-        baseline=os.environ.get('MOTOR_CONTROL_AN706_REVIEWED_BASELINE')
-        if PROFILE=='AN706' and not AN706_NOMINAL and baseline and source.name=='motor_control_ethernet.c':
-            # The reviewed R01 ELF predates the R02 nominal protocol changes.
+        if PROFILE=='AN706' and not AN706_UNIFIED and baseline:
+            # Compare frozen ELF inputs with their reviewed Git source revision.
             expected=subprocess.check_output(['git','show',baseline+':'+source.relative_to(ROOT).as_posix()],
                                              cwd=ROOT)
         if not imported.is_file() or imported.read_bytes()!=expected:
@@ -525,6 +531,8 @@ def build(resume):
             flags+=' -DMOTOR_CONTROL_AN706=1'
         if AN706_NOMINAL:
             flags+=' -DMOTOR_CONTROL_AN706_NOMINAL=1'
+        if AN706_UNIFIED:
+            flags+=' -DMOTOR_CONTROL_AN706_UNIFIED=1'
         app.set_app_config(key='USER_COMPILE_OTHER_FLAGS',values=flags)
         link_flags=f'-Wl,-Map={APP}.map'
         if ETHERNET:

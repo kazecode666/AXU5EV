@@ -22,7 +22,7 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
@@ -51,9 +51,10 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(["-DAX04B_TIMING=1", "-DXPAR_CPU_CORE_CLOCK_FREQ_HZ=499994995u"] if timing else []),
                     *(["-DAX04B_QEP_FEEDBACK=1"] if qep else []),
                     *(["-DMOTOR_CONTROL_AN706=1"] if mode == 3 else []),
-                    *(['-DMOTOR_CONTROL_AN706_NOMINAL=1'] if nominal else []),
+                    *(['-DMOTOR_CONTROL_AN706_NOMINAL=1'] if nominal or unified else []),
+                    *(['-DMOTOR_CONTROL_AN706_UNIFIED=1'] if unified else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -267,6 +268,48 @@ class MotorControlNetworkTests(unittest.TestCase):
             self.assertEqual(client.request("diagnostics")["rt_ctrl_enable"], 0)
             self.assertFalse(client.request("status")["armed"])
             c.fixture_an706_safe()
+
+    def test_an706_generated_travel_boundaries(self):
+        fixture = build_fixture(self.compiler, self.output, 3, unified=True)
+        fixture.fixture_an706_travel()
+
+    def test_an706_unified_no_power_and_direction(self):
+        for reverse in (False, True):
+            c = build_fixture(self.compiler, self.output, 3, unified=True)
+            c.fixture_an706_direction.argtypes = [ctypes.c_bool]
+            with self.subTest(reverse=reverse), Loopback(c) as board, board.client() as client:
+                identity = client.request("version")
+                self.assertEqual(identity["application_id"], 0x41585207)
+                self.assertTrue(identity["an706_nominal"] and identity["qep_feedback"])
+                gain = -58182 if reverse else 58182
+                pairs = (6553600, gain, 0, 58182, 0, 58182, 0, 0, 0, 0)
+                self.assertEqual(client.request("an706-config", 25, 7, "nominal", *pairs)["gain_source"], "nominal")
+                self.assertEqual(c.fixture_an706_register(5), gain)
+                self.assertEqual(client.request("qep-feedback", "enable")["rt_ctrl_enable"], 1)
+                with board.lock:
+                    c.fixture_an706_direction(reverse)
+                    c.fixture_an706_calibration(1)
+                    c.fixture_an706_qep(1230, 0x0d, 1)
+                    c.fixture_an706_qep(1250, 0x0d, 1)
+                client.request("an706-zero", 26, "isolated", "zero-current")
+                with board.lock:
+                    c.fixture_an706_calibration(3)
+                    c.fixture_an706_qep(1250, 0x0d, 51)
+                    c.fixture_an706_qep(1260, 0x0d, 1)
+                sample = client.sample()
+                self.assertEqual((sample["active_enable"], sample["gain_source"]), (7, "nominal"))
+                self.assertEqual(sample["adc_lanes"][0]["active_version"], 26)
+                self.assertTrue(sample["qep_feedback_qualified"])
+                self.assertEqual(sample["qep_count"], 1260)
+                self.assertAlmostEqual(sample["position_mm"], -.01 if reverse else .01)
+                self.assertTrue(sample["speed_valid"])
+                self.assertAlmostEqual(sample["speed_mm_s"], -2 if reverse else 2)
+                self.assertFalse(sample["foc_vdc_valid"])
+                for action in (Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START, Action.DRIVER_RESET):
+                    self.assertEqual(client.command(action, Mode.CURRENT, 1)["decision"], 5)
+                client.command(Action.STOP)
+                self.assertFalse(client.sample()["qep_buffer_requested"])
+                c.fixture_an706_safe()
 
     def test_an706_qep_restarts_without_motion_permission(self):
         c = build_fixture(self.compiler, self.output, 3)

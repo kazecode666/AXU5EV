@@ -116,6 +116,19 @@ module an706_nominal_tb;
         $fclose(replay_file);
         if (replay_rows != 3165) $fatal(1,"Missing E3 frames");
 
+        // Change only phase A polarity. The offset stays in raw-code coordinates.
+        bias_seed_q16='{6553600,13107200,19660800,0,0};
+        gain_seed_q24[0]=-58182;
+        apply(5'h07, 2);
+        raw_code='{101,201,301,0,0};
+        sample_strobe=1; step(); sample_strobe=0;
+        repeat (2) step();
+        if (!result_strobe || phase_valid!=7 || idc_valid || vdc_valid || foc_valid ||
+            current_q24[0]!=-58182 || current_q24[1]!=58182 || current_q24[2]!=58182 ||
+            i_sum_q24!=58182 || active_bias_q16[0]!=6553600 || result_version[0]!=2)
+            $fatal(1,"Signed gain altered offset or phase mapping");
+        $display("AN706_SIGNED_GAIN_PASS");
+
         // Seed independent Idc and Vdc using known parameters to prove preservation.
         bias_seed_q16[3]=65536; bias_seed_q16[4]=131072;
         gain_seed_q24[3]=58182; gain_seed_q24[4]=51200;

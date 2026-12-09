@@ -1,5 +1,6 @@
 """Global feedback from the live GEM3 sample stream."""
 
+from math import isfinite
 from time import monotonic
 
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QSizePolicy
@@ -14,6 +15,7 @@ class FeedbackStrip(QFrame):
         ("Id", "id_a", "A"), ("Iq", "iq_a", "A"),
         ("实际速度", "speed_mm_s", "mm/s"), ("实际位置", "position_mm", "mm"),
         ("母线电流", "idc_a", "A"), ("母线电压", "vdc_v", "V"),
+        ("电角度", "encoder_angle_rad", "rad"),
     )
 
     def __init__(self):
@@ -35,6 +37,8 @@ class FeedbackStrip(QFrame):
             value.setAccessibleName(title)
             if key == "ic_a":
                 value.setToolTip("由两相测得的电流计算，Ic = −(Ia + Ib)。")
+            if key == "encoder_angle_rad":
+                value.setToolTip("编码器电角度 · 未对齐 · 与控制用电角度分开")
             grid.addWidget(value, 1, col)
             grid.setColumnStretch(col, 1)
             self.values[key] = value
@@ -58,7 +62,14 @@ class FeedbackStrip(QFrame):
             if key == "ic_a":
                 value.setToolTip("AN706 CH3 独立测量" if sample.get("adc_schema") == 2
                                  else "由两相测得的电流计算，Ic = −(Ia + Ib)。")
-            reading = measured(sample, self.series[key])
+            if key == "encoder_angle_rad":
+                angle = sample.get(key)
+                reading = angle if (sample.get("qep_buffer_requested") is True and
+                                    sample.get("qep_feedback_qualified") is True and
+                                    sample.get("encoder_angle_valid") is True and
+                                    isinstance(angle, (int, float)) and isfinite(angle)) else None
+            else:
+                reading = measured(sample, self.series[key])
             digits = "—" if reading is None else f"{reading:.4f}"
             if reading is not None and len(digits) > 10:
                 digits = f"{reading:.2e}"

@@ -1172,6 +1172,48 @@ class StudioTests(unittest.TestCase):
             window.timer.timeout.emit()
             self.assertEqual(bar.values["id_a"].text(), "—")
 
+    def test_encoder_angle_strip_qualification_and_wrap(self):
+        from scripts.motor_control_studio.monitor import FeedbackStrip
+        strip = FeedbackStrip()
+        value = strip.values["encoder_angle_rad"]
+        sample = dict(groups=3, adc_schema=2, encoder_angle_valid=True,
+                      qep_buffer_requested=True, qep_feedback_qualified=True,
+                      encoder_angle_rad=6.282975868, electrical_angle_rad=0.5)
+        strip.update_sample(sample)
+        self.assertEqual(value.text(), "6.2830")
+        strip.update_sample(dict(sample, encoder_angle_rad=0.0))
+        self.assertEqual(value.text(), "0.0000")
+        for flag in ("encoder_angle_valid", "qep_buffer_requested", "qep_feedback_qualified"):
+            strip.update_sample(dict(sample, **{flag: False}))
+            self.assertEqual(value.text(), "—")
+        strip.update_sample(sample)
+        with patch("scripts.motor_control_studio.monitor.monotonic", return_value=strip.received+1):
+            self.assertTrue(strip.expire())
+        self.assertEqual(value.text(), "—")
+        strip.update_sample(sample)
+        strip.reset_session()
+        self.assertEqual(value.text(), "—")
+
+    def test_an706_unified_studio_profile(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True)) as board:
+            window = self.setup_window(board)
+            try:
+                self.assertEqual(window.identity["application_id"], 0x41585207)
+                self.assertTrue(window.an706_panel.nominal and window.an706_panel.unified)
+                self.assertTrue(window.an706_panel.qep.isEnabled())
+                angle = window.monitor.values["encoder_angle_rad"]
+                self.assertEqual(angle.text(), "—")
+                with patch.object(window.an706_panel, "confirmation", return_value=True):
+                    window.an706_panel.qep.click()
+                until(lambda: window.an706_panel.operation and window.an706_panel.operation.acknowledged)
+                with board.lock:
+                    board.c.fixture_an706_qep(1250, 0x0d, 3)
+                until(lambda: angle.text() == "0.0000")
+                window.actions[Action.STOP].click()
+                self.assertEqual(angle.text(), "—")
+            finally:
+                self.close_window(window)
+
     def test_csv_review_pages_and_png(self):
         clock = patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.0)
         clock.start()

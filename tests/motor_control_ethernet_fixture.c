@@ -120,11 +120,18 @@ EXPORT void fixture_an706_safe(void)
            !(pl.offered_flags & (OUTPUT_BITS | AX04B_F_RESET)));
 }
 
+static uint32_t fixture_encoder_direction;
+
+EXPORT void fixture_an706_direction(bool reverse)
+{
+    fixture_encoder_direction = reverse ? AX04B_ENCODER_REVERSE : 0u;
+}
+
 EXPORT void fixture_an706_qep(uint32_t count, uint32_t fault, unsigned frames)
 {
     pl.feedback.raw_count = count;
     pl.feedback.fault = fault;
-    pl.feedback.quality = 0x81u;
+    pl.feedback.quality = 0x81u | fixture_encoder_direction;
     for (unsigned i = 0u; i < frames; ++i) {
         frame(true);
     }
@@ -183,6 +190,60 @@ EXPORT void fixture_an706_calibration(unsigned outcome)
         observation[23] = 0u;
     }
 }
+
+/* Generated Runtime exercise with simulated qualified inputs; no board transport. */
+static Ax04bModelResult fixture_travel_run(Ax04bFeedback *feedback, const Ax04bCommand *command,
+    unsigned frames, bool clear_fault)
+{
+    Ax04bModelResult result;
+    for (unsigned i = 0u; i < frames; ++i) {
+        ax04b_model_run(feedback, command, false, clear_fault, false, false, false, &result);
+        feedback->id += AX04B_ID_STEP;
+        feedback->tick += AX04B_TICK_STEP;
+    }
+    return result;
+}
+
+EXPORT void fixture_an706_travel(void)
+{
+    for (int direction = -1; direction <= 1; direction += 2) {
+        for (int outward = 0; outward <= 1; ++outward) {
+            ax04b_model_initialize();
+            Ax04bFeedback frame = {.raw_count = (uint32_t)(direction * 110001),
+                .quality = 0x8fu, .fault = AX04B_AN706_FAULT_KNOWN, .an706 = true,
+                .qep_feedback_qualified = true};
+            Ax04bCommand command = {.relcon = true, .encon = true};
+            const double speed = direction * (outward ? 0.5 : -0.5);
+            command.frame[AX04B_CMD_SPEED] = speed;
+            command.frame[AX04B_CMD_SPEED_LOOP] = 1.0;
+            command.frame[AX04B_CMD_PWM] = 1.0;
+            Ax04bModelResult result = fixture_travel_run(&frame, &command, 1300u, false);
+            assert(result.position_valid && result.speed_valid);
+            assert(fabs(result.position_mm - direction * 110.001) < 1e-9);
+            assert(fabs(result.speed_ref_mm_s - (outward ? 0.0 : speed)) < 1e-9);
+            assert(result.value[7] == 1.0);
+        }
+
+        ax04b_model_initialize();
+        Ax04bFeedback frame = {.raw_count = (uint32_t)(direction * 120000),
+            .quality = 0x8fu, .fault = AX04B_AN706_FAULT_KNOWN, .an706 = true,
+            .qep_feedback_qualified = true};
+        Ax04bCommand command = {.relcon = true, .encon = true};
+        command.frame[AX04B_CMD_PWM] = 1.0;
+        Ax04bModelResult result = fixture_travel_run(&frame, &command, 70u, false);
+        assert(result.position_valid && fabs(result.position_mm - direction * 120.0) < 1e-9);
+        assert(result.value[5] == 0 && result.value[7] == 0);
+        command.frame[AX04B_CMD_PWM] = 0.0;
+        result = fixture_travel_run(&frame, &command, 1u, true);
+        assert(result.value[7] == 0);
+        frame.raw_count = (uint32_t)(direction * 100000);
+        result = fixture_travel_run(&frame, &command, 70u, false);
+        assert(result.value[7] == 0);
+        result = fixture_travel_run(&frame, &command, 1u, true);
+        assert(result.value[5] == 0 && result.value[7] == 1);
+    }
+}
+
 #endif
 
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
