@@ -47,6 +47,20 @@ AD7606 引脚模型、AXI、FOC 与 PWM 联合 XSim 通过 **2,041,152 项检查
 
 两套整板综合均生成顶层 checkpoint。T10 observer 子任务在临时约束导出时记录 `Common 17-1257`，子任务继续完成并生成 checkpoint。整板布线使用同一组板级 XDC。 [综合结果与诊断](board_synthesis.json)
 
+| 整板布线后 | T3 | T10 | 变化 |
+| --- | ---: | ---: | ---: |
+| CLB LUT | 78,884 | 78,891 | +7 |
+| CLB 寄存器 | 95,193 | 95,175 | −18 |
+| DSP48E2 | 453 | 453 | 0 |
+| BRAM Tile | 44.5 | 44.5 | 0 |
+| WNS（ns） | +0.770 | +1.219 | +0.449 |
+| WHS（ns） | +0.010 | +0.010 | 0 |
+| WPWS（ns） | +4.000 | +4.000 | 0 |
+| 预处理乘积寄存端点最小 setup slack（ns） | +12.727 | +11.854 | −0.873 |
+| setup、hold、脉宽失败端点及布线错误 | 0 | 0 | 0 |
+
+两套板级实现及 STA 均 **PASS**。全板 WNS 改善 0.449 ns，预处理乘积寄存端点的 setup slack 减少 0.873 ns，仍有 11.854 ns 裕量。两套 CDC 检查均有 17 条 Info 和 4 条调试 hub 的 `CDC-15` Warning。两版均通过外部硬禁止审计，六路 PWM、PWM_EN、RELCON 和 ENCON 的 OBUF 输入接 GND，驱动复位输出接 VCC。 [STA 摘要](vivado/board_sta.json) · [T3 报告](vivado/t3_timing_summary.rpt.gz) · [T10 报告](vivado/t10_timing_summary.rpt.gz) · [T10 硬禁止](vivado/t10_power_hard_inhibit.txt)
+
 ## 复跑
 
 在 MATLAB 中，从仓库根目录执行。用 `git show 93562f86e64a73504d207c733e21a5d5c2bf831b:simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx` 的二进制输出保存旧模型副本，例如使用 Python `subprocess.check_output`。将其路径赋给 `oldModel`，并为 `work` 指定新的本地目录。
@@ -89,4 +103,4 @@ $env:MC_AUTO = $env:MC_ENCODER = $env:MC_PWM = $env:MC_AX05A = '1'
 
 旧电流 XSim 从空工作目录用 `xvlog -sv -d AX04B_EXPERIMENT` 编译 legacy 生成目录中的 `AXU5EV_Experiment_Current_HDL/*.sv`，以及 [原端口适配器](../../../hardware/axu5ev/motor_control/rtl/adc/ax03b1_current_adapter.sv) 和 [原测试平台](../../ax03b1/current_tb.sv)。使用 `xelab ax03b1_current_tb -s legacy_current` 后执行 `xsim legacy_current -runall`。
 
-板卡连线、JTAG、功率及物理实验为 **NOT_RUN**。冻结的 R01/R02/R03 候选保留原配套 HDL 与运行记录。
+板级验证止于布线后的 STA 与审计。位流导出、动态 SDF、板卡连线、JTAG、功率及物理实验为 **NOT_RUN**。冻结的 R01/R02/R03 候选保留原配套 HDL 与运行记录。

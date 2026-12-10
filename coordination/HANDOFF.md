@@ -1,5 +1,9 @@
 # AXU5EV 当前交接
 
+## Issue #91 · AX-03C T10 采样模型
+
+从包含 PR #90 的 `93562f8` 分出开发分支。AD7606 默认入口与 AN9238 legacy 入口已拆分，五个预处理 MATLAB Function 改为基础模块。Simulink 和 XSim 对比 5,420 拍、195,120 个输出字，差异为 0。T10 板级布线后 WNS +1.219 ns、WHS +0.010 ns，外部硬禁止审计通过。冻结候选继续用于已安排的现场任务。T10 停在 Draft Review，实板为 `NOT_RUN`。 [验证报告、截图和复跑入口](../verification/experiment/issue91/README.md) · [Issue #91](https://github.com/kazecode666/AXU5EV/issues/91)
+
 ## Issue #89 · AN706 联合反馈
 
 R03_UNIFIED 复用 R01 冻结位流及平台，独立 ELF 同时提供三相名义换算与 QEP。无母线联调先评审独立 RELCON 单项方案。实机和功率动作保持 NOT_RUN。[离线证据](../verification/experiment/issue89/README.md) · [现场操作准备](../firmware/r5/motor_control/FIRST_BOARD_AN706_UNIFIED_ZH.md)
