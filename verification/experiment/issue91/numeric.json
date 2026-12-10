@@ -1,0 +1,143 @@
+{
+  "status": "PASS",
+  "cycle_rows": 5420,
+  "frame_rows": 2085,
+  "latency_clocks": 3,
+  "qualified_calibration_frames": 1024,
+  "phase_bias_q16": [
+    [
+      80904192,
+      -32702464,
+      157253632
+    ],
+    [
+      131072,
+      -196608,
+      262144
+    ]
+  ],
+  "valid_foc_frames": 15,
+  "foc": {
+    "model_frames": 8,
+    "active_cases": 4,
+    "clarke_max_error_A": 3.8979930394589246E-13,
+    "idc_invariant": true,
+    "c_phase_changes_dq_and_duty": true,
+    "vdc_changes_limiter_and_duty": true
+  },
+  "domains": [
+    "signed_raw",
+    "ties_even",
+    "wide_product",
+    "saturation",
+    "per_channel_qualification",
+    "zero_vdc",
+    "negative_vdc",
+    "same_frame_vdc",
+    "config_reject",
+    "atomic_calibration",
+    "calibration_clear"
+  ],
+  "golden_ports": [
+    {
+      "port": "current_q24",
+      "words_compared": 16260,
+      "different_words": 0
+    },
+    {
+      "port": "idc_q24",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "vdc_q24",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "i_sum_q24",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "phase_valid",
+      "words_compared": 16260,
+      "different_words": 0
+    },
+    {
+      "port": "idc_valid",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "vdc_valid",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "foc_valid",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "foc_vdc_q24",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "result_id",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "result_tick",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "result_strobe",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "result_version",
+      "words_compared": 27100,
+      "different_words": 0
+    },
+    {
+      "port": "active_bias_q16",
+      "words_compared": 27100,
+      "different_words": 0
+    },
+    {
+      "port": "active_version",
+      "words_compared": 27100,
+      "different_words": 0
+    },
+    {
+      "port": "cal_count",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "cal_busy",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "cal_done",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "config_rejected",
+      "words_compared": 5420,
+      "different_words": 0
+    },
+    {
+      "port": "cal_failed",
+      "words_compared": 5420,
+      "different_words": 0
+    }
+  ]
+}

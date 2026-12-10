@@ -1,0 +1,41 @@
+{
+  "status": "PASS",
+  "cycle_rows": 5420,
+  "frame_rows": 2085,
+  "latency_clocks": 3,
+  "qualified_calibration_frames": 1024,
+  "phase_bias_q16": [
+    [
+      80904192,
+      -32702464,
+      157253632
+    ],
+    [
+      131072,
+      -196608,
+      262144
+    ]
+  ],
+  "valid_foc_frames": 15,
+  "foc": {
+    "model_frames": 8,
+    "active_cases": 4,
+    "clarke_max_error_A": 3.8979930394589246E-13,
+    "idc_invariant": true,
+    "c_phase_changes_dq_and_duty": true,
+    "vdc_changes_limiter_and_duty": true
+  },
+  "domains": [
+    "signed_raw",
+    "ties_even",
+    "wide_product",
+    "saturation",
+    "per_channel_qualification",
+    "zero_vdc",
+    "negative_vdc",
+    "same_frame_vdc",
+    "config_reject",
+    "atomic_calibration",
+    "calibration_clear"
+  ]
+}
