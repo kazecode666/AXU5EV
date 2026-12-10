@@ -11,7 +11,7 @@ AD7606 顶层保留 `AN706_Sampling`、`Encoder`、`Angle_Selection`、`FOC`、`
 | 顶层 | AD7606 与公共控制的独立生成边界 | [拆分前](images/before_top.png) · [拆分后 AD7606](images/after_top.png) · [历史 AN9238](images/legacy_top.png) |
 | 预处理 | 左至右排列采样、校准、换算、测量与资格，沿用原浅紫色功能区 | [旧 AN706](images/before_preprocess.png) · [新 AN706](images/after_preprocess.png) · [排版参照 Current_Processing](images/legacy_current_processing.png) |
 | 五通道 | CH1 Ia、CH2 Ib、CH3 Ic、CH4 Idc、CH5 Vdc 各有并行换算路径，共享拍使能，帧编号、时间戳和配置版本在独立区通过同样的三级寄存 | [五通道](images/after_lanes.png) · [CH1](images/after_channel.png) · [舍入](images/after_rounding.png) |
-| 零偏 | 命令优先级、三相合格帧计数和累加、活动增益/零偏/版本/使能寄存；第 1024 帧原子更新 CH1–3 | [校准总览](images/after_calibration.png) · [命令](images/after_calibration_commands.png) · [三相累计](images/after_calibration_mean.png) · [活动系数](images/after_calibration_coefficients.png) |
+| 零偏 | 命令优先级、三相合格帧计数和累加、活动增益/零偏/版本/使能寄存。第 1024 帧原子更新 CH1–3 | [校准总览](images/after_calibration.png) · [命令](images/after_calibration_commands.png) · [三相累计](images/after_calibration_mean.png) · [活动系数](images/after_calibration_coefficients.png) |
 | 控制资格 | 满幅和电流范围检查、三相有效、有符号乘积非负、同帧 Vdc 测量与 12–60 V 包络。Idc 资格独立 | [FOC 资格](images/after_qualification.png) |
 
 `AN706_Preprocess` 中剩余 MATLAB Function 为 **0**。单通道先将 `s16` 原码左移 16 位，与 `s32` Q16 零偏求 `s33` 差，再乘同拍锁存的 `s32` Q24 增益得到 `s64` 乘积。算术右移与低位切片实现 ties-to-even。处理结果经过第三级寄存。限幅后保留三相各自的测量值，`s64` Q24 的三相和供诊断。CH6–8 的采集由原 AD7606 RTL 提供。
@@ -28,7 +28,9 @@ AD7606 顶层其余 MATLAB Function 为编码角的 `Serial_Modulo_State`、`Shi
 
 ## 集成回归
 
-AD7606 引脚模型、AXI、FOC 与 PWM 联合 XSim 通过 **2,041,152 项检查**，覆盖 82 槽、53 个有效反馈、29 个无效反馈、3 次 FOC 捕获、2 次 PWM 采用及 20 个撤回场景。采样最晚在 P271 发布，P274 出现预处理结果，P300 IRQ、P334 会合、P351 冻结、P667 FOC 结果，P4984 最晚 COMMIT。 [联合回归](chain_xsim.json) · [节点记录](chain_timing.csv)
+AD7606 引脚模型、AXI、FOC 与 PWM 联合 XSim 通过 **2,041,152 项检查**，覆盖 82 槽、53 个有效反馈、29 个无效反馈、3 次 FOC 捕获、2 次 PWM 采用及 20 个撤回场景。采样最晚在 P271 发布，P274 出现预处理结果，P300 IRQ、P334 会合、P351 冻结、P667 FOC 结果，P2500 内部 PWM 采用、P2504 回传，P4984 最晚 COMMIT。 [联合回归](chain_xsim.json) · [节点记录](chain_timing.csv)
+
+整链零偏校准以 5,000 拍为一个槽，通过 **25,669,535 项检查**，1024 个合格帧完成标定，共经过 1,026 槽。 [标定回归](calibration_xsim.json) · [标定节点记录](calibration_timing.csv.gz)
 
 两个板级工程的综合清单共有 53 个相同源文件，其中包括原 AD7606 采集和 observer。T3 的预处理采用 7 个源文件，T10 采用 21 个。 [综合清单核对](synthesis_manifest.json)
 
@@ -42,6 +44,8 @@ AD7606 引脚模型、AXI、FOC 与 PWM 联合 XSim 通过 **2,041,152 项检查
 | BRAM Tile | 0 | 0 | 0 |
 
 两套预处理采用同一器件、20 ns 时钟和 OOC 综合设置。T10 的单独 OOC 流程在综合后停止，以释放内存给板级综合布线。 [T3 综合资源](baseline_ooc_synth_utilization.rpt) · [T10 综合资源](candidate_ooc_synth_utilization.rpt)
+
+两套整板综合均生成顶层 checkpoint。T10 observer 子任务在临时约束导出时记录 `Common 17-1257`，子任务继续完成并生成 checkpoint。整板布线使用同一组板级 XDC。 [综合结果与诊断](board_synthesis.json)
 
 ## 复跑
 
