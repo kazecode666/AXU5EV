@@ -1,0 +1,35 @@
+{
+  "status": "PASS",
+  "unique_module_count": 55,
+  "unique_package_count": 2,
+  "part_reference": "xczu5ev-sfvc784-2-i",
+  "models": [
+    {
+      "dut": "AXU5EV_Experiment_PL_HDL/AN706_Sampling/AN706_Preprocess",
+      "file_count": 21
+    },
+    {
+      "dut": "AXU5EV_Experiment_PL_HDL/Encoder/Encoder_Angle",
+      "file_count": 4
+    },
+    {
+      "dut": "AXU5EV_Experiment_PL_HDL/Duty_Compare/Duty_To_Compare",
+      "file_count": 2
+    },
+    {
+      "dut": "AXU5EV_Experiment_PL_HDL/FOC/FOC_DUT",
+      "file_count": 29
+    },
+    {
+      "dut": "AXU5EV_Experiment_PL_HDL/Angle_Selection/Control_Angle",
+      "file_count": 1
+    }
+  ],
+  "common_sv_identical_excluding_output_path_comment": {
+    "AXU5EV_Experiment_Angle_HDL": 4,
+    "AXU5EV_Experiment_Control_Angle_HDL": 1,
+    "AXU5EV_Experiment_Duty_HDL": 2,
+    "AXU5EV_Experiment_FOC": 29
+  },
+  "an706_sv_matches_explicit_selection": 21
+}

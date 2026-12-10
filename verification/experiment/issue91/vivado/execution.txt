@@ -1,0 +1,8 @@
+baseline
+AN706_TIMING_BINDINGS clock=clk_pl_0 bus=17 capture=17 outputs=4 busy=1 qep=3 fault_diag=2
+AN706_R1_ROUTED_VETO_AUDIT_PASS
+AN706_ROUTE_COMPLETE setup_slack_ns=0.770 hold_slack_ns=0.010
+candidate
+AN706_TIMING_BINDINGS clock=clk_pl_0 bus=17 capture=17 outputs=4 busy=1 qep=3 fault_diag=2
+AN706_R1_ROUTED_VETO_AUDIT_PASS
+AN706_ROUTE_COMPLETE setup_slack_ns=1.219 hold_slack_ns=0.010

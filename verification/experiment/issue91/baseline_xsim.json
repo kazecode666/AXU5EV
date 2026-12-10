@@ -1,0 +1,10 @@
+{
+  "status": "PASS",
+  "preprocess_cycles": 4350,
+  "preprocess_frames": 1049,
+  "preprocess_port_comparisons": 156600,
+  "foc_frames": 8,
+  "foc_duty_checks": 24,
+  "foc_dq_checks": 32,
+  "foc_result_phase": 314
+}

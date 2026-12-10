@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "common_sources": 53,
+  "baseline": {
+    "sources": 60,
+    "preprocess_sources": 7
+  },
+  "candidate": {
+    "sources": 74,
+    "preprocess_sources": 21
+  }
+}

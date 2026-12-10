@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "scope": "AN706_NO_POWER_1024_REAL_CADENCE_FRAMES",
+  "pass_marker": "AN706_CALIBRATION PASS frames=1024 period_ticks=5000 slot_count=1026 checked=25669535",
+  "board": "NOT_RUN",
+  "old_pr24_b1_regression": "NOT_RUN"
+}

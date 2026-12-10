@@ -1,0 +1,31 @@
+{
+  "status": "PASS",
+  "baseline": "93562f86e64a73504d207c733e21a5d5c2bf831b",
+  "legacy_source": "c84ba4111abd5756ac4a2f9e9908a159539bcad7",
+  "common_system_xml_byte_identical": {
+    "Angle_Selection": 2,
+    "Duty_Compare": 3,
+    "Encoder": 5,
+    "FOC": 21
+  },
+  "ad7606_subsystems": [
+    "AN706_Sampling",
+    "Angle_Selection",
+    "Duty_Compare",
+    "Encoder",
+    "FOC"
+  ],
+  "an9238_subsystems": [
+    "Angle_Selection",
+    "Current_Sampling",
+    "Duty_Compare",
+    "Encoder",
+    "FOC"
+  ],
+  "an706_matlab_functions": 0,
+  "ad7606_retained_matlab_functions": [
+    "Duty_Compare/Duty_To_Compare/Duty_Scale_Core",
+    "Encoder/Encoder_Angle/Electric_Angle_Core/Serial_Modulo_State",
+    "Encoder/Encoder_Angle/Electric_Angle_Core/Shift_Q52_to_Q32"
+  ]
+}
