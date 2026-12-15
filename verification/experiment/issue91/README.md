@@ -4,7 +4,7 @@
 
 ## 模型和布局
 
-AD7606 顶层保留 `AN706_Sampling`、`Encoder`、`Angle_Selection`、`FOC`、`Duty_Compare` 五个区域。旧模型保留 `Current_Sampling` 的原始两相通道、零偏和 C 相重构。公共子系统共 31 份 SLX 系统 XML 与基线逐字节相同。构建采用用户最新保存的顶层位置作为排版来源，其计算源与 PR #90 基线一致。 [AD7606 模型](../../../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) · [AN9238 模型及入口](../../../simulation/experiment/pl/legacy/README.md) · [结构检查](model_structure.json)
+AD7606 顶层保留 `AN706_Sampling`、`Encoder`、`Angle_Selection`、`FOC`、`Duty_Compare` 五个区域。旧模型保留 `Current_Sampling` 的原始两相通道、零偏和 C 相重构。公共子系统共 31 份 SLX 系统 XML 与基线逐字节相同。R1 从 PR #90 基线重建，按 AN706 实际端口坐标对齐根层输入输出。 [AD7606 模型](../../../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) · [AN9238 模型及入口](../../../simulation/experiment/pl/legacy/README.md) · [结构检查](model_structure.json)
 
 | 区域 | 可在模型中编辑的运算与状态 | 截图 |
 | --- | --- | --- |
@@ -60,6 +60,33 @@ AD7606 引脚模型、AXI、FOC 与 PWM 联合 XSim 通过 **2,041,152 项检查
 | setup、hold、脉宽失败端点及布线错误 | 0 | 0 | 0 |
 
 两套板级实现及 STA 均 **PASS**。全板 WNS 改善 0.449 ns，预处理乘积寄存端点的 setup slack 减少 0.873 ns，仍有 11.854 ns 裕量。两套 CDC 检查均有 17 条 Info 和 4 条调试 hub 的 `CDC-15` Warning。两版均通过外部硬禁止审计，六路 PWM、PWM_EN、RELCON 和 ENCON 的 OBUF 输入接 GND，驱动复位输出接 VCC。 [STA 摘要](vivado/board_sta.json) · [T3 报告](vivado/t3_timing_summary.rpt.gz) · [T10 报告](vivado/t10_timing_summary.rpt.gz) · [T10 硬禁止](vivado/t10_power_hard_inhibit.txt)
+
+## PR #92 · R1 复核
+
+评审版 `b5c17880` 根层有 109 个线对象，其中 32 条只有几何坐标，没有源和目标。迁移脚本在移除旧块前，从源端逐条删除仅连接 Current 模块的线。MATLAB 重新加载迁移结果，实测 77 条线，缺源和缺目标均为 0。结构检查逐条比对 T3 剔除 Current 后的 SID 和端口号，39 入、38 出及五个子系统全部一对一连接，无分支。53 个系统的块矩形重叠和无端点连线均为 0。
+
+拉开[帧元数据三级寄存](images/after_metadata.png)的局部标签，调整[活动系数](images/after_calibration_coefficients.png)的版本反馈和通道使能，缩小[三相测量](images/after_phase.png)、[直流母线](images/after_bus.png)和校准中的终结器。与评审版相比，52 份非根层系统 XML 中 46 份逐字节相同，6 份涉及排版。排除坐标、折点、视图和层次显示顺序后逐块比较参数，并按线源汇总所有目标端口，52 份一致。公共控制的 31 份 XML 均逐字节相同。
+
+整顶层 `SimulationCommand=update` **FAIL**。评审版与修订版均在 Encoder/Encoder_Angle/Electric_Angle_Core/Serial_Modulo_State（SID 474）的 config_version 端口报维度推断错误。保留既有独立边界配置，未修改公共编码器。清理顶层后五个独立边界 HDL Coder **PASS**，57 份 SV 与上轮默认生成结果一致。内部排版调整后再次生成 AN706 **PASS**（0 错误、43 警告、1 消息），21 份 SV 与提交的 T10 候选一致。比较按相对路径匹配文件，忽略 `// File Name:` 注释、换行格式及行尾和文件末尾空白。R1 的全量数值回归、XSim、整板布线及实机均为 **NOT_RUN**，下文保留原 T10 验证数据。
+
+## R1 迁移复现
+
+从仓库根目录执行下列命令，用二进制方式导出 PR #90 的 T3 模型。示例使用新的本地目录，不覆盖现役模型。重复运行时请换一个空目录。
+
+```powershell
+python -c "import pathlib,subprocess; d=pathlib.Path('.runtime/r1_replay'); (d/'images').mkdir(parents=True); (d/'T3.slx').write_bytes(subprocess.check_output(['git','show','93562f86e64a73504d207c733e21a5d5c2bf831b:simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx']))"
+```
+
+在未加载同名模型的 MATLAB R2026b 会话中，从仓库根目录运行。目标文件与现役模型同名，截图输出到 `.runtime/r1_replay/images`。
+
+```matlab
+addpath(fullfile(pwd,'simulation','experiment','scripts'));
+work = fullfile(pwd,'.runtime','r1_replay');
+target = fullfile(work,'AXU5EV_Experiment_PL_HDL.slx');
+ax03c_build_an706_blocks(fullfile(work,'T3.slx'),target,fullfile(work,'images'));
+```
+
+Vivado 默认 [sources.list](../../../hardware/axu5ev/motor_control/sources.list) 仍引用冻结 T3。验证 T10 需显式设置 `MC_AN706_PREPROCESS_LIST=verification/experiment/issue91/an706_candidate_sources.list`。R01/R02/R03 保持原配套源。
 
 ## 复跑
 

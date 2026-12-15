@@ -2,6 +2,18 @@
   "status": "PASS",
   "baseline": "93562f86e64a73504d207c733e21a5d5c2bf831b",
   "legacy_source": "c84ba4111abd5756ac4a2f9e9908a159539bcad7",
+  "layout": {
+    "systems": 53,
+    "block_overlaps": 0,
+    "open_lines": 0
+  },
+  "root": {
+    "inputs": 39,
+    "outputs": 38,
+    "baseline_edges": 77,
+    "dangling": 0,
+    "branches": 0
+  },
   "common_system_xml_byte_identical": {
     "Angle_Selection": 2,
     "Duty_Compare": 3,

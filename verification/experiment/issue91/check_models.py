@@ -1,6 +1,7 @@
 """Verify the saved ADC split and the four common HDL boundaries."""
 
 import io
+from itertools import combinations
 import json
 from pathlib import Path
 import subprocess
@@ -43,6 +44,53 @@ def matlab_functions(archive):
             for chart in charts if chart.findtext('P[@Name="type"]') == "EML_CHART"}
 
 
+def root_connections(root, exclude_current=False):
+    blocks = {b.get("SID"): b for b in root.findall("Block")}
+    excluded = {sid for sid, b in blocks.items()
+                if exclude_current and b.get("Name").startswith("Current_")}
+    sources, sinks, edges = set(), set(), set()
+    for sid, block in blocks.items():
+        if sid in excluded:
+            continue
+        kind = block.get("BlockType")
+        if kind == "SubSystem":
+            counts = block.find("PortCounts")
+            inputs, outputs = int(counts.get("in")), int(counts.get("out"))
+        else:
+            assert kind in {"Inport", "Outport"}, kind
+            inputs, outputs = int(kind == "Outport"), int(kind == "Inport")
+        sources.update(f"{sid}#out:{i+1}" for i in range(outputs))
+        sinks.update(f"{sid}#in:{i+1}" for i in range(inputs))
+    for line in root.findall("Line"):
+        src = line.findtext('P[@Name="Src"]')
+        dst = line.findtext('P[@Name="Dst"]')
+        assert src and dst and line.find("Branch") is None, ET.tostring(line)
+        if src.split("#")[0] in excluded:
+            assert dst.split("#")[0] in excluded
+            continue
+        assert src in sources and dst in sinks, (src, dst)
+        sources.remove(src)
+        sinks.remove(dst)
+        edges.add((src, dst))
+    assert not sources and not sinks, (sources, sinks)
+    return edges
+
+
+def check_layout(contents):
+    for path, data in contents.items():
+        system_xml = ET.fromstring(data)
+        boxes = {}
+        for block in system_xml.findall("Block"):
+            rect = json.loads(block.findtext('P[@Name="Position"]'))
+            boxes[block.get("Name")] = rect
+        for (a, (x, y, r, b)), (c, (u, v, w, h)) in combinations(boxes.items(), 2):
+            assert min(r, w) <= max(x, u) or min(b, h) <= max(y, v), (path, a, c)
+        for line in system_xml.findall("Line"):
+            assert line.findtext('P[@Name="Src"]'), path
+            for leaf in [line, *line.iter("Branch")]:
+                assert leaf.find("Branch") is not None or leaf.findtext('P[@Name="Dst"]'), path
+
+
 def verify():
     saved = ROOT / SOURCE
     legacy_path = saved.parent / "legacy/AXU5EV_Experiment_PL_HDL_AN9238.slx"
@@ -53,6 +101,15 @@ def verify():
         current = children(active, ROOT_SYSTEM)
         historical = children(legacy, ROOT_SYSTEM)
         assert set(current) == COMMON | {"AN706_Sampling"}
+        root = system(active, ROOT_SYSTEM)
+        systems = subtree(active, ROOT_SYSTEM)
+        check_layout(systems)
+        edges = root_connections(root)
+        assert edges == root_connections(system(old, ROOT_SYSTEM), exclude_current=True)
+        for kind, count in [("Inport", 39), ("Outport", 38)]:
+            ports = [int(b.findtext('P[@Name="Port"]', "1"))
+                     for b in root.findall(f'Block[@BlockType="{kind}"]')]
+            assert sorted(ports) == list(range(1, count + 1))
         assert set(historical) == COMMON | {"Current_Sampling"}
         assert all(not block.attrib["Name"].startswith("Current_")
                    for block in system(active, ROOT_SYSTEM).findall("Block"))
@@ -70,6 +127,9 @@ def verify():
                    for name, code in charts.items())
         assert not any(name.startswith("AN706_Sampling/") for name in charts)
     return {"status": "PASS", "baseline": BASELINE, "legacy_source": LEGACY,
+            "layout": {"systems": len(systems), "block_overlaps": 0, "open_lines": 0},
+            "root": {"inputs": 39, "outputs": 38, "baseline_edges": len(edges),
+                     "dangling": 0, "branches": 0},
             "common_system_xml_byte_identical": counts,
             "ad7606_subsystems": sorted(current), "an9238_subsystems": sorted(historical),
             "an706_matlab_functions": 0, "ad7606_retained_matlab_functions": sorted(charts)}

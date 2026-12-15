@@ -27,6 +27,15 @@ for k = 1:numel(subsystems)
 end
 
 current = find_system(model, 'SearchDepth', 1, 'RegExp', 'on', 'Name', '^Current_');
+% T3 has dedicated, unbranched Current nets. Remove each once at its source.
+for k = 1:numel(current)
+    lines = get_param(current{k}, 'LineHandles');
+    for line = lines.Outport(:)'
+        dst = get_param(line, 'DstBlockHandle');
+        assert(isscalar(dst) && ismember(getfullname(dst), current));
+        delete_line(line);
+    end
+end
 for k = 1:numel(current)
     delete_block(current{k});
 end
@@ -36,15 +45,23 @@ for h = annotations(:)'
     if pos(1) < 60 && pos(2) < 100
         delete(get_param(h, 'Object'));
     elseif pos(1) < 60 && pos(2) > 900
-        set_param(h, 'Position', pos - [0 905 0 905]);
+        set_param(h, 'Position', pos - [0 905 0 905], 'FontSize',16,'FontWeight','bold');
     end
 end
 detachConfigSet(model, 'HDL_Current_Sampling');
 % Reuse the vacated left column. Keep all public control layout coordinates.
-blocks = find_system(model, 'SearchDepth', 1, 'RegExp', 'on', 'Name', '^AN706_|^AN706_Sampling$');
-for k = 1:numel(blocks)
-    pos = get_param(blocks{k}, 'Position');
-    set_param(blocks{k}, 'Position', pos - [0 905 0 905]);
+sampling = [model '/AN706_Sampling'];
+set_param(sampling,'Position',[265 76 505 894],'FontSize',16);
+ports = get_param(sampling,'PortHandles');
+for p = ports.Inport(:)'
+    src = get_param(get_param(p,'Line'),'SrcBlockHandle');
+    xy = get_param(p,'Position');
+    set_param(src,'Position',[100 xy(2)-7 130 xy(2)+7]);
+end
+for p = ports.Outport(:)'
+    dst = get_param(get_param(p,'Line'),'DstBlockHandle');
+    xy = get_param(p,'Position');
+    set_param(dst,'Position',[680 xy(2)-7 710 xy(2)+7]);
 end
 save_system(model, destination);
 if nargin == 3
@@ -200,8 +217,9 @@ end
 old_bias = receive(s,'bias',[180 115]);
 old_gain = receive(s,'gain',[480 330]);
 old_ver = receive(s,'version',[180 485]);
+set_param(get_param(old_ver,'Parent'),'Position',[150 485 235 513]);
 old_en = receive(s,'enable',[180 685]);
-phase_on = constant(s,'Enable_CH123','true(3,1)',[347 655]);
+phase_on = constant(s,'Enable_CH123','true(3,1)',[365 645]);
 bias_cal = merge_phases(s,'Calibrated_bias',old_bias,in(7),[310 110]);
 version_3 = join(s,'Attempt_version_CH123',repmat(in(8),1,3),[155 400]);
 version_cal = merge_phases(s,'Calibrated_version',old_ver,version_3,[310 490]);
@@ -265,10 +283,11 @@ ic = ["uint32(0)","uint64(0)","zeros(5,1,'uint32')"];
 for k = 1:3
     y = 105*k;
     a = hold_sample(meta,meta_names(k)+"_A",mi(k),mi(4),ic(k),[230 y]);
-    b = hold_sample(meta,meta_names(k)+"_B",a,mi(5),ic(k),[480 y]);
-    metadata(k) = hold_sample(meta,meta_names(k)+"_result",b,mi(6),ic(k),[730 y]); %#ok<AGROW>
+    b = hold_sample(meta,meta_names(k)+"_B",a,mi(5),ic(k),[480 y],250);
+    metadata(k) = hold_sample(meta,meta_names(k)+"_result",b,mi(6),ic(k),[730 y],500); %#ok<AGROW>
 end
-outputs(meta,["result_id","result_tick","result_version"],metadata,925,105);
+outputs(meta,["result_id","result_tick","result_version"],metadata,1550,105);
+align_outputs(meta,["result_id","result_tick","result_version"],[120 225 330],1550);
 p = get_param(meta,'PortHandles');
 wire(s,[in([4 5 9 1]) strobe_a strobe_b],p.Inport);
 outputs(s,["rounded_q24","quality","result_id","result_tick","result_strobe","result_version"], ...
@@ -481,8 +500,11 @@ end
 
 function terminators(s,src,xy)
 for k = 1:numel(src)
-    block(s,"Unused_"+string(get_param(src(k),'PortNumber'))+"_"+xy(2)+"_"+k, ...
-        'built-in/Terminator',xy+[0 29*k],src(k));
+    label = "Unused_"+string(get_param(src(k),'PortNumber'))+"_"+xy(2)+"_"+k;
+    pos = xy+[0 30*k];
+    b = basic(s,label,'built-in/Terminator',[pos pos+[20 20]]);
+    h = get_param(b,'PortHandles');
+    wire(s,src(k),h.Inport);
 end
 end
 
@@ -541,10 +563,13 @@ p = state(s,name,initial,xy);
 set_state(s,p,src);
 end
 
-function p = hold_sample(s,name,src,enable,initial,xy)
+function p = hold_sample(s,name,src,enable,initial,xy,offset)
+% Preserve From identifiers when spacing metadata stages.
+anchor = xy;
+if nargin == 7, xy(1) = xy(1) + offset; end
 p = state(s,name,initial,xy+[100 0]);
 publish(s,name,p,xy+[95 57]);
-feedback = receive(s,name,xy+[-90 52]);
+feedback = receive(s,name,anchor+[-90 52]);
 from_xy = xy+[-tag_width(name)-15 52];
 set_param(get_param(feedback,'Parent'),'Position',[from_xy from_xy+[tag_width(name) 28]]);
 set_state(s,p,select(s,name+"_hold",src,enable,feedback,xy));
@@ -582,11 +607,12 @@ pre = [model '/AN706_Sampling/AN706_Preprocess'];
 systems = {model,pre};
 names = {'top','preprocess'};
 if strcmp(stage,'after')
-    systems = [systems {[pre '/Scale_Channels'],[pre '/Scale_Channels/CH1_Ia'], ...
+    systems = [systems {[pre '/Scale_Channels/Frame_metadata'], ...
+        [pre '/Three_Phase_Currents'],[pre '/DC_Bus_Measurements'],[pre '/Scale_Channels'],[pre '/Scale_Channels/CH1_Ia'], ...
         [pre '/Scale_Channels/CH1_Ia/Round_ties_even'],[pre '/Calibrate_Offsets'], ...
         [pre '/Calibrate_Offsets/Mean_of_1024_frames'],[pre '/Calibrate_Offsets/Calibration_commands'], ...
         [pre '/Calibrate_Offsets/Active_coefficients'],[pre '/FOC_Qualification']}];
-    names = [names {'lanes','channel','rounding','calibration','calibration_mean', ...
+    names = [names {'metadata','phase','bus','lanes','channel','rounding','calibration','calibration_mean', ...
         'calibration_commands','calibration_coefficients','qualification'}];
 end
 for k = 1:numel(systems)
