@@ -1,0 +1,34 @@
+{
+  "baseline": {
+    "status": "PASS",
+    "clb_luts": 78884,
+    "clb_registers": 95193,
+    "dsp48e2": 453,
+    "bram_tiles": 44.5,
+    "wns_ns": 0.77,
+    "whs_ns": 0.01,
+    "wpws_ns": 4.0,
+    "setup_failing_endpoints": 0,
+    "hold_failing_endpoints": 0,
+    "pulse_width_failing_endpoints": 0,
+    "route_errors": 0,
+    "hard_inhibit_audit": "PASS",
+    "preprocess_product_setup_ns": 12.727
+  },
+  "candidate": {
+    "status": "PASS",
+    "clb_luts": 78891,
+    "clb_registers": 95175,
+    "dsp48e2": 453,
+    "bram_tiles": 44.5,
+    "wns_ns": 1.219,
+    "whs_ns": 0.01,
+    "wpws_ns": 4.0,
+    "setup_failing_endpoints": 0,
+    "hold_failing_endpoints": 0,
+    "pulse_width_failing_endpoints": 0,
+    "route_errors": 0,
+    "hard_inhibit_audit": "PASS",
+    "preprocess_product_setup_ns": 11.854
+  }
+}

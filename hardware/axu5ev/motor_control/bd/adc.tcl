@@ -1,11 +1,26 @@
 # Existing PS/AXI/ADC/ILA wiring, unchanged by source consolidation.
 proc mc_sources {root kind} {
-    set f [open $root/hardware/axu5ev/motor_control/sources.list r]
     set sources [list]
+    set alternate [expr {$kind eq "an706" && [info exists ::env(MC_AN706_PREPROCESS_LIST)]}]
+    if {$alternate} {
+        set list_path [file normalize $::env(MC_AN706_PREPROCESS_LIST)]
+        set candidate [open $list_path r]
+        set entries [split [string trim [read $candidate]] "\n"]
+        close $candidate
+        foreach entry $entries {
+            lassign [split [string trim $entry] |] label path
+            if {$label ne "generated" || [file extension $path] ne ".sv"} {
+                error "Expected an AN706-only generated_sources.list: $entry"
+            }
+            lappend sources [file normalize [file join $root $path]]
+        }
+    }
+    set f [open $root/hardware/axu5ev/motor_control/sources.list r]
     foreach line [split [read $f] "\n"] {
         set fields [split [string trim $line] |]
         if {[lindex $fields 0] eq $kind} {
             set relative [lindex $fields 1]
+            if {$alternate && [string match generated/* $relative]} {continue}
             if {$kind eq "experiment" && [mc_foc_observation] &&
                 [file tail $relative] in {AX04_FOC_FOC_DUT.sv AX04_FOC_Id.sv AX04_FOC_dq_voltage_limiter.sv}} {
                 set relative [string map {

@@ -1,7 +1,7 @@
 function result=axu5ev_experiment(action,output_dir,generated_dir)
 % Open, explicitly refresh, or generate the independent experiment source.
 if nargin<1,action='open';end
-action=validatestring(action,{'open','parameters','check','generate','generate_r5','generate_pl'});
+action=validatestring(action,{'open','parameters','check','generate','generate_r5','generate_pl','generate_pl_legacy'});
 root=fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
 assert(isfile(fullfile(root,'AGENTS.md')),'AX04:Root','Repository root was not resolved.');
 experiment=fullfile(root,'simulation','experiment');
@@ -61,7 +61,7 @@ switch action
             write_json(fullfile(output_dir,'model_check.json'),result);
             rethrow(err);
         end
-    case {'generate','generate_r5','generate_pl'}
+    case {'generate','generate_r5','generate_pl','generate_pl_legacy'}
         if nargin<2 || isempty(output_dir)
             output_dir=fullfile(root,'.runtime','experiment', ...
                 ['session_' char(datetime('now',Format='yyyyMMdd_HHmmss_SSS'))]);
@@ -70,12 +70,16 @@ switch action
             [~,name]=fileparts(output_dir);
             generated_dir=fullfile(root,'generated','experiment',name);
             if strcmp(action,'generate_r5'),generated_dir=fullfile(generated_dir,'r5');end
-            if strcmp(action,'generate_pl'),generated_dir=fullfile(generated_dir,'pl');end
+            if startsWith(action,'generate_pl'),generated_dir=fullfile(generated_dir,'pl');end
         end
         assert(~isfolder(output_dir) && ~isfile(output_dir), ...
             'AX04:Output','Choose a new generation work directory.');
         assert(~isfolder(generated_dir) && ~isfile(generated_dir), ...
             'AX04:Generated','Choose a new generated-source version.');
+        if strcmp(action,'generate_pl_legacy')
+            result=axu5ev_experiment_generate_pl(output_dir,generated_dir,'legacy');
+            return
+        end
         sources=load_sources(experiment,action);
         assert_stopped({sources.model});
         assert_clean({sources.model});

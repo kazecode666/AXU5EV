@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "current": {
+    "status": "PASS",
+    "vectors": 49,
+    "arithmetic_checks": 42,
+    "outputs": 14,
+    "latency_cycles": 1,
+    "reference": "accepted PR45 49-vector integer arithmetic and calibration oracle"
+  },
+  "angle": {
+    "status": "PASS",
+    "vectors": 46,
+    "clock_steps": 2208,
+    "latency_cycles": 34,
+    "max_ideal_error_q32_lsb": 1,
+    "reference": "accepted PR41 modulo32 serial angle and Q32 quantization oracle"
+  },
+  "foc": {
+    "status": "DEFERRED_B2_PARAMETER_STAGE"
+  },
+  "hardware": "HW_BINDING_PENDING",
+  "board": "BOARD_NOT_RUN",
+  "scope": "short model simulation and accepted numeric fixtures"
+}

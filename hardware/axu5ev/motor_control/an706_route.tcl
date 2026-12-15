@@ -9,6 +9,10 @@ proc mc_an706_route {out {export_candidate 0}} {
     }
     set synth [current_run -synthesis]
     set impl [current_run -implementation]
+    file mkdir $out/reports
+    set selected [open $out/reports/synthesis_sources.txt w]
+    foreach path [get_files -compile_order sources -used_in synthesis] {puts $selected $path}
+    close $selected
     set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE Default $impl
     set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true $impl
     set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE Explore $impl
@@ -81,7 +85,9 @@ proc mc_an706_report {out} {
         report_timing -from $prep -delay_type $delay -max_paths 20 -file $reports/preprocess_$delay.rpt
     }
     # The multiplier can be absorbed into DSP48 pipeline registers by synthesis.
-    set product [get_cells -hier -filter {NAME =~ *preprocess*u_Scale_Channels*product_reg*}]
+    set product [get_cells -hier -filter {
+        NAME =~ *preprocess*u_Scale_Channels*product_reg* ||
+        NAME =~ *preprocess*u_Scale_Channels*Product_B_s64*reg*}]
     if {[llength $product] == 0} {error "AN706 preprocess product register hierarchy missing"}
     report_timing -to $product -delay_type max -max_paths 10 -file $reports/preprocess_product_setup.rpt
     mc_an706_audit_veto $reports

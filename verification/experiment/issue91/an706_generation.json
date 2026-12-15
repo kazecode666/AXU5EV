@@ -1,0 +1,43 @@
+{
+  "status": "PASS",
+  "unique_module_count": 20,
+  "unique_package_count": 1,
+  "part_reference": "xczu5ev-sfvc784-2-i",
+  "parameter_version": 20261117,
+  "matlab": "R2026b Update 1",
+  "source_model": "simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx",
+  "dut": "AN706_Sampling/AN706_Preprocess",
+  "checkhdl": {
+    "Error": 0,
+    "Warning": 0,
+    "Message": 43
+  },
+  "checkhdl_message_ids": [
+    "hdlcoder:validate:AnnotationTextI18N"
+  ],
+  "files": [
+    "AX03C_AN706_AN706_Preprocess_pkg.sv",
+    "AX03C_AN706_AN706_Preprocess.sv",
+    "AX03C_AN706_Active_coefficients.sv",
+    "AX03C_AN706_CH1_Ia.sv",
+    "AX03C_AN706_CH2_Ib.sv",
+    "AX03C_AN706_CH3_Ic.sv",
+    "AX03C_AN706_CH4_Idc.sv",
+    "AX03C_AN706_CH5_Vdc.sv",
+    "AX03C_AN706_Calibrate_Offsets.sv",
+    "AX03C_AN706_Calibration_commands.sv",
+    "AX03C_AN706_DC_Bus_Measurements.sv",
+    "AX03C_AN706_FOC_Qualification.sv",
+    "AX03C_AN706_Frame_metadata.sv",
+    "AX03C_AN706_Mean_of_1024_frames.sv",
+    "AX03C_AN706_Round_ties_even.sv",
+    "AX03C_AN706_Round_ties_even_block.sv",
+    "AX03C_AN706_Round_ties_even_block1.sv",
+    "AX03C_AN706_Round_ties_even_block2.sv",
+    "AX03C_AN706_Round_ties_even_block3.sv",
+    "AX03C_AN706_Scale_Channels.sv",
+    "AX03C_AN706_Three_Phase_Currents.sv"
+  ],
+  "final_model_sha256": "e006f29ed750ebdc66f216224ad91d65651f484592e13f963209ce46d3b77fc7",
+  "final_model_regenerated_sv_matching_excluding_output_path_and_trailing_whitespace": 21
+}

@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "rtl_port_contract": "PASS",
+  "preprocess_cycles": 5420,
+  "preprocess_frames": 2085,
+  "preprocess_port_comparisons": 195120,
+  "foc_frames": 8,
+  "foc_duty_checks": 24,
+  "foc_dq_checks": 32,
+  "foc_result_phase": 314
+}

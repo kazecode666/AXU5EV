@@ -1,0 +1,33 @@
+{
+  "baseline": {
+    "wrapper": {
+      "status": "PASS",
+      "errors": 0,
+      "critical_warnings": 0,
+      "warnings": 0
+    },
+    "observer": {
+      "status": "PASS",
+      "errors": 0,
+      "critical_warnings": 0,
+      "warnings": 434
+    }
+  },
+  "candidate": {
+    "wrapper": {
+      "status": "PASS",
+      "errors": 0,
+      "critical_warnings": 0,
+      "warnings": 0
+    },
+    "observer": {
+      "status": "PASS",
+      "errors": 0,
+      "critical_warnings": 0,
+      "warnings": 434,
+      "temporary_write_xdc_diagnostic": [
+        "ERROR: [Common 17-1257] Failed to create directory 'C'."
+      ]
+    }
+  }
+}

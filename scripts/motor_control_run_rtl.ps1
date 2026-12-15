@@ -59,6 +59,7 @@ if($Suite -eq 'ax04b-chain' -or $an706){
  $experimentKinds=if($an706){@('handwritten','experiment','an706')}else{@('handwritten','experiment')}
  $sources=@(Get-Content -LiteralPath $manifest | ForEach-Object {
   $entry=$_ -split '\|',2
+  if($an706 -and $env:MC_AN706_PREPROCESS_LIST -and $entry[0] -eq 'an706' -and $entry[1] -like 'generated/*'){return}
   if($entry[0] -in $experimentKinds) {
    $relative=$entry[1]
    if(($Ax05aObservation -or $an706) -and (Split-Path -Leaf $relative) -in @(
@@ -72,6 +73,15 @@ if($Suite -eq 'ax04b-chain' -or $an706){
  $top='ax04b_chain_tb';$defines=@('-d','AX04B_EXPERIMENT')
  if($an706){
   $top='an706_chain_tb'
+  if($env:MC_AN706_PREPROCESS_LIST){
+   $sources = @(Get-Content -LiteralPath $env:MC_AN706_PREPROCESS_LIST | ForEach-Object {
+    $entry=$_ -split '\|',2
+    if($entry[0] -ne 'generated' -or [IO.Path]::GetExtension($entry[1]) -ne '.sv'){
+     throw "Expected an AN706-only generated_sources.list: $_"
+    }
+    if([IO.Path]::IsPathRooted($entry[1])){$entry[1]}else{Join-Path $axRoot $entry[1]}
+   }) + $sources
+  }
   $sources += @(Join-Path $axRoot 'verification/adc/an706/ad7606_model.sv')
   $sources += @(Join-Path $axRoot 'verification/experiment/an706_t4/an706_chain_tb.sv')
   if($Suite -eq 'an706-reverse'){$generics=@('-generic_top','ENCODER_REVERSE=1')}

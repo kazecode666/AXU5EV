@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "scope": "AN706_ADC_IRQ_AXI_FOC_PWM",
+  "pass_marker": "AN706_CHAIN PASS checks=2041152 slots=82 valid=53 invalid=29 captures=3 pwm=2 revoke=20",
+  "board": "NOT_RUN",
+  "old_pr24_b1_regression": "NOT_RUN"
+}

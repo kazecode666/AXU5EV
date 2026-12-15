@@ -1,4 +1,4 @@
-function result=axu5ev_experiment_generate_pl(output_dir,generated_dir,selection)
+function result=axu5ev_experiment_generate_pl(output_dir,generated_dir,selection,source_file)
 % Generate the independent HDL boundaries from the saved PL model.
 % Hardware binding, implementation and board execution belong to AX-04 B.
 root=fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
@@ -22,27 +22,32 @@ assert(p.Encoder_Counts_Per_Electrical_Period==30000 && ...
     p.Encoder_Nanometres_Per_Count==1000 && p.Ts_ACR==1e-4);
 assert(abs(p.Kp_ACR-59)<1e-10 && abs(p.Ki_ACR-7250)<1e-8);
 
-models={ ...
-    'AXU5EV_Experiment_Current_HDL','Current_Preprocess','numeric','AX04_Current_'; ...
+common={ ...
     'AXU5EV_Experiment_Angle_HDL','Encoder_Angle','numeric','AX04_Angle_'; ...
     'AXU5EV_Experiment_Duty_HDL','Duty_To_Compare','numeric','AX04_Duty_'; ...
     'AXU5EV_Experiment_FOC','FOC_DUT','foc','AX04_FOC_'; ...
     'AXU5EV_Experiment_Control_Angle_HDL','Control_Angle','control_angle','AX04B_Angle_'};
-if nargin>=3
-    selection=validatestring(selection,{'foc','control_angle','an706'});
-    if strcmp(selection,'an706')
-        models={'AXU5EV_Experiment_AN706_HDL','AN706_Preprocess','an706','AX03C_AN706_'};
-    else
-        models=models(strcmp(models(:,3),selection),:);
-    end
+an706={'AXU5EV_Experiment_AN706_HDL','AN706_Preprocess','an706','AX03C_AN706_'};
+legacy={'AXU5EV_Experiment_Current_HDL','Current_Preprocess','numeric','AX04_Current_'};
+if nargin < 3 || isempty(selection), selection='ad7606'; end
+selection=validatestring(selection,{'ad7606','legacy','foc','control_angle','an706'});
+if nargin < 4, source_file=''; end
+switch selection
+    case 'ad7606'
+        models=[an706;common];
+    case 'legacy'
+        models=[legacy;common];
+        source_file=fullfile(pl,'legacy','AXU5EV_Experiment_PL_HDL_AN9238.slx');
+    case 'an706'
+        models=an706;
+    otherwise
+        models=common(strcmp(common(:,3),selection),:);
 end
-source='AXU5EV_Experiment_PL_HDL';
-file=fullfile(pl,[source '.slx']);
 records=cell(1,size(models,1));
 all_modules={};all_packages={};
 for index=1:size(models,1)
     target=models{index,1};
-    [model,dut,boundary_cleanup,source_dut]=axu5ev_experiment_pl_boundary(models{index,2});
+    [model,dut,boundary_cleanup,source_dut,file]=axu5ev_experiment_pl_boundary(models{index,2},source_file);
     hdlset_param(model,'TargetLanguage','SystemVerilog','ResetType','sync', ...
         'ResetAssertedLevel','active-high','ClockInputPort','clk', ...
         'ClockEnableInputPort','clk_enable','ResetInputPort','reset', ...
@@ -77,7 +82,7 @@ for index=1:size(models,1)
         settings=struct([]);
     end
     checks=struct([]);
-    if nargin<3 || ~strcmp(selection,'foc')
+    if ~strcmp(selection,'foc')
         checks=checkhdl(dut);
         if ~isempty(checks)
             assert(~any(strcmpi({checks.level},'Error')),'HDL compatibility failed for %s.',model);
@@ -102,6 +107,7 @@ for index=1:size(models,1)
         [ok,message]=copyfile(fullfile(sources(k).folder,sources(k).name),destination);
         assert(ok,'%s',message);
     end
+    [~,source]=fileparts(file);
     record=struct('model',source,'source',file,'dut',source_dut, ...
         'generated_directory',destination, ...
         'files',{arrayfun(@(x)x.name,sources,UniformOutput=false)}, ...

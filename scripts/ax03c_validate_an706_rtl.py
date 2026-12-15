@@ -3,14 +3,31 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import shutil
 
 from ax04_validate_foc_rtl import ROOT, run_tool, validate as validate_foc
 
 
+AN706_TOP = "AX03C_AN706_AN706_Preprocess"
+
+
+def declarations(directory):
+    """Compare the public declaration and resolve its packed element typedefs."""
+    source = (directory / f"{AN706_TOP}.sv").read_text(encoding="utf-8")
+    package = (directory / f"{AN706_TOP}_pkg.sv").read_text(encoding="utf-8")
+    declaration = re.search(rf"\bmodule {AN706_TOP}\b.*?\);", source, re.S).group()
+    declaration = re.sub(r"/\*.*?\*/|//[^\n]*", "", declaration, flags=re.S)
+    for datatype, name in re.findall(r"typedef\s+(logic[^;]*?)\s+(\w+)\s*;", package):
+        declaration = re.sub(rf"\b{name}\b", datatype, declaration)
+    return re.sub(r"\s+", "", declaration)
+
+
 def verify(generated_dir, numeric_dir, run_dir, vivado_bin):
     numeric = json.loads((numeric_dir / "numeric.json").read_text())
     assert numeric["status"] == "PASS"
+    baseline = ROOT / "generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL"
+    assert declarations(generated_dir) == declarations(baseline), "AN706 RTL port contract changed"
     rows = numeric["cycle_rows"]
     frames = numeric["frame_rows"]
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -34,7 +51,8 @@ def verify(generated_dir, numeric_dir, run_dir, vivado_bin):
     foc = validate_foc(numeric_dir / "foc_model.csv", run_dir / "foc", vivado_bin, None,
                        source_dir=overlay, dq_vectors=numeric_dir / "foc_dq_vectors.hex")
     result = {
-        "status": "PASS", "preprocess_cycles": rows, "preprocess_frames": frames,
+        "status": "PASS", "rtl_port_contract": "PASS",
+        "preprocess_cycles": rows, "preprocess_frames": frames,
         "preprocess_port_comparisons": comparisons, "foc_frames": foc["frames"],
         "foc_duty_checks": foc["checks"], "foc_dq_checks": foc["dq_checks"],
         "foc_result_phase": foc["output_phase"],

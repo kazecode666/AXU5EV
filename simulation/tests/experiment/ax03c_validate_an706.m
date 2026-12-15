@@ -1,5 +1,8 @@
-function result = ax03c_validate_an706(output_dir)
+function result = ax03c_validate_an706(output_dir, source_file, golden_dir, extended)
 % Compare the saved AN706 model with independent integer fixture calculations.
+if nargin < 2, source_file = ''; end
+if nargin < 3, golden_dir = ''; end
+if nargin < 4, extended = false; end
 assert(~isfolder(output_dir),'Choose a new AN706 validation directory.');
 mkdir(output_dir);
 root = fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
@@ -11,9 +14,9 @@ addpath(fullfile(root,'simulation','experiment','scripts'), ...
     fullfile(root,'simulation','experiment','parameters'));
 Simulink.fileGenControl('set','CacheFolder',fullfile(output_dir,'cache'), ...
     'CodeGenFolder',fullfile(output_dir,'code'),'createDir',true);
-[model,~,close_model] = axu5ev_experiment_pl_boundary('AN706_Preprocess'); %#ok<ASGLU>
+[model,~,close_model] = axu5ev_experiment_pl_boundary('AN706_Preprocess',source_file); %#ok<ASGLU>
 
-[signals,expected,marker] = fixtures();
+[signals,expected,marker] = fixtures(extended);
 dt = 2e-8;
 t = (0:size(signals{1},1)-1)'*dt;
 dataset = Simulink.SimulationData.Dataset;
@@ -31,23 +34,27 @@ for k = 1:numel(actual)
     actual{k} = samples_by_rows(out.yout{k}.Values.Data,numel(t),out.yout{k}.Values.IsTimeFirst);
 end
 
+% Retain the cycle trace even when a subsequent assertion fails.
+write_vectors(fullfile(output_dir,'stimulus.hex'),signals);
+write_vectors(fullfile(output_dir,'model_outputs.hex'),actual);
 hits = find(actual{12});
 assert(isequal(hits,expected.rows+3),'Result identity/strobe pipeline must take three sample steps.');
 for k = [1:11 13]
     assert(isequal(actual{k}(hits,:),expected.values{k}), ...
-        'AN706 comparison failed for output %d.',k);
+        'AN706 comparison failed for output %d (%s vs %s).',k,class(actual{k}),class(expected.values{k}));
 end
-assert(isequal(find(actual{18}),marker.done+1),'Exactly one calibration commit must be reported.');
-assert(isequal(find(actual{19}),marker.reject+1),'Exactly one invalid configuration must be rejected.');
+assert(isequal(find(actual{18}),marker.done(:)+1),'Unexpected calibration commit pulse.');
+assert(isequal(find(actual{19}),marker.reject(:)+1),'Unexpected configuration rejection pulse.');
 assert(isequal(find(actual{20}),marker.failed+1),'Unexpected calibration failure pulse.');
-assert(actual{16}(marker.done+1)==uint16(1024));
+assert(all(actual{16}(marker.done+1)==uint16(1024)));
 assert(isequal(actual{14}(marker.done+1,1:3),marker.phase_bias));
-assert(isequal(actual{15}(marker.done+1,:),uint32([42 42 42 21 21])));
+assert(isequal(actual{15}(marker.done+1,:),marker.version));
+if extended
+    assert(isequal(actual{16}(marker.count_rows),uint16([0; 1; 0; 0; 0; 0; 1; 0; 1023; 1024; 1024])));
+    assert(isequal(actual{17}(marker.count_rows),logical([1;1;0;0;1;1;1;0;1;0;0])));
+end
 foc_checks = validate_foc(actual,marker.foc_rows+3,output_dir);
 
-% Export full cycle vectors for a second implementation check in XSim.
-write_vectors(fullfile(output_dir,'stimulus.hex'),signals);
-write_vectors(fullfile(output_dir,'model_outputs.hex'),actual);
 fixture_rows = [expected.rows double(actual{10}(hits)) double(actual{4}(hits)) ...
     double(actual{2}(hits)) double(actual{3}(hits)) double(actual{8}(hits))];
 writematrix(fixture_rows,fullfile(output_dir,'frame_summary.csv'));
@@ -56,6 +63,29 @@ result = struct('status','PASS','cycle_rows',numel(t),'frame_rows',numel(hits), 
     'phase_bias_q16',marker.phase_bias,'valid_foc_frames',nnz(actual{8}(hits)),'foc',foc_checks, ...
     'domains',["signed_raw","ties_even","wide_product","saturation","per_channel_qualification", ...
     "zero_vdc","negative_vdc","same_frame_vdc","config_reject","atomic_calibration","calibration_clear"]);
+if ~isempty(golden_dir)
+    assert(strcmp(fileread(fullfile(output_dir,'stimulus.hex')), ...
+        fileread(fullfile(golden_dir,'stimulus.hex'))),'Golden replay stimulus differs.');
+    golden = readlines(fullfile(golden_dir,'model_outputs.hex'),EmptyLineRule='skip');
+    candidate = readlines(fullfile(output_dir,'model_outputs.hex'),EmptyLineRule='skip');
+    old = split(golden);
+    new = split(candidate);
+    assert(isequal(size(old),size(new)));
+    widths = cellfun(@(value)size(value,2),actual);
+    last = cumsum(widths);
+    first = [1 last(1:end-1)+1];
+    outports = find_system(model,'SearchDepth',1,'BlockType','Outport');
+    port_numbers = cellfun(@str2double,get_param(outports,'Port'));
+    [~,order] = sort(port_numbers);
+    port_names = get_param(outports(order),'Name');
+    for k = 1:numel(widths)
+        columns = first(k):last(k);
+        mismatch = old(:,columns) ~= new(:,columns);
+        result.golden_ports(k) = struct('port',port_names{k}, ...
+            'words_compared',numel(mismatch),'different_words',nnz(mismatch));
+    end
+    assert(~any([result.golden_ports.different_words]),'Golden model differs from the candidate.');
+end
 file = fopen(fullfile(output_dir,'numeric.json'),'w');
 assert(file>=0);
 cleanup_file = onCleanup(@() fclose(file)); %#ok<NASGU>
@@ -70,9 +100,10 @@ end
 values = reshape(data,count,[]);
 end
 
-function [u,expected,marker] = fixtures()
+function [u,expected,marker] = fixtures(extended)
 % Imported port order matches AN706_Sampling and its generated DUT.
 n = 4350;
+if extended, n = 5420; end
 u = {false(n,1),false(n,1),zeros(n,5,'int16'),zeros(n,1,'uint32'), ...
     zeros(n,1,'uint64'),false(n,1),zeros(n,1,'uint32'),zeros(n,5,'int32'), ...
     zeros(n,5,'int32'),false(n,5),false(n,1),false(n,1),false(n,1),false(n,1)};
@@ -130,6 +161,7 @@ for k = 1:1024
 end
 marker.done = 120+4*1024;
 marker.phase_bias = int32([1234.5 -499 2399.5]*65536);
+marker.version = uint32([42 42 42 21 21]);
 cfg.bias(1:3) = marker.phase_bias;
 cfg.enable(1:3) = true;
 cfg.version(1:3) = uint32(42);
@@ -139,6 +171,50 @@ u{13}(marker.done+12) = true;
 cfg.enable(:) = false;
 frame(marker.done+12,[1334 -449 2349 1200 15729],true);
 frame(marker.done+16,[1334 -449 2349 1200 15729],true);
+
+if extended
+    codes = [2 -3 4 9 15729];
+    config(4351,55,zeros(1,5),nominal_gain,true(1,5));
+    u{14}(4351:4356) = false;
+    u{14}(4352:4353) = true;
+    u{11}(4352) = true;
+    u{7}(4352) = uint32(56);
+    for row = 4352:4354
+        frame(row,codes,true,true);
+    end
+    frame(4355,codes,true);
+    u{14}(4357:end) = true;
+    u{11}([4357 4358 4360 4363 4366]) = true;
+    u{7}([4357 4363 4366]) = uint32([57 58 61]);
+    config(4358,99,zeros(1,5),[1 1 1 1 -1],true(1,5),false);
+    frame(4358,codes,true,true);
+    frame(4359,codes,true,true);
+    u{12}(4360) = true;
+    u{13}(4360) = true;
+    config(4360,98,zeros(1,5),[1 1 1 1 1],true(1,5),false);
+    cfg.enable(:) = false;
+    frame(4360,codes,true);
+    frame(4361,codes,true);
+    config(4362,59,zeros(1,5),nominal_gain,true(1,5));
+    frame(4364,codes,true,true);
+    config(4364,60,zeros(1,5),nominal_gain,true(1,5));
+    frame(4365,codes,true);
+    for row = 4367:5390
+        frame(row,codes,true,true);
+    end
+    cfg.bias(1:3) = int32(codes(1:3)*65536);
+    cfg.version(1:3) = uint32(61);
+    frame(5391,codes,true);
+    frame(5392,codes+[0 0 1 0 0],true);
+    marker.reject(end+1) = 4358;
+    marker.failed = [marker.failed;4354;4360;4364];
+    marker.done(end+1) = 5390;
+    marker.phase_bias(end+1,:) = cfg.bias(1:3);
+    marker.version(end+1,:) = cfg.version;
+    marker.count_rows = [4353 4354 4355 4356 4358 4359 4360 4361 5390 5391 5392];
+    % At 4354 the current row displays the count from the preceding edge.
+    % The withdrawal edge leaves that count visible until the next row.
+end
 
     function config(row,version,bias,gain,enabled,accept)
         if nargin<6, accept=true; end
@@ -153,7 +229,8 @@ frame(marker.done+16,[1334 -449 2349 1200 15729],true);
         end
     end
 
-    function frame(row,codes,valid)
+    function frame(row,codes,valid,inhibit_phases)
+        if nargin < 4, inhibit_phases = false; end
         raw = int16(codes);
         id = uint32(mod(4294966796 + 500*numel(expected.rows),4294967296));
         tick = uint64(4294967296) + uint64(row);
@@ -171,6 +248,7 @@ frame(marker.done+16,[1334 -449 2349 1200 15729],true);
         q(adjust & numerator>0) = q(adjust & numerator>0)+1;
         q(adjust & numerator<0) = q(adjust & numerator<0)-1;
         quality = valid & cfg.enable & raw>int16(-32768) & raw<int16(32767);
+        if inhibit_phases, quality(1:3) = false; end
         amps = int32(q(1:4));
         amps_valid = quality(1:4) & q(1:4)>=-2147483648 & q(1:4)<=2147483647;
         vdc = uint32(q(5));
