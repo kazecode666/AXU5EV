@@ -1,0 +1,7 @@
+mode= 5 phase=          0 H=       4900 L=       4900 gaps=          6
+mode= 5 phase=          1 H=       4900 L=       4900 gaps=          6
+mode= 5 phase=          2 H=       4900 L=       4900 gaps=          6
+mode= 6 phase=          0 H=       1900 L=       7900 gaps=          6
+mode= 6 phase=          1 H=       4900 L=       4900 gaps=          6
+mode= 6 phase=          2 H=       7900 L=       1900 gaps=          6
+T11_SCOPE_AND_SEQUENCE_PASS
