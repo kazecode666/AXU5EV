@@ -2,6 +2,8 @@
   "status": "PASS",
   "baseline": "93562f86e64a73504d207c733e21a5d5c2bf831b",
   "legacy_source": "c84ba4111abd5756ac4a2f9e9908a159539bcad7",
+  "an706_reference": "83c3b56c6cbe3aef9fc4ca01c27436a41d258f54",
+  "resolved_destinations": 823,
   "layout": {
     "systems": 53,
     "block_overlaps": 0,

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SOURCE = "simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx"
 BASELINE = "93562f86e64a73504d207c733e21a5d5c2bf831b"
 LEGACY = "c84ba4111abd5756ac4a2f9e9908a159539bcad7"
+R1 = "83c3b56c6cbe3aef9fc4ca01c27436a41d258f54"
 COMMON = {"Encoder", "Angle_Selection", "FOC", "Duty_Compare"}
 ROOT_SYSTEM = "simulink/systems/system_root.xml"
 
@@ -91,6 +92,36 @@ def check_layout(contents):
                 assert leaf.find("Branch") is not None or leaf.findtext('P[@Name="Dst"]'), path
 
 
+def physical_graph(data):
+    """Resolve local From/Goto pairs to the computational source of each port."""
+    root = ET.fromstring(data)
+    incoming = {}
+    for line in root.findall("Line"):
+        source = line.findtext('P[@Name="Src"]')
+        for endpoint in line.iter("P"):
+            if endpoint.get("Name") == "Dst":
+                assert endpoint.text not in incoming
+                incoming[endpoint.text] = source
+    send, read, blocks = {}, {}, {}
+    for b in root.findall("Block"):
+        sid, kind = b.get("SID"), b.get("BlockType")
+        if kind in {"From", "Goto"}:
+            tag = b.findtext('P[@Name="GotoTag"]')
+            if kind == "Goto":
+                assert tag not in send and b.findtext('P[@Name="TagVisibility"]', "local") == "local"
+                send[tag] = incoming.pop(sid + "#in:1")
+            else:
+                read[sid + "#out:1"] = tag
+            continue
+        for field in b.findall("P"):
+            if field.get("Name") in {"Position", "ZOrder", "ShowName"}:
+                b.remove(field)
+        ET.indent(b)
+        blocks[sid] = ET.tostring(b).strip()
+    assert set(read.values()) == set(send) and set(read) <= set(incoming.values())
+    return blocks, {d: send[read[s]] if s in read else s for d, s in incoming.items()}
+
+
 def verify():
     saved = ROOT / SOURCE
     legacy_path = saved.parent / "legacy/AXU5EV_Experiment_PL_HDL_AN9238.slx"
@@ -121,12 +152,21 @@ def verify():
         an706 = subtree(active, current["AN706_Sampling"])
         assert all(b"MATLAB Function" not in content and b"Stateflow" not in content
                    for content in an706.values())
+        with zipfile.ZipFile(io.BytesIO(git_source(R1))) as reviewed:
+            ref = subtree(reviewed, children(reviewed, ROOT_SYSTEM)["AN706_Sampling"])
+            assert ref.keys() == an706.keys()
+            destinations = 0
+            for path, data in an706.items():
+                graph = physical_graph(data)
+                assert graph == physical_graph(ref[path]), path
+                destinations += len(graph[1])
         charts = matlab_functions(active)
         before_charts = matlab_functions(old)
         assert all(name.split("/")[0] in COMMON and code == before_charts[name]
                    for name, code in charts.items())
         assert not any(name.startswith("AN706_Sampling/") for name in charts)
     return {"status": "PASS", "baseline": BASELINE, "legacy_source": LEGACY,
+            "an706_reference": R1, "resolved_destinations": destinations,
             "layout": {"systems": len(systems), "block_overlaps": 0, "open_lines": 0},
             "root": {"inputs": 39, "outputs": 38, "baseline_edges": len(edges),
                      "dangling": 0, "branches": 0},

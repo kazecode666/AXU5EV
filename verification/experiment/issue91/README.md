@@ -61,6 +61,14 @@ AD7606 引脚模型、AXI、FOC 与 PWM 联合 XSim 通过 **2,041,152 项检查
 
 两套板级实现及 STA 均 **PASS**。全板 WNS 改善 0.449 ns，预处理乘积寄存端点的 setup slack 减少 0.873 ns，仍有 11.854 ns 裕量。两套 CDC 检查均有 17 条 Info 和 4 条调试 hub 的 `CDC-15` Warning。两版均通过外部硬禁止审计，六路 PWM、PWM_EN、RELCON 和 ENCON 的 OBUF 输入接 GND，驱动复位输出接 VCC。 [STA 摘要](vivado/board_sta.json) · [T3 报告](vivado/t3_timing_summary.rpt.gz) · [T10 报告](vivado/t10_timing_summary.rpt.gz) · [T10 硬禁止](vivado/t10_power_hard_inhibit.txt)
 
+## PR #92 · R2 连线整理
+
+[迁移脚本](../../../simulation/experiment/scripts/ax03c_build_an706_blocks.m) 调用[分区排版脚本](../../../simulation/experiment/scripts/ax03c_layout_an706.m)。跨区域和多路分发使用局部方括号标签。比较器、逻辑门与寄存器按实际端口对齐，未使用的通道就近终接。共享输入及引出的监测端口在各页下方。查看[五路并行](images/after_lanes.png)、[CH5 电压](images/after_voltage.png)、[三相测量](images/after_phase.png)、[母线](images/after_bus.png)和[控制资格](images/after_qualification.png)。
+
+从 T3 重建后，[结构检查](check_models.py) 将每个 From 还原到同层 Goto 的源端，比较 R1 的计算块、参数和 823 个目标端口，全部一致。53 个系统无块重叠、无悬空线。Simulink 重放 5,420 拍，2,085 帧、195,120 个输出字无差异，延迟仍为 3 拍。新生成 RTL 的 [XSim 结果](layout_xsim.json) 同样通过 195,120 次比较和 8 帧 FOC 联查。
+
+HDL Coder 生成 20 个模块和 1 个包，0 错误，82 条警告均涉及非 ASCII 注解，保留中文分区。与已布线候选相比，三相、母线及 1024 帧均值共增加 13 个相同输入切片的别名。核对位宽与源索引并消除此类别名、忽略生成注释及独立声明和连续赋值顺序后，21 份 SV 一致。在仓库根目录运行 `python verification/experiment/issue91/check_layout_rtl.py <本次生成的AXU5EV_Experiment_AN706_HDL目录>` 复核。保留原候选清单，R2 未重跑整板布线、全量回归或实机。下方 R1 记录对应历史提交，图片链接展示当前版。
+
 ## PR #92 · R1 复核
 
 评审版 `b5c17880` 根层有 109 个线对象，其中 32 条只有几何坐标，没有源和目标。迁移脚本在移除旧块前，从源端逐条删除仅连接 Current 模块的线。MATLAB 重新加载迁移结果，实测 77 条线，缺源和缺目标均为 0。结构检查逐条比对 T3 剔除 Current 后的 SID 和端口号，39 入、38 出及五个子系统全部一对一连接，无分支。53 个系统的块矩形重叠和无端点连线均为 0。

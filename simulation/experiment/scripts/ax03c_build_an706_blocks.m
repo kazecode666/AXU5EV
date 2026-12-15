@@ -17,10 +17,7 @@ replace(pre, 'Scale_Channels', @scaling);
 replace(pre, 'Three_Phase_Currents', @phase_currents);
 replace(pre, 'DC_Bus_Measurements', @bus_measurements);
 replace(pre, 'FOC_Qualification', @qualification);
-area(pre, '五路定点换算与三级流水', [645 15 980 407]);
-area(pre, '三相零偏与活动系数', [210 195 545 665]);
-area(pre, '三相电流与直流母线', [1035 15 1360 425]);
-area(pre, '同帧控制资格', [1510 75 1830 280]);
+ax03c_layout_an706(pre);
 subsystems = find_system(pre, 'BlockType', 'SubSystem', 'LinkStatus', 'none');
 for k = 1:numel(subsystems)
     set_param(subsystems{k}, 'ContentPreviewEnabled', 'off');
@@ -607,12 +604,12 @@ pre = [model '/AN706_Sampling/AN706_Preprocess'];
 systems = {model,pre};
 names = {'top','preprocess'};
 if strcmp(stage,'after')
-    systems = [systems {[pre '/Scale_Channels/Frame_metadata'], ...
+    systems = [systems {[pre '/Scale_Channels/CH5_Vdc'],[pre '/Scale_Channels/Frame_metadata'], ...
         [pre '/Three_Phase_Currents'],[pre '/DC_Bus_Measurements'],[pre '/Scale_Channels'],[pre '/Scale_Channels/CH1_Ia'], ...
         [pre '/Scale_Channels/CH1_Ia/Round_ties_even'],[pre '/Calibrate_Offsets'], ...
         [pre '/Calibrate_Offsets/Mean_of_1024_frames'],[pre '/Calibrate_Offsets/Calibration_commands'], ...
         [pre '/Calibrate_Offsets/Active_coefficients'],[pre '/FOC_Qualification']}];
-    names = [names {'metadata','phase','bus','lanes','channel','rounding','calibration','calibration_mean', ...
+    names = [names {'voltage','metadata','phase','bus','lanes','channel','rounding','calibration','calibration_mean', ...
         'calibration_commands','calibration_coefficients','qualification'}];
 end
 for k = 1:numel(systems)
