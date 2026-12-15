@@ -48,6 +48,7 @@ class An706Panel(QGroupBox):
     def __init__(self, send):
         super().__init__("反馈与标定")
         self.send = send
+        self.t11 = False
         self.nominal = False
         self.unified = False
         self.operation = None
@@ -107,7 +108,8 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.update_controls()
 
-    def set_nominal(self, enabled, unified=False):
+    def set_nominal(self, enabled, unified=False, t11=False):
+        self.t11 = t11
         was_unified, self.unified = self.unified, unified
         was_nominal, self.nominal = self.nominal, enabled
         self.apply.setText("应用名义参数" if enabled else "应用参数")
@@ -118,6 +120,9 @@ class An706Panel(QGroupBox):
                 bias.setText(("10851.358", "10846.756", "10862.156")[index] if phase else "")
                 if not (phase and was_unified and unified):
                     gain.setText("0.00346790660511364" if phase else "")
+                if t11 and index >= 3:
+                    gain.setText("0.00346790660511364" if index == 3 else "0.0030517578125")
+                    bias.setPlaceholderText("待填实测零偏")
 
     def confirmation(self, title, text):
         return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -160,8 +165,8 @@ class An706Panel(QGroupBox):
         self.sync_bias.setEnabled(available and not pending and not busy)
         self.abort.setEnabled(zero_pending or abort_waiting or busy and not pending)
         self.qep.setEnabled(self.qep.isEnabled() and (not self.nominal or self.unified))
-        for use, _, _ in self.columns:
-            use.setEnabled(not pending and not self.nominal)
+        for index, (use, _, _) in enumerate(self.columns):
+            use.setEnabled(not pending and (not self.nominal or (self.t11 and index >= 3)))
         self.preview()
 
     def next_version(self):
@@ -202,7 +207,7 @@ class An706Panel(QGroupBox):
                     if not g or index == 4 and g < 0:
                         raise ValueError(LANES[index])
                     mask |= 1 << index
-                    if self.unified and abs(g) != 58182:
+                    if self.unified and index < 3 and abs(g) != 58182:
                         raise ValueError(LANES[index])
                     pairs.extend((b, g))
                 else:
@@ -220,6 +225,8 @@ class An706Panel(QGroupBox):
             question = (f"生效增益及极性未回读。将应用本地草稿的有符号 Q24 增益。\n{gains}\n\n"
                         "确认上述极性符合已确认方向，动力和直流母线已隔离，"
                         "J16 控制输出已断开且三相实际零流？")
+        if self.t11:
+            question += f"\n母线草稿 (零偏 Q16, 增益 Q24)  Idc {pairs[6:8]}  Vdc {pairs[8:10]}。仅内部预演。"
         if self.confirmation(title, question) and self.sample:
             version = self.next_version()
             source = "nominal" if self.nominal else "measured"
@@ -327,7 +334,7 @@ class An706Panel(QGroupBox):
             for index, (name, bias) in enumerate(zip(names, biases))))
         if self.load_biases:
             self.load_biases = False
-            self.copy_biases(sample, len(self.columns))
+            self.copy_biases(sample, 3 if self.t11 else len(self.columns))
             if self.summary.text() == "等待反馈":
                 self.summary.setText("已读取生效配置 · 增益为本地草稿")
 

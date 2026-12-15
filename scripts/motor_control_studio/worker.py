@@ -39,6 +39,10 @@ class Connection(QThread):
                     if type(qep) is not bool:
                         raise RequestError("AN706 反馈能力标识无效")
                     expected_app = 0x41585207 if qep else 0x41585206
+                if identity.get("t11_preview") is True:
+                    if expected_app != 0x41585207 or identity.get("external_outputs") is not False:
+                        raise RequestError("T11 输出状态不匹配")
+                    expected_app = 0x41585208
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, expected_app):
                     raise RequestError("候选身份或协议版本不匹配")
                 if identity.get("hardware_profile") == 3 and identity.get("adc_schema") != 2:

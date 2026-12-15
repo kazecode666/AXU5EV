@@ -22,6 +22,8 @@ class Action(IntEnum):
     PI_RESET = 10
     CLEAR = 11
     DRIVER_RESET = 12
+    RELAY = 13
+    ENABLE = 14
 
 
 class Mode(IntEnum):

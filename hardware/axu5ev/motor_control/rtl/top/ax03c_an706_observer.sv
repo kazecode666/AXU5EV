@@ -9,6 +9,7 @@
 // 边界说明：槽 ID 模 2^32 加 500；缺帧、过期、标定变更和故障均禁止报价。
 `default_nettype none
 module ax03c_an706_observer #(
+    parameter integer T11_PREVIEW = 0,
     parameter integer ADC_POWER_WAIT_CYCLES = 1_500_000,
     parameter integer CAL_WINDOW_FRAMES = 2048,
     parameter [31:0] SAMPLE_ID_INITIAL = 32'd500,
@@ -480,6 +481,7 @@ module ax03c_an706_observer #(
         .measured_omega_q24({{24{ax04b_reference_i[103]}},ax04b_reference_i[103:64]}),
         .theta_q32(theta), .omega_q24(omega));
 
+    wire [3:0] drive_intent;
     wire control_status;
     wire [1023:0] control_debug;
     wire [127:0] dq_observation;
@@ -492,7 +494,7 @@ module ax03c_an706_observer #(
         .ref_id(ax04b_reference_i[31:0]), .ref_iq(ax04b_reference_i[63:32]),
         .ref_omega(omega[39:0]), .ref_vdc(32'd0), .ref_pi_reset(ref_flags[2]),
         .ref_version(ax04b_reference_i[255:224]),
-        .ref_arm(ax04b_ref_valid_i && ref_flags[3] && ref_flags[1] && !ax04b_pwm_stop_o),
+        .ref_arm(ax04b_ref_valid_i && ref_flags[3] && ref_flags[1] && (!T11_PREVIEW || drive_intent[2]) && !ax04b_pwm_stop_o),
         .invalidate(ax04b_pwm_stop_o || ax04b_ps_revoke_i),
         .auto_ready(auto_ready_i), .auto_online(auto_online_i), .auto_applied_seq(auto_applied_seq_i),
         .auto_valid(auto_valid_o), .auto_compare(auto_compare_o), .auto_seq(auto_seq_o),
@@ -506,6 +508,15 @@ module ax03c_an706_observer #(
 `endif
 
     // 独立 schema 保留 80 字读回宽度，不与 AN9238 的诊断含义混用。
+    generate if (T11_PREVIEW) begin : preview
+        t11_sequence drive(.clk(s_axi_aclk),.rst_n(s_axi_aresetn),
+            .stop(ax04b_pwm_stop_o || ax04b_ps_revoke_i),
+            // slot_encoder_valid is cleared at every P0. The applied reference
+            // already carries previous-frame checks. Invalidate on a missed join.
+            .valid_ref(ax04b_ref_valid_i),.frame_ok(!invalid_angle && !invalid_slot),
+            .flags(ref_flags),.intent(drive_intent));
+    end else assign drive_intent=0;
+    endgenerate
     reg [2559:0] snapshot_payload;
     always @* begin
         snapshot_payload = 0;
@@ -530,7 +541,7 @@ module ax03c_an706_observer #(
         snapshot_payload[23*32+:32] = {16'd0,cal_count};
         snapshot_payload[24*32+:32] = slot_count;
         snapshot_payload[25*32+:32] = slot_illegal;
-        snapshot_payload[26*32+:32] = {8'd0,frame_fault[3:0],active_enable,13'd0,slot_encoder_valid,slot_z_seen};
+        snapshot_payload[26*32+:32] = {4'd0,drive_intent,frame_fault[3:0],active_enable,13'd0,slot_encoder_valid,slot_z_seen};
         snapshot_payload[27*32+:32] = slot_z_count;
         snapshot_payload[28*32+:64] = slot_z_tick;
         snapshot_payload[30*32+:64] = slot_encoder_theta;

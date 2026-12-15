@@ -246,6 +246,13 @@ EXPORT void fixture_an706_travel(void)
 
 #endif
 
+#ifdef T11_PREVIEW
+EXPORT unsigned fixture_preview_flags(void)
+{
+    return pl.offered_flags & OUTPUT_BITS;
+}
+#endif
+
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 {
     for (unsigned i = 0; i < frames; ++i) {

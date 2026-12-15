@@ -492,7 +492,13 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
             }
         }
 #ifdef MOTOR_CONTROL_AN706_NOMINAL
+#ifdef T11_PREVIEW
+        if ((enable & 7u) != 7u ||
+            (!(enable & 8u) && (bias[3] || gain[3])) ||
+            (!(enable & 16u) && (bias[4] || gain[4]))) {
+#else
         if (enable != 7u || bias[3] != 0 || gain[3] != 0 || bias[4] != 0 || gain[4] != 0) {
+#endif
             return "AN706_CONFIG_DENIED";
         }
         for (unsigned i = 0u; i < 3u; ++i) {
@@ -637,6 +643,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 #ifdef AX04B_QEP_FEEDBACK
         append(response, ",\"qep_feedback\":true");
 #endif
+#ifdef T11_PREVIEW
+        append(response, ",\"t11_preview\":true,\"external_outputs\":false");
+#endif
 #ifdef MOTOR_CONTROL_AN706_UNIFIED
         append(response, ",\"adc_schema\":%u,\"an706_nominal\":true,\"qep_feedback\":true", AN706_DIAG_SCHEMA);
 #elif defined(MOTOR_CONTROL_AN706_NOMINAL)
@@ -648,6 +657,10 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         append(response, ",\"timing_schema\":%u", AX04B_TIMING_SCHEMA);
 #endif
     } else if (strcmp(verb, "status") == 0) {
+#ifdef T11_PREVIEW
+        if (*args) return "BAD_REQUEST";
+        t11_status_received();
+#endif
         const Ax05aControlStatus status = ax05a_control_status();
         write_status(response, &status);
     } else if (strcmp(verb, "sample") == 0) {

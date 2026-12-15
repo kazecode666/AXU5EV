@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0);
+module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -43,7 +43,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .words_i(stimulus),.busy_rise_ns_i(32'd41),.conversion_ns_i(32'd4358),.access_ns_i(32'd37),
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
-    ax03c_an706_observer #(.ADC_POWER_WAIT_CYCLES(50), .CAL_WINDOW_FRAMES(CAL_ONLY ? 2048 : 4),
+    ax03c_an706_observer #(.T11_PREVIEW(T11),.ADC_POWER_WAIT_CYCLES(50), .CAL_WINDOW_FRAMES(CAL_ONLY ? 2048 : 4),
         .SAMPLE_ID_INITIAL(32'hfffffe0c),.ENCODER_INITIAL_COUNT(START_COUNT),.ENCODER_REVERSE(ENCODER_REVERSE)) adc (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
@@ -570,6 +570,31 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         put(1,'h80,sequence_number);
         configure_adc();
         if (CAL_ONLY) no_power_calibration();
+        if (T11) begin
+            stage="t11_preview";
+            arm_next(0,32'h8c);
+            for (int step=0;step<7;step++) begin
+                receive_frame();
+                check(quality[3:0]==15,"T11 same-frame measurement");
+                submit(step==0 ? 32'h1c : step==1 ? 32'h3c : 32'h3b);
+                put(1,'h80,sequence_number);
+                at_phase(2506);
+                check(adc.drive_intent==(step==0 ? 0 : step==1 ? 1 : step==2 ? 3 : 7),
+                    "T11 ordered requests survive P0");
+                check(adoptions==(step<3 ? 0 : step-2),"T11 PWM only after both requests");
+            end
+            erri_n=0; #1;
+            check(pwm_stop && adc.drive_intent==0,"T11 fault cancels drive");
+            repeat(4) @(negedge clk);
+            erri_n=1;
+            repeat(8) @(negedge clk);
+            check(!armed && pwm_stop && adc.drive_intent==0,"T11 no restart");
+            put(1,'h84,1);
+            check(!ctrl_enable && !armed && pwm_stop,"T11 STOP");
+            $display("AN706_T11 PASS checks=%0d adoptions=%0d",checks,adoptions);
+            $fclose(stream);
+            $finish;
+        end
         if (CONTINUOUS_FRAMES>0) verify_continuous();
 
         stage="max_adc_and_commit";

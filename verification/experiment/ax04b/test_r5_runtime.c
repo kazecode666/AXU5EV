@@ -178,8 +178,14 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         return;
     case AX04B_CONTROL: {
         const bool may_clear = (pl.status & (AX04B_FRAME_SEEN | AX04B_LIVE_INVALID)) ==
-            AX04B_FRAME_SEEN && (pl.feedback.quality & QUALIFIED) == QUALIFIED &&
+            AX04B_FRAME_SEEN &&
+#ifdef T11_PREVIEW
+            (pl.feedback.quality & 0x1fu) == 0x0fu &&
+            pl.feedback.fault == AX04B_AN706_FAULT_KNOWN && pl.io_enable == 1u;
+#else
+            (pl.feedback.quality & QUALIFIED) == QUALIFIED &&
             pl.feedback.fault == 0u;
+#endif
         if (value == AX04B_STOP) {
             pl.status &= ~(uint32_t)(AX04B_ARMED | AX04B_REF_QUEUED | AX04B_ACTIVE_VALID);
             pl.status |= AX04B_INHIBIT_LATCHED;
@@ -213,7 +219,18 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         assert(pl.mask == (UINT32_C(1) << (AX04B_REF_WORDS + 1)) - 1u);
         assert(pl.target == pl.feedback.id + AX04B_ID_STEP);
         assert(!(pl.status & AX04B_REF_QUEUED));
+#ifdef T11_PREVIEW
+        if (pl.shadow[6] & OUTPUT_BITS) {
+            assert(AX04B_BUILD_MODE == AX04B_AN706 && (pl.status & AX04B_ARMED));
+            assert(pl.feedback.fault == AX04B_AN706_FAULT_KNOWN && pl.io_enable);
+            assert((pl.feedback.quality & 0x9fu) == 0x8fu);
+            assert((pl.shadow[6] & (AX04B_REF_VALID | AX04B_F_RESET | AX04B_OE_DISABLE)) == AX04B_REF_VALID);
+            assert(pl.shadow[6] & AX04B_RELCON);
+            assert(!(pl.shadow[6] & AX04B_PWM_ENABLE) || (pl.shadow[6] & AX04B_ENCON));
+        }
+#else
         assert((pl.shadow[6] & OUTPUT_BITS) == 0u || AX04B_BUILD_MODE == AX04B_SELFTEST);
+#endif
         assert(!(pl.status & AX04B_ACCEPTED_SEEN) ||
             (pl.shadow[7] != pl.version && (pl.shadow[7] - pl.version) < UINT32_C(0x80000000)));
         ++pl.commits;
