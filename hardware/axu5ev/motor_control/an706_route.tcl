@@ -112,7 +112,8 @@ proc mc_an706_audit_veto {reports} {
         foreach p $ports {
             set ob [get_cells -of_objects [get_nets -of_objects $p] -filter {REF_NAME =~ OBUF*}]
             set net [get_nets -segments -of_objects [get_pins -of_objects $ob -filter {REF_PIN_NAME == I}]]
-            set src [get_cells -of_objects [get_pins -of_objects $net -filter {DIRECTION == OUT}]]
+            # Hierarchical output pins also appear on the routed segments.
+            set src [get_cells -of_objects [get_pins -of_objects $net -filter {DIRECTION == OUT}] -filter {IS_PRIMITIVE == 1}]
             if {[llength $src]!=1 || [get_property REF_NAME $src] in {GND VCC}} {error "Invalid physical output $p: $src"}
             puts $fd "$p [get_property PACKAGE_PIN $p] [get_property REF_NAME $src] $src"
         }

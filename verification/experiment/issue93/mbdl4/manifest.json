@@ -1,0 +1,34 @@
+{
+  "kind": "MBDL4_CONTROL",
+  "board": "NOT_RUN",
+  "power": "NOT_RUN",
+  "motion": "NOT_RUN",
+  "setup_hold_pulse_ns": [
+    1.179,
+    0.01,
+    4.0
+  ],
+  "sha256": {
+    "ax04b_an706.bit": "51a923115715c4cfb241737711bdb60cc96df2c30ca8c408b435934ee2ef1d6c",
+    "ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "ax04b_an706.xsa": "ce483a120d2c7c032a215fcde3a8c509d0204915a80aad15ea427b9fdb002f8d",
+    "ax04b_realtime.elf": "919e5c947f0f0d81eca59283ade98743da83e0dc36a2133b326754882c99c384",
+    "fsbl.elf": "56b38df45b8c6f107611a5184863e8ec7a1515eaef07a65baacfa20aeb015797",
+    "launch.json": "b757adf36423684909db5af5bc45e1420fb45f7e473b43120d48eecefc02d279",
+    "psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c",
+    "startup_validation.json": "9f166b5a252238df601c633b590f58d8ea1702ddba11ff4413e2b4b4b1cdf094",
+    "README.md": "89157d173ea94c316df87212be7ad4357d1648fa2f34350af00bd0f0d81826d2",
+    "verify.ps1": "f3f13d836e3257ccac0fce1d646ce1fd85535d4687c05c88b50318e2692480cc",
+    "j16_ax04b_real.xdc": "8a1fa7d82cbae8bcffcfe8d9b30a7fa9573cdfdb4d58be990a0d4d8f4fb8e00e",
+    "mbdl4_drivers.txt": "302c721a6250befaaf6582e1951efcf38c562b63e80cdbd57cbbd842ad7932c1",
+    "timing_summary.rpt": "464cba1470b115e0d18a6c7eda3ef994dead5e173f6ff9a33297306474a7c0a6",
+    "io.rpt": "e97ee4171657ba7acb0eafad99358020da25823fc85bdc91e54578dc6846f1e8",
+    "drc.rpt": "25e0d8bf84ccc1d55db6b2247f79e79a112701611c2231e00f8b7db788bc6d15",
+    "route_status.rpt": "13096f890eb79a49ac1ca80fb53a4d306ac412de85bea3ed78d510547a691593",
+    "cdc.rpt": "45f62c531015b0ea0e7ae134efc23104356674930c64b2cdc4cce6107eaf39db",
+    "methodology.rpt": "10be4c56c01b17d7be87ed167b9668367370b8c261f7a7bed2d2087710170c5a",
+    "j16_pin_audit.txt": "9285a66bdb283b16fd2b4112e3c4439af0329595d7643dd5cb44c716ff641a04",
+    "bus_skew.rpt": "68645f9776eeb8bc6ced39fd43a1ddf117d55bb8f9aaf154f7e806054e97767a",
+    "ps_revoke_recovery.rpt": "014fc8e4991dc7220940bc2bb182809323a490f9c089ed62b7106744acd1f617"
+  }
+}
