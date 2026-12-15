@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0);
+module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0, parameter bit MBDL4=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -43,10 +43,12 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .words_i(stimulus),.busy_rise_ns_i(32'd41),.conversion_ns_i(32'd4358),.access_ns_i(32'd37),
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
-    ax03c_an706_observer #(.T11_PREVIEW(T11),.ADC_POWER_WAIT_CYCLES(50), .CAL_WINDOW_FRAMES(CAL_ONLY ? 2048 : 4),
+    wire [7:0] drive_status;
+    ax03c_an706_observer #(.T11_PREVIEW(T11),.MBDL4(MBDL4),.ADC_POWER_WAIT_CYCLES(50),
+        .CAL_WINDOW_FRAMES((CAL_ONLY || MBDL4) ? 2048 : 4),
         .SAMPLE_ID_INITIAL(32'hfffffe0c),.ENCODER_INITIAL_COUNT(START_COUNT),.ENCODER_REVERSE(ENCODER_REVERSE)) adc (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
-        .adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
+        .drive_status_o(drive_status),.adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
         .adc_reset_o(adc_reset),.adc_cs_n_o(adc_cs),.adc_rd_n_o(adc_rd),.adc_os_o(),
         .abz_a_i(1'b0), .abz_b_i(abz_b), .abz_z_i(abz_z), .pwm_anchor_o(anchor),
         .ax04b_ps_revoke_i(ps_revoke),
@@ -66,7 +68,8 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .s_axi_rdata(diag_rdata), .s_axi_rvalid(diag_rvalid), .s_axi_rresp(diag_rresp),
         .s_axi_arprot(3'd0), .s_axi_rready(1'b1));
 
-    ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1)) realtime_axi (
+    ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4)) realtime_axi (
+        .drive_status_i(drive_status),
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .frame_publish_i(frame_publish), .frame_data_i(frame), .p0_i(p0), .p0_sample_id_i(p0_id),
         .fast_fault_i(fast_fault), .invalidate_i(invalidate), .ps_revoke_o(ps_revoke), .irq_o(irq), .active_reference_o(active_ref),
@@ -95,6 +98,8 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
     logic [31:0] sampled_count;
     logic [63:0] sample_tick;
     logic previous_applied=0;
+    logic [2:0] seen_h=0, seen_l=0, last_h=0, last_l=0, checked_h=0, checked_l=0;
+    int off_ticks[3];
     realtime sample_at;
     string stage="startup";
 
@@ -202,7 +207,30 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
     always @(posedge pwm_clk) begin
         #0.001;
         if (rst_n) begin
-            check({j16_high,j16_low,pwm_enable,drive_rel,drive_en,f_reset_n}==10'b0000000001,
+            if (MBDL4) begin
+                check(!drive_en || drive_rel,"EN requires REL");
+                check(!pwm_enable || (drive_en && armed && !pwm_stop && f_reset_n && !auto_inhibit),
+                    "PWM requires applied stages, no fault, fresh FOC");
+                check({j16_high,j16_low}===(pwm_enable ? {high,low} : 6'b0),"pin gate");
+                if (!pwm_enable) begin
+                    last_h=0; last_l=0;
+                end else begin
+                    seen_h |= j16_high;
+                    seen_l |= j16_low;
+                    for(int leg=0;leg<3;leg++) begin
+                        if (j16_high[leg] || j16_low[leg]) begin
+                            if ((last_h[leg] && j16_low[leg]) || (last_l[leg] && j16_high[leg])) begin
+                                check(off_ticks[leg]==100,"100 blank PWM clocks on each commutation");
+                                checked_h[leg] |= j16_high[leg];
+                                checked_l[leg] |= j16_low[leg];
+                            end
+                            off_ticks[leg]=0;
+                            last_h[leg]=j16_high[leg]; last_l[leg]=j16_low[leg];
+                        end else if (last_h[leg] || last_l[leg]) off_ticks[leg]++;
+                    end
+                end
+                check(f_reset_n || !(pwm_enable || drive_en || drive_rel || armed),"reset interlock");
+            end else check({j16_high,j16_low,pwm_enable,drive_rel,drive_en,f_reset_n}==10'b0000000001,
                 "physical outputs hard-disabled, driver reset idle");
             check((high & low)==0,"internal complementary PWM");
             if (bridge.applied && !previous_applied) begin
@@ -570,6 +598,87 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         put(1,'h80,sequence_number);
         configure_adc();
         if (CAL_ONLY) no_power_calibration();
+        if (MBDL4) begin
+            stage="mbdl4_cal";
+            read_rt(0,actual_word);
+            check(actual_word==32'h41584202,"dedicated PL ID");
+            stimulus[47:0]=0;
+            receive_frame();
+            check(!quality[1] && !drive_status[5],"no drive before zero calibration");
+            put(1,'h80,sequence_number);
+            put(0,'h12c,19); put(0,'h130,2);
+            repeat(1024) begin
+                receive_frame();
+                check(!quality[1] && pwm_stop,"zero samples stay inhibited");
+                put(1,'h80,sequence_number);
+            end
+            check(drive_status[5],"zero completed");
+            stimulus[47:0]={16'hffec,16'hffc4,16'd100};
+            for(int scenario=0;scenario<7;scenario++) begin
+                stage=$sformatf("mbdl4_%0d",scenario);
+                put(1,'h90,1);
+                arm_next(0,32'h8c);
+                for(int step=0;step<7;step++) begin
+                    receive_frame();
+                    read_rt('h58,actual_word);
+                    check(actual_word[4:0]==(step==0 ? 16 : step==1 ? 17 : step==2 ? 19 :
+                        step==3 ? 23 : 31),"read adopted stage before next command");
+                    if(scenario==0 && step==0) begin
+                        submit('h3b);
+                        put(1,'h80,sequence_number);
+                        wait(p0);repeat(6) @(negedge clk);
+                        check(!armed && pwm_stop && !drive_rel,"skipped stages trip");
+                        break;
+                    end
+                    if(step==5) begin
+                        put(0,'h134,32'h46525354);
+                        check(f_reset_n && !drive_status[7] && armed,"reject running driver reset");
+                    end
+                    submit(step==0 ? 32'h1c : step==1 ? 32'h3c : 32'h3b);
+                    put(1,'h80,sequence_number);
+                    at_phase(2506);
+                    if(step>=3) begin
+                        check(pwm_enable && applied_seq==sample_id,"PWM applied");
+                        $display("SVPWM id=%d U=%d V=%d W=%d",sample_id,bridge.active_compare[12:0],
+                            bridge.active_compare[25:13],bridge.active_compare[38:26]);
+                    end
+                    stimulus[79:64]=step[0] ? 16'd15729 : 16'd10486;
+                end
+                case(scenario)
+                    1: put(1,'h84,1);
+                    2: erri_n=0;
+                    3: erru_n=0;
+                    4: locked=0;
+                    5: begin
+                        stimulus[79:64]=0;
+                        receive_frame();put(1,'h80,sequence_number);
+                        check(!quality[1],"loss of Vdc");
+                        stimulus[79:64]=15729;
+                    end
+                    6: repeat(11000) @(negedge clk);
+                endcase
+                #1;
+                check({drive_rel,drive_en,pwm_enable,j16_high,j16_low}==0,"immediate shutdown");
+                repeat(5) @(negedge clk);
+                erri_n=1;erru_n=1;locked=1;
+                repeat(8) @(negedge clk);
+                check(!armed && !drive_rel && !pwm_enable,"no restart");
+                put(1,'h84,1);
+            end
+            put(1,'h90,1);
+            erri_n=0;
+            put(0,'h134,32'h46525354);
+            check(!f_reset_n && !armed,"manual reset while stopped");
+            repeat(5001) @(negedge clk);
+            check(f_reset_n && !armed && !drive_rel,"reset releases without ARM");
+            rst_n=0;#1;
+            check(!ctrl_pin && !pwm_enable && f_reset_n,"global reset");
+            check({seen_h,seen_l,checked_h,checked_l}==12'hfff && adoptions>=24,
+                "all six physical pulses and both dead-time directions");
+            $display("AN706_MBDL4 PASS checks=%0d adoptions=%0d pins=6 dead_ticks=100",checks,adoptions);
+            $fclose(stream);
+            $finish;
+        end
         if (T11) begin
             stage="t11_preview";
             arm_next(0,32'h8c);
@@ -760,7 +869,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         $finish;
     end
     initial begin
-        #(CAL_ONLY ? 120000000 : (CONTINUOUS_FRAMES>0 ? (CONTINUOUS_FRAMES+5)*100000 : 20000000));
+        #((CAL_ONLY || MBDL4) ? 120000000 : (CONTINUOUS_FRAMES>0 ? (CONTINUOUS_FRAMES+5)*100000 : 20000000));
         $fatal(1,"watchdog stage=%s",stage);
     end
 endmodule

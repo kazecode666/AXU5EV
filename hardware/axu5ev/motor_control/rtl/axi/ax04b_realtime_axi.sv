@@ -9,6 +9,7 @@ module ax04b_realtime_axi #(
     parameter integer DEADLINE_GUARD_CYCLES = 16,
     parameter integer WATCHDOG_CYCLES = 10000,
     parameter integer AN706_PROFILE = 0,
+    parameter integer MBDL4 = 0,
     parameter [31:0] SEQ_RESET = 0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
@@ -42,6 +43,7 @@ module ax04b_realtime_axi #(
     input wire [287:0] frame_data_i,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
+    input wire [7:0] drive_status_i,
     input wire fast_fault_i,
     input wire invalidate_i,
     (* X_INTERFACE_INFO = "xilinx.com:signal:interrupt:1.0 irq INTERRUPT" *)
@@ -236,7 +238,9 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= IDENTITY;
+                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584202 : IDENTITY;
+                    'h58: if (MBDL4) s_axi_rdata <= {24'd0,drive_status_i};
+                          else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
                     'h04: s_axi_rdata <= AN706_PROFILE ? 32'd3 : (SELFTEST ? 32'd1 : 32'd2);
                     'h08: s_axi_rdata <= 32'd1000;
                     'h0c: s_axi_rdata <= {22'd0, applied_seen, accepted_seen,
