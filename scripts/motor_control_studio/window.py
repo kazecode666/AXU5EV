@@ -44,6 +44,7 @@ ACTION_NAMES = {
     Action.SETPOINT: "提交给定", Action.ALIGN_START: "开始对齐", Action.ALIGN_RESET: "对齐复位",
     Action.PI_RESET: "PI 复位", Action.DRIVER_RESET: "驱动复位", Action.CALIBRATE: "零偏校准",
     Action.FINE_PHASE: "提交角度微调",
+    Action.RELAY: "继电器预演", Action.ENABLE: "使能预演",
 }
 TREND_WINDOWS = (10, 20, 60)
 
@@ -181,6 +182,7 @@ class Studio(QMainWindow):
         main_actions = (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
                         Action.START, Action.SETPOINT, Action.ALIGN_START)
         command_layout.addLayout(self.action_grid(main_actions))
+        command_layout.addLayout(self.action_grid((Action.RELAY, Action.ENABLE)))
         self.requested = label("尚未提交请求")
         self.receipt = label("等待控制器响应", "response")
         command_layout.addWidget(self.requested)
@@ -380,11 +382,12 @@ class Studio(QMainWindow):
         connected = bool(self.identity) and not self.disconnecting
         ready = connected and bool(self.control)
         profile = self.identity.get("hardware_profile")
-        real = profile in (2, 3)
+        preview = self.identity.get("application_id") == 0x41585208 and self.identity.get("t11_preview") is True
+        real = profile in (2, 3) and not preview
         self.an706_panel.setVisible(connected and profile == 3)
         self.an706_panel.setEnabled(ready)
         for widget in (self.legacy_state, self.legacy_commands, self.legacy_setup):
-            widget.setVisible(profile != 3)
+            widget.setVisible(profile != 3 or preview)
         self.connect_button.setEnabled(self.worker is None)
         self.disconnect_button.setEnabled(self.worker is not None and not self.disconnecting)
         self.host.setEnabled(self.worker is None)
@@ -414,7 +417,13 @@ class Studio(QMainWindow):
                                                  and draft in (Mode.POSITION, Mode.CURRENT, Mode.SPEED))
         for widget in (self.gain_a, self.gain_b, self.gain_button):
             widget.setEnabled(ready and profile == 2)
+        for action in (Action.RELAY, Action.ENABLE):
+            self.actions[action].setVisible(preview)
+            self.actions[action].setEnabled(ready and preview and self.control.get("armed", False))
         if profile == 3:
+            self.actions[Action.CALIBRATE].setEnabled(False)
+            self.actions[Action.DRIVER_RESET].setEnabled(False)
+        if profile == 3 and not preview:
             for action, button_widget in self.actions.items():
                 button_widget.setEnabled(action == Action.STOP and connected)
 
@@ -438,7 +447,7 @@ class Studio(QMainWindow):
             values = {key: self.refs[key].value() for key in REFERENCES[mode]}
         elif action == Action.FINE_PHASE:
             values = {"fine_phase_rad": self.fine.value()}
-        if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START):
+        if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START, Action.RELAY, Action.ENABLE):
             revision = self.control.get("confirmed_revision", 0)
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
         heading = ACTION_NAMES[action]
@@ -474,7 +483,8 @@ class Studio(QMainWindow):
         if topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207), unified=app_id == 0x41585207)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208), unified=app_id in (0x41585207, 0x41585208),
+                                         t11=app_id == 0x41585208)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -486,7 +496,8 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
+                self.identity_line.setText("T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
+                                           "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
                 self.identity_line.setToolTip("")
                 self.monitor.values["position_mm"].setToolTip("本次开启反馈后的相对位移")

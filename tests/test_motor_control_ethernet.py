@@ -22,7 +22,7 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
@@ -53,8 +53,9 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(["-DMOTOR_CONTROL_AN706=1"] if mode == 3 else []),
                     *(['-DMOTOR_CONTROL_AN706_NOMINAL=1'] if nominal or unified else []),
                     *(['-DMOTOR_CONTROL_AN706_UNIFIED=1'] if unified else []),
+                    *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -272,6 +273,48 @@ class MotorControlNetworkTests(unittest.TestCase):
     def test_an706_generated_travel_boundaries(self):
         fixture = build_fixture(self.compiler, self.output, 3, unified=True)
         fixture.fixture_an706_travel()
+
+    def test_t11_preview(self):
+        c = build_fixture(self.compiler, self.output, 3, unified=True, preview=True)
+        with Loopback(c) as board, board.client() as client:
+            identity = client.request("version")
+            self.assertEqual(identity["application_id"], 0x41585208)
+            self.assertTrue(identity["t11_preview"])
+            self.assertFalse(identity["external_outputs"])
+            pairs = (0, 58182, 0, 58182, 0, 58182, 0, 0, 0, 51200)
+            for mask, gains in [(23, pairs), (31, (*pairs[:7], 58182, 0, 51200))]:
+                self.assertTrue(client.request("an706-config", mask, mask, "nominal", *gains)["submitted"])
+                self.assertEqual(c.fixture_an706_register(9), 51200)
+            with self.assertRaises(RequestError):
+                client.request("an706-config", 32, 23, "nominal", *pairs[:-1], -51200)
+            rev = client.command(Action.SELECT, Mode.CURRENT)["accepted_revision"]
+            self.assertGreater(rev, 0)
+            self.assertEqual(client.command(Action.CONFIRM, Mode.CURRENT, rev)["decision"], 0)
+            for action in (Action.ARM, Action.RELAY, Action.ENABLE, Action.START):
+                self.assertNotEqual(client.command(action, Mode.CURRENT, rev)["decision"], 0)
+            self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 5)
+            client.request("qep-feedback", "enable")
+            with board.lock:
+                c.fixture_an706(8, 255, 143, 0)
+            board.advance(80, 8)
+            self.assertEqual(client.command(Action.CLEAR)["decision"], 0)
+            board.advance(3, 9)
+            self.assertEqual(client.command(Action.ARM, Mode.CURRENT, rev)["decision"], 0)
+            board.advance(2, 10)
+            self.assertNotEqual(client.command(Action.START, Mode.CURRENT, rev)["decision"], 0)
+            for step, action in enumerate((Action.RELAY, Action.ENABLE, Action.START)):
+                self.assertEqual(client.command(action, Mode.CURRENT, rev)["decision"], 0, action)
+                board.advance(2, 11 + step)
+                self.assertEqual(c.fixture_preview_flags(), (16, 48, 50)[step])
+            board.advance(12000, 1213)
+            self.assertTrue(client.request("status")["armed"])
+            board.advance(24999, 3713)
+            self.assertTrue(c.fixture_preview_flags())
+            board.advance(2, 3714)
+            self.assertFalse(client.request("status")["armed"])
+            self.assertNotEqual(client.command(Action.START, Mode.CURRENT, rev)["decision"], 0)
+            self.assertEqual(client.command(Action.STOP)["decision"], 0)
+            self.assertFalse(client.request("status")["armed"])
 
     def test_an706_unified_no_power_and_direction(self):
         for reverse in (False, True):

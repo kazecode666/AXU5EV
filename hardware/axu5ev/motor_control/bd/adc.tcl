@@ -82,10 +82,13 @@ proc mc_integrate {root out} {
     }
     set with_auto [expr {[info exists ::env(MC_AUTO)] && $::env(MC_AUTO)==1}]
     add_files -norecurse [mc_hdl_sources $root $with_auto $profile]
+    set t11 [expr {$profile eq "AN706" && [info exists ::env(MC_T11)] && $::env(MC_T11)==1}]
+    if {$t11} {add_files -norecurse $root/hardware/axu5ev/motor_control/rtl/top/t11_sequence.sv}
     update_compile_order -fileset sources_1
     update_ip_catalog -update_module_ref
     set observer [expr {$profile eq "AN706" ? "ax03c_an706_observer" : "ax03b3_adc_observer"}]
     create_bd_cell -type module -reference $observer adc_observer_0
+    if {$t11} {set_property CONFIG.T11_PREVIEW 1 [get_bd_cells adc_observer_0]}
     if {$profile ne "AN706" && [info exists ::env(AX03B3_TEST)]} {set_property CONFIG.TEST_INPUT $::env(AX03B3_TEST) [get_bd_cells adc_observer_0]}
     set with_encoder [expr {[info exists ::env(MC_ENCODER)] && $::env(MC_ENCODER)==1}]
     if {$with_encoder && $profile ne "AN706"} {

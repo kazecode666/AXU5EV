@@ -1,0 +1,15 @@
+{
+  "kind": "motor",
+  "board": "NOT_RUN",
+  "power": "NOT_RUN",
+  "sha256": {
+    "ax04b_an706.bit": "82a890d535234b797ba4e0c937590433647b62d10065288ffb46f9bf9bf88ac0",
+    "ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "ax04b_an706.xsa": "d108b018f15daceb7f71a006f126212547d6612a090c74345f65c15899a84b71",
+    "ax04b_realtime.elf": "3e03c1eb30732d33e1bf1b2470ab5d6dd501b66cb5608dd1082f1020dc40d3f1",
+    "fsbl.elf": "959c3c0c6de145153e84d24de5be2a153317b9a81e081942b5c3751940af9d18",
+    "startup_validation.json": "98d6f939fced237f4681976f5317ea4b3ce0851e835b5769d05bab28350059aa",
+    "power_hard_inhibit.txt": "5e388142de90aa2398fc348e814fb992da7f6265e4109d08ca167b973f8acdbb",
+    "README.md": "ee859bac2df3e38f0d165c6ca9bf2ee8d4bc5aeacc490cfd8b6bf65f41b1746f"
+  }
+}

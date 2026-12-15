@@ -77,7 +77,8 @@ typedef enum {
     AX04B_STOP_LIVE,
     AX04B_STOP_SAFETY_DUPLICATE,
     AX04B_STOP_ENCODE,
-    AX04B_STOP_COMMIT
+    AX04B_STOP_COMMIT,
+    AX04B_STOP_HOST_TIMEOUT
 } StopReason;
 
 typedef struct {
@@ -443,6 +444,29 @@ static void observe_pl_permission(uint32_t status, const Ax04bCommand *command)
     }
 }
 
+#ifdef T11_PREVIEW
+/* Studio requests status every second. Count real 100 us feedback events
+ * independently of foreground TCP processing. Missing frames trip PL first. */
+static volatile uint32_t host_frames;
+void t11_status_received(void)
+{
+    const uint32_t cpsr = irq_lock();
+    if (safety.armed) {
+        host_frames = 25000u;
+    }
+    irq_unlock(cpsr);
+}
+#endif
+
+static bool internal_control(void)
+{
+#ifdef T11_PREVIEW
+    return ax04b_build_mode == AX04B_AN706;
+#else
+    return ax04b_build_mode == AX04B_SELFTEST;
+#endif
+}
+
 static void deny_drive(Ax04bCommand *command)
 {
     command->frame[AX04B_CMD_PWM] = 0.0;
@@ -653,6 +677,11 @@ static void frame_interrupt(void *unused)
     } else {
         observe_pl_permission(status, command);
     }
+#ifdef T11_PREVIEW
+    if (safety.armed && (host_frames == 0u || --host_frames == 0u)) {
+        revoke_permission(AX04B_STOP_HOST_TIMEOUT, status, command);
+    }
+#endif
     const bool init_reset = command->init_reset_ticket != consumed_init_reset;
     if (feedback.an706) {
         qualify_an706_qep(&feedback, transport_invalid);
@@ -708,7 +737,7 @@ static void frame_interrupt(void *unused)
         const bool new_frame = dispatch == AX04B_NEW_FRAME;
         const bool clear = new_frame && !safety.armed && !transport_invalid &&
             command->clear_ticket != consumed_clear;
-        const bool allow_drive = ax04b_build_mode == AX04B_SELFTEST && safety.armed;
+        const bool allow_drive = internal_control() && safety.armed;
         const bool start = new_frame && command->start_ticket != consumed_start;
         const bool was_done = safety.model_alignment_done;
 #ifdef AX05A_ONLINE
@@ -1137,7 +1166,7 @@ static void read_real_gains(void)
 
 static bool arm_test(void)
 {
-    if (ax04b_build_mode != AX04B_SELFTEST) {
+    if (!internal_control()) {
 #ifndef MOTOR_CONTROL_ETHERNET
         xil_printf("AX04B REAL ARM DENIED: physical validation pending\r\n");
 #endif
@@ -1180,12 +1209,19 @@ static bool arm_test(void)
     command.oe_disable = false;
 #endif
     consumed_start = command.start_ticket;
+#ifdef T11_PREVIEW
+    host_frames = 25000u;
+#endif
     safety.armed = true;
     safety.clear_confirmed = false;
     publish_command(&command);
     irq_unlock(cpsr);
 #ifndef MOTOR_CONTROL_ETHERNET
+#ifdef T11_PREVIEW
+    xil_printf("T11 internal preview only, outputs disabled\r\n");
+#else
     xil_printf("AX04B internal SELFTEST armed\r\n");
+#endif
 #endif
     return true;
 }
@@ -1334,8 +1370,27 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
     case AX05A_FINE_PHASE:
     case AX05A_CONFIRM:
         return change_selection(request, revision);
+#ifdef T11_PREVIEW
+    case AX05A_RELAY:
+    case AX05A_ENABLE:
+        if (!safety.armed || safety.stop_pending || !selection_confirmed ||
+            request->selected_revision != confirmed_revision ||
+            command.online_mode != AX05A_IDLE || command.encon ||
+            (request->action == AX05A_ENABLE) != command.relcon) {
+            return AX05A_NOT_READY;
+        }
+        command.relcon = true;
+        command.encon = request->action == AX05A_ENABLE;
+        command.oe_disable = false;
+        break;
+#endif
     case AX05A_START:
     case AX05A_ALIGN_START: {
+#ifdef T11_PREVIEW
+        if (!command.relcon || !command.encon || command.oe_disable) {
+            return AX05A_NOT_READY;
+        }
+#endif
         const bool align = request->action == AX05A_ALIGN_START;
         if (ax04b_build_mode == AX04B_REAL) {
             return AX05A_REAL_INHIBITED;
@@ -1455,7 +1510,8 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
         return reply;
     }
 #endif
-    if (ax04b_build_mode == AX04B_AN706 && request->schema == AX05A_SCHEMA) {
+    if (ax04b_build_mode == AX04B_AN706 && request->schema == AX05A_SCHEMA &&
+        (!internal_control() || request->action == AX05A_DRIVER_RESET)) {
         reply.decision = AX05A_REAL_INHIBITED;
         return reply;
     }
@@ -1467,7 +1523,7 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
     if (request->action == AX05A_ARM) {
-        if (ax04b_build_mode != AX04B_SELFTEST) {
+        if (!internal_control()) {
             reply.decision = AX05A_REAL_INHIBITED;
         } else if (!selection_confirmed || request->selected_revision != confirmed_revision) {
             reply.decision = AX05A_NOT_READY;
@@ -2194,7 +2250,7 @@ bool motor_control_parse_request(const char *line, Ax05aRequest *request)
     while (isspace((unsigned char)*read_from)) {
         ++read_from;
     }
-    if (*read_from != '\0' || header[0] > AX05A_DRIVER_RESET || header[1] > AX05A_ALIGNMENT) {
+    if (*read_from != '\0' || header[0] > AX05A_LAST_ACTION || header[1] > AX05A_ALIGNMENT) {
         return false;
     }
     request->action = (Ax05aAction)header[0];

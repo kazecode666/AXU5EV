@@ -27,6 +27,9 @@ ETHERNET=C.get('gem3_ethernet',False)
 TIMING=C.get('irq_timing',False)
 AN706_NOMINAL=C.get('an706_nominal',False)
 AN706_UNIFIED=C.get('an706_unified',False)
+T11=C.get('t11_preview',False)
+if T11 and not AN706_UNIFIED:
+    raise ValueError('T11 requires AN706 unified feedback')
 if AN706_UNIFIED and not AN706_NOMINAL:
     raise ValueError('Unified feedback requires the AN706 nominal no-power configuration')
 if AN706_NOMINAL and (PROFILE!='AN706' or not ETHERNET):
@@ -42,7 +45,7 @@ IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
 AX05A=C.get('online_schema')==1
-EXPECTED_APP_ID=0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
+EXPECTED_APP_ID=0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
 if AX05A and (not AX04B or APP_ID!=EXPECTED_APP_ID):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
@@ -74,16 +77,16 @@ if an706_path and PROFILE!='AN706':
     raise ValueError('MOTOR_CONTROL_AN706_CANDIDATE applies only to AN706')
 AN706_CANDIDATE=Path(an706_path).resolve() if an706_path else None
 if AN706_NOMINAL:
-    candidate_name='R03_UNIFIED' if AN706_UNIFIED else 'R02_NOMINAL'
+    candidate_name='T11_MOTOR' if T11 else 'R03_UNIFIED' if AN706_UNIFIED else 'R02_NOMINAL'
     if AN706_CANDIDATE is None or AN706_CANDIDATE.name!=candidate_name:
         raise ValueError('Use a separate '+candidate_name+' candidate directory')
 CANDIDATE=QEP_CANDIDATE or AN706_CANDIDATE
 WS=CANDIDATE/'vitis' if CANDIDATE else (ROOT/C['workspace']).resolve()
 XSA=(CANDIDATE/'hardware'/f'ax04b_{PROFILE.lower()}.xsa' if CANDIDATE else (ROOT/C['xsa']).resolve())
 PLATFORM_WS=(QEP_ROOT/C['qep_platform_workspace']).resolve() if QEP_FEEDBACK else WS
-if AN706_NOMINAL:
+if AN706_NOMINAL and not T11:
     PLATFORM_WS=CANDIDATE.with_name('R01')/'vitis'
-REUSE_PLATFORM=QEP_FEEDBACK or AN706_NOMINAL
+REUSE_PLATFORM=QEP_FEEDBACK or (AN706_NOMINAL and not T11)
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
 if ETHERNET and not AX05A_DQ:
@@ -176,7 +179,7 @@ def ax04b_hardware_set(prepare=False):
                   'realtime_ila':{'C_DATA_DEPTH':'8192','C_NUM_OF_PROBES':str(len(widths))}}
         if PROFILE=='AN706':
             settings['ax04b_realtime_0']['AN706_PROFILE']='1'
-            settings['adc_observer_0']={}
+            settings['adc_observer_0']={'T11_PREVIEW':'1'} if T11 else {}
             if 'ax03c_an706_observer' not in modules['adc_observer_0'].get('VLNV',''):
                 raise ValueError('XSA lacks the AN706 schema 2 observer')
         if QEP_DEBUG:
@@ -531,6 +534,8 @@ def build(resume):
             flags+=' -DMOTOR_CONTROL_AN706=1'
         if AN706_NOMINAL:
             flags+=' -DMOTOR_CONTROL_AN706_NOMINAL=1'
+        if T11:
+            flags+=' -DT11_PREVIEW=1'
         if AN706_UNIFIED:
             flags+=' -DMOTOR_CONTROL_AN706_UNIFIED=1'
         app.set_app_config(key='USER_COMPILE_OTHER_FLAGS',values=flags)

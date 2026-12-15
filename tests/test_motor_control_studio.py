@@ -1194,6 +1194,25 @@ class StudioTests(unittest.TestCase):
         strip.reset_session()
         self.assertEqual(value.text(), "—")
 
+    def test_t11_preview_studio(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, preview=True)) as board:
+            window = self.setup_window(board)
+            try:
+                self.assertIn("外部输出已关闭", window.identity_line.text())
+                self.assertFalse(window.actions[Action.DRIVER_RESET].isEnabled())
+                for index in (3, 4):
+                    use, bias, gain = window.an706_panel.columns[index]
+                    self.assertTrue(use.isEnabled())
+                    self.assertFalse(use.isChecked())
+                    self.assertEqual(bias.text(), "")
+                    self.assertTrue(gain.text())
+                self.assertFalse(window.legacy_commands.isHidden())
+                self.assertFalse(window.actions[Action.RELAY].isEnabled())
+                self.assertTrue(window.actions[Action.STOP].isEnabled())
+                self.assertTrue(window.an706_panel.unified)
+            finally:
+                self.close_window(window)
+
     def test_an706_unified_studio_profile(self):
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True)) as board:
             window = self.setup_window(board)
