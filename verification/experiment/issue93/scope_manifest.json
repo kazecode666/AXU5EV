@@ -1,0 +1,15 @@
+{
+  "kind": "scope",
+  "board": "NOT_RUN",
+  "power": "NOT_RUN",
+  "sha256": {
+    "PWM_TEST.bit": "909a99225b4d5461d929de9cd4de35b97dd8d1eadaeb7cf18165b1b18ed0ca8e",
+    "PWM_TEST.ltx": "d70823bee425dbf3b8894b842c516b341b555618bcc7a9014ff348be0a14b96b",
+    "PWM_TEST.xsa": "3bf1d66914474c42dc107f1d52d358d019a59da441bfab5c30dbebe32a38a1b6",
+    "scope_console.tcl": "abd38f85dcafe6b502ceb53ccc3e1a05f2d3ebfc3bda6b917df1208a89f5fdeb",
+    "README.md": "fb1121a6056c24219b8849f22a46e51756ec2b00c1ac8be7d347fcae1e716b83",
+    "sta.rpt": "a5616335c5e5ecf0f92fa8dffb4183c6524405150cf7a39ea7c88ea7aaff5e7f",
+    "io.rpt": "b2daec9fbc94424109634dd7de67acef4ff8bebe2048caaea51bd5d66bd5fc8b",
+    "drc.rpt": "28bea579b99d17fa6cb12ffeb9a43a8d07240ea6f473461a8df3fd2357c2355c"
+  }
+}
