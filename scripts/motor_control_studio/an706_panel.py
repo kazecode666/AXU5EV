@@ -49,6 +49,7 @@ class An706Panel(QGroupBox):
         super().__init__("反馈与标定")
         self.send = send
         self.t11 = False
+        self.mbdl4 = False
         self.nominal = False
         self.unified = False
         self.operation = None
@@ -108,7 +109,8 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.update_controls()
 
-    def set_nominal(self, enabled, unified=False, t11=False):
+    def set_nominal(self, enabled, unified=False, t11=False, mbdl4=False):
+        self.mbdl4 = mbdl4
         self.t11 = t11
         was_unified, self.unified = self.unified, unified
         was_nominal, self.nominal = self.nominal, enabled
@@ -226,7 +228,8 @@ class An706Panel(QGroupBox):
                         "确认上述极性符合已确认方向，动力和直流母线已隔离，"
                         "J16 控制输出已断开且三相实际零流？")
         if self.t11:
-            question += f"\n母线草稿 (零偏 Q16, 增益 Q24)  Idc {pairs[6:8]}  Vdc {pairs[8:10]}。仅内部预演。"
+            question += f"\n母线草稿 (零偏 Q16, 增益 Q24)  Idc {pairs[6:8]}  Vdc {pairs[8:10]}。"
+            question += "CH5 用于实际控制，CH4 仅观测。" if self.mbdl4 else "仅内部预演。"
         if self.confirmation(title, question) and self.sample:
             version = self.next_version()
             source = "nominal" if self.nominal else "measured"
@@ -254,7 +257,9 @@ class An706Panel(QGroupBox):
             self.begin("an706-clear", "正在清除标定…")
 
     def enable_qep(self):
-        if self.confirmation("开启编码器反馈", "确认动力已物理隔离，J16 控制输出已断开？"):
+        prompt = ("确认已停机，驱动禁止，现场允许开启接口缓冲？" if self.mbdl4
+                  else "确认动力已物理隔离，J16 控制输出已断开？")
+        if self.confirmation("开启编码器反馈", prompt):
             self.begin("qep-feedback", "正在开启编码器反馈…", "enable")
 
     def start_stop(self):

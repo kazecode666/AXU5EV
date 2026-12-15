@@ -24,6 +24,7 @@ class Action(IntEnum):
     DRIVER_RESET = 12
     RELAY = 13
     ENABLE = 14
+    ARM_MBDL4 = 15
 
 
 class Mode(IntEnum):

@@ -246,7 +246,12 @@ EXPORT void fixture_an706_travel(void)
 
 #endif
 
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
+EXPORT int32_t fixture_iq_q24(void)
+{
+    return (int32_t)pl.offered_iq;
+}
+
 EXPORT unsigned fixture_preview_flags(void)
 {
     return pl.offered_flags & OUTPUT_BITS;

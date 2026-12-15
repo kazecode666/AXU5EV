@@ -444,7 +444,7 @@ static void observe_pl_permission(uint32_t status, const Ax04bCommand *command)
     }
 }
 
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
 /* Studio requests status every second. Count real 100 us feedback events
  * independently of foreground TCP processing. Missing frames trip PL first. */
 static volatile uint32_t host_frames;
@@ -460,7 +460,7 @@ void t11_status_received(void)
 
 static bool internal_control(void)
 {
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     return ax04b_build_mode == AX04B_AN706;
 #else
     return ax04b_build_mode == AX04B_SELFTEST;
@@ -677,7 +677,7 @@ static void frame_interrupt(void *unused)
     } else {
         observe_pl_permission(status, command);
     }
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     if (safety.armed && (host_frames == 0u || --host_frames == 0u)) {
         revoke_permission(AX04B_STOP_HOST_TIMEOUT, status, command);
     }
@@ -1164,6 +1164,23 @@ static void read_real_gains(void)
 }
 #endif
 
+#ifdef MBDL4_CONTROL
+#if defined(T11_PREVIEW) || !defined(MOTOR_CONTROL_AN706_UNIFIED) || !defined(AX05A_ONLINE)
+#error MBDL4 requires the dedicated online AN706 unified build
+#endif
+uint32_t mbdl4_status(void)
+{
+    return read_rt(AX04B_DRIVE_STATUS);
+}
+
+/* Bit 7 is the reset receipt. Require calibrated, ready, no reset, no PWM
+ * and the preceding stage actually adopted by PL. */
+static bool drive_at(uint32_t stage)
+{
+    return (mbdl4_status() & 0x7fu) == (0x30u | stage);
+}
+#endif
+
 static bool arm_test(void)
 {
     if (!internal_control()) {
@@ -1176,7 +1193,11 @@ static bool arm_test(void)
     const uint32_t status = read_rt(AX04B_STATUS);
     const Ax04bCommand *const requested = &command_slots[active_command];
     observe_pl_permission(status, requested);
-    const bool ready = latest.position_valid && latest.speed_valid &&
+    const bool ready =
+#ifdef MBDL4_CONTROL
+        an706_qep.qualified && (mbdl4_status() & 0x7fu) == 0x20u &&
+#endif
+        latest.position_valid && latest.speed_valid &&
         latest.reference_valid && safety.clear_confirmed && !safety.stop_pending;
     if (!ready || safety.armed ||
         (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED | AX04B_LIVE_INVALID)) != 0u) {
@@ -1209,7 +1230,7 @@ static bool arm_test(void)
     command.oe_disable = false;
 #endif
     consumed_start = command.start_ticket;
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     host_frames = 25000u;
 #endif
     safety.armed = true;
@@ -1217,7 +1238,9 @@ static bool arm_test(void)
     publish_command(&command);
     irq_unlock(cpsr);
 #ifndef MOTOR_CONTROL_ETHERNET
-#ifdef T11_PREVIEW
+#ifdef MBDL4_CONTROL
+    xil_printf("MBDL4 armed, waiting for PL stage readback\r\n");
+#elif defined(T11_PREVIEW)
     xil_printf("T11 internal preview only, outputs disabled\r\n");
 #else
     xil_printf("AX04B internal SELFTEST armed\r\n");
@@ -1370,7 +1393,7 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
     case AX05A_FINE_PHASE:
     case AX05A_CONFIRM:
         return change_selection(request, revision);
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     case AX05A_RELAY:
     case AX05A_ENABLE:
         if (!safety.armed || safety.stop_pending || !selection_confirmed ||
@@ -1379,6 +1402,11 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             (request->action == AX05A_ENABLE) != command.relcon) {
             return AX05A_NOT_READY;
         }
+#ifdef MBDL4_CONTROL
+        if (!drive_at(command.relcon ? 1u : 0u)) {
+            return AX05A_PENDING;
+        }
+#endif
         command.relcon = true;
         command.encon = request->action == AX05A_ENABLE;
         command.oe_disable = false;
@@ -1386,7 +1414,7 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
 #endif
     case AX05A_START:
     case AX05A_ALIGN_START: {
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
         if (!command.relcon || !command.encon || command.oe_disable) {
             return AX05A_NOT_READY;
         }
@@ -1401,6 +1429,11 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             align != (selected.online_mode == AX05A_ALIGNMENT)) {
             return AX05A_NOT_READY;
         }
+#ifdef MBDL4_CONTROL
+        if (!drive_at(3u)) {
+            return AX05A_PENDING;
+        }
+#endif
         command.online_mode = selected.online_mode;
         command.fine_phase_rad = selected.fine_phase_rad;
         command.frame[AX04B_CMD_IQ_TEST] = command.online_mode == AX05A_CURRENT;
@@ -1432,6 +1465,11 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             request->mode != mode || request->selected_revision != confirmed_revision) {
             return AX05A_NOT_READY;
         }
+#ifdef MBDL4_CONTROL
+        if ((mbdl4_status() & 0x7fu) != 0x3fu) {
+            return AX05A_PENDING;
+        }
+#endif
         const Ax05aDecision decision = validate_setpoints(request, mode);
         if (decision != AX05A_ACCEPTED) {
             return decision;
@@ -1468,10 +1506,23 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             }
             ++command.init_reset_ticket;
         } else {
+#ifdef MBDL4_CONTROL
+            const uint32_t before = mbdl4_status();
+            if (safety.stop_pending || (before & 0x5fu) || !read_rt(AX04B_IO_CONTROL) ||
+                (read_rt(AX04B_STATUS) & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) != AX04B_INHIBIT_LATCHED) {
+                return AX05A_NOT_READY;
+            }
+            safety.clear_confirmed = false;
+            selection_confirmed = false;
+            write_diag(0x134u, UINT32_C(0x46525354));
+            completion_barrier();
+            return ((before ^ mbdl4_status()) & 0x80u) ? AX05A_ACCEPTED : AX05A_PL_DENIED;
+#else
             if (command.freset_ticket != consumed_freset) {
                 return AX05A_PENDING;
             }
             ++command.freset_ticket;
+#endif
         }
         break;
     case AX05A_PI_RESET:
@@ -1510,8 +1561,13 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
         return reply;
     }
 #endif
+#ifdef MBDL4_CONTROL
+    /* Old clients cannot use the internal ARM command for a live drive. */
+    if (request->schema == AX05A_SCHEMA && request->action == AX05A_ARM) {
+#else
     if (ax04b_build_mode == AX04B_AN706 && request->schema == AX05A_SCHEMA &&
         (!internal_control() || request->action == AX05A_DRIVER_RESET)) {
+#endif
         reply.decision = AX05A_REAL_INHIBITED;
         return reply;
     }
@@ -1522,7 +1578,11 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     }
     have_request = true;
     last_request_id = request->request_id;
+#ifdef MBDL4_CONTROL
+    if (request->action == AX05A_ARM_MBDL4) {
+#else
     if (request->action == AX05A_ARM) {
+#endif
         if (!internal_control()) {
             reply.decision = AX05A_REAL_INHIBITED;
         } else if (!selection_confirmed || request->selected_revision != confirmed_revision) {

@@ -1194,6 +1194,32 @@ class StudioTests(unittest.TestCase):
         strip.reset_session()
         self.assertEqual(value.text(), "—")
 
+    def test_mbdl4_studio(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)) as board:
+            window = self.setup_window(board)
+            try:
+                self.assertIn("实际驱动输出", window.identity_line.text())
+                self.assertTrue(window.an706_panel.mbdl4)
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertFalse(window.actions[Action.RELAY].isEnabled())
+                self.assertTrue(window.actions[Action.STOP].isEnabled())
+                with patch.object(window.an706_panel, "confirmation", return_value=False), patch.object(window, "send") as send:
+                    window.send_action(Action.DRIVER_RESET)
+                    send.assert_not_called()
+                status = dict(window.control, selected_revision=1, confirmed_revision=1,
+                              selection_confirmed=True, clear_confirmed=True, drive_status=32)
+                window.update_status(status)
+                with patch.object(window.an706_panel, "confirmation", return_value=True), patch.object(window, "send") as send:
+                    window.send_action(Action.ARM)
+                    self.assertEqual(send.call_args.args[1], Action.ARM_MBDL4)
+                for bits, expected in ((48, Action.RELAY), (49, Action.ENABLE), (51, Action.START), (63, None)):
+                    window.update_status(dict(status, armed=True, drive_status=bits, selected_mode=Mode.CURRENT))
+                    for action in (Action.RELAY, Action.ENABLE, Action.START):
+                        self.assertEqual(window.actions[action].isEnabled(), action == expected)
+                self.assertIn("PWM_EN 1", window.drive_line.text())
+            finally:
+                self.close_window(window)
+
     def test_t11_preview_studio(self):
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, preview=True)) as board:
             window = self.setup_window(board)

@@ -61,6 +61,9 @@ static void write_status(Response *response, const Ax05aControlStatus *status)
     BOOL_FIELD(status, armed);
     BOOL_FIELD(status, clear_confirmed);
     BOOL_FIELD(status, stop_pending);
+#ifdef MBDL4_CONTROL
+    append(response, ",\"drive_status\":%" PRIu32, mbdl4_status());
+#endif
 }
 
 static void write_sample(Response *response, const Ax05aSample *sample)
@@ -492,7 +495,7 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
             }
         }
 #ifdef MOTOR_CONTROL_AN706_NOMINAL
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
         if ((enable & 7u) != 7u ||
             (!(enable & 8u) && (bias[3] || gain[3])) ||
             (!(enable & 16u) && (bias[4] || gain[4]))) {
@@ -643,7 +646,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 #ifdef AX04B_QEP_FEEDBACK
         append(response, ",\"qep_feedback\":true");
 #endif
-#ifdef T11_PREVIEW
+#ifdef MBDL4_CONTROL
+        append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
+#elif defined(T11_PREVIEW)
         append(response, ",\"t11_preview\":true,\"external_outputs\":false");
 #endif
 #ifdef MOTOR_CONTROL_AN706_UNIFIED
@@ -657,7 +662,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         append(response, ",\"timing_schema\":%u", AX04B_TIMING_SCHEMA);
 #endif
     } else if (strcmp(verb, "status") == 0) {
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
         if (*args) return "BAD_REQUEST";
         t11_status_received();
 #endif

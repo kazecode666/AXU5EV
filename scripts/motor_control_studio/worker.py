@@ -43,6 +43,13 @@ class Connection(QThread):
                     if expected_app != 0x41585207 or identity.get("external_outputs") is not False:
                         raise RequestError("T11 输出状态不匹配")
                     expected_app = 0x41585208
+                if identity.get("mbdl4_control") is True:
+                    if (expected_app != 0x41585207 or identity.get("external_outputs") is not True
+                            or identity.get("pl_interface_id") != 0x41584202):
+                        raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
+                    expected_app = 0x41585209
+                elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584202:
+                    raise RequestError("未识别的驱动输出工程")
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, expected_app):
                     raise RequestError("候选身份或协议版本不匹配")
                 if identity.get("hardware_profile") == 3 and identity.get("adc_schema") != 2:
@@ -64,6 +71,13 @@ class Connection(QThread):
 
                     try:
                         if kind == "disconnect":
+                            if identity.get("mbdl4_control"):
+                                # A deliberate disconnect has priority over queued commands.
+                                # The IRQ timeout remains active if the transport is lost.
+                                try:
+                                    client.command(Action.STOP)
+                                except RequestError as error:
+                                    self.event.emit("error", error.code)
                             return
                         if kind == "command":
                             if sequence < stop_sequence:

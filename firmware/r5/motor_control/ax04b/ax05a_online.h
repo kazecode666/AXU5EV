@@ -4,8 +4,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
 void t11_status_received(void);
+#ifdef MBDL4_CONTROL
+uint32_t mbdl4_status(void);
+#endif
 #endif
 
 #define AX05A_SCHEMA 1u
@@ -20,9 +23,14 @@ typedef enum {
     AX05A_SELECT, AX05A_SETPOINT, AX05A_CONFIRM, AX05A_START, AX05A_STOP,
     AX05A_ARM, AX05A_ALIGN_START, AX05A_ALIGN_RESET, AX05A_CALIBRATE,
     AX05A_FINE_PHASE, AX05A_PI_RESET, AX05A_CLEAR, AX05A_DRIVER_RESET
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     , AX05A_RELAY, AX05A_ENABLE
+#ifdef MBDL4_CONTROL
+    , AX05A_ARM_MBDL4
+#define AX05A_LAST_ACTION AX05A_ARM_MBDL4
+#else
 #define AX05A_LAST_ACTION AX05A_ENABLE
+#endif
 #else
 #define AX05A_LAST_ACTION AX05A_DRIVER_RESET
 #endif

@@ -22,7 +22,7 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
@@ -53,9 +53,10 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(["-DMOTOR_CONTROL_AN706=1"] if mode == 3 else []),
                     *(['-DMOTOR_CONTROL_AN706_NOMINAL=1'] if nominal or unified else []),
                     *(['-DMOTOR_CONTROL_AN706_UNIFIED=1'] if unified else []),
+                    *(['-DMBDL4_CONTROL=1'] if mbdl4 else []),
                     *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x41585209 if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -273,6 +274,58 @@ class MotorControlNetworkTests(unittest.TestCase):
     def test_an706_generated_travel_boundaries(self):
         fixture = build_fixture(self.compiler, self.output, 3, unified=True)
         fixture.fixture_an706_travel()
+
+    def test_mbdl4_adoption(self):
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)
+        with Loopback(c) as board, board.client() as client:
+            identity = client.request("version")
+            self.assertEqual(identity["application_id"], 0x41585209)
+            self.assertEqual(identity["pl_interface_id"], 0x41584202)
+            self.assertTrue(identity["external_outputs"] and identity["mbdl4_control"])
+            self.assertNotIn("t11_preview", identity)
+            self.assertNotEqual(client.command(Action.DRIVER_RESET)["decision"], 0)
+            client.request("qep-feedback", "enable")
+            self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 0)
+            self.assertEqual(client.request("status")["drive_status"], 128)
+            pairs = (0, 58182, 0, 58182, 0, 58182, 0, 0, 0, 51200)
+            self.assertTrue(client.request("an706-config", 1, 23, "nominal", *pairs)["submitted"])
+            with board.lock:
+                c.fixture_an706(8, 255, 143, 0)
+            board.advance(80, 8)
+            rev = client.command(Action.SELECT, Mode.CURRENT, iq_a=.125)["accepted_revision"]
+
+            def submit(action):
+                return client.command(action, Mode.CURRENT, rev)["decision"]
+
+            self.assertEqual(submit(Action.CONFIRM), 0)
+            self.assertEqual(submit(Action.CLEAR), 0)
+            board.advance(3, 9)
+            self.assertEqual(submit(Action.ARM), 5)
+            self.assertEqual(submit(Action.ARM_MBDL4), 7)
+            c.fixture_drive(0xa0)
+            self.assertEqual(submit(Action.ARM_MBDL4), 0)
+            self.assertNotEqual(submit(Action.DRIVER_RESET), 0)
+            self.assertNotEqual(submit(Action.START), 0)
+            for step, action in enumerate((Action.RELAY, Action.ENABLE, Action.START)):
+                self.assertEqual(submit(action), 6, action)
+                board.advance(2, 10 + step)
+                self.assertEqual(submit(action), 6, action)
+                c.fixture_drive(0xb0 | (0, 1, 3)[step])
+                self.assertEqual(submit(action), 0, action)
+            board.advance(2, 13)
+            self.assertEqual(c.fixture_preview_flags(), 50)
+            self.assertEqual(c.fixture_iq_q24(), 1 << 21)
+            self.assertEqual(submit(Action.SETPOINT), 6)
+            c.fixture_drive(0xbf)
+            self.assertEqual(client.command(Action.SETPOINT, Mode.CURRENT, rev, iq_a=-.125)["decision"], 0)
+            board.advance(2, 14)
+            self.assertEqual(c.fixture_iq_q24(), -(1 << 21))
+            self.assertEqual(client.command(Action.SETPOINT, Mode.CURRENT, rev, iq_a=.31)["decision"], 2)
+            self.assertEqual(client.request("status")["drive_status"], 0xbf)
+            board.advance(25001, 2514)
+            self.assertFalse(client.request("status")["armed"])
+            self.assertEqual(submit(Action.STOP), 0)
+            self.assertNotEqual(submit(Action.START), 0)
 
     def test_t11_preview(self):
         c = build_fixture(self.compiler, self.output, 3, unified=True, preview=True)

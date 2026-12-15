@@ -80,6 +80,11 @@ static void assert_no_control_advance(const ModelProgress *before)
     assert(after.speed_integral == before->speed_integral || after.speed_integral == 0.0);
 }
 
+#ifdef MBDL4_CONTROL
+static uint32_t simulated_drive;
+void fixture_drive(uint32_t status) { simulated_drive = status; }
+#endif
+
 uint32_t Xil_In32(UINTPTR address)
 {
 #ifdef AX05A_ONLINE
@@ -121,6 +126,9 @@ uint32_t Xil_In32(UINTPTR address)
 #endif
     const UINTPTR offset = address - AX04B_MMIO_BASE;
     switch (offset) {
+#ifdef MBDL4_CONTROL
+    case AX04B_DRIVE_STATUS: return simulated_drive;
+#endif
     case AX04B_IDENT: return AX04B_INTERFACE_ID;
     case AX04B_MODE: return AX04B_BUILD_MODE;
     case AX04B_SCALE: return AX04B_NM_PER_COUNT;
@@ -160,6 +168,13 @@ uint32_t Xil_In32(UINTPTR address)
 void Xil_Out32(UINTPTR address, uint32_t value)
 {
 #if AX04B_BUILD_MODE == 3
+#ifdef MBDL4_CONTROL
+    if (address == AX04B_DIAG_BASE + 0x134u) {
+        assert(value == 0x46525354u && !(pl.status & AX04B_ARMED));
+        simulated_drive ^= 0x80u;
+        return;
+    }
+#endif
     if (address >= AX04B_DIAG_BASE + 0x100u && address <= AX04B_DIAG_BASE + 0x130u) {
         an706_shadow[(address - AX04B_DIAG_BASE - 0x100u) / 4u] = value;
         return;
@@ -179,7 +194,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
     case AX04B_CONTROL: {
         const bool may_clear = (pl.status & (AX04B_FRAME_SEEN | AX04B_LIVE_INVALID)) ==
             AX04B_FRAME_SEEN &&
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
             (pl.feedback.quality & 0x1fu) == 0x0fu &&
             pl.feedback.fault == AX04B_AN706_FAULT_KNOWN && pl.io_enable == 1u;
 #else
@@ -219,7 +234,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         assert(pl.mask == (UINT32_C(1) << (AX04B_REF_WORDS + 1)) - 1u);
         assert(pl.target == pl.feedback.id + AX04B_ID_STEP);
         assert(!(pl.status & AX04B_REF_QUEUED));
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
         if (pl.shadow[6] & OUTPUT_BITS) {
             assert(AX04B_BUILD_MODE == AX04B_AN706 && (pl.status & AX04B_ARMED));
             assert(pl.feedback.fault == AX04B_AN706_FAULT_KNOWN && pl.io_enable);
