@@ -8,8 +8,8 @@
 
 ~~~powershell
 $d='./verification/experiment/issue93/mbdl4'
-& "$d/verify.ps1" D:/t11_93_drive/MBDL4_CONTROL
-& "$d/verify.ps1" D:/t11_93_drive/MBDL4_CONTROL -Studio
+& "$d/verify.ps1" D:/Project/AXU5EV/.runtime/t11_93_drive/MBDL4_CONTROL
+& "$d/verify.ps1" D:/Project/AXU5EV/.runtime/t11_93_drive/MBDL4_CONTROL -Studio
 ~~~
 
 固件 0x41585209，PL 0x41584202，AN706 profile 3，ADC schema 2，GEM3 TCP 5002，启动项 MBDL4_CONTROL_Manual。Studio 显示「MBDL4 · 实际驱动输出」。预演版与旧 ARM 命令均不能启动本工程。Vitis 使用同一构建的 FSBL、BIT、XSA、LTX、psu_init.tcl 与 R5 ELF。本文不执行硬件加载。
