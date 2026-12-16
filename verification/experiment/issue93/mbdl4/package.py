@@ -20,7 +20,7 @@ def collect(source, output):
     startup = vitis / "startup_validation.json"
     info = json.loads(startup.read_text(encoding="utf8"))
     if (info["application_id"], info["launch"], info["profile"], info["sources_match"],
-            info["matching_embedded_bit"]) != ("0x41585209", "MBDL4_CONTROL_Manual", "AN706", True, True):
+            info["matching_embedded_bit"]) != ("0x4158520a", "MBDL4_CONTROL_Manual", "AN706", True, True):
         raise ValueError("Wrong application or launch")
     bit, ltx, xsa = [hardware / ("ax04b_an706." + suffix) for suffix in ("bit", "ltx", "xsa")]
     with ZipFile(xsa) as archive:
@@ -47,10 +47,12 @@ def collect(source, output):
     files = [bit, ltx, xsa, vitis / "ax04b_realtime/build/ax04b_realtime.elf",
              vitis / "ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf",
              vitis / "ax04b_realtime/_ide/launch.json", Path(info["psu_init"]), startup,
-             HERE / "README.md", HERE / "verify.ps1", xdc]
+             HERE / "r1/README.md", HERE / "r1/verify.ps1", xdc]
     files += [reports / name for name in ("mbdl4_drivers.txt", "timing_summary.rpt", "io.rpt",
                                          "drc.rpt", "route_status.rpt", "cdc.rpt", "methodology.rpt",
-                                         "j16_pin_audit.txt", "bus_skew.rpt", "ps_revoke_recovery.rpt")]
+                                         "j16_pin_audit.txt", "bus_skew.rpt", "ps_revoke_recovery.rpt",
+                                         "ps_revoke_removal.rpt", "revoke_detail.rpt", "output_paths.rpt", "global_hold.rpt",
+                                         "check_timing.rpt", "clock_interaction.rpt", "exceptions.rpt")]
     hashes = {p.name: digest(p) for p in files if p.stat().st_size}
     if len(hashes) != len(files):
         raise ValueError("Empty file or duplicate name")
@@ -58,7 +60,7 @@ def collect(source, output):
     for item in files:
         if digest(Path(shutil.copyfile(item, output / item.name))) != hashes[item.name]:
             raise ValueError(item)
-    manifest = dict(kind="MBDL4_CONTROL", board="NOT_RUN", power="NOT_RUN", motion="NOT_RUN",
+    manifest = dict(kind="MBDL4_CONTROL", application_id=info["application_id"], board="NOT_RUN", power="NOT_RUN", motion="NOT_RUN",
                     setup_hold_pulse_ns=slacks, sha256=hashes)
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
     print("MBDL4_PACKAGE_PASS", output, slacks)

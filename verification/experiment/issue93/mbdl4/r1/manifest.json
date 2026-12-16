@@ -1,0 +1,42 @@
+{
+  "kind": "MBDL4_CONTROL",
+  "application_id": "0x4158520a",
+  "board": "NOT_RUN",
+  "power": "NOT_RUN",
+  "motion": "NOT_RUN",
+  "setup_hold_pulse_ns": [
+    0.312,
+    0.01,
+    4.0
+  ],
+  "sha256": {
+    "ax04b_an706.bit": "0e0a3fd6e8d3e5de4ada0e52a724723144e88c571687419e70aad49b4375eb84",
+    "ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "ax04b_an706.xsa": "91a87d77e5f0d007e5fd3102354af385b294be600e30988b68731611f504032d",
+    "ax04b_realtime.elf": "e791ec5684cf5671f9ac47b0082544780d705c05a7a60e7bb15cadf7e6ef2d2d",
+    "fsbl.elf": "a2f355a9c365e98ef88cc1d96102fcc12dc588a487a572d311b5c563ed02225c",
+    "launch.json": "b757adf36423684909db5af5bc45e1420fb45f7e473b43120d48eecefc02d279",
+    "psu_init.tcl": "5ddc26bf05c47e77af33a7f072cd1bcab2fc56201950dcc2b2375d5fbc81081c",
+    "startup_validation.json": "91813047626333e7037a3ebd260a3adddfe08a98e61cc74f9085cd9ed3bda39c",
+    "README.md": "4f2688e67f4b718981981eb291b12f913eb3163a6ff73fc8622bb9bb48106a36",
+    "verify.ps1": "a1fef5b49c4910ce7a92b3be137b721d4525689faf80b6578e5b060ccc9d130a",
+    "j16_ax04b_real.xdc": "8a1fa7d82cbae8bcffcfe8d9b30a7fa9573cdfdb4d58be990a0d4d8f4fb8e00e",
+    "mbdl4_drivers.txt": "302c721a6250befaaf6582e1951efcf38c562b63e80cdbd57cbbd842ad7932c1",
+    "timing_summary.rpt": "6ef305ac0aee5b43267f01e680b898586e5adf93c1978704ae6bde13c038a55e",
+    "io.rpt": "12074da0d58681d06d624f2d9cb7f16125061349f2e0fa42d5106fc403042127",
+    "drc.rpt": "712f6c2f2c027b5048aa7834649889a16d455d5254ed912446c60a5fa830e746",
+    "route_status.rpt": "e37a7821da4ba6834e366f47dc386c61b4b1f55988384c0efe332c0a90fbb8cc",
+    "cdc.rpt": "74f7ee9f6c232591d610a67e66905922b7875c2aefe74280805343368d5e8149",
+    "methodology.rpt": "2626e465732389302ec1e29c70db814a48e3553ef0e9b10d451e14b7b4358973",
+    "j16_pin_audit.txt": "9285a66bdb283b16fd2b4112e3c4439af0329595d7643dd5cb44c716ff641a04",
+    "bus_skew.rpt": "c89f9ce0146fd6934dcc0349f17fec2a14becc199e17e51e8b9010fe25e730d4",
+    "ps_revoke_recovery.rpt": "3db4bc53b5b4762af4cdaeb856d982ed3e64144722e70fb6bb67bde439078b94",
+    "ps_revoke_removal.rpt": "7447235271348ec83bb0c7b46b7f2955e747f46ac14cda0905d729d3722537c5",
+    "revoke_detail.rpt": "a61f0bb96ee8a1dc4507880cc0abafcefaed3baf13dfe49fe9aca88190551c6a",
+    "output_paths.rpt": "90a3a6f899d7d7225177bd8120a63c89a94920cfb2ccd99e666d786f04cd9608",
+    "global_hold.rpt": "1278f703ca9349d5675031648b83e4f8485e86a28e0ab1be7aaa361b13a03099",
+    "check_timing.rpt": "cc6ab77f4fb65f592b662497c49072ad5ce0a4e8ea59c8bdfd5f5723876213d1",
+    "clock_interaction.rpt": "12a025d9e924815001bfc285fd5b989cfa76e091d3743aac922db9cc47090724",
+    "exceptions.rpt": "c4a696356fe3d3f25ef74e3a7887763ec92c6fe5aa9a8ce559c83ebc43dd340b"
+  }
+}
