@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0, parameter bit MBDL4=0);
+module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0, parameter bit MBDL4=0, parameter bit REPLAY=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -44,11 +44,12 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
     wire [7:0] drive_status;
+    wire [31:0] mechanical_zero;
     ax03c_an706_observer #(.T11_PREVIEW(T11),.MBDL4(MBDL4),.ADC_POWER_WAIT_CYCLES(50),
         .CAL_WINDOW_FRAMES((CAL_ONLY || MBDL4) ? 2048 : 4),
         .SAMPLE_ID_INITIAL(32'hfffffe0c),.ENCODER_INITIAL_COUNT(START_COUNT),.ENCODER_REVERSE(ENCODER_REVERSE)) adc (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
-        .drive_status_o(drive_status),.adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
+        .mechanical_zero_i(mechanical_zero),.drive_status_o(drive_status),.adc_db_i(adc_db),.adc_busy_i(adc_busy),.adc_first_i(adc_first),.adc_convst_o(adc_clock),
         .adc_reset_o(adc_reset),.adc_cs_n_o(adc_cs),.adc_rd_n_o(adc_rd),.adc_os_o(),
         .abz_a_i(1'b0), .abz_b_i(abz_b), .abz_z_i(abz_z), .pwm_anchor_o(anchor),
         .ax04b_ps_revoke_i(ps_revoke),
@@ -69,7 +70,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .s_axi_arprot(3'd0), .s_axi_rready(1'b1));
 
     ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4)) realtime_axi (
-        .drive_status_i(drive_status),
+        .mechanical_zero_o(mechanical_zero),.drive_status_i(drive_status),
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .frame_publish_i(frame_publish), .frame_data_i(frame), .p0_i(p0), .p0_sample_id_i(p0_id),
         .fast_fault_i(fast_fault), .invalidate_i(invalidate), .ps_revoke_o(ps_revoke), .irq_o(irq), .active_reference_o(active_ref),
@@ -97,7 +98,11 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
     logic [31:0] sample_id, sequence_number, version=0, quality, actual_word;
     logic [31:0] sampled_count;
     logic [63:0] sample_tick;
-    logic previous_applied=0;
+    logic [223:0] references[0:29];
+    int window_index=-1;
+    initial if(REPLAY) $readmemh("windows.hex", references);
+    logic previous_applied=0, first_valley=0, first_pulse=0;
+    int starts_seen=0;
     logic [2:0] seen_h=0, seen_l=0, last_h=0, last_l=0, checked_h=0, checked_l=0;
     int off_ticks[3];
     realtime sample_at;
@@ -183,7 +188,12 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                     "measured same-frame Vdc reaches FOC");
                 check(!adc.measured_idc_valid && adc.measured_phase_valid==3'b111,
                     "Idc saturation remains observation-only");
-                check(adc.controller.foc_theta == (active_ref[192] ? 40'd0 : biased_theta(sampled_count)),
+                if (REPLAY) begin
+                    check(adc.controller.foc_theta<=2 || adc.controller.foc_theta>=TURN_Q32-2,
+                        "fixed and aligned encoder angles coincide");
+                    check(adc.controller.foc_id==active_ref[31:0] && adc.controller.foc_iq==active_ref[63:32],
+                        "generated C dq through AXI");
+                end else check(adc.controller.foc_theta == (active_ref[192] ? 40'd0 : biased_theta(MBDL4 ? sampled_count-7500 : sampled_count)),
                     "sampled QEP with adopted angle choice and bias");
             end else check(adc.controller.foc_pi && adc.controller.foc_vdc==0 &&
                            adc.controller.core_vdc==32'd201326592,"inert invalid FOC calculation");
@@ -199,7 +209,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         end
         if (realtime_axi.accept_commit) record_event("COMMIT_ACCEPT",phase,1);
         check(ps_revoke == (realtime_axi.word_write &&
-            ((realtime_axi.awaddr==12'h084 && realtime_axi.wdata==1) ||
+            ((realtime_axi.awaddr==12'h084 && (realtime_axi.wdata==1 || (MBDL4 && realtime_axi.wdata==8))) ||
              (realtime_axi.awaddr==12'h090 && realtime_axi.wdata==0 && ctrl_enable))),
             "predecode preserves the STOP/IO-disable revoke cycle");
     end
@@ -214,7 +224,16 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                 check({j16_high,j16_low}===(pwm_enable ? {high,low} : 6'b0),"pin gate");
                 if (!pwm_enable) begin
                     last_h=0; last_l=0;
+                    first_valley=0; first_pulse=0;
                 end else begin
+                    if (bridge.applied && !previous_applied) first_valley=1;
+                    if (!first_pulse && (|{j16_high,j16_low})) begin
+                        check(first_valley && bridge.phase==100,"first pulse after valley and fresh dead time");
+                        check((j16_high|j16_low)==7,"all phases begin together");
+                        first_pulse=1;
+                        starts_seen++;
+                        $display("FIRST_PULSE %s phase=%0d",stage,bridge.phase);
+                    end
                     seen_h |= j16_high;
                     seen_l |= j16_low;
                     for(int leg=0;leg<3;leg++) begin
@@ -361,9 +380,17 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
 
     task automatic submit(input logic [31:0] flags,input int commit_phase=0,input int expected=1);
         version++;
-        put(1,'h88,sample_id+500); put(1,'ha0,REFERENCE_ID); put(1,'ha4,REFERENCE_IQ);
+        put(1,'h88,sample_id+500);
+        if (REPLAY && window_index>=0) begin
+            check(!$isunknown(references[window_index]),"complete C payload");
+            for(int i=0;i<7;i++) put(1,12'(12'ha0+4*i),references[window_index][32*i+:32]);
+            window_index=-1;
+        end else begin
+        put(1,'ha0,REFERENCE_ID); put(1,'ha4,REFERENCE_IQ);
         put(1,'ha8,OMEGA); put(1,'hac,0); put(1,'hb0,0); put(1,'hb4,1);
-        put(1,'hb8,flags); put(1,'hbc,version);
+        put(1,'hb8,flags);
+        end
+        put(1,'hbc,version);
         if (commit_phase==0) put(1,'h8c,32'h434f4d4d);
         else put_at(commit_phase,1,'h8c,32'h434f4d4d);
         read_rt('h28,actual_word);
@@ -601,7 +628,10 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         if (MBDL4) begin
             stage="mbdl4_cal";
             read_rt(0,actual_word);
-            check(actual_word==32'h41584202,"dedicated PL ID");
+            check(actual_word==32'h41584203,"dedicated PL ID");
+            put(1,'h5c,REPLAY ? START_COUNT-128 : 7500);
+            read_rt('h5c,actual_word);
+            check(actual_word==(REPLAY ? START_COUNT-128 : 7500),"shared mechanical zero");
             stimulus[47:0]=0;
             receive_frame();
             check(!quality[1] && !drive_status[5],"no drive before zero calibration");
@@ -634,6 +664,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                         put(0,'h134,32'h46525354);
                         check(f_reset_n && !drive_status[7] && armed,"reject running driver reset");
                     end
+                    if(REPLAY && step>=2) window_index=5*(scenario-1)+step-2;
                     submit(step==0 ? 32'h1c : step==1 ? 32'h3c : 32'h3b);
                     put(1,'h80,sequence_number);
                     at_phase(2506);
@@ -645,8 +676,11 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                     stimulus[79:64]=step[0] ? 16'd15729 : 16'd10486;
                 end
                 case(scenario)
-                    1: put(1,'h84,1);
-                    2: erri_n=0;
+                    1: begin
+                        put(1,'h84,8);
+                        check(ctrl_enable && !armed && mechanical_zero==(REPLAY ? START_COUNT-128 : 7500),"pause preserves counting");
+                    end
+                    2: begin erri_n=0; #3; erri_n=1; end
                     3: erru_n=0;
                     4: locked=0;
                     5: begin
@@ -659,6 +693,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                 endcase
                 #1;
                 check({drive_rel,drive_en,pwm_enable,j16_high,j16_low}==0,"immediate shutdown");
+                $display("OUTPUTS_OFF %s phase=%0d",stage,bridge.phase);
                 repeat(5) @(negedge clk);
                 erri_n=1;erru_n=1;locked=1;
                 repeat(8) @(negedge clk);
@@ -671,9 +706,13 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
             check(!f_reset_n && !armed,"manual reset while stopped");
             repeat(5001) @(negedge clk);
             check(f_reset_n && !armed && !drive_rel,"reset releases without ARM");
+            put(0,'h134,32'h46525354);
+            check(!f_reset_n,"second manual pulse");
+            put(1,'h84,1);
+            check(f_reset_n && !armed && !ctrl_pin,"STOP cancels pulse");
             rst_n=0;#1;
             check(!ctrl_pin && !pwm_enable && f_reset_n,"global reset");
-            check({seen_h,seen_l,checked_h,checked_l}==12'hfff && adoptions>=24,
+            check({seen_h,seen_l,checked_h,checked_l}==12'hfff && adoptions>=24 && starts_seen==6,
                 "all six physical pulses and both dead-time directions");
             $display("AN706_MBDL4 PASS checks=%0d adoptions=%0d pins=6 dead_ticks=100",checks,adoptions);
             $fclose(stream);

@@ -369,7 +369,7 @@ class MotorControlNetworkTests(unittest.TestCase):
                     self.assertEqual(row[2], int(reverse))
                     stream.write(" ".join(f"{v:08x}" for v in row) + "\n")
             if not reverse:
-                # Five successive references per injection window. Keep the actual
+                # Five PWM-enabled packets per window (idle gaps omitted). Keep the
                 # seven payload words, with fresh testbench target/version tags.
                 starts = (5000, 20000, 41998, 42138, 42160, count - 5)
                 with (self.output / "windows.hex").open("w") as stream:

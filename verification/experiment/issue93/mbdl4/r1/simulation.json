@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "scope": "MBDL4_CONTROL_DRIVE_ADC_QEP_FOC_PWM",
+  "pass_marker": "AN706_MBDL4 PASS checks=59576683 adoptions=25 pins=6 dead_ticks=100",
+  "run_dir": "D:\\Project\\AXU5EV\\.runtime\\r95b\\sim4",
+  "board": "NOT_RUN",
+  "old_pr24_b1_regression": "NOT_RUN"
+}

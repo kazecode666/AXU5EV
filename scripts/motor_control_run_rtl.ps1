@@ -87,6 +87,10 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   if($Suite -eq 'an706-mbdl4'){
    if(!$env:MC_AN706_PREPROCESS_LIST){throw 'Select T10 sources'}
    $generics=@('-generic_top','MBDL4=1')
+   if($Vectors){
+    Copy-Item -LiteralPath $Vectors -Destination (Join-Path $RunDir 'windows.hex')
+    $generics+=@('-generic_top','REPLAY=1')
+   }
   }
   if($Suite -eq 'an706-t11'){
    if(!$env:MC_AN706_PREPROCESS_LIST){throw 'Select T10 sources'}
