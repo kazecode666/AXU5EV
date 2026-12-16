@@ -1219,7 +1219,7 @@ class StudioTests(unittest.TestCase):
                                 response = dict(id=int(seq))
                                 if key == "version":
                                     response.update(protocol=1, schema=1, hardware_profile=3,
-                                        application_id=0x4158520c, pl_interface_id=0x41584204,
+                                        application_id=0x4158520d, pl_interface_id=0x41584205,
                                         adc_schema=2, an706_nominal=True, qep_feedback=True,
                                         mbdl4_control=True, external_outputs=True)
                                     from scripts.motor_control_studio.parameters import CONFIG
@@ -1306,6 +1306,24 @@ class StudioTests(unittest.TestCase):
                     thread.join(2)
                     QTest.qWait(10)
 
+    @unittest.skipUnless(os.getenv("MC_TEST_ROOT"), "requires paired offline exports")
+    def test_mbdl4_studio_limits(self):
+        from scripts.motor_control_studio.parameters import CONFIG
+        for name in ("formal_test", "reduced_test"):
+            run = Path(os.environ["MC_TEST_ROOT"]) / name
+            cfg = json.loads((run / "motor.json").read_text())
+            with patch.dict(CONFIG, cfg), Loopback(build_fixture(
+                    self.compiler, self.output, 3, unified=True, mbdl4=True, run=run)) as board:
+                window = self.setup_window(board)
+                try:
+                    self.assertTrue(window.params.property("confirmed"))
+                    for field, key in (("iq_a","iq_limit"), ("position_mm","x_soft"), ("speed_mm_s","v_limit")):
+                        self.assertEqual(window.refs[field].maximum(), cfg["values"][key])
+                    self.assertIn(str(cfg["values"]["align_n"]), window.params.toPlainText())
+                    self.assertIn("i_trip", window.params.toPlainText())
+                finally:
+                    window.close()
+
     def test_mbdl4_studio(self):
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)) as board:
             window = self.setup_window(board)
@@ -1330,9 +1348,11 @@ class StudioTests(unittest.TestCase):
                 self.assertFalse(window.actions[Action.DRIVER_RESET].isEnabled())
                 status["position_flags"] = 3
                 window.update_status(status)
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertIn("禁止启动", window.drive_line.text())
                 with patch.object(window.an706_panel, "confirmation", return_value=True), patch.object(window, "send") as send:
                     window.send_action(Action.ARM)
-                    self.assertEqual(send.call_args.args[1], Action.ARM_MBDL4)
+                    send.assert_not_called()
                 for bits, expected in ((48, Action.RELAY), (49, Action.ENABLE), (51, Action.START), (63, None)):
                     window.update_status(dict(status, armed=True, drive_status=bits, selected_mode=Mode.CURRENT))
                     for action in (Action.RELAY, Action.ENABLE, Action.START):

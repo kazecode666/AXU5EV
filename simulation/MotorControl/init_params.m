@@ -45,11 +45,6 @@ c.acc_dn = 100;
 c.v_ff_eps = 0.5;
 c.v_over_eps = 3;
 c.v_zero = 0;
-c.v_meas_zero = 0.5;   % 旧模型保留，未进入现役运算
-c.v_meas_max = 500;    % 旧参数，不是已实现的超速跳闸
-c.iq_start = 0.40;     % 当前模型没有摩擦补偿注入
-c.iq_run = 0.05;
-
 %% 位置环与轨迹
 c.kp_pos = 5;
 c.x_dead = 0.02;
@@ -74,4 +69,14 @@ c.x_hard = 120;
 c.udc_min = 12;
 c.udc_max = 60;
 c.host_ms = 2500;
+% 三项全零表示现场依据尚未确认，禁止准备功率输出。
+c.i_trip = 0;       % 三相任一相实测绝对值，Apeak
+c.v_trip = 0;       % 编码器实测速率绝对值，mm/s
+c.v_margin = 0;     % 给定至跳闸的最小速度余量，mm/s
+
+%% 旧工作区兼容 · 不参与运行
+c.v_meas_zero = 0.5;   % 旧模型保留，未进入现役运算
+c.v_meas_max = 500;    % 旧参数，不是已实现的超速跳闸
+c.iq_start = 0.40;     % 当前模型没有摩擦补偿注入
+c.iq_run = 0.05;
 end

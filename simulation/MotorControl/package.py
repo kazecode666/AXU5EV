@@ -20,7 +20,7 @@ def collect(source, output):
     startup = vitis / "startup_validation.json"
     info = json.loads(startup.read_text(encoding="utf8"))
     if (info["application_id"], info["launch"], info["profile"], info["sources_match"],
-            info["matching_embedded_bit"]) != ("0x4158520c", "MBDL4_CONTROL_Manual", "AN706", True, True):
+            info["matching_embedded_bit"]) != ("0x4158520d", "MBDL4_CONTROL_Manual", "AN706", True, True):
         raise ValueError("Wrong application or launch")
     bit, ltx, xsa = [hardware / ("ax04b_an706." + suffix) for suffix in ("bit", "ltx", "xsa")]
     config = json.loads((HERE / "../../scripts/motor_control_studio/motor.json").read_text())
@@ -56,6 +56,14 @@ def collect(source, output):
              vitis / "ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf",
              vitis / "ax04b_realtime/_ide/launch.json", Path(info["psu_init"]), startup,
              HERE / "README.md", HERE / "DSP.md", HERE / "verify.ps1", xdc]
+    run = source.parents[1]
+    generation = run / "generation.json"
+    for name, expected_hash in json.loads(generation.read_text()).items():
+        if digest(run / name) != expected_hash:
+            raise ValueError("Mixed generation: " + name)
+    if digest(run / "motor.json") != digest(HERE / "../../scripts/motor_control_studio/motor.json"):
+        raise ValueError("Mixed Studio parameters")
+    files.extend([generation, run / "params.json", run / "motor_params.h"])
     files += [reports / name for name in ("mbdl4_drivers.txt", "timing_summary.rpt", "io.rpt",
                                          "drc.rpt", "route_status.rpt", "cdc.rpt", "methodology.rpt",
                                          "j16_pin_audit.txt", "bus_skew.rpt", "ps_revoke_recovery.rpt",

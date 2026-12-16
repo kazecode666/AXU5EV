@@ -22,7 +22,7 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False, run=None):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
@@ -30,6 +30,15 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
     service = firmware.parent / "ethernet"
     transport = ROOT / "firmware/r5/ethernet"
     generated = ROOT / "generated/experiment" / ("MotorControl" if mbdl4 else "ax04b_r1_01") / "r5"
+    if run:
+        generated = run / "r5"
+        shutil.copyfile(run / "motor_params.h", output / "motor_params.h")
+    elif research:
+        # Historical host-only tests use a synthetic feedback envelope.
+        header = (generated / "motor_params.h").read_text()
+        header = header.replace("MC_TRIP_READY 0", "MC_TRIP_READY 1").replace(
+            "MC_TRIP_Q24 0u", "MC_TRIP_Q24 25165824u").replace("MC_V_TRIP 0.0", "MC_V_TRIP 400.0")
+        (output / "motor_params.h").write_text(header)
     (output / "ax04b_host_platform.h").write_text(BSP, encoding="utf-8")
     for header in ("ax04b_bsp.h", "xil_cache.h", "xil_exception.h", "xil_io.h",
                    "xil_printf.h", "xparameters.h", "xscugic.h"):
@@ -57,7 +66,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(['-DMC_CURRENT_RESEARCH=1'] if research else []),
                     *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x4158520c if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x4158520d if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -305,14 +314,40 @@ class MotorControlNetworkTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.run_drive(7500, False, case=case)
 
-    def run_drive(self, origin, reverse, boundary=0, case=None):
-        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, research=True)
+    @unittest.skipUnless(os.getenv("MC_TEST_ROOT"), "requires paired offline exports")
+    def test_mbdl4_feedback(self):
+        root = Path(os.environ["MC_TEST_ROOT"])
+        for name in ("formal", "reduced"):
+            self.run_drive(7500, False, case="unset", run=root/name)
+            for case in ("stop_position", "current", "missing", "positive_speed", "negative_speed", "travel"):
+                with self.subTest(name=name, case=case):
+                    self.run_drive(7500, False, case=case, run=root/(name+"_test"))
+
+    def run_drive(self, origin, reverse, boundary=0, case=None, run=None):
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, research=run is None, run=run)
         with Loopback(c) as board, board.client() as client:
             identity = client.request("version")
-            self.assertEqual(identity["application_id"], 0x4158520c)
-            self.assertEqual(identity["pl_interface_id"], 0x41584204)
+            self.assertEqual(identity["application_id"], 0x4158520d)
+            self.assertEqual(identity["pl_interface_id"], 0x41584205)
             self.assertTrue(identity["external_outputs"] and identity["mbdl4_control"])
             self.assertNotIn("t11_preview", identity)
+            if run:
+                cfg = json.loads((run / "motor.json").read_text())
+                self.assertEqual(identity["params"], cfg["fingerprint"])
+                cset = cfg["values"]
+                check = c.fixture_check_trip
+                check.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_double)
+                if case == "unset":
+                    self.assertEqual(check(0x80000000, 1, 0), 16)
+                else:
+                    for sign in (-1, 1):
+                        for delta in (-.01, 0, .01):
+                            speed = sign * (cset["v_trip"] + delta)
+                            self.assertEqual(check(0x80000000, 1, speed), 14 if delta >= 0 else 0)
+                    self.assertEqual(check(0x80000000, 0, 0), 15)
+                    self.assertEqual(check(0x80000000, 1, float("nan")), 15)
+                    self.assertEqual(check(0x80000000 | ((int(cset["trip_q24"])+1)<<4), 1, 0), 13)
+                self.assertEqual(client.command(Action.SELECT, Mode.CURRENT)["decision"], 1)
             self.assertNotEqual(client.command(Action.DRIVER_RESET)["decision"], 0)
             client.request("qep-feedback", "enable")
             self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 5)
@@ -356,8 +391,53 @@ class MotorControlNetworkTests(unittest.TestCase):
                 c.fixture_drive(63)
                 return rev
 
-            prepare(Mode.CURRENT, True)
+            if not run:
+                prepare(Mode.CURRENT, True)
+            if case == "unset":
+                prepare(Mode.ALIGNMENT, True)
+                self.assertFalse(client.request("status")["armed"])
+                return
             prepare(Mode.ALIGNMENT)
+            if case in ("current", "missing", "positive_speed", "negative_speed", "travel"):
+                if case == "travel":
+                    c.fixture_move(int(cset["x_count"]), 1)
+                    self.assertEqual(c.fixture_stop_reason(), 12)
+                    return
+                if case in ("current", "missing"):
+                    peak = int(cset["trip_q24"])
+                    c.fixture_peak(0x80000000 | ((peak-1)<<4))
+                    board.advance(2, 15)
+                    self.assertTrue(client.request("status")["armed"])
+                    c.fixture_peak(0 if case == "missing" else 0x80000000 | (peak<<4))
+                    board.advance(2, 16)
+                    reason = 15 if case == "missing" else 13
+                else:
+                    c.fixture_move(10 if case == "positive_speed" else -10, 100)
+                    reason = 14
+                self.assertEqual(c.fixture_trip(), reason)
+                self.assertFalse(client.request("status")["armed"])
+                if case in ("current", "missing"):
+                    client.command(Action.CLEAR)
+                    board.advance(3, 17)
+                    self.assertEqual(c.fixture_trip(), reason)
+                c.fixture_peak(0x80000000)
+                self.assertEqual(client.command(Action.STOP)["decision"], 0)
+                board.advance(5, 18)
+                self.assertEqual(c.fixture_trip(), reason)
+                client.request("qep-feedback", "enable")
+                c.fixture_an706_qep(origin, 8, 3)
+                c.fixture_an706(8, 255, 143, 0)
+                c.fixture_drive(32)
+                board.advance(150, 32)
+                self.assertEqual(c.fixture_trip(), reason)
+                self.assertEqual(c.fixture_preview_flags(), 0)
+                self.assertNotEqual(client.command(Action.START)["decision"], 0)
+                self.assertFalse(client.request("status")["armed"])
+                self.assertEqual(client.command(Action.CLEAR)["decision"], 0)
+                board.advance(3, 33)
+                self.assertEqual(c.fixture_trip(), 0)
+                self.assertFalse(client.request("status")["armed"])
+                return
             if case == "alignment":
                 c.fixture_move(1, 5)
                 c.fixture_move(110000-5, 1)
@@ -365,14 +445,23 @@ class MotorControlNetworkTests(unittest.TestCase):
                 self.assertEqual(c.fixture_stop_reason(), 12)
                 self.assertEqual(c.fixture_preview_flags(), 0)
                 return
-            c.fixture_move(1, 128)
+            if not run:
+                c.fixture_move(1, 128)
             for i in range(4):
                 board.advance(10000, 1014 + 1000*i)
                 self.assertEqual(client.request("drive-heartbeat")["position_flags"], 1)
-            board.advance(2010, 4215)
-            self.assertEqual(c.fixture_running_frames(), 42000)
+            count = int(cset["align_n"]) if run else 42000
+            if run:
+                board.advance(count - c.fixture_running_frames() - 1, 4214)
+                self.assertEqual(c.fixture_running_frames(), count-1)
+                self.assertEqual(client.request("status")["position_flags"], 1)
+                board.advance(1, 4215)
+            else:
+                board.advance(2010, 4215)
+            self.assertEqual(c.fixture_running_frames(), count)
             self.assertEqual(client.request("status")["position_flags"], 3)
-            for mode in (Mode.CURRENT, Mode.SPEED, Mode.POSITION):
+            modes = (Mode.SPEED, Mode.POSITION) if run else (Mode.CURRENT, Mode.SPEED, Mode.POSITION)
+            for mode in modes:
                 c.fixture_drive_phase(100)
                 self.assertEqual(client.command(Action.PAUSE)["decision"], 6)
                 c.fixture_drive_phase(800)
@@ -391,6 +480,10 @@ class MotorControlNetworkTests(unittest.TestCase):
                     self.assertFalse(client.request("status")["armed"])
                     return
                 rev = prepare(mode)
+                if run:
+                    field, limit = ("speed_mm_s", cset["v_limit"]) if mode == Mode.SPEED else ("position_mm", cset["x_soft"])
+                    for sign in (-1, 1):
+                        self.assertEqual(client.command(Action.SETPOINT, mode, rev, **{field:sign*(limit+.1)})["decision"], 2)
                 if case == "stop":
                     board.advance(5, 4220)
                     self.assertEqual(client.request("status")["drive_status"], 63)
@@ -433,6 +526,12 @@ class MotorControlNetworkTests(unittest.TestCase):
             board.advance(600, 4280)
             self.assertEqual(client.command(Action.SETPOINT, Mode.POSITION, rev, position_mm=.2)["decision"], 0)
             board.advance(200, 4300)
+            if case == "stop_position":
+                self.assertTrue(client.request("status")["armed"])
+                self.assertEqual(client.command(Action.STOP)["decision"], 0)
+                self.assertFalse(client.request("status")["armed"])
+                print("FORMAL_FLOW_PASS", run.name, count, cset["v_limit"], cset["x_soft"])
+                return
             data = (ctypes.c_uint32 * 11 * 43000)()
             count = c.fixture_packets(data)
             self.assertTrue(42000 < count < 43000, count)

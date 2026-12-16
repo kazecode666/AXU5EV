@@ -26,4 +26,5 @@ save_system(pl);
 close_system(pl,0);
 axu5ev_experiment_generate_control(fullfile(folder,'ert_work'),fullfile(folder,'r5'),struct('run_validation',false));
 axu5ev_experiment_generate_pl(fullfile(folder,'hdl_work'),fullfile(folder,'hdl'),'foc',plFile);
+assert(system(sprintf('python "%s" "%s" --seal',fullfile(base,'params.py'),folder))==0);
 end

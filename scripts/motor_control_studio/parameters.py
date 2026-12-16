@@ -7,9 +7,9 @@ from pathlib import Path
 def load_config():
     cfg = json.loads(Path(__file__).with_name("motor.json").read_text(encoding="utf8"))
     pl = bytes.fromhex(cfg["pl_sha256"])
-    digest = hashlib.sha256(json.dumps(cfg["values"], sort_keys=True).encode() + pl)
+    digest = hashlib.sha256(json.dumps(cfg["values"], sort_keys=True).encode() + pl + bytes.fromhex(cfg["r5_sha256"]))
     if digest.hexdigest() != cfg["fingerprint"] or cfg["pl_hash"] != int.from_bytes(pl[:4], "big") & 0x7fffffff:
-        raise ValueError("鎺у埗鍙傛暟鏂囦欢鏍￠獙澶辫触")
+        raise ValueError("控制参数文件校验失败")
     return cfg
 
 
@@ -22,6 +22,7 @@ def matched(info):
 
 # Labels describe build constants. Live calibration belongs to diagnostics.
 GROUPS = (
+    ("实测保护 · 三项全零时禁止启动", "i_trip:A峰值 v_trip:mm/s跳闸 v_margin:mm/s余量 trip_ready:阈值已配置"),
     ("系统与反馈", "pwm_hz:Hz dead_us:μs ts_acr:s ts_asr:s ts_pos:s rs:Ω ld:H lq:H tau:mm kf:N/A psi:Wb udc:V名义值 nm_count:nm/计数 delay_n:拍 zero_n:采样点 i_gain:A/count dc_gain:A/count u_gain:V/count phase_sign:三相符号 qep_sign:方向"),
     ("电流环", "id_limit:A给定上限 iq_limit:A给定及速度环输出上限 xi:阻尼 kp_acr:V/A ki_acr:V/(A·s) ki_ts_acr:每拍积分 kaw_acr:抗饱和 mod_max:调制限制"),
     ("速度环", "kp_asr:A/(mm/s) ki_asr:A/mm ki_ts_asr:每拍积分 kaw_asr:抗饱和 iq_int_limit:A积分限制 v_limit:mm/s给定上限 acc_up:mm/s² acc_dn:mm/s² v_ff_eps:mm/s v_over_eps:mm/s v_zero:mm/s"),

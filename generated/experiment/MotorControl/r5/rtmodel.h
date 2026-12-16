@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.174
  * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Wed Dec 16 19:41:18 2026
+ * C/C++ source code generated on : Wed Dec 16 23:54:24 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-R

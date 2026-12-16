@@ -3,11 +3,15 @@ param([Parameter(Mandatory)][string]$Run,
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $Run=(Resolve-Path -LiteralPath $Run).Path
+if($Run -match '_test$'){throw 'Offline feedback fixtures cannot be packaged'}
 $candidate="$Run/Drive/MBDL4_CONTROL"
 if(Test-Path $candidate){throw 'Choose a new run folder'}
 $d="$root/verification/experiment/issue93/mbdl4"
 . "$PSScriptRoot/pl_env.ps1" $Run
 $target="$root/generated/experiment/MotorControl/r5"
+$names=Get-ChildItem "$Run/r5" -File | Where-Object Extension -In '.c','.h' | ForEach-Object Name
+$old=Get-ChildItem $target -File | Where-Object { $_.Extension -in '.c','.h' -and $_.Name -ne 'motor_params.h' } | ForEach-Object Name
+if(Compare-Object $old $names){throw 'Review changed ERT file set before importing'}
 $header=Get-Content "$Run/r5/AXU5EV_Motor_Control_System.h" -Raw
 if($header -notmatch 'Model version\s+: (\d+\.\d+)'){throw 'Missing model version'}
 $version=$Matches[1]

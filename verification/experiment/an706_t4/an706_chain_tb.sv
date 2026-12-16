@@ -633,7 +633,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
             read_rt('h68,actual_word); check(actual_word==`MC_ID,"Id limit");
 `endif
             read_rt(0,actual_word);
-            check(actual_word==32'h41584204,"dedicated PL ID");
+            check(actual_word==32'h41584205,"dedicated PL ID");
             put(1,'h5c,REPLAY ? START_COUNT-128 : 7500);
             read_rt('h5c,actual_word);
             check(actual_word==(REPLAY ? START_COUNT-128 : 7500),"shared mechanical zero");

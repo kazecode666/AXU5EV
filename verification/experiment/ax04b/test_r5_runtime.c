@@ -36,6 +36,9 @@ static jmp_buf ready;
 static Xil_ExceptionHandler irq_handler;
 static void *irq_data;
 #ifdef AX05A_ONLINE
+#ifdef MBDL4_CONTROL
+static uint32_t test_peak = 0x80000000u;
+#endif
 static uint32_t observation[82], frozen_observation[82], observation_seq;
 static bool frozen;
 static uint32_t diagnostic_finishes;
@@ -174,7 +177,11 @@ uint32_t Xil_In32(UINTPTR address)
     case AX04B_FB_QUALITY: return pl.feedback.quality;
     case AX04B_FB_CAL_VERSION: return pl.feedback.calibration_version;
     case AX04B_FB_CFG_VERSION: return pl.feedback.config_version;
+#ifdef MBDL4_CONTROL
+    case AX04B_FB_FAULT: return pl.feedback.fault | test_peak;
+#else
     case AX04B_FB_FAULT: return pl.feedback.fault;
+#endif
     case AX04B_PHASE: return pl.phase;
     case AX04B_IO_CONTROL: return pl.io_enable;
     default: assert(!"unexpected register read"); return 0u;

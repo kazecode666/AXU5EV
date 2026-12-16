@@ -243,7 +243,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584204 : IDENTITY;
+                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= `MC_HASH;
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;

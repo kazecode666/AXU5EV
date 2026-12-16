@@ -479,7 +479,7 @@ class Studio(QMainWindow):
             self.actions[Action.REFERENCE].setEnabled(ready and not armed and flags == 0)
             self.actions[Action.PAUSE].setEnabled(armed and stage == 63 and flags == 3)
             self.actions[Action.DRIVER_RESET].setToolTip("驱动复位脉宽待确认，暂不可用")
-            self.actions[Action.ARM].setEnabled(ready and not armed and stage == 32
+            self.actions[Action.ARM].setEnabled(ready and CONFIG["values"]["trip_ready"] and not armed and stage == 32
                                                and flags == (1 if board_mode == Mode.ALIGNMENT else 3)
                                                and self.control.get("clear_confirmed", False)
                                                and self.control.get("selection_confirmed", False))
@@ -494,6 +494,8 @@ class Studio(QMainWindow):
                 f"PL 输出 · RELCON {bits & 1} · ENCON {(bits >> 1) & 1} · PWM_EN {(bits >> 3) & 1}\n"
                 f"零偏{'完成' if bits & 32 else '待校准'} · F_Reset {'低' if bits & 64 else '高'} · "
                 f"复位回执位 {bits >> 7} · 不代表触点已吸合")
+            if not CONFIG["values"]["trip_ready"]:
+                self.drive_line.setText("实测电流、速度保护未配置，禁止启动\n" + self.drive_line.text())
         if profile == 3 and real:
             for action, button_widget in self.actions.items():
                 button_widget.setEnabled(action == Action.STOP and connected)
@@ -567,9 +569,9 @@ class Studio(QMainWindow):
         if topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520c),
-                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520c),
-                                         t11=app_id in (0x41585208, 0x4158520c), mbdl4=app_id == 0x4158520c)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520d),
+                                         t11=app_id in (0x41585208, 0x4158520d), mbdl4=app_id == 0x4158520d)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -581,11 +583,11 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520c else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520d else
                                            "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                if app_id == 0x4158520c:
+                if app_id == 0x4158520d:
                     self.profile_badge.setText("MBDL4 · 实机控制")
                 else:
                     self.identity_line.setToolTip("")

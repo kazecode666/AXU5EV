@@ -443,7 +443,22 @@ module ax03c_an706_observer #(
     wire [31:0] frame_quality = {22'd0, ENCODER_REVERSE, 1'b0, raw_seen && raw_good, 2'd0, 1'b0,
         frame_good,frame_good,frame_good,slot_qep_ready};
     wire fault_diag_valid = (&fault_diag_ready) && ax04b_ctrl_enable_i;
-    wire [31:0] frame_fault = {28'd0, fault_diag_valid, ax04b_fault_o,
+    // Same sample as FOC. Saturate before narrowing, including INT32_MIN.
+    function automatic [26:0] phase_abs(input [31:0] sample);
+        reg [31:0] mag;
+        begin
+            mag = sample[31] ? (~sample + 32'd1) : sample;
+            phase_abs = |mag[31:27] ? 27'h7ffffff : mag[26:0];
+        end
+    endfunction
+    wire [26:0] abs_a = phase_abs(measured_ia);
+    wire [26:0] abs_b = phase_abs(measured_ib);
+    wire [26:0] abs_c = phase_abs(measured_ic);
+    wire [26:0] peak_ab = abs_a > abs_b ? abs_a : abs_b;
+    wire [26:0] phase_peak = peak_ab > abs_c ? peak_ab : abs_c;
+    wire [27:0] current_sample = MBDL4 && (&observed_phase_valid) ?
+        {1'b1, phase_peak} : 28'd0;
+    wire [31:0] frame_fault = {current_sample, fault_diag_valid, ax04b_fault_o,
         fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault, (result_seen ? measured_versions[31:0] : 32'd0),
         (result_seen ? measured_versions[31:0] : 32'd0), frame_quality,

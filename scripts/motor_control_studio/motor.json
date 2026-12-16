@@ -40,10 +40,6 @@
     "v_ff_eps": 0.5,
     "v_over_eps": 3,
     "v_zero": 0,
-    "v_meas_zero": 0.5,
-    "v_meas_max": 500,
-    "iq_start": 0.4,
-    "iq_run": 0.05,
     "kp_pos": 5,
     "x_dead": 0.02,
     "v_pos": 20,
@@ -63,6 +59,15 @@
     "udc_min": 12,
     "udc_max": 60,
     "host_ms": 2500,
+    "i_trip": 0,
+    "v_trip": 0,
+    "v_margin": 0,
+    "v_meas_zero": 0.5,
+    "v_meas_max": 500,
+    "iq_start": 0.4,
+    "iq_run": 0.05,
+    "trip_ready": false,
+    "trip_q24": 0,
     "psi": 0.06842404002794004,
     "ki_ts_acr": 0.7250000000000001,
     "ki_ts_asr": 5e-05,
@@ -77,7 +82,8 @@
     "ki_ts_q40": 797145930138.0,
     "kaw_q40": 13510947968.0
   },
-  "fingerprint": "102fda16ce10142341b4e65fce02ae4c6876bb3ba5859f82aa08b00809bfa4d0",
-  "pl_hash": 557929544,
-  "pl_sha256": "21415448ca9b1394b29fe3a1135e1ff1ba48c38d06d327222174a11de3141f06"
+  "fingerprint": "7b364626acfac27e0b2da219eed2be9bacfda3f9bd00293bda2c433b36528847",
+  "pl_hash": 663686924,
+  "pl_sha256": "a78f0f0c29c91c5a14a3b75b6f3a7dd43b6cc6fb861ffe3531c69c2b70956a81",
+  "r5_sha256": "52dc29006692252dc3d265b26c6ee65e630e99ee63c506909fad6bf4acc48155"
 }

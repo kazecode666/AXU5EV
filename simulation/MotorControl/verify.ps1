@@ -3,7 +3,7 @@ param([string]$Folder=$PSScriptRoot, [switch]$Studio,
 $ErrorActionPreference='Stop'
 $reference=Get-Content -LiteralPath "$PSScriptRoot/manifest.json" -Raw | ConvertFrom-Json
 $local=Get-Content -LiteralPath "$Folder/manifest.json" -Raw | ConvertFrom-Json
-if ($reference.application_id -ne '0x4158520c' -or $local.application_id -ne $reference.application_id -or
+if ($reference.application_id -ne '0x4158520d' -or $local.application_id -ne $reference.application_id -or
     $reference.kind -ne 'MBDL4_CONTROL' -or $local.kind -ne $reference.kind -or
     !$reference.sha256.'ax04b_an706.bit' -or !$reference.sha256.'ax04b_realtime.elf') {
     throw 'Candidate mismatch'

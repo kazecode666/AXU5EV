@@ -27,6 +27,15 @@ gains=round([c.i_gain c.dc_gain c.u_gain]*2^24);
 assert(all(gains>0 & gains<=intmax('int32')));
 assert(round(c.x_soft*1000)==c.x_soft*1000);
 cfg=axu5ev_experiment_parameters(c);
+c.trip_ready=any([c.i_trip c.v_trip c.v_margin]~=0);
+c.trip_q24=floor(c.i_trip*2^24);
+if c.trip_ready
+    % 2 A 是定点模型输入包络，不能用作设备额定值。
+    assert(c.i_trip>0 && c.i_trip<=cfg.FOC_Fixed_Config.Ranges.phase_current_A);
+    assert(c.trip_q24>round(hypot(c.iq_limit,c.id_limit)*2^24));
+    assert(c.v_margin>0 && c.v_trip>c.v_limit && c.v_trip>=c.v_limit+c.v_margin);
+    assert(c.v_trip<=cfg.FOC_Fixed_Config.Ranges.omega_abs_radps*c.tau/(2*pi)); % FOC 电角速度设计包络 100 rad/s
+end
 c.psi=cfg.PMLSM_psi_f_Wb;
 c.ki_ts_acr=c.ki_acr*c.ts_acr;
 c.ki_ts_asr=c.ki_asr*c.ts_asr;

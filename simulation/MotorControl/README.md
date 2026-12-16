@@ -1,12 +1,35 @@
 # MBDL4_CONTROL · AQM30-B2 并联电机
 
-软件候选。板卡、真实母线、实际 PWM、驱动器、R5 实时性、对齐和运动均为 NOT_RUN。正式版有实际输出能力。保持动力隔离直至现场验证完成。1.2 A 为 Iq 给定上限，不能据此判定额定电流、启动推力或驱动安全电流。
+软件候选。板卡、真实母线、实际 PWM、驱动器、R5 实时性、对齐和运动均为 NOT_RUN。正式硬件包含实际驱动输出。保持动力隔离直至现场验证完成。1.2 A 为 Iq 给定上限，不能据此判定额定电流、启动推力或驱动安全电流。
+
+**本包禁止功率启动。** 实测保护参数尚未取得现场依据。三项均为零时 Studio 禁用准备，R5 拒绝清除启动禁止和 ARM。只允许离线核对，下面的运行步骤供阈值确认、重新构建及现场独立验证完成后使用。
+
+## 给定与实测保护
+
+|量|来源与处理|
+|---|---|
+|iq_limit、id_limit、v_limit|参考指令限制，不能检测实际过流或超速|
+|i_trip|Apeak。PL 取同一采样帧 max(abs(ia),abs(ib),abs(ic))，Q24。任一相达到阈值即停。CH4 仅观测|
+|v_trip|mm/s。R5 检查编码器速度绝对值，达到阈值即停。无效速度、非有限值或丢失测量禁止运行|
+|v_margin|mm/s。须大于零，v_trip ≥ v_limit + v_margin。根据速度误差、采样和停止期间可能增速确定。独立验证最坏停止距离、惯性滑行和两端余量，速度差不能代替制动距离|
+
+只在 init_params.m 的驱动与保护区填写三项。不能只填一项。相电流阈值向下量化后必须高于参考矢量上限 hypot(id_limit,iq_limit)，不超过定点输入包络 2 A。速度不超过电角速度设计包络 100 rad/s 按电周期换算的上限。两者均为算法适用范围，不代表设备允许值。若实测允许值不足，应降低给定或停止试验。原脚本 500 mm/s 不参与保护。
+
+现场须确认电机、驱动、电源、传感器及独立限流允许的峰值和持续时间，核实相电流比例、极性、速度比例、急停及限位。没有依据不得用仿真值填写。软件按采样反馈停止，无法替代硬件快速过流保护或保证捕获采样间尖峰。
+
+运行中触发后撤销输出并锁存。系统诊断停机原因 13 为相电流、14 为速度、15 为保护测量无效、16 为阈值未配置。PL 先行禁止或编码器失效也可能显示原有反馈故障。恢复数值不会重启。查明原因后明确执行 STOP 退回空闲状态，确认停止后在隔离状态重新开启反馈，核实校准和机械基准，明确清故障，重新对齐并手动启动。
+
+### 反馈接口与离线回归
+
+PL 0x41584205 的 AX04B_FB_FAULT 低 4 位仍为驱动故障。位 31 表示三相测量有效，位 30 至 4 为同一帧的无符号峰值 Q24，超过 27 位时饱和，不能回绕。R5 先分离高位，再按原有低位处理驱动故障。诊断快照不参与保护判断。
+
+验证时先在干净的 MATLAB 工作区载入正式 R5 模型。对新目录 root，使用 generate_motor(fullfile(root,'formal'))、check_limits(fullfile(root,'reduced')) 和 check_feedback(root)。后者只为主机测试复制对应 ERT 并添加模拟保护值。正式与降额 FOC 系数相同，四套目录均使用相同的 hdl 子目录副本。check_feedback 自动复制 HDL、生成测试清单并导出各自的头文件与 motor.json。设置 MC_TEST_ROOT 为 root，运行 test_motor_control_ethernet.py 的 mbdl4_feedback、mbdl4_parameters 及 test_motor_control_studio.py 的 mbdl4_studio 用例。测试用的保护参数不得用于实机。
 
 ## 正式入口
 
 在本分支仓库根目录工作。R5 源模型为 simulation/experiment/AXU5EV_Motor_Control_System.slx，保留历史工具目录以兼容代码生成。PL 电流环源模型为 simulation/MotorControl/Motor_PL.slx，边界 FOC/FOC_DUT。只改 simulation/MotorControl/init_params.m，旧 axu5ev_experiment_parameters.m 负责映射模型工作区。不要在模型工作区或生成文件中单独改数字。
 
-本次输出根目录 D:/Project/AXU5EV/.runtime/MotorControl。Vivado 打开 Drive/MBDL4_CONTROL/hardware/project/ax02a_ps.xpr，Vitis 打开 Drive/MBDL4_CONTROL/vitis。内部兼容组件 ax04b_realtime、ax04b_platform，手动启动项 MBDL4_CONTROL_Manual。bundle 内有 BIT/LTX/XSA、应用和 FSBL、启动配置、报告、Studio 与 SHA256。请勿将旧工程的启动配置移入新工作区。
+本次输出根目录 D:/Project/AXU5EV/.runtime/MotorProtection。Vivado 打开 Drive/MBDL4_CONTROL/hardware/project/ax02a_ps.xpr，Vitis 打开 Drive/MBDL4_CONTROL/vitis。内部兼容组件 ax04b_realtime、ax04b_platform，手动启动项 MBDL4_CONTROL_Manual。bundle 内有 BIT/LTX/XSA、应用和 FSBL、启动配置、报告、Studio 与 SHA256。请勿将旧工程的启动配置移入新工作区。
 
 ## 参数速查
 
@@ -28,6 +51,14 @@
 |i_gain / dc_gain / u_gain / phase_sign|CH1–3、CH4、CH5 名义增益分别为 Q24 的 58182、58182、51200，三相方向 +/+/+，每相仅 ±1|R5 核对与 Studio 配置，通道实际校准单独核对|
 |zero_n / host_ms|1024 点零偏，心跳 2500 ms 固定|PL、R5|
 
+## 可修改范围和 PI 单独修改
+
+- 可以离线降额。上表的 0.5 / 1.2 A、20 mm/s、100 mm/s²、110 / 120 mm 等是当前软件上界。提高任一上界前须重新核查设备、数值范围、制动余量及保护回归。不要直接提高 motor_config.m 的校验上限。
+- 固定项包括 PWM 和采样周期、母线 12–60 V、调制上限、qep_sign、编码器分辨率、电周期、对齐角和微调、零偏点数和心跳。派生项包括 KiTs、Q24/Q40、计数、对齐总拍数。旧兼容区不生效。
+- 只改电流 Kp 时，先把 c.ki_acr 的联动公式替换为原值 7250，再把 c.kp_acr 的公式替换为已审核的新值，否则 Ki 会一起变化。只改 Ki 时仅替换 c.ki_acr 一行。保持 c.kaw_acr 不动。恢复公式后两者重新联动。检查 Kp、KiTs 和 Kaw 的 Q40 量化及 PL 时序。
+- 速度环分别编辑 c.kp_asr 或 c.ki_asr，位置 P 编辑 c.kp_pos。增益须有限且为正，抗饱和系数在 (0,1]，现役电流定点校验还要求 Kaw ≤ 0.25。通过数值检查不保证闭环稳定。不要改生成 C、SV、头文件或 JSON。
+- 生成时 generation.json 固定同轮参数、ERT 和 FOC HDL 文件摘要。构建前自动复核，源码或参数混用时重新生成整套文件，不手动重签清单。
+
 ## 离线修改和生成
 
 例如将 c.iq_limit 改为 0.25、c.v_limit 改为 10，v_pos 和 v_traj 默认随动。降低 Iq 不改变对齐 Id。先保存自己的工作，关闭同名旧模型。下列命令使用新的目录，避免覆盖冻结包。MATLAB 在当前分支根目录运行。
@@ -43,16 +74,16 @@ generate_motor('D:/Project/AXU5EV/.runtime/MotorControl_next')
 & ./simulation/MotorControl/build.ps1 D:/Project/AXU5EV/.runtime/MotorControl_next
 ~~~
 
-上述命令执行完整离线构建。纯速度、位置、轨迹、对齐时长只影响 R5 与 Studio，PL 标识及 HDL 相同时可以复用已验证硬件。电流给定边界改变 PL 比较值，必须重建。总线阈值、时钟、量程和保护不能仅通过改显示数值调整。在线 PI、波形整定和带同步激励的频响测量留待以后，现有阶跃记录不能替代伯德图。
+上述命令执行完整离线构建。纯速度、位置、轨迹、对齐时长只影响 R5 与 Studio，当前脚本统一执行全量构建，不提供单独复用 PL 的命令。电流给定边界改变 PL 比较值，必须重建。总线阈值、时钟、量程和保护不能仅通过改显示数值调整。在线 PI、波形整定和带同步激励的频响测量留待以后，现有阶跃记录不能替代伯德图。
 
 ## 核对与启动
 
 ~~~powershell
-& ./simulation/MotorControl/verify.ps1 D:/Project/AXU5EV/.runtime/MotorControl/bundle
-& ./simulation/MotorControl/verify.ps1 D:/Project/AXU5EV/.runtime/MotorControl/bundle -Studio
+& ./simulation/MotorControl/verify.ps1 D:/Project/AXU5EV/.runtime/MotorProtection/bundle
+& ./simulation/MotorControl/verify.ps1 D:/Project/AXU5EV/.runtime/MotorProtection/bundle -Studio
 ~~~
 
-新构建使用其 bundle/verify.ps1 自检，另存对应 manifest.json 用于独立核对。启动 Studio 不会自动下载。现场经授权手动加载同一包的 BIT 与 ELF 后，核对应用 0x4158520c、PL 0x41584204。R5 启动时核对 PL 参数标识和两个 Q24 上限。Studio 连接时比对固件指纹和 PL 标识，断开时仅显示本地构建值。控制参数页只读，不能证明实际增益、相序或电流已校准。
+新构建使用其 bundle/verify.ps1 自检，另存对应 manifest.json 用于独立核对。启动 Studio 不会自动下载。现场经授权手动加载同一包的 BIT 与 ELF 后，核对应用 0x4158520d、PL 0x41584205。R5 启动时核对 PL 参数标识和两个 Q24 上限。Studio 连接时比对固件指纹和 PL 标识，断开时仅显示本地构建值。控制参数页只读，不能证明实际增益、相序或电流已校准。
 
 ## 操作顺序
 
@@ -64,4 +95,4 @@ generate_motor('D:/Project/AXU5EV/.runtime/MotorControl_next')
 6. STOP 撤销驱动和共享缓冲，清除行程确认与对齐。重新启动必须重新核实行程零点并完成对齐。异常断线或连接被替换也走停机流程。普通 status 不延长运行，只有在当前 TCP 连接上准备成功的 Studio 才定时发送 drive-heartbeat。网络静默时 25000 帧约 2.5 s 后停机。按 20 mm/s 估算期间可行进 50 mm，另有惯性距离。这不是停车距离上限。首轮须具备独立急停、硬件限流、机械限位及充分余量。不要用另一个客户端接管。
 7. 软件禁用 F_Reset。RTL 的 5000 拍低脉冲为 100 µs，未取得驱动器最短脉宽依据。STOP 中断脉冲，不自动重启。清故障、对齐复位和 PI 复位分开。
 
-正式入口保留对齐、速度、位置，直接电流模式仅在独立研究编译中保留。正常运行 Id 给定保持 0。实时运行中只更新给定，观察三相、Id/Iq 及参考、限幅前后 Ud/Uq、CH5、速度和位置。电压是控制器计算量，Q20 监测有量化与范围限制。短记录停机后再下载。发生异常先查看驱动状态、ERRI/ERRU、限位和停止原因，排除故障后才清除。PI 复位不清故障、不重定机械零点。禁止用重试或复位代替现场急停。
+正式入口保留对齐、速度、位置，直接电流模式仅在独立研究编译中保留。速度和位置模式 Id 默认 0 A，允许在 ±id_limit 内给定，非零值改变励磁及总电流，首次保持 0。实时运行中只更新给定，观察三相、Id/Iq 及参考、限幅前后 Ud/Uq、CH5、速度和位置。电压是控制器计算量，Q20 监测有量化与范围限制。短记录停机后再下载。发生异常先查看驱动状态、ERRI/ERRU、限位和停止原因，排除故障后才清除。PI 复位不清故障、不重定机械零点。禁止用重试或复位代替现场急停。

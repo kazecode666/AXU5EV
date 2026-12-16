@@ -83,7 +83,8 @@ typedef enum {
     AX04B_STOP_ENCODE,
     AX04B_STOP_COMMIT,
     AX04B_STOP_HOST_TIMEOUT,
-    AX04B_STOP_TRAVEL
+    AX04B_STOP_TRAVEL,
+    AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
 } StopReason;
 
 typedef struct {
@@ -369,6 +370,21 @@ static struct {
 #ifdef MBDL4_CONTROL
 static volatile bool referenced, aligned;
 static uint32_t alignment_stages, running_frames, done_version;
+static volatile StopReason trip_latch;
+static volatile bool feedback_safe;
+
+static StopReason measured_trip(uint32_t sample, bool valid, double speed)
+{
+#if MC_TRIP_READY
+    if (!(sample & 0x80000000u)) return AX04B_STOP_MEASUREMENT;
+    if (((sample >> 4) & 0x7ffffffu) >= MC_TRIP_Q24) return AX04B_STOP_PHASE_CURRENT;
+    if (!valid || !isfinite(speed)) return AX04B_STOP_MEASUREMENT;
+    return fabs(speed) >= MC_V_TRIP ? AX04B_STOP_SPEED : AX04B_STOP_NONE;
+#else
+    (void)sample; (void)valid; (void)speed;
+    return AX04B_STOP_UNSET;
+#endif
+}
 static bool pending_done;
 
 // AQM30-B2 uses 1 um/count. Compare both modular distances so neither
@@ -665,6 +681,10 @@ static void frame_interrupt(void *unused)
 
     record.entry_phase = read_rt(AX04B_PHASE);
     Ax04bFeedback feedback = read_feedback();
+#ifdef MBDL4_CONTROL
+    const uint32_t phase_sample = feedback.fault;
+    feedback.fault &= 15u;
+#endif
     const uint32_t check_status = read_rt(AX04B_STATUS);
     barrier();
     const Ax04bCommand *const command = &command_slots[active_command];
@@ -833,6 +853,17 @@ static void frame_interrupt(void *unused)
         record.speed_valid = result.speed_valid;
         record_alignment(&record, &result);
 #ifdef MBDL4_CONTROL
+        const StopReason trip = measured_trip(phase_sample,
+            new_frame && !transport_invalid && result.speed_valid && an706_qep.qualified &&
+            ax04b_current_qualified(&feedback), result.speed_mm_s);
+        feedback_safe = trip == AX04B_STOP_NONE;
+        if (safety.armed && !feedback_safe) {
+            trip_latch = trip;
+            revoke_permission(trip, status, command);
+            forget_alignment();
+            deny_drive(&effective);
+            record.drive_permitted = false;
+        }
         if (aligned && (!result.alignment_done || !result.position_valid || !result.speed_valid ||
                         result.drives[4])) {
             forget_alignment();
@@ -858,7 +889,20 @@ static void frame_interrupt(void *unused)
         }
         if (clear) {
             consumed_clear = command->clear_ticket;
+#ifdef MBDL4_CONTROL
+            if (!feedback_safe) {
+                safety.clear_confirmed = false;
+                if (!trip_latch) safety.reason = trip;
+            } else {
+                clear_on_feedback(&result);
+                if (safety.clear_confirmed) {
+                    trip_latch = AX04B_STOP_NONE;
+                    safety.reason = AX04B_STOP_NONE;
+                }
+            }
+#else
             clear_on_feedback(&result);
+#endif
         }
 
         if (!new_frame) {
@@ -1305,6 +1349,7 @@ static bool arm_test(void)
     observe_pl_permission(status, requested);
     const bool ready =
 #ifdef MBDL4_CONTROL
+        MC_TRIP_READY && feedback_safe && !trip_latch &&
         referenced && an706_qep.qualified && travel_allowed(selected.online_mode, last_feedback.raw_count) &&
         (selected.online_mode == AX05A_ALIGNMENT ? !safety.model_alignment_done : aligned) &&
         (mbdl4_status() & 0x7fu) == 0x20u &&
@@ -2188,6 +2233,10 @@ bool ax05a_read_diagnostics(Ax05aDiagnostics *diagnostics)
     diagnostics->commits = counters.accepted;
     diagnostics->rejects = counters.rejected;
     diagnostics->stop_reason = (uint32_t)safety.reason;
+#ifdef MBDL4_CONTROL
+    if (!MC_TRIP_READY) diagnostics->stop_reason = AX04B_STOP_UNSET;
+    else if (trip_latch) diagnostics->stop_reason = trip_latch;
+#endif
     diagnostics->rt_sample_id = latest.sample_id;
     diagnostics->rt_quality = latest.quality;
     diagnostics->rt_fault = latest.fault;

@@ -256,6 +256,12 @@ EXPORT unsigned fixture_packets(uint32_t *out)
 
 EXPORT void fixture_drive_phase(unsigned phase) { pl.phase = phase; }
 EXPORT unsigned fixture_stop_reason(void) { return safety.reason; }
+EXPORT void fixture_peak(unsigned value) { test_peak = value; }
+EXPORT int fixture_check_trip(uint32_t sample, int valid, double speed)
+{
+    return (int)measured_trip(sample, valid != 0, speed);
+}
+EXPORT unsigned fixture_trip(void) { return trip_latch; }
 EXPORT unsigned fixture_running_frames(void) { return running_frames; }
 EXPORT void fixture_drop(void) { mbdl4_disconnected(); }
 EXPORT void fixture_move(int step, unsigned frames)

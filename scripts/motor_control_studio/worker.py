@@ -46,14 +46,14 @@ class Connection(QThread):
                     expected_app = 0x41585208
                 if identity.get("mbdl4_control") is True:
                     if (expected_app != 0x41585207 or identity.get("external_outputs") is not True
-                            or identity.get("pl_interface_id") != 0x41584204):
+                            or identity.get("pl_interface_id") != 0x41584205):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
                     from .parameters import matched
                     if not matched(identity):
                         raise RequestError("本地参数与控制器版本不匹配")
-                    expected_app = 0x4158520c
+                    expected_app = 0x4158520d
                     client.timeout = 0.35
-                elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584204:
+                elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584205:
                     raise RequestError("未识别的驱动输出工程")
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, expected_app):
                     raise RequestError("候选身份或协议版本不匹配")

@@ -48,7 +48,7 @@ IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
 AX05A=C.get('online_schema')==1
-EXPECTED_APP_ID=0x4158520c if MBDL4 else 0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
+EXPECTED_APP_ID=0x4158520d if MBDL4 else 0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
 if AX05A and (not AX04B or APP_ID!=EXPECTED_APP_ID):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
@@ -279,6 +279,14 @@ def ax04b_sources():
         raise ValueError('Expected a versioned experiment model export')
     sources=[GENERATED_R5/name for name in names]
     sources+=sorted(GENERATED_R5.glob('*.h'))
+    if MBDL4:
+        from hashlib import sha256
+        cfg=json.loads((ROOT/'scripts/motor_control_studio/motor.json').read_text(encoding='utf8'))
+        files={'r5/'+p.name:sha256(p.read_bytes()).hexdigest()
+               for p in sources if p.name!='motor_params.h'}
+        digest=sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
+        if digest!=cfg['r5_sha256'] or cfg['fingerprint'] not in (GENERATED_R5/'motor_params.h').read_text():
+            raise ValueError('Mismatch between ERT, motor_params.h and Studio')
     header=(GENERATED_R5/(model+'.h')).read_text(encoding='utf-8')
     version=re.search(r'^ \* Model version\s+: (\d+\.\d+)\s*$',header,re.M)
     if (not version or version[1]!=MODEL_VERSION or f"model '{model}'" not in header

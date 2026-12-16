@@ -5,7 +5,7 @@
 
 /* AX04B realtime slave. See integration/ps_pl/AX04B_INTERFACE.md. */
 #ifdef MBDL4_CONTROL
-#define AX04B_INTERFACE_ID UINT32_C(0x41584204)
+#define AX04B_INTERFACE_ID UINT32_C(0x41584205)
 #else
 #define AX04B_INTERFACE_ID UINT32_C(0x41584201)
 #endif
