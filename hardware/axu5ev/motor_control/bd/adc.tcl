@@ -28,6 +28,10 @@ proc mc_sources {root kind} {
                     generated/experiment/ax05a_03/pl/AXU5EV_Experiment_FOC/
                 } $relative]
             }
+            if {$kind eq "experiment" && [info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1 &&
+                [string match AX04_FOC_* [file tail $relative]]} {
+                set relative [file join $::env(MC_FOC_DIR) [file tail $relative]]
+            }
             lappend sources [file normalize [file join $root $relative]]
         }
     }
@@ -78,6 +82,12 @@ proc mc_integrate {root out} {
         set defines {AX04B_EXPERIMENT}
         if {[mc_foc_observation]} {lappend defines AX05A_FOC_OBSERVATION}
         if {[mc_qep_debug]} {lappend defines AX04B_QEP_DEBUG}
+        if {[info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1} {
+            foreach key {MC_ID MC_IQ MC_HASH} {
+                if {![string is integer -strict $::env($key)]} {error "Invalid $key"}
+                lappend defines "$key=$::env($key)"
+            }
+        }
         set_property verilog_define $defines [get_filesets sources_1]
     }
     set with_auto [expr {[info exists ::env(MC_AUTO)] && $::env(MC_AUTO)==1}]

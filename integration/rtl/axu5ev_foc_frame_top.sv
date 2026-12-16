@@ -10,6 +10,9 @@ module axu5ev_foc_frame_top(
  output logic result_valid,hold_violation
 `ifdef AX05A_FOC_OBSERVATION
  ,output logic [127:0] dq_observation
+`ifdef MC_IQ
+ ,output logic [63:0] raw_dq
+`endif
 `endif
 );
  logic [12:0] phase;
@@ -19,6 +22,9 @@ module axu5ev_foc_frame_top(
  logic [31:0] vdc_h,du,dv,dw;
  logic ce_unused;
 `ifdef AX05A_FOC_OBSERVATION
+`ifdef MC_IQ
+ wire signed [63:0] obs_ud_raw,obs_uq_raw;
+`endif
  wire signed [63:0] obs_id,obs_iq,obs_ud,obs_uq;
  // Arithmetic remains in the generated core. Reduce Q40 to signed Q20
  // only on this monitor branch, saturating values outside the wire range.
@@ -45,6 +51,9 @@ module axu5ev_foc_frame_top(
    duty_u<=32'd536870912;duty_v<=32'd536870912;duty_w<=32'd536870912;
 `ifdef AX05A_FOC_OBSERVATION
    dq_observation<=0;
+`ifdef MC_IQ
+   raw_dq<=0;
+`endif
 `endif
   end else begin
    phase <= phase==4999 ? 0 : phase+1;
@@ -55,6 +64,9 @@ module axu5ev_foc_frame_top(
     duty_u<=du;duty_v<=dv;duty_w<=dw;frame_id<=frame_id+1;
     capture_edge<=phase+1;result_valid<=1;
 `ifdef AX05A_FOC_OBSERVATION
+`ifdef MC_IQ
+    raw_dq<={monitor_q20(obs_uq_raw),monitor_q20(obs_ud_raw)};
+`endif
     dq_observation<={monitor_q20(obs_uq),monitor_q20(obs_ud),
                      monitor_q20(obs_iq),monitor_q20(obs_id)};
 `endif
@@ -77,6 +89,9 @@ module axu5ev_foc_frame_top(
   .ce_out(ce_unused),.duty_u_cmd(du),.duty_v_cmd(dv),.duty_w_cmd(dw)
 `ifdef AX05A_FOC_OBSERVATION
   ,.obs_id(obs_id),.obs_iq(obs_iq),.obs_ud(obs_ud),.obs_uq(obs_uq)
+`ifdef MC_IQ
+  ,.obs_ud_raw(obs_ud_raw),.obs_uq_raw(obs_uq_raw)
+`endif
 `endif
  );
 endmodule

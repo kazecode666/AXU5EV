@@ -63,7 +63,11 @@ module ax04b_realtime_axi #(
     localparam [31:0] IDENTITY = 32'h41584201;
     localparam [31:0] COMMIT_KEY = 32'h434f4d4d;
     localparam [31:0] SAMPLE_ID_STEP = 32'd500;
+`ifdef MC_IQ
+    localparam signed [31:0] ID_LIMIT_Q24 = `MC_ID, IQ_LIMIT_Q24 = `MC_IQ;
+`else
     localparam signed [31:0] ID_LIMIT_Q24 = 32'sd8388608, IQ_LIMIT_Q24 = 32'sd5033165;
+`endif
     localparam [63:0] ELECTRICAL_TURN_Q32 = 64'd26986075409;
     localparam [ADDR_WIDTH-1:0] FRAME_FIRST = 'h30, FRAME_LAST = 'h50,
         ACK = 'h80, CONTROL = 'h84, SHADOW_TARGET = 'h88, COMMIT = 'h8c,
@@ -239,7 +243,12 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584203 : IDENTITY;
+                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584204 : IDENTITY;
+`ifdef MC_IQ
+                    'h60: s_axi_rdata <= `MC_HASH;
+                    'h64: s_axi_rdata <= IQ_LIMIT_Q24;
+                    'h68: s_axi_rdata <= ID_LIMIT_Q24;
+`endif
                     'h5c: if (MBDL4) s_axi_rdata <= mechanical_zero_o;
                           else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
                     'h58: if (MBDL4) s_axi_rdata <= {24'd0,drive_status_i};

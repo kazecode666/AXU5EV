@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef MBDL4_CONTROL
+#include "motor_params.h"
+#endif
 
 enum { PROTOCOL_VERSION = 1, LINE_SIZE = 192, TRACE_BATCH = 2, TRACE_INTERVAL_MS = 2 };
 
@@ -90,6 +93,10 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     REAL_FIELD(sample, iq_ref_a);
     REAL_FIELD(sample, id_a);
     REAL_FIELD(sample, iq_a);
+#ifdef MBDL4_CONTROL
+    REAL_FIELD(sample, ud_raw_v);
+    REAL_FIELD(sample, uq_raw_v);
+#endif
     REAL_FIELD(sample, ud_v);
     REAL_FIELD(sample, uq_v);
     REAL_FIELD(sample, offset_a_counts);
@@ -195,7 +202,7 @@ static void write_diagnostics(Response *response, const Ax05aDiagnostics *diag)
     BOOL_FIELD(diag, pwm_receipt_coherent);
     append(response, ",\"pwm_compare\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 "],\"words\":[",
         diag->pwm_compare[0], diag->pwm_compare[1], diag->pwm_compare[2]);
-    for (size_t i = 0; i < sizeof(diag->words) / sizeof(diag->words[0]); ++i) {
+    for (size_t i = 0; i < 80u /* stable wire format */; ++i) {
         append(response, "%s%" PRIu32, i ? "," : "", diag->words[i]);
     }
     append(response, "]");
@@ -506,7 +513,12 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
             return "AN706_CONFIG_DENIED";
         }
         for (unsigned i = 0u; i < 3u; ++i) {
-#ifdef MOTOR_CONTROL_AN706_UNIFIED
+#ifdef MBDL4_CONTROL
+            const int signs[3] = MC_PHASE_SIGN;
+            if (gain[i] != signs[i] * (int32_t)MC_I_Q24 ||
+                ((enable & 8u) && gain[3] != (int32_t)MC_DC_Q24) ||
+                ((enable & 16u) && gain[4] != (int32_t)MC_U_Q24)) {
+#elif defined(MOTOR_CONTROL_AN706_UNIFIED)
             if (gain[i] != 58182 && gain[i] != -58182) {
 #else
             if (gain[i] != 58182) {
@@ -653,6 +665,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         append(response, ",\"qep_feedback\":true");
 #endif
 #ifdef MBDL4_CONTROL
+        append(response, ",\"params\":\"%s\",\"pl_hash\":%u", MC_FINGERPRINT, MC_PL_HASH);
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
 #elif defined(T11_PREVIEW)
         append(response, ",\"t11_preview\":true,\"external_outputs\":false");

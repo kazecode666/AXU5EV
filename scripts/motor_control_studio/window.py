@@ -1,6 +1,8 @@
 """Windows operator interface for the existing no-power GEM3 candidates."""
 
 from datetime import datetime
+from .parameters import CONFIG, matched, describe
+from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
@@ -61,6 +63,9 @@ DRIVE_CHECKS = {
     Action.DRIVER_RESET: "确认已停机且故障原因已排除，允许发出 F_Reset 低脉冲？",
 }
 TREND_WINDOWS = (10, 20, 60)
+# Legacy no-power profiles keep their original command ranges.
+REF_LIMITS = (("position_mm", "x_soft", 110), ("speed_mm_s", "v_limit", 20),
+              ("id_a", "id_limit", .5), ("iq_a", "iq_limit", .3))
 
 
 class Studio(QMainWindow):
@@ -98,6 +103,9 @@ class Studio(QMainWindow):
         self.tabs.addTab(self.diagnostics, "系统诊断")
         self.tabs.currentChanged.connect(self.read_visible_diagnostics)
         self.tabs.addTab(Preparation(), "实验准备")
+        self.params = QPlainTextEdit()
+        self.params.setReadOnly(True)
+        self.tabs.addTab(self.params, "控制参数")
         layout.addWidget(self.tabs, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
         layout.addWidget(self.notice)
@@ -184,7 +192,7 @@ class Studio(QMainWindow):
         command_layout.addWidget(label("拟选择模式"))
         command_layout.addWidget(self.mode)
         self.form = QFormLayout()
-        for field, limit in (("position_mm", 110), ("speed_mm_s", 20), ("id_a", .5), ("iq_a", .3)):
+        for field, _, limit in REF_LIMITS:
             spin = QDoubleSpinBox()
             spin.setAccessibleName(REFERENCE_LABELS[field])
             spin.setDecimals(5)
@@ -402,6 +410,17 @@ class Studio(QMainWindow):
         preview = self.identity.get("application_id") == 0x41585208 and self.identity.get("t11_preview") is True
         drive = self.identity.get("mbdl4_control") is True
         real = profile in (2, 3) and not (preview or drive)
+        confirmed = drive and connected and matched(self.identity)
+        if self.params.property("confirmed") != confirmed:
+            self.params.setProperty("confirmed", confirmed)
+            self.params.setPlainText(describe(confirmed))
+        self.mode.view().setRowHidden(self.mode.findData(Mode.CURRENT), drive)
+        if drive and self.mode.currentData() == Mode.CURRENT:
+            self.mode.setCurrentIndex(self.mode.findData(Mode.SPEED))
+            return
+        for field, key, legacy in REF_LIMITS:
+            limit = CONFIG["values"][key] if drive else legacy
+            self.refs[field].setRange(-limit, limit)
         self.drive_line.setVisible(drive)
         for action in (Action.REFERENCE, Action.PAUSE):
             self.actions[action].setVisible(drive)
@@ -548,9 +567,9 @@ class Studio(QMainWindow):
         if topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520b),
-                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520b),
-                                         t11=app_id in (0x41585208, 0x4158520b), mbdl4=app_id == 0x4158520b)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520c),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520c),
+                                         t11=app_id in (0x41585208, 0x4158520c), mbdl4=app_id == 0x4158520c)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -562,11 +581,11 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520b else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520c else
                                            "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                if app_id == 0x4158520b:
+                if app_id == 0x4158520c:
                     self.profile_badge.setText("MBDL4 · 实机控制")
                 else:
                     self.identity_line.setToolTip("")

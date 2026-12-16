@@ -5,7 +5,7 @@
 
 /* AX04B realtime slave. See integration/ps_pl/AX04B_INTERFACE.md. */
 #ifdef MBDL4_CONTROL
-#define AX04B_INTERFACE_ID UINT32_C(0x41584203)
+#define AX04B_INTERFACE_ID UINT32_C(0x41584204)
 #else
 #define AX04B_INTERFACE_ID UINT32_C(0x41584201)
 #endif
@@ -22,6 +22,17 @@ enum {
     AX04B_ID_STEP = 500,
     AX04B_TICK_STEP = 5000
 };
+
+#ifdef MBDL4_CONTROL
+#include "motor_params.h"
+#else
+#define MC_ID_LIMIT 0.50
+#define MC_IQ_LIMIT 0.30
+#define MC_X_SOFT 110.0
+#define MC_V_LIMIT 20.0
+#define MC_X_COUNT 110000u
+#define MC_ALIGN_N 42000u
+#endif
 
 enum {
     AX04B_IDENT = 0x00,

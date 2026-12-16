@@ -22,14 +22,14 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
     firmware = ROOT / "firmware/r5/motor_control/ax04b"
     service = firmware.parent / "ethernet"
     transport = ROOT / "firmware/r5/ethernet"
-    generated = ROOT / "generated/experiment/ax04b_r1_01/r5"
+    generated = ROOT / "generated/experiment" / ("MotorControl" if mbdl4 else "ax04b_r1_01") / "r5"
     (output / "ax04b_host_platform.h").write_text(BSP, encoding="utf-8")
     for header in ("ax04b_bsp.h", "xil_cache.h", "xil_exception.h", "xil_io.h",
                    "xil_printf.h", "xparameters.h", "xscugic.h"):
@@ -54,9 +54,10 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(['-DMOTOR_CONTROL_AN706_NOMINAL=1'] if nominal or unified else []),
                     *(['-DMOTOR_CONTROL_AN706_UNIFIED=1'] if unified else []),
                     *(['-DMBDL4_CONTROL=1'] if mbdl4 else []),
+                    *(['-DMC_CURRENT_RESEARCH=1'] if research else []),
                     *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x4158520b if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x4158520c if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -275,6 +276,17 @@ class MotorControlNetworkTests(unittest.TestCase):
         fixture = build_fixture(self.compiler, self.output, 3, unified=True)
         fixture.fixture_an706_travel()
 
+    def test_mbdl4_parameters(self):
+        from motor_control_studio.parameters import matched
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)
+        with Loopback(c) as board, board.client() as client:
+            info = client.request("version")
+            self.assertTrue(matched(info))
+            self.assertFalse(matched(dict(info, pl_hash=0)))
+            self.assertFalse(matched(dict(info, params="old")))
+            self.assertEqual(client.command(Action.SELECT, Mode.CURRENT)["decision"], 1)
+            self.assertIn("ud_raw_v", client.request("sample")["sample"])
+
     def test_mbdl4_adoption(self):
         for origin, reverse in ((7500, False), (0xffffffc0, True)):
             with self.subTest(origin=origin, reverse=reverse):
@@ -294,11 +306,11 @@ class MotorControlNetworkTests(unittest.TestCase):
                 self.run_drive(7500, False, case=case)
 
     def run_drive(self, origin, reverse, boundary=0, case=None):
-        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, research=True)
         with Loopback(c) as board, board.client() as client:
             identity = client.request("version")
-            self.assertEqual(identity["application_id"], 0x4158520b)
-            self.assertEqual(identity["pl_interface_id"], 0x41584203)
+            self.assertEqual(identity["application_id"], 0x4158520c)
+            self.assertEqual(identity["pl_interface_id"], 0x41584204)
             self.assertTrue(identity["external_outputs"] and identity["mbdl4_control"])
             self.assertNotIn("t11_preview", identity)
             self.assertNotEqual(client.command(Action.DRIVER_RESET)["decision"], 0)
@@ -413,7 +425,11 @@ class MotorControlNetworkTests(unittest.TestCase):
                     self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=-.125)["decision"], 0)
                     board.advance(2, 4217)
                     self.assertEqual(c.fixture_iq_q24(), -(1 << 21))
-                    self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=.31)["decision"], 2)
+                    for sign in (1, -1):
+                        self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=sign*1.2)["decision"], 0)
+                        board.advance(2, 4219 + (1-sign))
+                        self.assertEqual(c.fixture_iq_q24(), sign*20132659)
+                        self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=sign*1.21)["decision"], 2)
             board.advance(600, 4280)
             self.assertEqual(client.command(Action.SETPOINT, Mode.POSITION, rev, position_mm=.2)["decision"], 0)
             board.advance(200, 4300)

@@ -19,6 +19,9 @@ module motor_foc_control #(
  output wire auto_inhibit,output reg status_strobe,output reg [1023:0] debug_o
 `ifdef AX05A_FOC_OBSERVATION
  ,output wire [127:0] dq_observation
+`ifdef MC_IQ
+ ,output wire [63:0] raw_dq
+`endif
 `endif
 );
  reg tracking,core_started;
@@ -51,6 +54,9 @@ module motor_foc_control #(
   .capture_edge(core_capture_edge),.result_valid(core_result_valid),.hold_violation(hold_violation)
 `ifdef AX05A_FOC_OBSERVATION
   ,.dq_observation(dq_observation)
+`ifdef MC_IQ
+        ,.raw_dq(raw_dq)
+`endif
 `endif
  );
  reg [31:0] result_frame_seen;

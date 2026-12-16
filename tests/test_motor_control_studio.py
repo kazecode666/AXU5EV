@@ -1219,9 +1219,11 @@ class StudioTests(unittest.TestCase):
                                 response = dict(id=int(seq))
                                 if key == "version":
                                     response.update(protocol=1, schema=1, hardware_profile=3,
-                                        application_id=0x4158520b, pl_interface_id=0x41584203,
+                                        application_id=0x4158520c, pl_interface_id=0x41584204,
                                         adc_schema=2, an706_nominal=True, qep_feedback=True,
                                         mbdl4_control=True, external_outputs=True)
+                                    from scripts.motor_control_studio.parameters import CONFIG
+                                    response.update(params=CONFIG["fingerprint"], pl_hash=CONFIG["pl_hash"])
                                 elif key == "sample":
                                     response.update(sample={})
                                 elif key == "diagnostics":
@@ -1310,6 +1312,10 @@ class StudioTests(unittest.TestCase):
             try:
                 self.assertIn("实际驱动输出", window.identity_line.text())
                 self.assertTrue(window.an706_panel.mbdl4)
+                self.assertTrue(window.params.isReadOnly())
+                self.assertTrue(window.params.property("confirmed"))
+                self.assertEqual(window.refs["iq_a"].maximum(), 1.2)
+                self.assertTrue(window.mode.view().isRowHidden(window.mode.findData(Mode.CURRENT)))
                 self.assertFalse(window.actions[Action.ARM].isEnabled())
                 self.assertFalse(window.actions[Action.RELAY].isEnabled())
                 self.assertTrue(window.actions[Action.STOP].isEnabled())

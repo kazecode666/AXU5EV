@@ -627,8 +627,13 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         if (CAL_ONLY) no_power_calibration();
         if (MBDL4) begin
             stage="mbdl4_cal";
+`ifdef MC_IQ
+            read_rt('h60,actual_word); check(actual_word==`MC_HASH,"PL fingerprint");
+            read_rt('h64,actual_word); check(actual_word==`MC_IQ,"Iq limit");
+            read_rt('h68,actual_word); check(actual_word==`MC_ID,"Id limit");
+`endif
             read_rt(0,actual_word);
-            check(actual_word==32'h41584203,"dedicated PL ID");
+            check(actual_word==32'h41584204,"dedicated PL ID");
             put(1,'h5c,REPLAY ? START_COUNT-128 : 7500);
             read_rt('h5c,actual_word);
             check(actual_word==(REPLAY ? START_COUNT-128 : 7500),"shared mechanical zero");
@@ -670,6 +675,16 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                     at_phase(2506);
                     if(step>=3) begin
                         check(pwm_enable && applied_seq==sample_id,"PWM applied");
+                        `ifdef MC_IQ
+                        if(step==4) begin
+                            at_phase(2511);
+                            read_diag('h00,actual_word);
+                            read_diag('h14c,actual_word);
+                            check(actual_word==adc.raw_dq[31:0],"Ud raw");
+                            read_diag('h150,actual_word);
+                            check(actual_word==adc.raw_dq[63:32],"Uq raw");
+                        end
+                        `endif
                         $display("SVPWM id=%d U=%d V=%d W=%d",sample_id,bridge.active_compare[12:0],
                             bridge.active_compare[25:13],bridge.active_compare[38:26]);
                     end

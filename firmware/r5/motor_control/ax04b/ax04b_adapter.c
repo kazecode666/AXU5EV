@@ -152,7 +152,7 @@ bool ax04b_encode_reference(const Ax04bModelResult *model, uint32_t feedback_id,
 
     /* Current limits are owned by the ERT model. Reject unexpected upstream
      * outputs instead of sending an otherwise valid high-current packet. */
-    if (fabs(value[0]) > 0.50 || fabs(value[1]) > 0.30) {
+    if (fabs(value[0]) > MC_ID_LIMIT || fabs(value[1]) > MC_IQ_LIMIT) {
         return false;
     }
     const int64_t minimum_40 = -INT64_C(549755813888);

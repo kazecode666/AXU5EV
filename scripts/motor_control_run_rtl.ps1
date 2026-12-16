@@ -67,7 +67,9 @@ if($Suite -eq 'ax04b-chain' -or $an706){
     $relative=$relative.Replace('generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/',
       'generated/experiment/ax05a_03/pl/AXU5EV_Experiment_FOC/')
    }
-   Join-Path $axRoot $relative
+   if($Suite -eq 'an706-mbdl4' -and (Split-Path -Leaf $relative) -like 'AX04_FOC_*'){
+    Join-Path $env:MC_FOC_DIR (Split-Path -Leaf $relative)
+   } else {Join-Path $axRoot $relative}
   }
  })
  $top='ax04b_chain_tb';$defines=@('-d','AX04B_EXPERIMENT')
@@ -87,6 +89,7 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   if($Suite -eq 'an706-mbdl4'){
    if(!$env:MC_AN706_PREPROCESS_LIST){throw 'Select T10 sources'}
    $generics=@('-generic_top','MBDL4=1')
+   $defines+=@('-d',"MC_ID=$env:MC_ID",'-d',"MC_IQ=$env:MC_IQ",'-d',"MC_HASH=$env:MC_HASH")
    if($Vectors){
     Copy-Item -LiteralPath $Vectors -Destination (Join-Path $RunDir 'windows.hex')
     $generics+=@('-generic_top','REPLAY=1')

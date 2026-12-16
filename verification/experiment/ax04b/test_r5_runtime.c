@@ -36,7 +36,7 @@ static jmp_buf ready;
 static Xil_ExceptionHandler irq_handler;
 static void *irq_data;
 #ifdef AX05A_ONLINE
-static uint32_t observation[80], frozen_observation[80], observation_seq;
+static uint32_t observation[82], frozen_observation[82], observation_seq;
 static bool frozen;
 static uint32_t diagnostic_finishes;
 #if AX04B_BUILD_MODE == 3
@@ -98,7 +98,7 @@ void fixture_drive(uint32_t status) { simulated_drive = status; }
 uint32_t Xil_In32(UINTPTR address)
 {
 #ifdef AX05A_ONLINE
-    if (address >= AX04B_DIAG_BASE && address < AX04B_DIAG_BASE + 0x14cu) {
+    if (address >= AX04B_DIAG_BASE && address < AX04B_DIAG_BASE + (0xcu + 4u * DIAG_WORDS)) {
         assert(!pl.irq_masked);
         const UINTPTR offset = address - AX04B_DIAG_BASE;
         if (offset == 0u) {
@@ -112,7 +112,7 @@ uint32_t Xil_In32(UINTPTR address)
             UINT32_C(0x41374301) : UINT32_C(0x4d430003);
         if (offset == 8u) return 1u;
         const unsigned index = (unsigned)(offset - 12u) / 4u;
-        if (index == 79u) {
+        if (index == DIAG_WORDS - 1u) {
             frozen = false;
             ++diagnostic_finishes;
         }
@@ -139,6 +139,11 @@ uint32_t Xil_In32(UINTPTR address)
 #ifdef MBDL4_CONTROL
     case AX04B_MECHANICAL_ZERO: return simulated_zero;
     case AX04B_DRIVE_STATUS: return simulated_drive;
+#endif
+#ifdef MBDL4_CONTROL
+    case 0x60u: return MC_PL_HASH;
+    case 0x64u: return MC_IQ_Q24;
+    case 0x68u: return MC_ID_Q24;
 #endif
     case AX04B_IDENT: return AX04B_INTERFACE_ID;
     case AX04B_MODE: return AX04B_BUILD_MODE;

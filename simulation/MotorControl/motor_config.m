@@ -1,0 +1,48 @@
+function cfg = motor_config(folder,c)
+% 从唯一参数入口产生本轮模型快照、PL 标识和离线清单。
+if nargin<2, c=init_params(); end
+sim=fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(sim,'experiment','parameters'),fullfile(sim,'experiment','pl'),fullfile(sim,'experiment','scripts'));
+for name=fieldnames(c)'
+    value=c.(name{1});
+    assert(isreal(value) && all(isfinite(value)) && (isscalar(value) || strcmp(name{1},'phase_sign')),name{1});
+end
+assert(c.rs>0 && c.ld>0 && c.lq>0 && c.kf>0 && c.xi>0);
+assert(c.kp_acr>0 && c.ki_acr>0 && c.kaw_acr>0 && c.kaw_acr<=1);
+assert(c.iq_limit>0 && c.iq_limit<=1.2 && c.id_limit>0 && c.id_limit<=0.5);
+assert(c.id_align>0 && c.id_align<=c.id_limit && c.iq_int_limit>0 && c.iq_int_limit<=min(c.iq_limit,0.2));
+assert(c.v_limit>0 && c.v_limit<=20 && c.v_pos>0 && c.v_pos<=c.v_limit && c.v_traj>0 && c.v_traj<=c.v_pos);
+assert(c.acc_up>0 && c.acc_up<=100 && c.acc_dn>0 && c.acc_dn<=100);
+assert(c.a_traj>0 && c.a_traj<=200 && c.j_traj>0 && c.j_traj<=1000);
+assert(c.x_soft>=0.001 && c.x_soft>c.x_dead && c.x_dead>=0 && c.x_soft<=110 && c.x_hard>c.x_soft && c.x_hard<=120);
+assert(c.kp_pos>0 && c.kp_asr>0 && c.ki_asr>0 && c.kaw_asr>0 && c.kaw_asr<=1);
+assert(c.ramp_s>0 && c.v_ff_eps>=0 && c.v_over_eps>=0 && c.v_zero>=0);
+ticks=[c.rise_n c.hold_n c.fall_n c.ready_n c.delay_n];
+assert(all(ticks==fix(ticks) & ticks>=1 & ticks<=65535) && c.delay_n<255);
+assert(c.pwm_hz==10000 && c.dead_us==1 && c.ts_acr==1e-4 && c.ts_asr==1e-3 && c.ts_pos==1e-2);
+assert(c.nm_count==1000 && c.tau==30 && c.qep_sign==1 && c.zero_n==1024 && c.host_ms==2500);
+assert(c.udc_min==12 && c.udc_max==60 && c.mod_max==0.9 && c.udc==48 && c.trim==0 && c.theta_align==0);
+assert(isequal(size(c.phase_sign),[1 3]) && all(abs(c.phase_sign)==1));
+gains=round([c.i_gain c.dc_gain c.u_gain]*2^24);
+assert(all(gains>0 & gains<=intmax('int32')));
+assert(round(c.x_soft*1000)==c.x_soft*1000);
+cfg=axu5ev_experiment_parameters(c);
+c.psi=cfg.PMLSM_psi_f_Wb;
+c.ki_ts_acr=c.ki_acr*c.ts_acr;
+c.ki_ts_asr=c.ki_asr*c.ts_asr;
+c.align_n=sum(ticks(1:3));
+c.x_count=round(c.x_soft*1e6/c.nm_count);
+c.iq_q24=round(c.iq_limit*2^24);
+c.id_q24=round(c.id_limit*2^24);
+assert(c.iq_q24>0 && c.id_q24>0 && c.id_align/c.rise_n*2^24>=1);
+c.i_q24=gains(1); c.dc_q24=gains(2); c.u_q24=gains(3);
+q=cfg.FOC_Fixed_Config.Coefficients;
+c.kp_q40=q.Kp.quantized*2^40;
+c.ki_ts_q40=q.KiTs.quantized*2^40;
+c.kaw_q40=q.Kaw_d.quantized*2^40;
+assert(all([c.kp_q40 c.ki_ts_q40 c.kaw_q40]>0));
+if ~isfolder(folder),mkdir(folder);end
+f=fopen(fullfile(folder,'params.json'),'w','n','UTF-8');assert(f>=0);
+clean=onCleanup(@()fclose(f));
+fprintf(f,'%s\n',jsonencode(c,PrettyPrint=true));
+end

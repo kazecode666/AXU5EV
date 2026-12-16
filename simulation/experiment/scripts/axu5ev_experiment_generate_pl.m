@@ -20,7 +20,13 @@ p=axu5ev_experiment_parameters();
 family=installed_5ev_family();
 assert(p.Encoder_Counts_Per_Electrical_Period==30000 && ...
     p.Encoder_Nanometres_Per_Count==1000 && p.Ts_ACR==1e-4);
-assert(abs(p.Kp_ACR-59)<1e-10 && abs(p.Ki_ACR-7250)<1e-8);
+if nargin>=4 && endsWith(source_file,'Motor_PL.slx') && strcmp(selection,'foc')
+    % The formal model consumes checked Q40 values from its workspace.
+    q=p.FOC_Fixed_Config.Coefficients;
+    assert(all([q.Kp.quantized q.KiTs.quantized q.Kaw_d.quantized q.Kaw_q.quantized]>0));
+else
+    assert(abs(p.Kp_ACR-59)<1e-10 && abs(p.Ki_ACR-7250)<1e-8);
+end
 
 common={ ...
     'AXU5EV_Experiment_Angle_HDL','Encoder_Angle','numeric','AX04_Angle_'; ...

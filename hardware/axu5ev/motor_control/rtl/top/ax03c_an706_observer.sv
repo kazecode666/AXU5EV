@@ -506,6 +506,9 @@ module ax03c_an706_observer #(
     wire control_status;
     wire [1023:0] control_debug;
     wire [127:0] dq_observation;
+`ifdef MC_IQ
+    wire [63:0] raw_dq;
+`endif
     motor_foc_control #(.FREEZE_PHASE(FREEZE_PHASE), .SAME_FRAME_VDC(1)) controller (
         .clk(s_axi_aclk), .rst(!s_axi_aresetn), .sample_event(ax04b_p0_o),
         .sample_id(next_id), .sample_tick(tick), .feedback_event(join_event),
@@ -522,6 +525,9 @@ module ax03c_an706_observer #(
         .auto_inhibit(auto_inhibit_o), .status_strobe(control_status), .debug_o(control_debug)
 `ifdef AX05A_FOC_OBSERVATION
         ,.dq_observation(dq_observation)
+`ifdef MC_IQ
+        ,.raw_dq(raw_dq)
+`endif
 `endif
     );
 `ifndef AX05A_FOC_OBSERVATION
@@ -584,7 +590,12 @@ module ax03c_an706_observer #(
         end else assign drive_intent=0;
     end
     endgenerate
-    reg [2559:0] snapshot_payload;
+`ifdef MC_IQ
+    localparam integer DIAG_WORDS = 82;
+`else
+    localparam integer DIAG_WORDS = 80;
+`endif
+    reg [32*DIAG_WORDS-1:0] snapshot_payload;
     always @* begin
         snapshot_payload = 0;
         snapshot_payload[0+:32] = 32'h41374331;
@@ -621,8 +632,11 @@ module ax03c_an706_observer #(
         snapshot_payload[41*32+:1024] = control_debug;
         snapshot_payload[73*32+:128] = dq_observation;
         snapshot_payload[77*32+:96] = {active_version[4],active_version[3],active_version[2]};
+`ifdef MC_IQ
+        snapshot_payload[80*32+:64] = raw_dq;
+`endif
     end
-    ax03b1_snapshot_axi #(.SNAP_WORDS(80)) snapshot (
+    ax03b1_snapshot_axi #(.SNAP_WORDS(DIAG_WORDS)) snapshot (
         .clk(s_axi_aclk),.rst_n(s_axi_aresetn),.publish_i(control_status),
         .payload_i(snapshot_payload),.epoch_i(32'h41374301),
         .s_axi_araddr(s_axi_araddr),.s_axi_arvalid(s_axi_arvalid),.s_axi_arready(s_axi_arready),

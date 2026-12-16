@@ -56,7 +56,11 @@ extern char inbyte(void);
 
 enum {
     TRACE_CAPACITY = 256,
+#ifdef MBDL4_CONTROL
+    DIAG_WORDS = 82,
+#else
     DIAG_WORDS = 80,
+#endif
     CAL_OFFSET_A = 0x100,
     CAL_OFFSET_B = 0x104,
     CAL_GAIN_A = 0x108,
@@ -373,7 +377,7 @@ static bool travel_allowed(uint32_t mode, uint32_t raw)
 {
     if (mode != AX05A_CURRENT && mode != AX05A_ALIGNMENT) return true;
     return referenced && an706_qep.qualified &&
-        (raw - an706_qep.origin < 110000u || an706_qep.origin - raw < 110000u);
+        (raw - an706_qep.origin < MC_X_COUNT || an706_qep.origin - raw < MC_X_COUNT);
 }
 
 static void forget_alignment(void)
@@ -919,21 +923,21 @@ static void frame_interrupt(void *unused)
                                 // DONE is produced one IRQ before its reference takes effect.
                                 // Count the adopted DONE frame in the 10000+30000+2000 sequence.
                                 if (pending_done) {
-                                    if (running_frames == 42000u && result.alignment_done &&
+                                    if (running_frames == MC_ALIGN_N && result.alignment_done &&
                                         result.alignment_state == 4u &&
                                         read_rt(AX04B_APPLIED_VERSION) == done_version)
                                         aligned = true;
                                     else
                                         revoke_permission(AX04B_STOP_LIVE, after, command);
                                 } else if (!was_done && result.alignment_done) {
-                                    if (alignment_stages == 30u && running_frames == 41999u &&
+                                    if (alignment_stages == 30u && running_frames == MC_ALIGN_N - 1u &&
                                         (record.flags & AX04B_PWM_ENABLE)) {
                                         pending_done = true;
                                         done_version = record.offered_version;
                                     } else {
                                         revoke_permission(AX04B_STOP_LIVE, after, command);
                                     }
-                                } else if (running_frames >= 42000u) {
+                                } else if (running_frames >= MC_ALIGN_N) {
                                     revoke_permission(AX04B_STOP_LIVE, after, command);
                                 }
                             } else if (!running && running_frames != 0u) {
@@ -1429,8 +1433,8 @@ static Ax05aDecision validate_setpoints(const Ax05aRequest *request, Ax05aMode m
         !isfinite(request->id_a) || !isfinite(request->iq_a)) {
         return AX05A_BAD_REQUEST;
     }
-    if (fabs(request->position_mm) > 110.0 || fabs(request->speed_mm_s) > 20.0 ||
-        fabs(request->id_a) > 0.50 || fabs(request->iq_a) > 0.30) {
+    if (fabs(request->position_mm) > MC_X_SOFT || fabs(request->speed_mm_s) > MC_V_LIMIT ||
+        fabs(request->id_a) > MC_ID_LIMIT || fabs(request->iq_a) > MC_IQ_LIMIT) {
         return AX05A_OUT_OF_RANGE;
     }
     if ((mode != AX05A_POSITION && request->position_mm != 0.0) ||
@@ -1456,6 +1460,9 @@ static Ax05aDecision change_selection(const Ax05aRequest *request, uint32_t *rev
         return AX05A_STOP_FIRST;
     }
     if (request->action == AX05A_SELECT) {
+#if defined(MBDL4_CONTROL) && !defined(MC_CURRENT_RESEARCH)
+        if (request->mode == AX05A_CURRENT) return AX05A_BAD_REQUEST;
+#endif
         if (request->mode < AX05A_CURRENT || request->mode > AX05A_ALIGNMENT) {
             return AX05A_BAD_REQUEST;
         }
@@ -2099,7 +2106,11 @@ bool ax05a_read_sample(Ax05aSample *sample)
         sample->ud_v = diagnostic_fixed(diagnostic_word(75), 0x1p-20);
         sample->uq_v = diagnostic_fixed(diagnostic_word(76), 0x1p-20);
     }
-    const uint32_t last_word = diagnostic_word(DIAG_WORDS - 1u); /* Always release. */
+    const uint32_t last_word = diagnostic_word(79u);
+#ifdef MBDL4_CONTROL
+    sample->ud_raw_v = diagnostic_fixed(diagnostic_word(80u), 0x1p-20);
+    sample->uq_raw_v = diagnostic_fixed(diagnostic_word(81u), 0x1p-20);
+#endif
     if (an706) {
         sample->an706.active_version[4] = last_word;
         if (!an706_sample_fresh(sample)) {
@@ -2545,6 +2556,10 @@ int main(void)
     /* PL reset independently inhibits output. Avoid writes to an address
      * mapped to a different bitstream until the read-only identity matches. */
     if (read_rt(AX04B_IDENT) != AX04B_INTERFACE_ID ||
+#ifdef MBDL4_CONTROL
+        read_rt(0x60u) != MC_PL_HASH || read_rt(0x64u) != MC_IQ_Q24 ||
+        read_rt(0x68u) != MC_ID_Q24 ||
+#endif
         read_rt(AX04B_MODE) != ax04b_build_mode ||
         read_rt(AX04B_SCALE) != AX04B_NM_PER_COUNT) {
         xil_printf("AX04B IDENTITY MISMATCH: no IRQ or command writes\r\n");

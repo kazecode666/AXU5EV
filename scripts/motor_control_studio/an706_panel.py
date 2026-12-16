@@ -125,6 +125,12 @@ class An706Panel(QGroupBox):
                 if t11 and index >= 3:
                     gain.setText("0.00346790660511364" if index == 3 else "0.0030517578125")
                     bias.setPlaceholderText("待填实测零偏")
+                gain.setReadOnly(mbdl4)
+                if mbdl4:
+                    from .parameters import CONFIG
+                    c = CONFIG["values"]
+                    scale = c["phase_sign"][index] * c["i_gain"] if phase else c["dc_gain" if index == 3 else "u_gain"]
+                    gain.setText(str(scale))
 
     def confirmation(self, title, text):
         return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -209,7 +215,7 @@ class An706Panel(QGroupBox):
                     if not g or index == 4 and g < 0:
                         raise ValueError(LANES[index])
                     mask |= 1 << index
-                    if self.unified and index < 3 and abs(g) != 58182:
+                    if self.unified and index < 3 and not self.mbdl4 and abs(g) != 58182:
                         raise ValueError(LANES[index])
                     pairs.extend((b, g))
                 else:

@@ -109,11 +109,14 @@ typedef struct {
     uint32_t foc_reference_version;
     double id_ref_a, iq_ref_a, electrical_angle_rad;
     double id_a, iq_a, ud_v, uq_v;
+#ifdef MBDL4_CONTROL
+    double ud_raw_v, uq_raw_v;
+#endif
     Ax05aAn706 an706;
 } Ax05aSample;
 
 typedef struct {
-    uint32_t sequence, words[80];
+    uint32_t sequence, words[82];
     uint32_t status, irq_frames, exact_ack_count, overruns, commits, rejects, stop_reason;
     uint32_t rt_sample_id, rt_quality, rt_fault, rt_drive_flags, rt_ctrl_enable;
     uint64_t rt_tick;
