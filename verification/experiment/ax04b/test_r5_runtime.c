@@ -81,7 +81,17 @@ static void assert_no_control_advance(const ModelProgress *before)
 }
 
 #ifdef MBDL4_CONTROL
-static uint32_t simulated_drive;
+static uint32_t simulated_drive, simulated_zero;
+static uint32_t packets[43000][11], packet_count;
+static void capture_packet(void)
+{
+    if (packet_count == 43000u || !(pl.shadow[6] & AX04B_PWM_ENABLE)) return;
+    uint32_t *row = packets[packet_count++];
+    row[0] = pl.feedback.raw_count;
+    row[1] = simulated_zero;
+    row[2] = !!(pl.feedback.quality & AX04B_ENCODER_REVERSE);
+    memcpy(row + 3, pl.shadow, sizeof(uint32_t) * 8);
+}
 void fixture_drive(uint32_t status) { simulated_drive = status; }
 #endif
 
@@ -127,6 +137,7 @@ uint32_t Xil_In32(UINTPTR address)
     const UINTPTR offset = address - AX04B_MMIO_BASE;
     switch (offset) {
 #ifdef MBDL4_CONTROL
+    case AX04B_MECHANICAL_ZERO: return simulated_zero;
     case AX04B_DRIVE_STATUS: return simulated_drive;
 #endif
     case AX04B_IDENT: return AX04B_INTERFACE_ID;
@@ -201,10 +212,13 @@ void Xil_Out32(UINTPTR address, uint32_t value)
             (pl.feedback.quality & QUALIFIED) == QUALIFIED &&
             pl.feedback.fault == 0u;
 #endif
-        if (value == AX04B_STOP) {
+        if (value == AX04B_STOP || value == AX04B_PAUSE) {
             pl.status &= ~(uint32_t)(AX04B_ARMED | AX04B_REF_QUEUED | AX04B_ACTIVE_VALID);
             pl.status |= AX04B_INHIBIT_LATCHED;
-            pl.io_enable = 0u;
+#ifdef MBDL4_CONTROL
+            simulated_drive &= 0xa0u;
+#endif
+            if (value == AX04B_STOP) pl.io_enable = 0u;
             pl.mask = 0u;
             ++pl.stops;
         } else if (value == AX04B_CLEAR) {
@@ -221,6 +235,11 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         }
         return;
     }
+#ifdef MBDL4_CONTROL
+    case AX04B_MECHANICAL_ZERO:
+        if (pl.io_enable && (pl.status & AX04B_INHIBIT_LATCHED)) simulated_zero = value;
+        return;
+#endif
     case AX04B_IO_CONTROL:
         pl.io_enable = value;
         return;
@@ -389,6 +408,9 @@ static uint32_t frame(bool new_identity)
         pl.status &= ~(uint32_t)AX04B_ACTIVE_VALID;
         if (pl.status & AX04B_REF_QUEUED) {
             assert(pl.accepted_target == pl.feedback.id);
+#ifdef MBDL4_CONTROL
+            capture_packet();
+#endif
             pl.applied_version = pl.version;
             pl.applied_target = pl.accepted_target;
             pl.status |= AX04B_APPLIED_SEEN | AX04B_ACTIVE_VALID;

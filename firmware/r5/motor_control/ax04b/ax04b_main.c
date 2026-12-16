@@ -361,8 +361,32 @@ static struct {
     bool previous_ready, qualified;
 } an706_qep;
 
+#ifdef MBDL4_CONTROL
+static volatile bool referenced, aligned;
+static uint32_t alignment_stages, running_frames, done_version;
+static bool pending_done;
+
+static void forget_alignment(void)
+{
+    aligned = pending_done = false;
+    alignment_stages = running_frames = 0u;
+}
+
+uint32_t mbdl4_position_flags(void)
+{
+    const uint32_t lock = irq_lock();
+    const uint32_t flags = (referenced ? 1u : 0u) | (aligned ? 2u : 0u);
+    irq_unlock(lock);
+    return flags;
+}
+#endif
+
 static inline void stop_pl(void)
 {
+#ifdef MBDL4_CONTROL
+    referenced = false;
+    forget_alignment();
+#endif
     write_rt(AX04B_CONTROL, AX04B_STOP);
     completion_barrier();
     if (ax04b_build_mode == AX04B_AN706) {
@@ -445,7 +469,7 @@ static void observe_pl_permission(uint32_t status, const Ax04bCommand *command)
 }
 
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
-/* Studio requests status every second. Count real 100 us feedback events
+/* Studio sends the control heartbeat every second (status for T11 preview). Count real 100 us feedback events
  * independently of foreground TCP processing. Missing frames trip PL first. */
 static volatile uint32_t host_frames;
 void t11_status_received(void)
@@ -540,6 +564,11 @@ static void qualify_an706_qep(Ax04bFeedback *feedback, bool transport_invalid)
             distance == AX04B_ID_STEP && age == AX04B_TICK_STEP;
         if (qualified && !an706_qep.qualified) {
             an706_qep.origin = feedback->raw_count;
+#ifdef MBDL4_CONTROL
+            // Same unsigned origin before direction and signed wrap in both generated cores.
+            write_rt(AX04B_MECHANICAL_ZERO, an706_qep.origin);
+            completion_barrier();
+#endif
             ++an706_qep.epoch;
         }
         an706_qep.previous_id = feedback->id;
@@ -686,6 +715,19 @@ static void frame_interrupt(void *unused)
     if (feedback.an706) {
         qualify_an706_qep(&feedback, transport_invalid);
     }
+#ifdef MBDL4_CONTROL
+    if (!an706_qep.qualified || feedback.illegal_count != last_feedback.illegal_count ||
+        (feedback.quality & AX04B_ENCODER_REVERSE) != (last_feedback.quality & AX04B_ENCODER_REVERSE) ||
+        (referenced && read_rt(AX04B_MECHANICAL_ZERO) != an706_qep.origin)) {
+        referenced = false;
+        forget_alignment();
+    }
+    if (init_reset || !ax04b_current_qualified(&feedback) || (status & AX04B_LIVE_INVALID))
+        forget_alignment();
+    if (safety.armed && (!referenced || (command->online_mode != AX05A_ALIGNMENT &&
+        command->online_mode != AX05A_IDLE && !aligned)))
+        revoke_permission(AX04B_STOP_LIVE, status, command);
+#endif
     const bool driver_reset = command->freset_ticket != consumed_freset;
 #ifdef AX05A_ONLINE
     const bool pi_reset = command->pi_reset_ticket != consumed_pi_reset;
@@ -773,6 +815,14 @@ static void frame_interrupt(void *unused)
         record.position_valid = result.position_valid;
         record.speed_valid = result.speed_valid;
         record_alignment(&record, &result);
+#ifdef MBDL4_CONTROL
+        if (aligned && (!result.alignment_done || !result.position_valid || !result.speed_valid ||
+                        result.drives[4])) {
+            forget_alignment();
+            if (safety.armed) revoke_permission(AX04B_STOP_LIVE, status, command);
+            deny_drive(&effective);
+        }
+#endif
 #ifdef AX05A_ONLINE
         ps_valid = new_frame && !transport_invalid && result.model_sample == feedback.id;
         if (new_frame && !transport_invalid) {
@@ -814,7 +864,7 @@ static void frame_interrupt(void *unused)
             }
 #endif
             const bool encoded = ax04b_encode_reference(&result, feedback.id,
-                ++transport_version, allow_drive || allow_reset, &reference);
+                ++transport_version, (allow_drive && safety.armed) || allow_reset, &reference);
 #ifdef AX05A_ONLINE
             result.value[3] = auto_phase_rad;
 #endif
@@ -842,6 +892,40 @@ static void frame_interrupt(void *unused)
                          * armed through the model invocation and transfer. */
                         const uint32_t after = read_rt(AX04B_STATUS);
                         observe_pl_permission(after, command);
+#ifdef MBDL4_CONTROL
+                        if (safety.armed && command->online_mode == AX05A_ALIGNMENT) {
+                            const bool running = (mbdl4_status() & 127u) == 63u &&
+                                (status & AX04B_ACTIVE_VALID) && result.position_valid && result.speed_valid &&
+                                read_rt(AX04B_APPLIED_TARGET) == feedback.id;
+                            if (running && !aligned) {
+                                ++running_frames;
+                                if (result.alignment_state <= 4u)
+                                    alignment_stages |= 1u << result.alignment_state;
+                                // DONE is produced one IRQ before its reference takes effect.
+                                // Count the adopted DONE frame in the 10000+30000+2000 sequence.
+                                if (pending_done) {
+                                    if (running_frames == 42000u && result.alignment_done &&
+                                        result.alignment_state == 4u &&
+                                        read_rt(AX04B_APPLIED_VERSION) == done_version)
+                                        aligned = true;
+                                    else
+                                        revoke_permission(AX04B_STOP_LIVE, after, command);
+                                } else if (!was_done && result.alignment_done) {
+                                    if (alignment_stages == 30u && running_frames == 41999u &&
+                                        (record.flags & AX04B_PWM_ENABLE)) {
+                                        pending_done = true;
+                                        done_version = record.offered_version;
+                                    } else {
+                                        revoke_permission(AX04B_STOP_LIVE, after, command);
+                                    }
+                                } else if (running_frames >= 42000u) {
+                                    revoke_permission(AX04B_STOP_LIVE, after, command);
+                                }
+                            } else if (!running && running_frames != 0u) {
+                                revoke_permission(AX04B_STOP_LIVE, status, command);
+                            }
+                        }
+#endif
                     }
                 } else {
                     ++counters.rejected;
@@ -1062,6 +1146,13 @@ static void disarm(void)
     irq_unlock(cpsr);
 }
 
+#ifdef MBDL4_CONTROL
+void mbdl4_disconnected(void)
+{
+    disarm();
+}
+#endif
+
 #if defined(AX04B_QEP_FEEDBACK) || AX04B_BUILD_MODE == 3
 bool motor_control_qep_feedback_enable(void)
 {
@@ -1195,7 +1286,9 @@ static bool arm_test(void)
     observe_pl_permission(status, requested);
     const bool ready =
 #ifdef MBDL4_CONTROL
-        an706_qep.qualified && (mbdl4_status() & 0x7fu) == 0x20u &&
+        referenced && an706_qep.qualified &&
+        (selected.online_mode == AX05A_ALIGNMENT ? !safety.model_alignment_done : aligned) &&
+        (mbdl4_status() & 0x7fu) == 0x20u &&
 #endif
         latest.position_valid && latest.speed_valid &&
         latest.reference_valid && safety.clear_confirmed && !safety.stop_pending;
@@ -1389,6 +1482,43 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
     Ax04bCommand command = command_slots[active_command];
     observe_pl_permission(read_rt(AX04B_STATUS), &command);
     switch (request->action) {
+#ifdef MBDL4_CONTROL
+    case AX05A_REFERENCE:
+        if (safety.armed || safety.stop_pending || !an706_qep.qualified || referenced ||
+            !latest.position_valid || !latest.speed_valid || an706_qep.origin != last_feedback.raw_count ||
+            read_rt(AX04B_MECHANICAL_ZERO) != an706_qep.origin ||
+            !(read_rt(AX04B_STATUS) & AX04B_INHIBIT_LATCHED)) return AX05A_NOT_READY;
+        referenced = true;
+        selected.fine_phase_rad = 0.0;
+        have_selection = selection_confirmed = false;
+        forget_alignment();
+        ++command.init_reset_ticket;
+        break;
+    case AX05A_PAUSE: {
+        if (!safety.armed || !aligned || !referenced || (mbdl4_status() & 127u) != 63u)
+            return AX05A_NOT_READY;
+        // A revoke before P300 invalidates this slot. Pause only after the
+        // feedback IRQ and leave the end-of-period guard for the AXI write.
+        const uint32_t phase = read_rt(AX04B_PHASE);
+        if (phase < 300u || phase > 4400u) return AX05A_PENDING;
+        write_rt(AX04B_CONTROL, AX04B_PAUSE);
+        completion_barrier();
+        if ((read_rt(AX04B_STATUS) & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) != AX04B_INHIBIT_LATCHED ||
+            read_rt(AX04B_IO_CONTROL) != 1u || (mbdl4_status() & 31u)) {
+            revoke_permission(AX04B_STOP_LIVE, read_rt(AX04B_STATUS), &command);
+            return AX05A_PL_DENIED;
+        }
+        command = stopped_command();
+        safety.armed = safety.clear_confirmed = selection_confirmed = false;
+        safety.stop_pending = true;
+        if (move_pending_revision != 0u) {
+            host_receipt_revision = move_pending_revision;
+            host_receipt_status = 7u;
+            move_pending_revision = 0u;
+        }
+        break;
+    }
+#endif
     case AX05A_SELECT:
     case AX05A_FINE_PHASE:
     case AX05A_CONFIRM:
@@ -1430,6 +1560,9 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             return AX05A_NOT_READY;
         }
 #ifdef MBDL4_CONTROL
+        if (!referenced || (!align && !aligned) || (align && safety.model_alignment_done))
+            return AX05A_NOT_READY;
+        if (align) forget_alignment();
         if (!drive_at(3u)) {
             return AX05A_PENDING;
         }
@@ -1504,19 +1637,14 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             if (command.init_reset_ticket != consumed_init_reset) {
                 return AX05A_PENDING;
             }
+#ifdef MBDL4_CONTROL
+            forget_alignment();
+#endif
             ++command.init_reset_ticket;
         } else {
 #ifdef MBDL4_CONTROL
-            const uint32_t before = mbdl4_status();
-            if (safety.stop_pending || (before & 0x5fu) || !read_rt(AX04B_IO_CONTROL) ||
-                (read_rt(AX04B_STATUS) & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) != AX04B_INHIBIT_LATCHED) {
-                return AX05A_NOT_READY;
-            }
-            safety.clear_confirmed = false;
-            selection_confirmed = false;
-            write_diag(0x134u, UINT32_C(0x46525354));
-            completion_barrier();
-            return ((before ^ mbdl4_status()) & 0x80u) ? AX05A_ACCEPTED : AX05A_PL_DENIED;
+            // Driver minimum pulse width still awaits device confirmation.
+            return AX05A_REAL_INHIBITED;
 #else
             if (command.freset_ticket != consumed_freset) {
                 return AX05A_PENDING;

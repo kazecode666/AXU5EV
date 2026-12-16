@@ -56,7 +56,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(['-DMBDL4_CONTROL=1'] if mbdl4 else []),
                     *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x41585209 if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x4158520a if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -276,56 +276,135 @@ class MotorControlNetworkTests(unittest.TestCase):
         fixture.fixture_an706_travel()
 
     def test_mbdl4_adoption(self):
+        for origin, reverse in ((7500, False), (0xffffffc0, True)):
+            with self.subTest(origin=origin, reverse=reverse):
+                self.run_drive(origin, reverse)
+
+    def run_drive(self, origin, reverse):
         c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)
         with Loopback(c) as board, board.client() as client:
             identity = client.request("version")
-            self.assertEqual(identity["application_id"], 0x41585209)
-            self.assertEqual(identity["pl_interface_id"], 0x41584202)
+            self.assertEqual(identity["application_id"], 0x4158520a)
+            self.assertEqual(identity["pl_interface_id"], 0x41584203)
             self.assertTrue(identity["external_outputs"] and identity["mbdl4_control"])
             self.assertNotIn("t11_preview", identity)
             self.assertNotEqual(client.command(Action.DRIVER_RESET)["decision"], 0)
             client.request("qep-feedback", "enable")
-            self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 0)
-            self.assertEqual(client.request("status")["drive_status"], 128)
-            pairs = (0, 58182, 0, 58182, 0, 58182, 0, 0, 0, 51200)
-            self.assertTrue(client.request("an706-config", 1, 23, "nominal", *pairs)["submitted"])
-            with board.lock:
-                c.fixture_an706(8, 255, 143, 0)
+            self.assertEqual(client.command(Action.DRIVER_RESET)["decision"], 5)
+            c.fixture_an706_direction(reverse)
+            c.fixture_an706_qep(origin, 8, 3)
+            c.fixture_an706(8, 255, 143 | (512 if reverse else 0), 0)
             board.advance(80, 8)
-            rev = client.command(Action.SELECT, Mode.CURRENT, iq_a=.125)["accepted_revision"]
+            c.fixture_drive(32)
+            self.assertEqual(client.command(Action.REFERENCE)["decision"], 0)
+            board.advance(5, 9)
 
-            def submit(action):
-                return client.command(action, Mode.CURRENT, rev)["decision"]
+            def prepare(mode, first=False):
+                rev = client.command(Action.SELECT, mode, iq_a=.125 if mode == Mode.CURRENT else 0,
+                                     speed_mm_s=1 if mode == Mode.SPEED else 0)["accepted_revision"]
 
-            self.assertEqual(submit(Action.CONFIRM), 0)
-            self.assertEqual(submit(Action.CLEAR), 0)
-            board.advance(3, 9)
-            self.assertEqual(submit(Action.ARM), 5)
-            self.assertEqual(submit(Action.ARM_MBDL4), 7)
-            c.fixture_drive(0xa0)
-            self.assertEqual(submit(Action.ARM_MBDL4), 0)
-            self.assertNotEqual(submit(Action.DRIVER_RESET), 0)
-            self.assertNotEqual(submit(Action.START), 0)
-            for step, action in enumerate((Action.RELAY, Action.ENABLE, Action.START)):
-                self.assertEqual(submit(action), 6, action)
-                board.advance(2, 10 + step)
-                self.assertEqual(submit(action), 6, action)
-                c.fixture_drive(0xb0 | (0, 1, 3)[step])
-                self.assertEqual(submit(action), 0, action)
-            board.advance(2, 13)
-            self.assertEqual(c.fixture_preview_flags(), 50)
-            self.assertEqual(c.fixture_iq_q24(), 1 << 21)
-            self.assertEqual(submit(Action.SETPOINT), 6)
-            c.fixture_drive(0xbf)
-            self.assertEqual(client.command(Action.SETPOINT, Mode.CURRENT, rev, iq_a=-.125)["decision"], 0)
-            board.advance(2, 14)
-            self.assertEqual(c.fixture_iq_q24(), -(1 << 21))
-            self.assertEqual(client.command(Action.SETPOINT, Mode.CURRENT, rev, iq_a=.31)["decision"], 2)
-            self.assertEqual(client.request("status")["drive_status"], 0xbf)
-            board.advance(25001, 2514)
+                def submit(action):
+                    return client.command(action, mode, rev)["decision"]
+
+                self.assertEqual(submit(Action.CONFIRM), 0)
+                if not first or client.request("status")["position_flags"] == 1:
+                    self.assertEqual(submit(Action.CLEAR), 0)
+                    board.advance(3, 10)
+                self.assertEqual(submit(Action.ARM), 5)
+                if first:
+                    self.assertEqual(submit(Action.ARM_MBDL4), 7)
+                    return
+                self.assertEqual(submit(Action.ARM_MBDL4), 0, client.request("status"))
+                self.assertNotEqual(submit(Action.DRIVER_RESET), 0)
+                self.assertNotEqual(submit(Action.START), 0)
+                start = Action.ALIGN_START if mode == Mode.ALIGNMENT else Action.START
+                for step, action in enumerate((Action.RELAY, Action.ENABLE, start)):
+                    self.assertEqual(submit(action), 6, action)
+                    board.advance(2, 11 + step)
+                    self.assertEqual(submit(action), 6, action)
+                    c.fixture_drive(48 | (0, 1, 3)[step])
+                    self.assertEqual(submit(action), 0, action)
+                board.advance(2, 14)
+                self.assertEqual(c.fixture_preview_flags(), 50)
+                if mode == Mode.CURRENT:
+                    self.assertEqual(submit(Action.SETPOINT), 6)
+                c.fixture_drive(63)
+                return rev
+
+            prepare(Mode.CURRENT, True)
+            prepare(Mode.ALIGNMENT)
+            c.fixture_move(1, 128)
+            for i in range(4):
+                board.advance(10000, 1014 + 1000*i)
+                self.assertEqual(client.request("drive-heartbeat")["position_flags"], 1)
+            board.advance(2010, 4215)
+            self.assertEqual(c.fixture_running_frames(), 42000)
+            self.assertEqual(client.request("status")["position_flags"], 3)
+            for mode in (Mode.CURRENT, Mode.SPEED, Mode.POSITION):
+                c.fixture_drive_phase(100)
+                self.assertEqual(client.command(Action.PAUSE)["decision"], 6)
+                c.fixture_drive_phase(800)
+                self.assertEqual(client.command(Action.PAUSE)["decision"], 0)
+                board.advance(4, 4216)
+                self.assertEqual(client.request("status")["position_flags"], 3)
+                rev = prepare(mode)
+                if mode == Mode.SPEED:
+                    board.advance(40, 4220)
+                    self.assertGreater(c.fixture_iq_q24(), 0)
+                if mode == Mode.CURRENT:
+                    self.assertEqual(c.fixture_iq_q24(), 1 << 21)
+                    self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=-.125)["decision"], 0)
+                    board.advance(2, 4217)
+                    self.assertEqual(c.fixture_iq_q24(), -(1 << 21))
+                    self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=.31)["decision"], 2)
+            board.advance(600, 4280)
+            self.assertEqual(client.command(Action.SETPOINT, Mode.POSITION, rev, position_mm=.2)["decision"], 0)
+            board.advance(200, 4300)
+            data = (ctypes.c_uint32 * 11 * 43000)()
+            count = c.fixture_packets(data)
+            self.assertTrue(42000 < count < 43000, count)
+            with (self.output / f"packets{int(reverse)}.hex").open("w") as stream:
+                for row in data[:count]:
+                    self.assertEqual(row[1], origin)
+                    self.assertEqual(row[2], int(reverse))
+                    stream.write(" ".join(f"{v:08x}" for v in row) + "\n")
+            if not reverse:
+                # Five successive references per injection window. Keep the actual
+                # seven payload words, with fresh testbench target/version tags.
+                starts = (5000, 20000, 41998, 42138, 42160, count - 5)
+                with (self.output / "windows.hex").open("w") as stream:
+                    for start in starts:
+                        for row in data[start:start+5]:
+                            self.assertEqual(row[0] - row[1], 128)
+                            stream.write("".join(f"{v:08x}" for v in reversed(row[3:10])) + "\n")
+            board.advance(15000, 5718)
+            self.assertTrue(client.request("status")["armed"])
+            board.advance(10001, 6718)
             self.assertFalse(client.request("status")["armed"])
-            self.assertEqual(submit(Action.STOP), 0)
-            self.assertNotEqual(submit(Action.START), 0)
+            self.assertEqual(client.request("status")["position_flags"], 0)
+            self.assertEqual(client.command(Action.STOP)["decision"], 0)
+            board.advance(3, 6720)
+            client.request("qep-feedback", "enable")
+            c.fixture_an706_qep((origin + 1500) & 0xffffffff, 8, 3)
+            c.fixture_an706(8, 255, 143 | (512 if reverse else 0), 0)
+            board.advance(80, 6728)
+            self.assertEqual(client.request("status")["position_flags"], 0)
+            prepare(Mode.CURRENT, True)
+            self.assertEqual(client.command(Action.REFERENCE)["decision"], 0)
+            board.advance(4, 6729)
+            self.assertEqual(client.request("status")["position_flags"], 1)
+            prepare(Mode.ALIGNMENT)
+            board.advance(50, 6734)
+            self.assertEqual(client.request("status")["position_flags"], 1)
+            self.assertNotEqual(client.command(Action.PAUSE)["decision"], 0)
+            if reverse:
+                c.fixture_drop()
+            else:
+                c.fixture_an706(8, 255, 0, 0)
+                board.advance(2, 6735)
+            state = client.request("status")
+            self.assertFalse(state["armed"])
+            self.assertEqual(state["position_flags"], 0)
 
     def test_t11_preview(self):
         c = build_fixture(self.compiler, self.output, 3, unified=True, preview=True)

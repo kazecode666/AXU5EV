@@ -8,6 +8,7 @@
 void t11_status_received(void);
 #ifdef MBDL4_CONTROL
 uint32_t mbdl4_status(void);
+uint32_t mbdl4_position_flags(void);
 #endif
 #endif
 
@@ -26,8 +27,8 @@ typedef enum {
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     , AX05A_RELAY, AX05A_ENABLE
 #ifdef MBDL4_CONTROL
-    , AX05A_ARM_MBDL4
-#define AX05A_LAST_ACTION AX05A_ARM_MBDL4
+    , AX05A_ARM_MBDL4, AX05A_REFERENCE, AX05A_PAUSE
+#define AX05A_LAST_ACTION AX05A_PAUSE
 #else
 #define AX05A_LAST_ACTION AX05A_ENABLE
 #endif

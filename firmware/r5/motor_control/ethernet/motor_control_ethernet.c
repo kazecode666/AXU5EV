@@ -62,6 +62,7 @@ static void write_status(Response *response, const Ax05aControlStatus *status)
     BOOL_FIELD(status, clear_confirmed);
     BOOL_FIELD(status, stop_pending);
 #ifdef MBDL4_CONTROL
+    append(response, ",\"position_flags\":%" PRIu32, mbdl4_position_flags());
     append(response, ",\"drive_status\":%" PRIu32, mbdl4_status());
 #endif
 }
@@ -661,8 +662,15 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 #ifdef AX04B_TIMING
         append(response, ",\"timing_schema\":%u", AX04B_TIMING_SCHEMA);
 #endif
+#ifdef MBDL4_CONTROL
+    } else if (strcmp(verb, "drive-heartbeat") == 0) {
+        if (*args) return "BAD_REQUEST";
+        t11_status_received();
+        const Ax05aControlStatus state = ax05a_control_status();
+        write_status(response, &state);
+#endif
     } else if (strcmp(verb, "status") == 0) {
-#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
+#ifdef T11_PREVIEW
         if (*args) return "BAD_REQUEST";
         t11_status_received();
 #endif

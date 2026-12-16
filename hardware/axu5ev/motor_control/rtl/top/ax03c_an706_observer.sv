@@ -51,6 +51,7 @@ module ax03c_an706_observer #(
     output wire [287:0] ax04b_frame_data_o,
     output wire ax04b_pwm_stop_o, ax04b_pwm_enable_o, ax04b_ctrl_enable_o,
     output wire [7:0] drive_status_o,
+    input wire [31:0] mechanical_zero_i,
     output wire ax04b_relcon_o, ax04b_encon_o, ax04b_f_reset_n_o,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi AWADDR",
        X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi, PROTOCOL AXI4LITE, DATA_WIDTH 32, ADDR_WIDTH 12, READ_WRITE_MODE READ_WRITE, FREQ_HZ 49999500" *)
@@ -477,7 +478,7 @@ module ax03c_an706_observer #(
     AX04_Angle_Encoder_Angle angle_path (
         .clk(s_axi_aclk), .reset(!s_axi_aresetn), .clk_enable(1'b1),
         .sample_strobe(ax04b_frame_o), .count(slot_count), .ready(slot_qep_ready),
-        .zero_count(32'd0), .phase_offset_count(16'd0), .direction(ENCODER_REVERSE), .config_version(32'd0),
+        .zero_count(MBDL4 ? mechanical_zero_i : 32'd0), .phase_offset_count(16'd0), .direction(ENCODER_REVERSE), .config_version(32'd0),
         .theta_q32(encoder_theta), .valid(angle_valid), .result_strobe(angle_strobe),
         .version(encoder_version), .phase_count(encoder_phase), .ce_out());
     // 用本槽生成角回执更新诊断。整圈角独立于参考选择及控制偏置。

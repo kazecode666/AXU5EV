@@ -1207,7 +1207,12 @@ class StudioTests(unittest.TestCase):
                     window.send_action(Action.DRIVER_RESET)
                     send.assert_not_called()
                 status = dict(window.control, selected_revision=1, confirmed_revision=1,
-                              selection_confirmed=True, clear_confirmed=True, drive_status=32)
+                              selection_confirmed=True, clear_confirmed=True, drive_status=32,
+                              selected_mode=Mode.CURRENT, position_flags=1)
+                window.update_status(status)
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertFalse(window.actions[Action.DRIVER_RESET].isEnabled())
+                status["position_flags"] = 3
                 window.update_status(status)
                 with patch.object(window.an706_panel, "confirmation", return_value=True), patch.object(window, "send") as send:
                     window.send_action(Action.ARM)
@@ -1217,6 +1222,7 @@ class StudioTests(unittest.TestCase):
                     for action in (Action.RELAY, Action.ENABLE, Action.START):
                         self.assertEqual(window.actions[action].isEnabled(), action == expected)
                 self.assertIn("PWM_EN 1", window.drive_line.text())
+                self.assertTrue(window.actions[Action.PAUSE].isEnabled())
             finally:
                 self.close_window(window)
 

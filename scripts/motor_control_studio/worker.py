@@ -45,10 +45,10 @@ class Connection(QThread):
                     expected_app = 0x41585208
                 if identity.get("mbdl4_control") is True:
                     if (expected_app != 0x41585207 or identity.get("external_outputs") is not True
-                            or identity.get("pl_interface_id") != 0x41584202):
+                            or identity.get("pl_interface_id") != 0x41584203):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
-                    expected_app = 0x41585209
-                elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584202:
+                    expected_app = 0x4158520a
+                elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584203:
                     raise RequestError("未识别的驱动输出工程")
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, expected_app):
                     raise RequestError("候选身份或协议版本不匹配")
@@ -58,6 +58,7 @@ class Connection(QThread):
                 self.event.emit("status", client.request("status"))
                 next_sample = monotonic()
                 next_status = next_sample + 1
+                operator = False
                 stop_sequence = -1
                 transfer_turn = False
                 while True:
@@ -86,6 +87,10 @@ class Connection(QThread):
                             if action == Action.STOP:
                                 stop_sequence = sequence
                             reply = client.command(action, mode, revision, **values)
+                            if action == Action.ARM_MBDL4 and reply["decision"] == 0:
+                                operator = True
+                            elif action in (Action.PAUSE, Action.STOP):
+                                operator = False
                             if operation_ticket:
                                 result = reply if reply["decision"] == 0 else {"error": "STOP_DENIED"}
                                 self.event.emit("an706-operation-reply", (operation_ticket[0], "stop", result))
@@ -139,7 +144,9 @@ class Connection(QThread):
                                 transfer_turn = True
                             elif now >= next_status:
                                 next_status = now + 1
-                                self.event.emit("status", client.request("status"))
+                                state = client.request("drive-heartbeat" if operator else "status")
+                                operator = operator and state["armed"]
+                                self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:
                         self.event.emit("error", error.code)

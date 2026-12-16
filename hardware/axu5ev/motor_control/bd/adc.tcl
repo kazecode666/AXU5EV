@@ -111,6 +111,7 @@ proc mc_integrate {root out} {
                 foreach cell {adc_observer_0 ax04b_realtime_0} {
                     set_property CONFIG.MBDL4 1 [get_bd_cells $cell]
                 }
+                connect_bd_net [get_bd_pins ax04b_realtime_0/mechanical_zero_o] [get_bd_pins adc_observer_0/mechanical_zero_i]
                 connect_bd_net [get_bd_pins ax04b_realtime_0/drive_status_i] [get_bd_pins adc_observer_0/drive_status_o]
             }
             connect_bd_net [get_bd_pins ax04b_realtime_0/ps_revoke_o] [get_bd_pins adc_observer_0/ax04b_ps_revoke_i]

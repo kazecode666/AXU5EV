@@ -44,6 +44,7 @@ module ax04b_realtime_axi #(
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
     input wire [7:0] drive_status_i,
+    output reg [31:0] mechanical_zero_o,
     input wire fast_fault_i,
     input wire invalidate_i,
     (* X_INTERFACE_INFO = "xilinx.com:signal:interrupt:1.0 irq INTERRUPT" *)
@@ -219,7 +220,7 @@ module ax04b_realtime_axi #(
                 w_seen <= 1;
                 wdata <= s_axi_wdata;
                 wstrb <= s_axi_wstrb;
-                data_stop_q <= (&s_axi_wstrb) && s_axi_wdata == STOP;
+                data_stop_q <= (&s_axi_wstrb) && (s_axi_wdata == STOP || (MBDL4 && s_axi_wdata == 8));
                 data_zero_q <= (&s_axi_wstrb) && s_axi_wdata == 0;
             end
             if (s_axi_bvalid && s_axi_bready) s_axi_bvalid <= 0;
@@ -229,7 +230,7 @@ module ax04b_realtime_axi #(
                 s_axi_bvalid <= 1;
                 s_axi_bresp <= SLVERR;
                 if (wstrb == 4'hf && (awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
-                    awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
+                    (MBDL4 && awaddr == 'h5c) || awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
                     (awaddr >= REF_FIRST && awaddr <= REF_LAST && awaddr[1:0] == 0)))
                     s_axi_bresp <= OKAY;
             end
@@ -238,7 +239,9 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584202 : IDENTITY;
+                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584203 : IDENTITY;
+                    'h5c: if (MBDL4) s_axi_rdata <= mechanical_zero_o;
+                          else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
                     'h58: if (MBDL4) s_axi_rdata <= {24'd0,drive_status_i};
                           else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
                     'h04: s_axi_rdata <= AN706_PROFILE ? 32'd3 : (SELFTEST ? 32'd1 : 32'd2);
@@ -291,6 +294,7 @@ module ax04b_realtime_axi #(
             applied_version <= 0;
             commit_result <= 0;
             active_target_o <= 0;
+            mechanical_zero_o <= 0;
             active_reference_o <= 0;
             active_valid_o <= 0;
             p0_seen <= 0;
@@ -367,7 +371,10 @@ module ax04b_realtime_axi #(
 
             if (word_write && awaddr == IO_CTRL && wdata[31:1] == 0)
                 ctrl_enable_o <= wdata[0];
-            if (stop_write) ctrl_enable_o <= 0;
+            // PAUSE uses the STOP revocation path but keeps QEP powered.
+            if (stop_write && (!MBDL4 || wdata != 8)) ctrl_enable_o <= 0;
+            if (MBDL4 && word_write && awaddr == 'h5c && inhibit_latched &&
+                !calibration_blocked_o && ctrl_enable_o) mechanical_zero_o <= wdata;
             if (word_write && awaddr == CONTROL && wdata == CLEAR && may_clear) begin
                 inhibit_latched <= 0;
                 overrun <= 0;

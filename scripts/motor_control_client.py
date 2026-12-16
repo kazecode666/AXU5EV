@@ -25,6 +25,8 @@ class Action(IntEnum):
     RELAY = 13
     ENABLE = 14
     ARM_MBDL4 = 15
+    REFERENCE = 16
+    PAUSE = 17
 
 
 class Mode(IntEnum):

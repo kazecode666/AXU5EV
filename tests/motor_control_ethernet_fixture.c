@@ -247,6 +247,25 @@ EXPORT void fixture_an706_travel(void)
 #endif
 
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
+#ifdef MBDL4_CONTROL
+EXPORT unsigned fixture_packets(uint32_t *out)
+{
+    memcpy(out, packets, packet_count * sizeof(packets[0]));
+    return packet_count;
+}
+
+EXPORT void fixture_drive_phase(unsigned phase) { pl.phase = phase; }
+EXPORT unsigned fixture_running_frames(void) { return running_frames; }
+EXPORT void fixture_drop(void) { mbdl4_disconnected(); }
+EXPORT void fixture_move(int step, unsigned frames)
+{
+    for (unsigned i = 0; i < frames; ++i) {
+        pl.feedback.raw_count += (uint32_t)step;
+        frame(true);
+    }
+}
+#endif
+
 EXPORT int32_t fixture_iq_q24(void)
 {
     return (int32_t)pl.offered_iq;

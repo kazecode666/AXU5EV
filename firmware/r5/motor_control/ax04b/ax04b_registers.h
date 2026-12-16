@@ -5,7 +5,7 @@
 
 /* AX04B realtime slave. See integration/ps_pl/AX04B_INTERFACE.md. */
 #ifdef MBDL4_CONTROL
-#define AX04B_INTERFACE_ID UINT32_C(0x41584202)
+#define AX04B_INTERFACE_ID UINT32_C(0x41584203)
 #else
 #define AX04B_INTERFACE_ID UINT32_C(0x41584201)
 #endif
@@ -50,6 +50,7 @@ enum {
     AX04B_CONTROL = 0x84,
     AX04B_TARGET = 0x88,
     AX04B_COMMIT = 0x8c,
+    AX04B_MECHANICAL_ZERO = 0x5c,
     AX04B_DRIVE_STATUS = 0x58,
     AX04B_IO_CONTROL = 0x90,
     AX04B_SHADOW = 0xa0
@@ -94,6 +95,7 @@ enum {
     AX04B_ENCON = 1u << 5,
     AX04B_F_RESET = 1u << 6,
     AX04B_OE_DISABLE = 1u << 7,
+    AX04B_PAUSE = 8u,
     AX04B_STOP = 1u,
     AX04B_CLEAR = 2u,
     AX04B_ARM = 4u

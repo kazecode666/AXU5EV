@@ -39,6 +39,7 @@ DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请
 REAL_DISABLED = {Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
                  Action.ALIGN_RESET, Action.DRIVER_RESET}
 ACTION_NAMES = {
+    Action.REFERENCE: "确认行程零点", Action.PAUSE: "停驱动并保留反馈",
     Action.STOP: "STOP 停止", Action.SELECT: "选择模式", Action.CONFIRM: "确认选择",
     Action.CLEAR: "清除故障", Action.ARM: "ARM 内部许可", Action.START: "START 启动",
     Action.SETPOINT: "提交给定", Action.ALIGN_START: "开始对齐", Action.ALIGN_RESET: "对齐复位",
@@ -51,7 +52,8 @@ DRIVE_ACTIONS = {
     Action.RELAY: "请求继电器吸合", Action.ENABLE: "请求驱动使能",
 }
 DRIVE_CHECKS = {
-    Action.ARM: "确认本次实机试验已经审核，已核对三相方向、CH5 标定、编码器、对齐及电流限制？",
+    Action.REFERENCE: "确认电机停在已核实的机械行程零点，正负行程余量和独立限位均已检查？",
+    Action.ARM: "确认本次试验已审核，已检查三相方向、CH5 标定、编码器、独立急停、行程和限流？",
     Action.RELAY: "确认现场允许输出 RELCON？",
     Action.ENABLE: "确认现场已检查继电器实际吸合及母线状态，允许输出 ENCON？",
     Action.START: "确认给定及电角度正确，允许实际 PWM 输出和电机运动？",
@@ -194,6 +196,7 @@ class Studio(QMainWindow):
         main_actions = (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
                         Action.START, Action.SETPOINT, Action.ALIGN_START)
         command_layout.addLayout(self.action_grid(main_actions))
+        command_layout.addLayout(self.action_grid((Action.REFERENCE, Action.PAUSE)))
         command_layout.addLayout(self.action_grid((Action.RELAY, Action.ENABLE)))
         self.requested = label("尚未提交请求")
         self.receipt = label("等待控制器响应", "response")
@@ -400,6 +403,8 @@ class Studio(QMainWindow):
         drive = self.identity.get("mbdl4_control") is True
         real = profile in (2, 3) and not (preview or drive)
         self.drive_line.setVisible(drive)
+        for action in (Action.REFERENCE, Action.PAUSE):
+            self.actions[action].setVisible(drive)
         for action in (Action.ARM, Action.RELAY, Action.ENABLE):
             self.actions[action].setText((DRIVE_ACTIONS if drive else ACTION_NAMES)[action])
         self.an706_panel.setVisible(connected and profile == 3)
@@ -447,8 +452,12 @@ class Studio(QMainWindow):
             stage = bits & 127 if isinstance(bits, int) else -1
             setpoint = self.actions[Action.SETPOINT]
             setpoint.setEnabled(setpoint.isEnabled() and armed and stage == 63)
-            self.actions[Action.DRIVER_RESET].setEnabled(ready and not armed and stage in (0, 32))
+            flags = self.control.get("position_flags", 0)
+            self.actions[Action.REFERENCE].setEnabled(ready and not armed and flags == 0)
+            self.actions[Action.PAUSE].setEnabled(armed and stage == 63 and flags == 3)
+            self.actions[Action.DRIVER_RESET].setToolTip("驱动复位脉宽待确认，暂不可用")
             self.actions[Action.ARM].setEnabled(ready and not armed and stage == 32
+                                               and flags == (1 if board_mode == Mode.ALIGNMENT else 3)
                                                and self.control.get("clear_confirmed", False)
                                                and self.control.get("selection_confirmed", False))
             for action, expected in ((Action.RELAY, 48), (Action.ENABLE, 49),
@@ -458,6 +467,7 @@ class Studio(QMainWindow):
                     enabled = enabled and self.actions[action].isEnabled()
                 self.actions[action].setEnabled(enabled)
             self.drive_line.setText("等待读取 PL 输出" if stage < 0 else
+                f"行程零点{'已确认' if flags & 1 else '待确认'} · 对齐{'完成' if flags == 3 else '未完成'}\n"
                 f"PL 输出 · RELCON {bits & 1} · ENCON {(bits >> 1) & 1} · PWM_EN {(bits >> 3) & 1}\n"
                 f"零偏{'完成' if bits & 32 else '待校准'} · F_Reset {'低' if bits & 64 else '高'} · "
                 f"复位回执位 {bits >> 7} · 不代表触点已吸合")
@@ -534,9 +544,9 @@ class Studio(QMainWindow):
         if topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x41585209),
-                                         unified=app_id in (0x41585207, 0x41585208, 0x41585209),
-                                         t11=app_id in (0x41585208, 0x41585209), mbdl4=app_id == 0x41585209)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520a),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520a),
+                                         t11=app_id in (0x41585208, 0x4158520a), mbdl4=app_id == 0x4158520a)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -548,11 +558,11 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x41585209 else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520a else
                                            "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                if app_id == 0x41585209:
+                if app_id == 0x4158520a:
                     self.profile_badge.setText("MBDL4 · 实机控制")
                 else:
                     self.identity_line.setToolTip("")
@@ -575,6 +585,8 @@ class Studio(QMainWindow):
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
             set_alert(self.receipt, index != 0)
+            if index == 6 and action == Action.PAUSE:
+                decision = "正在采样，请重新请求停驱动。紧急停止请使用独立急停"
             if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
                 decision = "等待 PL 采用上一步，请核对输出后重试"
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
