@@ -48,7 +48,7 @@ IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
 AX05A=C.get('online_schema')==1
-EXPECTED_APP_ID=0x4158520a if MBDL4 else 0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
+EXPECTED_APP_ID=0x4158520b if MBDL4 else 0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
 if AX05A and (not AX04B or APP_ID!=EXPECTED_APP_ID):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')

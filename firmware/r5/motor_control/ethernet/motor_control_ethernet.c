@@ -542,6 +542,11 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
 
 static const char *dispatch(Response *response, const char *verb, const char *args)
 {
+#ifdef MBDL4_CONTROL
+    if ((!strcmp(verb, "trace-read") || !strcmp(verb, "timing-read") ||
+         !strcmp(verb, "timing-rate") || !strcmp(verb, "timing-evidence")) &&
+        ax05a_control_status().armed) return "STOP_FIRST";
+#endif
 #ifdef AX04B_TIMING
     if (strncmp(verb, "timing-", 7) == 0) {
         return timing_dispatch(response, verb, args);

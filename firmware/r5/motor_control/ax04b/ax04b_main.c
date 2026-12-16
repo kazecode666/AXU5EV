@@ -78,7 +78,8 @@ typedef enum {
     AX04B_STOP_SAFETY_DUPLICATE,
     AX04B_STOP_ENCODE,
     AX04B_STOP_COMMIT,
-    AX04B_STOP_HOST_TIMEOUT
+    AX04B_STOP_HOST_TIMEOUT,
+    AX04B_STOP_TRAVEL
 } StopReason;
 
 typedef struct {
@@ -365,6 +366,15 @@ static struct {
 static volatile bool referenced, aligned;
 static uint32_t alignment_stages, running_frames, done_version;
 static bool pending_done;
+
+// AQM30-B2 uses 1 um/count. Compare both modular distances so neither
+// encoder reversal nor uint32 wrap can change the absolute travel window.
+static bool travel_allowed(uint32_t mode, uint32_t raw)
+{
+    if (mode != AX05A_CURRENT && mode != AX05A_ALIGNMENT) return true;
+    return referenced && an706_qep.qualified &&
+        (raw - an706_qep.origin < 110000u || an706_qep.origin - raw < 110000u);
+}
 
 static void forget_alignment(void)
 {
@@ -724,6 +734,9 @@ static void frame_interrupt(void *unused)
     }
     if (init_reset || !ax04b_current_qualified(&feedback) || (status & AX04B_LIVE_INVALID))
         forget_alignment();
+    // Include relay and enable preparation before the first PWM command.
+    if (safety.armed && referenced && !travel_allowed(selected.online_mode, feedback.raw_count))
+        revoke_permission(AX04B_STOP_TRAVEL, status, command);
     if (safety.armed && (!referenced || (command->online_mode != AX05A_ALIGNMENT &&
         command->online_mode != AX05A_IDLE && !aligned)))
         revoke_permission(AX04B_STOP_LIVE, status, command);
@@ -859,9 +872,11 @@ static void frame_interrupt(void *unused)
                 driver_reset && result.drives[2];
 #ifdef AX05A_ONLINE
             const double auto_phase_rad = result.value[3];
+#ifndef MBDL4_CONTROL
             if (allow_drive && command->fine_phase_rad != 0.0) {
                 result.value[3] += command->fine_phase_rad;
             }
+#endif
 #endif
             const bool encoded = ax04b_encode_reference(&result, feedback.id,
                 ++transport_version, (allow_drive && safety.armed) || allow_reset, &reference);
@@ -1286,7 +1301,7 @@ static bool arm_test(void)
     observe_pl_permission(status, requested);
     const bool ready =
 #ifdef MBDL4_CONTROL
-        referenced && an706_qep.qualified &&
+        referenced && an706_qep.qualified && travel_allowed(selected.online_mode, last_feedback.raw_count) &&
         (selected.online_mode == AX05A_ALIGNMENT ? !safety.model_alignment_done : aligned) &&
         (mbdl4_status() & 0x7fu) == 0x20u &&
 #endif
@@ -1455,6 +1470,10 @@ static Ax05aDecision change_selection(const Ax05aRequest *request, uint32_t *rev
         if (!have_selection || request->selected_revision != selected.online_revision) {
             return AX05A_NOT_READY;
         }
+#ifdef MBDL4_CONTROL
+        // Keep the generated alignment bias, never add an operator offset.
+        return AX05A_REAL_INHIBITED;
+#else
         if (!isfinite(request->fine_phase_rad)) {
             return AX05A_BAD_REQUEST;
         }
@@ -1462,6 +1481,7 @@ static Ax05aDecision change_selection(const Ax05aRequest *request, uint32_t *rev
             return AX05A_OUT_OF_RANGE;
         }
         selected.fine_phase_rad = request->fine_phase_rad;
+#endif
     } else {
         if (!have_selection || request->selected_revision != selected.online_revision) {
             return AX05A_NOT_READY;
@@ -1560,6 +1580,10 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             return AX05A_NOT_READY;
         }
 #ifdef MBDL4_CONTROL
+        if (!travel_allowed(selected.online_mode, last_feedback.raw_count)) {
+            revoke_permission(AX04B_STOP_TRAVEL, read_rt(AX04B_STATUS), &command);
+            return AX05A_OUT_OF_RANGE;
+        }
         if (!referenced || (!align && !aligned) || (align && safety.model_alignment_done))
             return AX05A_NOT_READY;
         if (align) forget_alignment();
@@ -1599,6 +1623,10 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             return AX05A_NOT_READY;
         }
 #ifdef MBDL4_CONTROL
+        if (!travel_allowed(mode, last_feedback.raw_count)) {
+            revoke_permission(AX04B_STOP_TRAVEL, read_rt(AX04B_STATUS), &command);
+            return AX05A_OUT_OF_RANGE;
+        }
         if ((mbdl4_status() & 0x7fu) != 0x3fu) {
             return AX05A_PENDING;
         }

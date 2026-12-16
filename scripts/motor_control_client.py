@@ -48,7 +48,7 @@ class RequestError(Exception):
 class MotorControlClient:
     def __init__(self, host="192.168.50.10", port=5002, timeout=3.0):
         self._socket = socket.create_connection((host, port), timeout=timeout)
-        self._reader = self._socket.makefile("rb")
+        self.timeout = timeout
         self._request_id = 0
 
     def __enter__(self):
@@ -58,15 +58,29 @@ class MotorControlClient:
         self.close()
 
     def close(self):
-        self._reader.close()
         self._socket.close()
 
     def request(self, verb, *args):
         self._request_id = self._request_id % 0xFFFFFFFF + 1
         line = " ".join(map(str, (self._request_id, verb, *args))) + "\n"
         try:
+            # One outstanding request. A slow trickle must not renew the
+            # deadline and indefinitely postpone a queued STOP.
+            deadline = time.monotonic() + self.timeout
+            self._socket.settimeout(self.timeout)
             self._socket.sendall(line.encode("ascii"))
-            data = self._reader.readline(4129)
+            data = bytearray()
+            while len(data) < 4129 and b"\n" not in data:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("motor-control response deadline")
+                self._socket.settimeout(remaining)
+                chunk = self._socket.recv(4129 - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if time.monotonic() > deadline:
+                raise TimeoutError("motor-control response deadline")
             if not data.endswith(b"\n"):
                 raise ConnectionError("incomplete motor-control response")
             response = json.loads(data)

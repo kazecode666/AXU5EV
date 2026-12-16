@@ -28,6 +28,7 @@ class Connection(QThread):
 
     def run(self):
         transfer = None
+        identity = {}
         try:
             with MotorControlClient(self.host, self.port, timeout=1.2) as client:
                 identity = client.request("version")
@@ -47,7 +48,8 @@ class Connection(QThread):
                     if (expected_app != 0x41585207 or identity.get("external_outputs") is not True
                             or identity.get("pl_interface_id") != 0x41584203):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
-                    expected_app = 0x4158520a
+                    expected_app = 0x4158520b
+                    client.timeout = 0.35
                 elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584203:
                     raise RequestError("未识别的驱动输出工程")
                 if (identity.get("protocol"), identity.get("schema"), identity.get("application_id")) != (1, 1, expected_app):
@@ -86,11 +88,23 @@ class Connection(QThread):
                             action, mode, revision, values, *operation_ticket = args
                             if action == Action.STOP:
                                 stop_sequence = sequence
-                            reply = client.command(action, mode, revision, **values)
+                            if action == Action.ARM_MBDL4 and transfer is not None:
+                                raise RequestError("请等待历史数据下载完成再准备驱动")
+                            try:
+                                reply = client.command(action, mode, revision, **values)
+                            except RequestError:
+                                if action == Action.STOP and identity.get("mbdl4_control"):
+                                    raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
+                                raise
                             if action == Action.ARM_MBDL4 and reply["decision"] == 0:
                                 operator = True
-                            elif action in (Action.PAUSE, Action.STOP):
-                                operator = False
+                            elif action in (Action.PAUSE, Action.STOP) and identity.get("mbdl4_control"):
+                                if action == Action.STOP and (reply["decision"] or reply["armed"]
+                                                              or reply["drive_status"] & 31):
+                                    raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
+                                if reply["decision"] == 0 or not reply["armed"]:
+                                    operator = False
+                                next_status = monotonic()
                             if operation_ticket:
                                 result = reply if reply["decision"] == 0 else {"error": "STOP_DENIED"}
                                 self.event.emit("an706-operation-reply", (operation_ticket[0], "stop", result))
@@ -118,7 +132,9 @@ class Connection(QThread):
                             else:
                                 self.event.emit(topic, data)
                         elif kind == "download":
-                            if transfer is None:
+                            if operator or sequence < stop_sequence:
+                                self.event.emit("download_error", "请停驱动后重新下载历史数据")
+                            elif transfer is None:
                                 transfer = client.download_steps(args[0])
                         else:
                             now = monotonic()
@@ -151,7 +167,10 @@ class Connection(QThread):
                     except RequestError as error:
                         self.event.emit("error", error.code)
         except (OSError, ValueError, KeyError, RequestError) as error:
-            self.event.emit("error", str(error))
+            message = str(error)
+            if identity.get("mbdl4_control"):
+                message = "通信中断，停机状态未确认。请检查独立急停。 " + message
+            self.event.emit("error", message)
         finally:
             if transfer is not None:
                 transfer.close()

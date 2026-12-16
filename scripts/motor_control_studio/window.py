@@ -446,7 +446,11 @@ class Studio(QMainWindow):
         if profile == 3:
             self.actions[Action.CALIBRATE].setEnabled(False)
             self.actions[Action.DRIVER_RESET].setEnabled(False)
+        self.fine.setEnabled(not drive)
         if drive:
+            self.fine.setValue(0)
+            self.actions[Action.FINE_PHASE].setEnabled(False)
+            self.actions[Action.FINE_PHASE].setToolTip("首轮实机控制仅使用自动对齐角，微调固定为零")
             bits = self.control.get("drive_status")
             armed = self.control.get("armed", False)
             stage = bits & 127 if isinstance(bits, int) else -1
@@ -544,9 +548,9 @@ class Studio(QMainWindow):
         if topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520a),
-                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520a),
-                                         t11=app_id in (0x41585208, 0x4158520a), mbdl4=app_id == 0x4158520a)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520b),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520b),
+                                         t11=app_id in (0x41585208, 0x4158520b), mbdl4=app_id == 0x4158520b)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -558,11 +562,11 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520a else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520b else
                                            "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                if app_id == 0x4158520a:
+                if app_id == 0x4158520b:
                     self.profile_badge.setText("MBDL4 · 实机控制")
                 else:
                     self.identity_line.setToolTip("")
@@ -585,8 +589,8 @@ class Studio(QMainWindow):
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
             set_alert(self.receipt, index != 0)
-            if index == 6 and action == Action.PAUSE:
-                decision = "正在采样，请重新请求停驱动。紧急停止请使用独立急停"
+            if index and action == Action.PAUSE and reply["armed"]:
+                decision += "，驱动仍可能输出，请重试暂停或 STOP"
             if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
                 decision = "等待 PL 采用上一步，请核对输出后重试"
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
@@ -687,6 +691,8 @@ class Studio(QMainWindow):
 
     def update_status(self, status):
         self.control = status
+        self.records.drive_armed = bool(self.identity.get("mbdl4_control") and status["armed"])
+        self.records.update_buttons()
         mode = MODES.get(status["selected_mode"], "未知")
         ready = "已确认" if status["selection_confirmed"] else "待确认"
         self.running.setText(

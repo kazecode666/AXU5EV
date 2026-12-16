@@ -56,7 +56,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(['-DMBDL4_CONTROL=1'] if mbdl4 else []),
                     *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
-                    f"-DAX04B_APPLICATION_ID={0x4158520a if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x4158520b if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,
@@ -280,11 +280,24 @@ class MotorControlNetworkTests(unittest.TestCase):
             with self.subTest(origin=origin, reverse=reverse):
                 self.run_drive(origin, reverse)
 
-    def run_drive(self, origin, reverse):
+    def test_mbdl4_current_limit(self):
+        for sign in (-1, 1):
+            with self.subTest(sign=sign):
+                self.run_drive(0xffffffc0, False, sign)
+
+    def test_mbdl4_alignment_limit(self):
+        self.run_drive(0xffffffc0, True, case="alignment")
+
+    def test_mbdl4_stop_and_blocked_start(self):
+        for case in ("stop", "positive", "negative"):
+            with self.subTest(case=case):
+                self.run_drive(7500, False, case=case)
+
+    def run_drive(self, origin, reverse, boundary=0, case=None):
         c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)
         with Loopback(c) as board, board.client() as client:
             identity = client.request("version")
-            self.assertEqual(identity["application_id"], 0x4158520a)
+            self.assertEqual(identity["application_id"], 0x4158520b)
             self.assertEqual(identity["pl_interface_id"], 0x41584203)
             self.assertTrue(identity["external_outputs"] and identity["mbdl4_control"])
             self.assertNotIn("t11_preview", identity)
@@ -307,7 +320,7 @@ class MotorControlNetworkTests(unittest.TestCase):
                     return client.command(action, mode, rev)["decision"]
 
                 self.assertEqual(submit(Action.CONFIRM), 0)
-                if not first or client.request("status")["position_flags"] == 1:
+                if not first or client.request("status")["position_flags"] & 1:
                     self.assertEqual(submit(Action.CLEAR), 0)
                     board.advance(3, 10)
                 self.assertEqual(submit(Action.ARM), 5)
@@ -333,6 +346,13 @@ class MotorControlNetworkTests(unittest.TestCase):
 
             prepare(Mode.CURRENT, True)
             prepare(Mode.ALIGNMENT)
+            if case == "alignment":
+                c.fixture_move(1, 5)
+                c.fixture_move(110000-5, 1)
+                self.assertFalse(client.request("status")["armed"])
+                self.assertEqual(c.fixture_stop_reason(), 12)
+                self.assertEqual(c.fixture_preview_flags(), 0)
+                return
             c.fixture_move(1, 128)
             for i in range(4):
                 board.advance(10000, 1014 + 1000*i)
@@ -347,7 +367,44 @@ class MotorControlNetworkTests(unittest.TestCase):
                 self.assertEqual(client.command(Action.PAUSE)["decision"], 0)
                 board.advance(4, 4216)
                 self.assertEqual(client.request("status")["position_flags"], 3)
+                if mode == Mode.CURRENT:
+                    for offset in (-3.14, 3.14):
+                        self.assertEqual(client.command(Action.FINE_PHASE, Mode.ALIGNMENT,
+                            client.request("status")["selected_revision"], fine_phase_rad=offset)["decision"], 5)
+                if case in ("positive", "negative"):
+                    c.fixture_move((110000 if case == "positive" else -110000) - 128, 1)
+                    board.advance(80, 4224)
+                    self.assertEqual(client.request("status")["position_flags"], 3)
+                    prepare(Mode.CURRENT, True)
+                    self.assertFalse(client.request("status")["armed"])
+                    return
                 rev = prepare(mode)
+                if case == "stop":
+                    board.advance(5, 4220)
+                    self.assertEqual(client.request("status")["drive_status"], 63)
+                    reply = client.command(Action.STOP)
+                    self.assertEqual(reply["decision"], 0)
+                    self.assertFalse(reply["armed"])
+                    self.assertEqual(reply["drive_status"] & 31, 0)
+                    self.assertEqual(reply["position_flags"], 0)
+                    board.advance(3, 4221)
+                    self.assertEqual(c.fixture_preview_flags(), 0)
+                    self.assertNotEqual(client.command(Action.START, mode, rev)["decision"], 0)
+                    return
+                if mode == Mode.CURRENT and boundary:
+                    with self.assertRaisesRegex(RequestError, "STOP_FIRST"):
+                        client.request("trace-read", 1, 0)
+                    self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=.125*boundary)["decision"], 0)
+                    c.fixture_move(boundary*109999 - 128, 1)
+                    self.assertTrue(client.request("status")["armed"])
+                    c.fixture_move(boundary, 1)
+                    self.assertFalse(client.request("status")["armed"])
+                    self.assertEqual(c.fixture_stop_reason(), 12)
+                    self.assertEqual(c.fixture_preview_flags(), 0)
+                    self.assertNotEqual(client.command(Action.SETPOINT, mode, rev, iq_a=-.125)["decision"], 0)
+                    self.assertNotEqual(client.command(Action.START, mode, rev)["decision"], 0)
+                    self.assertNotEqual(client.command(Action.ARM_MBDL4, mode, rev)["decision"], 0)
+                    return
                 if mode == Mode.SPEED:
                     board.advance(40, 4220)
                     self.assertGreater(c.fixture_iq_q24(), 0)
