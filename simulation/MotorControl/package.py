@@ -29,7 +29,7 @@ def collect(source, output):
     xpr = (hardware / "project/ax02a_ps.xpr").read_text()
     for name, value in (("MC_HASH", config["pl_hash"]), ("MC_ID", config["values"]["id_q24"]),
                         ("MC_IQ", config["values"]["iq_q24"])):
-        if f'Name="{name}" Val="{value}"' not in xpr:
+        if value != int(value) or f'Name="{name}" Val="{int(value)}"' not in xpr:
             raise ValueError("PL parameter mismatch: " + name)
     with ZipFile(xsa) as archive:
         bits = [n for n in archive.namelist() if n.endswith(".bit")]
