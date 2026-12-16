@@ -20,9 +20,14 @@ def collect(source, output):
     startup = vitis / "startup_validation.json"
     info = json.loads(startup.read_text(encoding="utf8"))
     if (info["application_id"], info["launch"], info["profile"], info["sources_match"],
-            info["matching_embedded_bit"]) != ("0x4158520a", "MBDL4_CONTROL_Manual", "AN706", True, True):
+            info["matching_embedded_bit"]) != ("0x4158520b", "MBDL4_CONTROL_Manual", "AN706", True, True):
         raise ValueError("Wrong application or launch")
     bit, ltx, xsa = [hardware / ("ax04b_an706." + suffix) for suffix in ("bit", "ltx", "xsa")]
+    # R2 only changes R5 and Studio. Refuse an unreviewed PL build.
+    reviewed = json.loads((HERE / "r1/manifest.json").read_text(encoding="utf8"))["sha256"]
+    for item in (bit, ltx, xsa):
+        if digest(item) != reviewed[item.name]:
+            raise ValueError(f"R1 hardware mismatch: {item.name}")
     with ZipFile(xsa) as archive:
         bits = [n for n in archive.namelist() if n.endswith(".bit")]
         if len(bits) != 1 or archive.read(bits[0]) != bit.read_bytes():
@@ -47,7 +52,7 @@ def collect(source, output):
     files = [bit, ltx, xsa, vitis / "ax04b_realtime/build/ax04b_realtime.elf",
              vitis / "ax04b_platform/export/ax04b_platform/sw/boot/fsbl.elf",
              vitis / "ax04b_realtime/_ide/launch.json", Path(info["psu_init"]), startup,
-             HERE / "r1/README.md", HERE / "r1/verify.ps1", xdc]
+             HERE / "r2/README.md", HERE / "r2/verify.ps1", xdc]
     files += [reports / name for name in ("mbdl4_drivers.txt", "timing_summary.rpt", "io.rpt",
                                          "drc.rpt", "route_status.rpt", "cdc.rpt", "methodology.rpt",
                                          "j16_pin_audit.txt", "bus_skew.rpt", "ps_revoke_recovery.rpt",
@@ -59,6 +64,17 @@ def collect(source, output):
     output.mkdir(parents=True, exist_ok=False)
     for item in files:
         if digest(Path(shutil.copyfile(item, output / item.name))) != hashes[item.name]:
+            raise ValueError(item)
+    # Keep the tested Studio version paired with this ELF, including its icons.
+    root = HERE.parents[3]
+    studio = root / "scripts/motor_control_studio"
+    for item in [root / "scripts/motor_control_client.py", *sorted(studio.glob("*.py")),
+                 *sorted((studio / "icons").glob("*.svg"))]:
+        relative = item.relative_to(root).as_posix()
+        target = output / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        hashes[relative] = digest(item)
+        if digest(Path(shutil.copyfile(item, target))) != hashes[relative]:
             raise ValueError(item)
     manifest = dict(kind="MBDL4_CONTROL", application_id=info["application_id"], board="NOT_RUN", power="NOT_RUN", motion="NOT_RUN",
                     setup_hold_pulse_ns=slacks, sha256=hashes)

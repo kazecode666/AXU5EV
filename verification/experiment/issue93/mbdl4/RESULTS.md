@@ -1,6 +1,6 @@
 # Issue #93 · MBDL4_CONTROL 初版离线验证
 
-本页保留初版记录。当前版本请使用 [R1 操作说明](r1/README.md) 和 [R1 验证及复现命令](r1/RESULTS.md)。
+本页保留初版记录。当前版本请使用 [R2 操作说明](r2/README.md) 和 [R2 验证结果](r2/RESULTS.md)。
 
 基于 kazecode666/AXU5EV 的 afb21b73f6b3f698154868263ef83fa3d4f34161（PR #94 合并后 main）。本次未修改或构建 PWM_TEST。历史候选和用户原工作区不参与写入。
 
