@@ -32,17 +32,17 @@
 在仓库根目录用 PowerShell 和新的输出路径运行。Vivado/Vitis 2026.1。构建不操作硬件。
 
 ~~~powershell
-& ./verification/experiment/issue93/sim.ps1 D:/t11_verify/scope
+& ./verification/experiment/issue93/sim.ps1 D:/Project/AXU5EV/.runtime/t11_verify/scope
 $env:MC_AN706_PREPROCESS_LIST=(Resolve-Path verification/experiment/issue91/an706_candidate_sources.list).Path
-& ./scripts/motor_control_run_rtl.ps1 -Suite an706-t11 -RunDir D:/t11_verify/chain
+& ./scripts/motor_control_run_rtl.ps1 -Suite an706-t11 -RunDir D:/Project/AXU5EV/.runtime/t11_verify/chain
 $gcc='C:/ProgramData/MATLAB/SupportPackages/R2026b/3P.instrset/mingw_w64.instrset/bin/gcc.exe'
-python tests/test_motor_control_ethernet.py --cc $gcc --output D:/t11_verify/host -v
+python tests/test_motor_control_ethernet.py --cc $gcc --output D:/Project/AXU5EV/.runtime/t11_verify/host -v
 $env:QT_QPA_PLATFORM='windows'
-& D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe tests/test_motor_control_studio.py --output D:/t11_verify/qt --candidate-root D:/Project/AXU5EV -v
-& ./verification/experiment/issue93/motor.ps1 D:/t11_verify/T11_MOTOR D:/Project/AXU5EV/.runtime/ax03b2/vendor_ps/design_1.bd
-& ./verification/experiment/issue93/firmware.ps1 D:/t11_verify/T11_MOTOR
-python verification/experiment/issue93/package.py motor D:/t11_verify/T11_MOTOR D:/t11_verify/motor_bundle
-python verification/experiment/issue93/package.py scope D:/t11_93/new_scope D:/t11_verify/scope_bundle
+& D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe tests/test_motor_control_studio.py --output D:/Project/AXU5EV/.runtime/t11_verify/qt --candidate-root D:/Project/AXU5EV -v
+& ./verification/experiment/issue93/motor.ps1 D:/Project/AXU5EV/.runtime/t11_verify/T11_MOTOR D:/Project/AXU5EV/.runtime/ax03b2/vendor_ps/design_1.bd
+& ./verification/experiment/issue93/firmware.ps1 D:/Project/AXU5EV/.runtime/t11_verify/T11_MOTOR
+python verification/experiment/issue93/package.py motor D:/Project/AXU5EV/.runtime/t11_verify/T11_MOTOR D:/Project/AXU5EV/.runtime/t11_verify/motor_bundle
+python verification/experiment/issue93/package.py scope D:/Project/AXU5EV/.runtime/t11_93/new_scope D:/Project/AXU5EV/.runtime/t11_verify/scope_bundle
 ~~~
 
 继承 [PR #90 载波验证](../issue89/r1/pwm_summary.json)。新增顶层仿真仅替换时钟与 VIO IP，缩短看门狗计数，检查端口输出、死区和停波。联合仿真用模型 ADC，检查同步提交、内部 PWM、故障撤销、STOP 和外部禁止。主机回环链接生成 C，不能代替实机 IRQ 时延或运动试验。

@@ -36,7 +36,10 @@ static jmp_buf ready;
 static Xil_ExceptionHandler irq_handler;
 static void *irq_data;
 #ifdef AX05A_ONLINE
-static uint32_t observation[80], frozen_observation[80], observation_seq;
+#ifdef MBDL4_CONTROL
+static uint32_t test_peak = 0x80000000u;
+#endif
+static uint32_t observation[82], frozen_observation[82], observation_seq;
 static bool frozen;
 static uint32_t diagnostic_finishes;
 #if AX04B_BUILD_MODE == 3
@@ -80,10 +83,25 @@ static void assert_no_control_advance(const ModelProgress *before)
     assert(after.speed_integral == before->speed_integral || after.speed_integral == 0.0);
 }
 
+#ifdef MBDL4_CONTROL
+static uint32_t simulated_drive, simulated_zero;
+static uint32_t packets[43000][11], packet_count;
+static void capture_packet(void)
+{
+    if (packet_count == 43000u || !(pl.shadow[6] & AX04B_PWM_ENABLE)) return;
+    uint32_t *row = packets[packet_count++];
+    row[0] = pl.feedback.raw_count;
+    row[1] = simulated_zero;
+    row[2] = !!(pl.feedback.quality & AX04B_ENCODER_REVERSE);
+    memcpy(row + 3, pl.shadow, sizeof(uint32_t) * 8);
+}
+void fixture_drive(uint32_t status) { simulated_drive = status; }
+#endif
+
 uint32_t Xil_In32(UINTPTR address)
 {
 #ifdef AX05A_ONLINE
-    if (address >= AX04B_DIAG_BASE && address < AX04B_DIAG_BASE + 0x14cu) {
+    if (address >= AX04B_DIAG_BASE && address < AX04B_DIAG_BASE + (0xcu + 4u * DIAG_WORDS)) {
         assert(!pl.irq_masked);
         const UINTPTR offset = address - AX04B_DIAG_BASE;
         if (offset == 0u) {
@@ -97,7 +115,7 @@ uint32_t Xil_In32(UINTPTR address)
             UINT32_C(0x41374301) : UINT32_C(0x4d430003);
         if (offset == 8u) return 1u;
         const unsigned index = (unsigned)(offset - 12u) / 4u;
-        if (index == 79u) {
+        if (index == DIAG_WORDS - 1u) {
             frozen = false;
             ++diagnostic_finishes;
         }
@@ -121,6 +139,15 @@ uint32_t Xil_In32(UINTPTR address)
 #endif
     const UINTPTR offset = address - AX04B_MMIO_BASE;
     switch (offset) {
+#ifdef MBDL4_CONTROL
+    case AX04B_MECHANICAL_ZERO: return simulated_zero;
+    case AX04B_DRIVE_STATUS: return simulated_drive;
+#endif
+#ifdef MBDL4_CONTROL
+    case 0x60u: return MC_PL_HASH;
+    case 0x64u: return MC_IQ_Q24;
+    case 0x68u: return MC_ID_Q24;
+#endif
     case AX04B_IDENT: return AX04B_INTERFACE_ID;
     case AX04B_MODE: return AX04B_BUILD_MODE;
     case AX04B_SCALE: return AX04B_NM_PER_COUNT;
@@ -150,7 +177,11 @@ uint32_t Xil_In32(UINTPTR address)
     case AX04B_FB_QUALITY: return pl.feedback.quality;
     case AX04B_FB_CAL_VERSION: return pl.feedback.calibration_version;
     case AX04B_FB_CFG_VERSION: return pl.feedback.config_version;
+#ifdef MBDL4_CONTROL
+    case AX04B_FB_FAULT: return pl.feedback.fault | test_peak;
+#else
     case AX04B_FB_FAULT: return pl.feedback.fault;
+#endif
     case AX04B_PHASE: return pl.phase;
     case AX04B_IO_CONTROL: return pl.io_enable;
     default: assert(!"unexpected register read"); return 0u;
@@ -160,6 +191,13 @@ uint32_t Xil_In32(UINTPTR address)
 void Xil_Out32(UINTPTR address, uint32_t value)
 {
 #if AX04B_BUILD_MODE == 3
+#ifdef MBDL4_CONTROL
+    if (address == AX04B_DIAG_BASE + 0x134u) {
+        assert(value == 0x46525354u && !(pl.status & AX04B_ARMED));
+        simulated_drive ^= 0x80u;
+        return;
+    }
+#endif
     if (address >= AX04B_DIAG_BASE + 0x100u && address <= AX04B_DIAG_BASE + 0x130u) {
         an706_shadow[(address - AX04B_DIAG_BASE - 0x100u) / 4u] = value;
         return;
@@ -179,17 +217,20 @@ void Xil_Out32(UINTPTR address, uint32_t value)
     case AX04B_CONTROL: {
         const bool may_clear = (pl.status & (AX04B_FRAME_SEEN | AX04B_LIVE_INVALID)) ==
             AX04B_FRAME_SEEN &&
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
             (pl.feedback.quality & 0x1fu) == 0x0fu &&
             pl.feedback.fault == AX04B_AN706_FAULT_KNOWN && pl.io_enable == 1u;
 #else
             (pl.feedback.quality & QUALIFIED) == QUALIFIED &&
             pl.feedback.fault == 0u;
 #endif
-        if (value == AX04B_STOP) {
+        if (value == AX04B_STOP || value == AX04B_PAUSE) {
             pl.status &= ~(uint32_t)(AX04B_ARMED | AX04B_REF_QUEUED | AX04B_ACTIVE_VALID);
             pl.status |= AX04B_INHIBIT_LATCHED;
-            pl.io_enable = 0u;
+#ifdef MBDL4_CONTROL
+            simulated_drive &= 0xa0u;
+#endif
+            if (value == AX04B_STOP) pl.io_enable = 0u;
             pl.mask = 0u;
             ++pl.stops;
         } else if (value == AX04B_CLEAR) {
@@ -206,6 +247,11 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         }
         return;
     }
+#ifdef MBDL4_CONTROL
+    case AX04B_MECHANICAL_ZERO:
+        if (pl.io_enable && (pl.status & AX04B_INHIBIT_LATCHED)) simulated_zero = value;
+        return;
+#endif
     case AX04B_IO_CONTROL:
         pl.io_enable = value;
         return;
@@ -219,7 +265,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         assert(pl.mask == (UINT32_C(1) << (AX04B_REF_WORDS + 1)) - 1u);
         assert(pl.target == pl.feedback.id + AX04B_ID_STEP);
         assert(!(pl.status & AX04B_REF_QUEUED));
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
         if (pl.shadow[6] & OUTPUT_BITS) {
             assert(AX04B_BUILD_MODE == AX04B_AN706 && (pl.status & AX04B_ARMED));
             assert(pl.feedback.fault == AX04B_AN706_FAULT_KNOWN && pl.io_enable);
@@ -374,6 +420,9 @@ static uint32_t frame(bool new_identity)
         pl.status &= ~(uint32_t)AX04B_ACTIVE_VALID;
         if (pl.status & AX04B_REF_QUEUED) {
             assert(pl.accepted_target == pl.feedback.id);
+#ifdef MBDL4_CONTROL
+            capture_packet();
+#endif
             pl.applied_version = pl.version;
             pl.applied_target = pl.accepted_target;
             pl.status |= AX04B_APPLIED_SEEN | AX04B_ACTIVE_VALID;

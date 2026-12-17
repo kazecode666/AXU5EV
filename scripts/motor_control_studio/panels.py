@@ -52,6 +52,7 @@ class Records(QWidget):
         self.send, self.report = send, report
         self.saved_file = None
         self.loaded = None
+        self.drive_armed = False
         self.connected = False
         self.downloading = False
         self.info = {}
@@ -116,7 +117,7 @@ class Records(QWidget):
         self.start.setEnabled(self.connected and not self.downloading and not self.info.get("active"))
         self.refresh.setEnabled(self.connected)
         self.freeze.setEnabled(self.connected and not self.downloading)
-        self.download.setEnabled(self.connected and not self.downloading and
+        self.download.setEnabled(self.connected and not self.drive_armed and not self.downloading and
                                  bool(self.info.get("schema")) and not self.info.get("active"))
 
     def update_trace(self, info):

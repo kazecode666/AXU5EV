@@ -36,8 +36,10 @@ PANELS = (
         ("参考", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
     )),
     ("控制器计算电压（非端电压）", "V", (
-        ("Ud", "ud_v", 8, None, CURVE_COLORS[0]),
-        ("Uq", "uq_v", 8, None, CURVE_COLORS[3]),
+        ("Ud 限幅前", "ud_raw_v", 8, None, CURVE_COLORS[1]),
+        ("Uq 限幅前", "uq_raw_v", 8, None, CURVE_COLORS[2]),
+        ("Ud 限幅后", "ud_v", 8, None, CURVE_COLORS[0]),
+        ("Uq 限幅后", "uq_v", 8, None, CURVE_COLORS[3]),
     )),
     ("母线电流", "A", (("Idc", "idc_a", 2, None, CURVE_COLORS[0]),)),
     ("母线电压", "V", (

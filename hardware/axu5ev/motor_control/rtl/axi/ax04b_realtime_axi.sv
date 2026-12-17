@@ -9,6 +9,7 @@ module ax04b_realtime_axi #(
     parameter integer DEADLINE_GUARD_CYCLES = 16,
     parameter integer WATCHDOG_CYCLES = 10000,
     parameter integer AN706_PROFILE = 0,
+    parameter integer MBDL4 = 0,
     parameter [31:0] SEQ_RESET = 0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
@@ -42,6 +43,8 @@ module ax04b_realtime_axi #(
     input wire [287:0] frame_data_i,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
+    input wire [7:0] drive_status_i,
+    output reg [31:0] mechanical_zero_o,
     input wire fast_fault_i,
     input wire invalidate_i,
     (* X_INTERFACE_INFO = "xilinx.com:signal:interrupt:1.0 irq INTERRUPT" *)
@@ -60,7 +63,11 @@ module ax04b_realtime_axi #(
     localparam [31:0] IDENTITY = 32'h41584201;
     localparam [31:0] COMMIT_KEY = 32'h434f4d4d;
     localparam [31:0] SAMPLE_ID_STEP = 32'd500;
+`ifdef MC_IQ
+    localparam signed [31:0] ID_LIMIT_Q24 = `MC_ID, IQ_LIMIT_Q24 = `MC_IQ;
+`else
     localparam signed [31:0] ID_LIMIT_Q24 = 32'sd8388608, IQ_LIMIT_Q24 = 32'sd5033165;
+`endif
     localparam [63:0] ELECTRICAL_TURN_Q32 = 64'd26986075409;
     localparam [ADDR_WIDTH-1:0] FRAME_FIRST = 'h30, FRAME_LAST = 'h50,
         ACK = 'h80, CONTROL = 'h84, SHADOW_TARGET = 'h88, COMMIT = 'h8c,
@@ -217,7 +224,7 @@ module ax04b_realtime_axi #(
                 w_seen <= 1;
                 wdata <= s_axi_wdata;
                 wstrb <= s_axi_wstrb;
-                data_stop_q <= (&s_axi_wstrb) && s_axi_wdata == STOP;
+                data_stop_q <= (&s_axi_wstrb) && (s_axi_wdata == STOP || (MBDL4 && s_axi_wdata == 8));
                 data_zero_q <= (&s_axi_wstrb) && s_axi_wdata == 0;
             end
             if (s_axi_bvalid && s_axi_bready) s_axi_bvalid <= 0;
@@ -227,7 +234,7 @@ module ax04b_realtime_axi #(
                 s_axi_bvalid <= 1;
                 s_axi_bresp <= SLVERR;
                 if (wstrb == 4'hf && (awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
-                    awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
+                    (MBDL4 && awaddr == 'h5c) || awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
                     (awaddr >= REF_FIRST && awaddr <= REF_LAST && awaddr[1:0] == 0)))
                     s_axi_bresp <= OKAY;
             end
@@ -236,7 +243,16 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= IDENTITY;
+                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584205 : IDENTITY;
+`ifdef MC_IQ
+                    'h60: s_axi_rdata <= `MC_HASH;
+                    'h64: s_axi_rdata <= IQ_LIMIT_Q24;
+                    'h68: s_axi_rdata <= ID_LIMIT_Q24;
+`endif
+                    'h5c: if (MBDL4) s_axi_rdata <= mechanical_zero_o;
+                          else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
+                    'h58: if (MBDL4) s_axi_rdata <= {24'd0,drive_status_i};
+                          else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
                     'h04: s_axi_rdata <= AN706_PROFILE ? 32'd3 : (SELFTEST ? 32'd1 : 32'd2);
                     'h08: s_axi_rdata <= 32'd1000;
                     'h0c: s_axi_rdata <= {22'd0, applied_seen, accepted_seen,
@@ -287,6 +303,7 @@ module ax04b_realtime_axi #(
             applied_version <= 0;
             commit_result <= 0;
             active_target_o <= 0;
+            mechanical_zero_o <= 0;
             active_reference_o <= 0;
             active_valid_o <= 0;
             p0_seen <= 0;
@@ -363,7 +380,10 @@ module ax04b_realtime_axi #(
 
             if (word_write && awaddr == IO_CTRL && wdata[31:1] == 0)
                 ctrl_enable_o <= wdata[0];
-            if (stop_write) ctrl_enable_o <= 0;
+            // PAUSE uses the STOP revocation path but keeps QEP powered.
+            if (stop_write && (!MBDL4 || wdata != 8)) ctrl_enable_o <= 0;
+            if (MBDL4 && word_write && awaddr == 'h5c && inhibit_latched &&
+                !calibration_blocked_o && ctrl_enable_o) mechanical_zero_o <= wdata;
             if (word_write && awaddr == CONTROL && wdata == CLEAR && may_clear) begin
                 inhibit_latched <= 0;
                 overrun <= 0;

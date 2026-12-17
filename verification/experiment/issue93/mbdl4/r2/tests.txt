@@ -1,0 +1,24 @@
+h2.log
+test_mbdl4_adoption (__main__.MotorControlNetworkTests.test_mbdl4_adoption) ... ok
+test_mbdl4_current_limit (__main__.MotorControlNetworkTests.test_mbdl4_current_limit) ... ok
+test_mbdl4_stop_and_blocked_start (__main__.MotorControlNetworkTests.test_mbdl4_stop_and_blocked_start) ... ok
+Ran 3 tests in 72.722s
+OK
+
+h3.log
+test_mbdl4_alignment_limit (__main__.MotorControlNetworkTests.test_mbdl4_alignment_limit) ... ok
+test_stream_commands_and_trace (__main__.MotorControlNetworkTests.test_stream_commands_and_trace) ... ok
+Ran 2 tests in 18.790s
+OK
+
+q3.log
+test_mbdl4_studio (__main__.StudioTests.test_mbdl4_studio) ... ok
+test_mbdl4_worker (__main__.StudioTests.test_mbdl4_worker) ... ok
+test_selftest_widgets_and_stop_during_download (__main__.StudioTests.test_selftest_widgets_and_stop_during_download) ... ok
+Ran 3 tests in 45.789s
+OK
+MBDL4_STOP slow 0.346
+MBDL4_STOP trickle 0.435
+MBDL4_STOP disconnect 0.094
+MBDL4_STOP stop_timeout 0.592
+MBDL4_STOP stop_mismatch 0.276

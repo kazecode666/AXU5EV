@@ -4,7 +4,11 @@
 #include <stdint.h>
 
 /* AX04B realtime slave. See integration/ps_pl/AX04B_INTERFACE.md. */
+#ifdef MBDL4_CONTROL
+#define AX04B_INTERFACE_ID UINT32_C(0x41584205)
+#else
 #define AX04B_INTERFACE_ID UINT32_C(0x41584201)
+#endif
 #ifndef AX04B_APPLICATION_ID
 #define AX04B_APPLICATION_ID UINT32_C(0x41585201)
 #endif
@@ -18,6 +22,17 @@ enum {
     AX04B_ID_STEP = 500,
     AX04B_TICK_STEP = 5000
 };
+
+#ifdef MBDL4_CONTROL
+#include "motor_params.h"
+#else
+#define MC_ID_LIMIT 0.50
+#define MC_IQ_LIMIT 0.30
+#define MC_X_SOFT 110.0
+#define MC_V_LIMIT 20.0
+#define MC_X_COUNT 110000u
+#define MC_ALIGN_N 42000u
+#endif
 
 enum {
     AX04B_IDENT = 0x00,
@@ -46,6 +61,8 @@ enum {
     AX04B_CONTROL = 0x84,
     AX04B_TARGET = 0x88,
     AX04B_COMMIT = 0x8c,
+    AX04B_MECHANICAL_ZERO = 0x5c,
+    AX04B_DRIVE_STATUS = 0x58,
     AX04B_IO_CONTROL = 0x90,
     AX04B_SHADOW = 0xa0
 };
@@ -89,6 +106,7 @@ enum {
     AX04B_ENCON = 1u << 5,
     AX04B_F_RESET = 1u << 6,
     AX04B_OE_DISABLE = 1u << 7,
+    AX04B_PAUSE = 8u,
     AX04B_STOP = 1u,
     AX04B_CLEAR = 2u,
     AX04B_ARM = 4u

@@ -4,8 +4,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
 void t11_status_received(void);
+#ifdef MBDL4_CONTROL
+uint32_t mbdl4_status(void);
+uint32_t mbdl4_position_flags(void);
+#endif
 #endif
 
 #define AX05A_SCHEMA 1u
@@ -20,9 +24,14 @@ typedef enum {
     AX05A_SELECT, AX05A_SETPOINT, AX05A_CONFIRM, AX05A_START, AX05A_STOP,
     AX05A_ARM, AX05A_ALIGN_START, AX05A_ALIGN_RESET, AX05A_CALIBRATE,
     AX05A_FINE_PHASE, AX05A_PI_RESET, AX05A_CLEAR, AX05A_DRIVER_RESET
-#ifdef T11_PREVIEW
+#if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     , AX05A_RELAY, AX05A_ENABLE
+#ifdef MBDL4_CONTROL
+    , AX05A_ARM_MBDL4, AX05A_REFERENCE, AX05A_PAUSE
+#define AX05A_LAST_ACTION AX05A_PAUSE
+#else
 #define AX05A_LAST_ACTION AX05A_ENABLE
+#endif
 #else
 #define AX05A_LAST_ACTION AX05A_DRIVER_RESET
 #endif
@@ -100,11 +109,14 @@ typedef struct {
     uint32_t foc_reference_version;
     double id_ref_a, iq_ref_a, electrical_angle_rad;
     double id_a, iq_a, ud_v, uq_v;
+#ifdef MBDL4_CONTROL
+    double ud_raw_v, uq_raw_v;
+#endif
     Ax05aAn706 an706;
 } Ax05aSample;
 
 typedef struct {
-    uint32_t sequence, words[80];
+    uint32_t sequence, words[82];
     uint32_t status, irq_frames, exact_ack_count, overruns, commits, rejects, stop_reason;
     uint32_t rt_sample_id, rt_quality, rt_fault, rt_drive_flags, rt_ctrl_enable;
     uint64_t rt_tick;

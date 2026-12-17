@@ -64,13 +64,23 @@ u32_t sys_now(void){
  return (u32_t)(ticks*1000U/(COUNTS_PER_SECOND));
 }
 void eth01_fail_stop(void){for(;;){__asm__ volatile("wfi");}}
+#ifdef MBDL4_CONTROL
+extern void mbdl4_disconnected(void);
+#endif
 static void disconnected(void *arg,err_t error){(void)arg;(void)error;peer=0;read_closed=0;
+#ifdef MBDL4_CONTROL
+ mbdl4_disconnected();
+#endif
 #ifdef ETH02_RUNTIME
  start_connection_closed=0;
 #endif
  EthSessionReset();}
 static err_t received(void *arg,struct tcp_pcb *pcb,struct pbuf *p,err_t error){
  (void)arg;(void)error;
+#ifdef MBDL4_CONTROL
+ // Discard queued commands on FIN. Never hand a running drive to a new socket.
+ if(!p){tcp_abort(pcb);return ERR_ABRT;}
+#endif
  if(!p){read_closed=1;return ERR_OK;} /* FIN is a half-close; drain accepted replies. */
  /* Atomic pbuf-chain copy. On ERR_MEM lwIP retains the complete pbuf for retry;
   * no parser/model side effects have happened. rx window is configured <=8192.

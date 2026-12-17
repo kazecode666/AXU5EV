@@ -1,6 +1,8 @@
 """Windows operator interface for the existing no-power GEM3 candidates."""
 
 from datetime import datetime
+from .parameters import CONFIG, matched, describe
+from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
@@ -39,6 +41,7 @@ DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请
 REAL_DISABLED = {Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
                  Action.ALIGN_RESET, Action.DRIVER_RESET}
 ACTION_NAMES = {
+    Action.REFERENCE: "确认行程零点", Action.PAUSE: "停驱动并保留反馈",
     Action.STOP: "STOP 停止", Action.SELECT: "选择模式", Action.CONFIRM: "确认选择",
     Action.CLEAR: "清除故障", Action.ARM: "ARM 内部许可", Action.START: "START 启动",
     Action.SETPOINT: "提交给定", Action.ALIGN_START: "开始对齐", Action.ALIGN_RESET: "对齐复位",
@@ -46,7 +49,23 @@ ACTION_NAMES = {
     Action.FINE_PHASE: "提交角度微调",
     Action.RELAY: "继电器预演", Action.ENABLE: "使能预演",
 }
+DRIVE_ACTIONS = {
+    Action.ARM: "准备实机控制", Action.ARM_MBDL4: "准备实机控制",
+    Action.RELAY: "请求继电器吸合", Action.ENABLE: "请求驱动使能",
+}
+DRIVE_CHECKS = {
+    Action.REFERENCE: "确认电机停在已核实的机械行程零点，正负行程余量和独立限位均已检查？",
+    Action.ARM: "确认本次试验已审核，已检查三相方向、CH5 标定、编码器、独立急停、行程和限流？",
+    Action.RELAY: "确认现场允许输出 RELCON？",
+    Action.ENABLE: "确认现场已检查继电器实际吸合及母线状态，允许输出 ENCON？",
+    Action.START: "确认给定及电角度正确，允许实际 PWM 输出和电机运动？",
+    Action.ALIGN_START: "确认对齐参数及运动范围，允许实际通电对齐？",
+    Action.DRIVER_RESET: "确认已停机且故障原因已排除，允许发出 F_Reset 低脉冲？",
+}
 TREND_WINDOWS = (10, 20, 60)
+# Legacy no-power profiles keep their original command ranges.
+REF_LIMITS = (("position_mm", "x_soft", 110), ("speed_mm_s", "v_limit", 20),
+              ("id_a", "id_limit", .5), ("iq_a", "iq_limit", .3))
 
 
 class Studio(QMainWindow):
@@ -84,6 +103,9 @@ class Studio(QMainWindow):
         self.tabs.addTab(self.diagnostics, "系统诊断")
         self.tabs.currentChanged.connect(self.read_visible_diagnostics)
         self.tabs.addTab(Preparation(), "实验准备")
+        self.params = QPlainTextEdit()
+        self.params.setReadOnly(True)
+        self.tabs.addTab(self.params, "控制参数")
         layout.addWidget(self.tabs, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
         layout.addWidget(self.notice)
@@ -170,7 +192,7 @@ class Studio(QMainWindow):
         command_layout.addWidget(label("拟选择模式"))
         command_layout.addWidget(self.mode)
         self.form = QFormLayout()
-        for field, limit in (("position_mm", 110), ("speed_mm_s", 20), ("id_a", .5), ("iq_a", .3)):
+        for field, _, limit in REF_LIMITS:
             spin = QDoubleSpinBox()
             spin.setAccessibleName(REFERENCE_LABELS[field])
             spin.setDecimals(5)
@@ -182,10 +204,13 @@ class Studio(QMainWindow):
         main_actions = (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
                         Action.START, Action.SETPOINT, Action.ALIGN_START)
         command_layout.addLayout(self.action_grid(main_actions))
+        command_layout.addLayout(self.action_grid((Action.REFERENCE, Action.PAUSE)))
         command_layout.addLayout(self.action_grid((Action.RELAY, Action.ENABLE)))
         self.requested = label("尚未提交请求")
         self.receipt = label("等待控制器响应", "response")
         command_layout.addWidget(self.requested)
+        self.drive_line = label("", "response")
+        command_layout.addWidget(self.drive_line)
         command_layout.addWidget(self.receipt)
         self.legacy_commands = commands
         controls.addWidget(commands)
@@ -383,11 +408,28 @@ class Studio(QMainWindow):
         ready = connected and bool(self.control)
         profile = self.identity.get("hardware_profile")
         preview = self.identity.get("application_id") == 0x41585208 and self.identity.get("t11_preview") is True
-        real = profile in (2, 3) and not preview
+        drive = self.identity.get("mbdl4_control") is True
+        real = profile in (2, 3) and not (preview or drive)
+        confirmed = drive and connected and matched(self.identity)
+        if self.params.property("confirmed") != confirmed:
+            self.params.setProperty("confirmed", confirmed)
+            self.params.setPlainText(describe(confirmed))
+        self.mode.view().setRowHidden(self.mode.findData(Mode.CURRENT), drive)
+        if drive and self.mode.currentData() == Mode.CURRENT:
+            self.mode.setCurrentIndex(self.mode.findData(Mode.SPEED))
+            return
+        for field, key, legacy in REF_LIMITS:
+            limit = CONFIG["values"][key] if drive else legacy
+            self.refs[field].setRange(-limit, limit)
+        self.drive_line.setVisible(drive)
+        for action in (Action.REFERENCE, Action.PAUSE):
+            self.actions[action].setVisible(drive)
+        for action in (Action.ARM, Action.RELAY, Action.ENABLE):
+            self.actions[action].setText((DRIVE_ACTIONS if drive else ACTION_NAMES)[action])
         self.an706_panel.setVisible(connected and profile == 3)
         self.an706_panel.setEnabled(ready)
         for widget in (self.legacy_state, self.legacy_commands, self.legacy_setup):
-            widget.setVisible(profile != 3 or preview)
+            widget.setVisible(profile != 3 or preview or drive)
         self.connect_button.setEnabled(self.worker is None)
         self.disconnect_button.setEnabled(self.worker is not None and not self.disconnecting)
         self.host.setEnabled(self.worker is None)
@@ -418,12 +460,43 @@ class Studio(QMainWindow):
         for widget in (self.gain_a, self.gain_b, self.gain_button):
             widget.setEnabled(ready and profile == 2)
         for action in (Action.RELAY, Action.ENABLE):
-            self.actions[action].setVisible(preview)
+            self.actions[action].setVisible(preview or drive)
             self.actions[action].setEnabled(ready and preview and self.control.get("armed", False))
         if profile == 3:
             self.actions[Action.CALIBRATE].setEnabled(False)
             self.actions[Action.DRIVER_RESET].setEnabled(False)
-        if profile == 3 and not preview:
+        self.fine.setEnabled(not drive)
+        if drive:
+            self.fine.setValue(0)
+            self.actions[Action.FINE_PHASE].setEnabled(False)
+            self.actions[Action.FINE_PHASE].setToolTip("首轮实机控制仅使用自动对齐角，微调固定为零")
+            bits = self.control.get("drive_status")
+            armed = self.control.get("armed", False)
+            stage = bits & 127 if isinstance(bits, int) else -1
+            setpoint = self.actions[Action.SETPOINT]
+            setpoint.setEnabled(setpoint.isEnabled() and armed and stage == 63)
+            flags = self.control.get("position_flags", 0)
+            self.actions[Action.REFERENCE].setEnabled(ready and not armed and flags == 0)
+            self.actions[Action.PAUSE].setEnabled(armed and stage == 63 and flags == 3)
+            self.actions[Action.DRIVER_RESET].setToolTip("驱动复位脉宽待确认，暂不可用")
+            self.actions[Action.ARM].setEnabled(ready and CONFIG["values"]["trip_ready"] and not armed and stage == 32
+                                               and flags == (1 if board_mode == Mode.ALIGNMENT else 3)
+                                               and self.control.get("clear_confirmed", False)
+                                               and self.control.get("selection_confirmed", False))
+            for action, expected in ((Action.RELAY, 48), (Action.ENABLE, 49),
+                                     (Action.START, 51), (Action.ALIGN_START, 51)):
+                enabled = armed and stage == expected
+                if expected == 51:
+                    enabled = enabled and self.actions[action].isEnabled()
+                self.actions[action].setEnabled(enabled)
+            self.drive_line.setText("等待读取 PL 输出" if stage < 0 else
+                f"行程零点{'已确认' if flags & 1 else '待确认'} · 对齐{'完成' if flags == 3 else '未完成'}\n"
+                f"PL 输出 · RELCON {bits & 1} · ENCON {(bits >> 1) & 1} · PWM_EN {(bits >> 3) & 1}\n"
+                f"零偏{'完成' if bits & 32 else '待校准'} · F_Reset {'低' if bits & 64 else '高'} · "
+                f"复位回执位 {bits >> 7} · 不代表触点已吸合")
+            if not CONFIG["values"]["trip_ready"]:
+                self.drive_line.setText("实测电流、速度保护未配置，禁止启动\n" + self.drive_line.text())
+        if profile == 3 and real:
             for action, button_widget in self.actions.items():
                 button_widget.setEnabled(action == Action.STOP and connected)
 
@@ -438,6 +511,11 @@ class Studio(QMainWindow):
         if self.worker is not None and self.identity and not self.disconnecting:
             self.worker.submit(kind, *args)
 
+    def action_name(self, action):
+        if self.identity.get("mbdl4_control") and action in DRIVE_ACTIONS:
+            return DRIVE_ACTIONS[action]
+        return ACTION_NAMES[action]
+
     def send_action(self, action):
         mode = Mode(self.control.get("selected_mode", Mode.IDLE))
         revision = self.control.get("selected_revision", 0)
@@ -450,7 +528,15 @@ class Studio(QMainWindow):
         if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START, Action.RELAY, Action.ENABLE):
             revision = self.control.get("confirmed_revision", 0)
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
-        heading = ACTION_NAMES[action]
+        if self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
+            worker = self.worker
+            if not self.an706_panel.confirmation("MBDL4 实机控制", DRIVE_CHECKS[action]):
+                return
+            if worker is not self.worker or not self.actions[action].isEnabled():
+                return
+            if action == Action.ARM:
+                action = Action.ARM_MBDL4
+        heading = self.action_name(action)
         if action in (Action.SELECT, Action.SETPOINT, Action.FINE_PHASE):
             heading += f" · {MODES[mode]}"
         self.requested.setText(f"已请求{heading}" + (f"\n{detail}" if detail else ""))
@@ -483,8 +569,9 @@ class Studio(QMainWindow):
         if topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208), unified=app_id in (0x41585207, 0x41585208),
-                                         t11=app_id == 0x41585208)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520d),
+                                         t11=app_id in (0x41585208, 0x4158520d), mbdl4=app_id == 0x4158520d)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
@@ -496,10 +583,14 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520d else
+                                           "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                self.identity_line.setToolTip("")
+                if app_id == 0x4158520d:
+                    self.profile_badge.setText("MBDL4 · 实机控制")
+                else:
+                    self.identity_line.setToolTip("")
                 self.monitor.values["position_mm"].setToolTip("本次开启反馈后的相对位移")
                 self.monitor.values["speed_mm_s"].setToolTip("反馈连续时的测量速度")
                 self.read_visible_diagnostics(self.tabs.currentIndex())
@@ -519,7 +610,11 @@ class Studio(QMainWindow):
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
             set_alert(self.receipt, index != 0)
-            self.receipt.setText(f"{ACTION_NAMES[action]} · {decision}\n"
+            if index and action == Action.PAUSE and reply["armed"]:
+                decision += "，驱动仍可能输出，请重试暂停或 STOP"
+            if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
+                decision = "等待 PL 采用上一步，请核对输出后重试"
+            self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
                                  f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
             self.update_status(reply)
             if action == Action.STOP:
@@ -617,6 +712,8 @@ class Studio(QMainWindow):
 
     def update_status(self, status):
         self.control = status
+        self.records.drive_armed = bool(self.identity.get("mbdl4_control") and status["armed"])
+        self.records.update_buttons()
         mode = MODES.get(status["selected_mode"], "未知")
         ready = "已确认" if status["selection_confirmed"] else "待确认"
         self.running.setText(

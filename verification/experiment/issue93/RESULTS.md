@@ -3,11 +3,11 @@
 基线 2fac2876d85d9fccbea6f57565bd4de9dab543b0。实体波形、驱动、功率、运动、实机网络和 IRQ 时延均 NOT_RUN。所有硬件文件存放于本机。以下校验入口只读，使用仓库内的校验值，适用于本次构建。
 
 ~~~powershell
-& ./verification/experiment/issue93/verify.ps1 scope D:/t11_93/PWM_TEST
-& ./verification/experiment/issue93/verify.ps1 motor D:/t11_93/T11_MOTOR
+& ./verification/experiment/issue93/verify.ps1 scope D:/Project/AXU5EV/.runtime/t11_93/PWM_TEST
+& ./verification/experiment/issue93/verify.ps1 motor D:/Project/AXU5EV/.runtime/t11_93/T11_MOTOR
 ~~~
 
-第二行加 -Studio 可只启动现有界面，不连接设备。匹配的 Vitis 工作区为 D:/t11_93/M2/T11_MOTOR/vitis，手动启动项 T11_MOTOR_External_Outputs_Disabled。本轮未执行该启动项。
+第二行加 -Studio 可只启动现有界面，不连接设备。匹配的 Vitis 工作区为 D:/Project/AXU5EV/.runtime/t11_93/M2/T11_MOTOR/vitis，手动启动项 T11_MOTOR_External_Outputs_Disabled。本轮未执行该启动项。
 
 | 验证 | 实际结果 |
 |---|---|

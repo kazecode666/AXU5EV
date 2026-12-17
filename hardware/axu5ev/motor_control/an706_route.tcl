@@ -105,7 +105,22 @@ proc mc_an706_audit_veto {reports} {
     report_timing -from $commands -to $clear -delay_type max -max_paths 4 -nworst 1 -input_pins \
         -file $reports/ps_revoke_recovery.rpt
 
-    mc_an706_audit_hard_inhibit $reports
+    if {[info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1} {
+        set fd [open $reports/mbdl4_drivers.txt w]
+        set ports [get_ports {j16_pwm_h_o[*] j16_pwm_l_o[*] j16_pwm_enable_o j16_relcon_o j16_encon_o j16_f_reset_n_o}]
+        if {[llength $ports]!=10} {error "Missing MBDL4 pins"}
+        foreach p $ports {
+            set ob [get_cells -of_objects [get_nets -of_objects $p] -filter {REF_NAME =~ OBUF*}]
+            set net [get_nets -segments -of_objects [get_pins -of_objects $ob -filter {REF_PIN_NAME == I}]]
+            # Hierarchical output pins also appear on the routed segments.
+            set src [get_cells -of_objects [get_pins -of_objects $net -filter {DIRECTION == OUT}] -filter {IS_PRIMITIVE == 1}]
+            if {[llength $src]!=1 || [get_property REF_NAME $src] in {GND VCC}} {error "Invalid physical output $p: $src"}
+            puts $fd "$p [get_property PACKAGE_PIN $p] [get_property REF_NAME $src] $src"
+        }
+        close $fd
+    } else {
+        mc_an706_audit_hard_inhibit $reports
+    }
     puts "AN706_R1_ROUTED_VETO_AUDIT_PASS"
 }
 

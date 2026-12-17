@@ -23,7 +23,7 @@
 4. 稳态周期应为 100 µs。放大至 500 ns/div，用约 50% 电平游标量 H 下降到 L 上升、L 下降到 H 上升，均约 1 µs。三相测量比较脉冲中心和谷底同步更新，循环向量每周期换一次，六周期重复。软件中断后检查六路持续为低。
 
 ~~~tcl
-source hardware/axu5ev/pwm_test/scope_console.tcl
+source D:/Project/AXU5EV/.runtime/t11_93/PWM_TEST/scope_console.tcl
 scope93::run equal 10 J16_ONLY
 # scope93::run split 10 J16_ONLY
 # scope93::run rotating 10 J16_ONLY
@@ -32,4 +32,4 @@ scope93::stop
 
 命令每约 100 ms 翻转一次心跳，连续 500 ms 未变化则停波，恢复心跳不能重新启动。每次运行最长 120 s。需要立即停止可将 VIO scope_command 写零。scope_running 仅说明逻辑已运行。若控制台忙，停止发送心跳后由硬件计时关断。示波器、VIO 实际操作与六路电平均 NOT_RUN。
 
-离线构建使用 Vivado 2026.1，在仓库根目录运行 vivado -mode batch -source hardware/axu5ev/pwm_test/build.tcl -tclargs D:/t11_93/new_scope。仿真入口为 verification/experiment/issue93/sim.ps1，参数为新的输出目录。
+离线构建使用 Vivado 2026.1，在仓库根目录运行 vivado -mode batch -source hardware/axu5ev/pwm_test/build.tcl -tclargs D:/Project/AXU5EV/.runtime/t11_93/new_scope。仿真入口为 verification/experiment/issue93/sim.ps1，参数为新的输出目录。

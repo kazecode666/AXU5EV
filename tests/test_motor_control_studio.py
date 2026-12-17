@@ -8,7 +8,8 @@ import json
 import os
 from pathlib import Path
 import sys
-from threading import Event
+import socket
+from threading import Event, Thread
 from time import monotonic
 import unittest
 from unittest.mock import patch
@@ -26,6 +27,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QScrollArea, QToolButton
 
 from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio.worker import Connection
 from scripts.motor_control_studio import prepare
 from scripts.motor_control_studio.gains import gain_preview
 from scripts.motor_control_studio.diagnostic_values import counter_deltas, snapshot_fields, stop_reason
@@ -1193,6 +1195,178 @@ class StudioTests(unittest.TestCase):
         strip.update_sample(sample)
         strip.reset_session()
         self.assertEqual(value.text(), "—")
+
+    def test_mbdl4_worker(self):
+        # Real QThread, client and TCP. Only the remote response timing and
+        # firmware decisions are scripted here. C decisions have separate tests.
+        for case in ("retry", "slow", "trickle", "disconnect", "stop_timeout", "stop_mismatch"):
+            with self.subTest(case=case), socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen()
+                worker = Connection(*listener.getsockname())
+                events, seen = [], []
+                worker.event.connect(lambda topic, data: events.append((topic, data)))
+                blocked, release, done = Event(), Event(), Event()
+
+                def serve():
+                    armed = False
+                    try:
+                        with listener.accept()[0] as conn, conn.makefile("rb") as stream:
+                            for line in stream:
+                                seq, verb, *args = line.split()
+                                key = Action(int(args[0])) if verb == b"command" else verb.decode()
+                                seen.append(key)
+                                response = dict(id=int(seq))
+                                if key == "version":
+                                    response.update(protocol=1, schema=1, hardware_profile=3,
+                                        application_id=0x4158520d, pl_interface_id=0x41584205,
+                                        adc_schema=2, an706_nominal=True, qep_feedback=True,
+                                        mbdl4_control=True, external_outputs=True)
+                                    from scripts.motor_control_studio.parameters import CONFIG
+                                    response.update(params=CONFIG["fingerprint"], pl_hash=CONFIG["pl_hash"])
+                                elif key == "sample":
+                                    response.update(sample={})
+                                elif key == "diagnostics":
+                                    blocked.set()
+                                    if case == "slow":
+                                        release.wait(1)
+                                        done.wait(.12)
+                                    elif case == "disconnect":
+                                        release.wait(1)
+                                        return
+                                    elif case == "trickle":
+                                        for _ in range(15):
+                                            conn.sendall(b" ")
+                                            if done.wait(.1):
+                                                return
+                                elif isinstance(key, Action):
+                                    decision = 0
+                                    if key == Action.ARM_MBDL4:
+                                        armed = True
+                                    if key == Action.PAUSE:
+                                        decision = (6 if seen.count(key) == 1 else 0) if case == "retry" else 7
+                                        armed = bool(decision)
+                                    if key == Action.STOP:
+                                        if case == "stop_timeout":
+                                            done.wait(2)
+                                            return
+                                        armed = False
+                                    response.update(decision=decision)
+                                response.update(armed=armed, drive_status=63 if armed else 32)
+                                if case == "stop_mismatch" and key == Action.STOP:
+                                    response["drive_status"] = 63
+                                conn.sendall((json.dumps(response)+"\n").encode())
+                    except ConnectionError:
+                        pass
+
+                def command(action):
+                    worker.submit("command", action, Mode.CURRENT, 1, {})
+
+                thread = Thread(target=serve, daemon=True)
+                thread.start()
+                worker.start()
+                try:
+                    until(lambda: "sample" in seen)
+                    command(Action.ARM_MBDL4)
+                    command(Action.PAUSE)
+                    until(lambda: "drive-heartbeat" in seen)
+                    worker.submit("download", self.output / "blocked.csv")
+                    until(lambda: any(t == "download_error" for t, _ in events))
+                    self.assertNotIn("trace-status", seen)
+                    if case == "retry":
+                        command(Action.PAUSE)
+                        until(lambda: seen.count(Action.PAUSE) == 2 and "status" in seen[seen.index("drive-heartbeat"):])
+                        before = seen.count("drive-heartbeat")
+                        QTest.qWait(1100)
+                        self.assertEqual(seen.count("drive-heartbeat"), before)
+                        continue
+                    worker.submit("request", "diagnostics")
+                    until(blocked.is_set)
+                    command(Action.SETPOINT)
+                    started = monotonic()
+                    command(Action.STOP)
+                    release.set()
+                    if case == "slow":
+                        until(lambda: any(t == "reply" and data[0] == Action.STOP for t, data in events))
+                        self.assertEqual(seen[seen.index("diagnostics")+1], Action.STOP)
+                    else:
+                        until(lambda: not worker.isRunning())
+                        until(lambda: any(t == "error" and "未确认" in data for t, data in events))
+                        self.assertEqual(Action.STOP in seen, case.startswith("stop_"))
+                    elapsed = monotonic()-started
+                    print("MBDL4_STOP", case, round(elapsed, 3))
+                    self.assertLess(elapsed, .95)
+                    QTest.qWait(60)
+                    self.assertNotIn(Action.SETPOINT, seen)
+                finally:
+                    release.set()
+                    done.set()
+                    worker.submit("disconnect")
+                    self.assertTrue(worker.wait(2500))
+                    thread.join(2)
+                    QTest.qWait(10)
+
+    @unittest.skipUnless(os.getenv("MC_TEST_ROOT"), "requires paired offline exports")
+    def test_mbdl4_studio_limits(self):
+        from scripts.motor_control_studio.parameters import CONFIG
+        for name in ("formal_test", "reduced_test"):
+            run = Path(os.environ["MC_TEST_ROOT"]) / name
+            cfg = json.loads((run / "motor.json").read_text())
+            with patch.dict(CONFIG, cfg), Loopback(build_fixture(
+                    self.compiler, self.output, 3, unified=True, mbdl4=True, run=run)) as board:
+                window = self.setup_window(board)
+                try:
+                    self.assertTrue(window.params.property("confirmed"))
+                    for field, key in (("iq_a","iq_limit"), ("position_mm","x_soft"), ("speed_mm_s","v_limit")):
+                        self.assertEqual(window.refs[field].maximum(), cfg["values"][key])
+                    self.assertIn(str(cfg["values"]["align_n"]), window.params.toPlainText())
+                    self.assertIn("i_trip", window.params.toPlainText())
+                finally:
+                    window.close()
+
+    def test_mbdl4_studio(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)) as board:
+            window = self.setup_window(board)
+            try:
+                self.assertIn("实际驱动输出", window.identity_line.text())
+                self.assertTrue(window.an706_panel.mbdl4)
+                self.assertTrue(window.params.isReadOnly())
+                self.assertTrue(window.params.property("confirmed"))
+                self.assertEqual(window.refs["iq_a"].maximum(), 1.2)
+                self.assertTrue(window.mode.view().isRowHidden(window.mode.findData(Mode.CURRENT)))
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertFalse(window.actions[Action.RELAY].isEnabled())
+                self.assertTrue(window.actions[Action.STOP].isEnabled())
+                with patch.object(window.an706_panel, "confirmation", return_value=False), patch.object(window, "send") as send:
+                    window.send_action(Action.DRIVER_RESET)
+                    send.assert_not_called()
+                status = dict(window.control, selected_revision=1, confirmed_revision=1,
+                              selection_confirmed=True, clear_confirmed=True, drive_status=32,
+                              selected_mode=Mode.CURRENT, position_flags=1)
+                window.update_status(status)
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertFalse(window.actions[Action.DRIVER_RESET].isEnabled())
+                status["position_flags"] = 3
+                window.update_status(status)
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertIn("禁止启动", window.drive_line.text())
+                with patch.object(window.an706_panel, "confirmation", return_value=True), patch.object(window, "send") as send:
+                    window.send_action(Action.ARM)
+                    send.assert_not_called()
+                for bits, expected in ((48, Action.RELAY), (49, Action.ENABLE), (51, Action.START), (63, None)):
+                    window.update_status(dict(status, armed=True, drive_status=bits, selected_mode=Mode.CURRENT))
+                    for action in (Action.RELAY, Action.ENABLE, Action.START):
+                        self.assertEqual(window.actions[action].isEnabled(), action == expected)
+                self.assertIn("PWM_EN 1", window.drive_line.text())
+                self.assertTrue(window.actions[Action.PAUSE].isEnabled())
+                self.assertFalse(window.actions[Action.FINE_PHASE].isEnabled())
+                self.assertFalse(window.fine.isEnabled())
+                self.assertEqual(window.fine.value(), 0)
+                window.records.info = {"schema": 1, "active": False}
+                window.records.update_buttons()
+                self.assertFalse(window.records.download.isEnabled())
+            finally:
+                self.close_window(window)
 
     def test_t11_preview_studio(self):
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, preview=True)) as board:

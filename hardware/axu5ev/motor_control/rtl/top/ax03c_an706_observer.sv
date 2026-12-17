@@ -10,6 +10,7 @@
 `default_nettype none
 module ax03c_an706_observer #(
     parameter integer T11_PREVIEW = 0,
+    parameter integer MBDL4 = 0,
     parameter integer ADC_POWER_WAIT_CYCLES = 1_500_000,
     parameter integer CAL_WINDOW_FRAMES = 2048,
     parameter [31:0] SAMPLE_ID_INITIAL = 32'd500,
@@ -49,6 +50,8 @@ module ax03c_an706_observer #(
     output wire [31:0] ax04b_p0_id_o,
     output wire [287:0] ax04b_frame_data_o,
     output wire ax04b_pwm_stop_o, ax04b_pwm_enable_o, ax04b_ctrl_enable_o,
+    output wire [7:0] drive_status_o,
+    input wire [31:0] mechanical_zero_i,
     output wire ax04b_relcon_o, ax04b_encon_o, ax04b_f_reset_n_o,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi AWADDR",
        X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi, PROTOCOL AXI4LITE, DATA_WIDTH 32, ADDR_WIDTH 12, READ_WRITE_MODE READ_WRITE, FREQ_HZ 49999500" *)
@@ -147,10 +150,16 @@ module ax03c_an706_observer #(
         else fault_release <= {fault_release[0], 1'b1};
     assign ax04b_fault_o = !fault_release[1];
     assign ax04b_ctrl_enable_o = s_axi_aresetn && ax04b_locked_i && ax04b_ctrl_enable_i;
-    assign ax04b_pwm_enable_o = 1'b0;
-    assign ax04b_relcon_o = 1'b0;
-    assign ax04b_encon_o = 1'b0;
-    assign ax04b_f_reset_n_o = 1'b1;
+    // Reset is independent of fault clear. Only a stopped controller can
+    // request one low pulse. The rising edge does not arm or clear the PL.
+    reg cal_permit;
+    wire cal_busy, cal_done, cal_failed, config_rejected;
+    reg [12:0] reset_left;
+    reg reset_toggle;
+    wire resetting = MBDL4 && reset_left != 0;
+    wire reset_allowed = MBDL4 && ax04b_ctrl_enable_o && !resetting &&
+        !ax04b_calibration_blocked_i && ax04b_inhibit_i && !ax04b_ps_revoke_i;
+    assign ax04b_f_reset_n_o = !resetting || !ax04b_ctrl_enable_o || ax04b_ps_revoke_i;
 
     (* ASYNC_REG = "TRUE" *) reg [1:0] erri_diag_sync, erru_diag_sync, fault_diag_ready;
     // 分路诊断同步采样。快速禁止仍直接使用原引脚；短脉冲可以只触发聚合禁止。
@@ -201,6 +210,8 @@ module ax03c_an706_observer #(
             wstrb_q <= 0;
             s_axi_bvalid <= 0;
             s_axi_bresp <= 0;
+            reset_left <= 0;
+            reset_toggle <= 0;
             config_version_q <= 0;
             enable_seed <= 0;
             for (int k=0; k<5; k++) begin
@@ -216,6 +227,8 @@ module ax03c_an706_observer #(
             cal_start <= 0;
             cal_abort <= 0;
             cal_clear <= 0;
+            if (!ax04b_ctrl_enable_o || ax04b_ps_revoke_i) reset_left <= 0;
+            else if (resetting) reset_left <= reset_left - 1'b1;
             if (s_axi_awvalid && s_axi_awready) begin
                 aw_seen <= 1;
                 awaddr_q <= s_axi_awaddr;
@@ -240,6 +253,13 @@ module ax03c_an706_observer #(
                         s_axi_bresp <= 0;
                     // 其余地址按互斥的整字寄存器译码。
                     end else case (awaddr_q)
+                        12'h134: if (MBDL4 && wdata_q==32'h46525354) begin
+                            s_axi_bresp <= 0;
+                            if (reset_allowed && !cal_busy && !cal_permit) begin
+                                reset_left <= 13'd5000;
+                                reset_toggle <= !reset_toggle;
+                            end
+                        end
                         12'h128: if (wdata_q[31:5]==0) begin
                             enable_seed <= wdata_q[4:0];
                             s_axi_bresp <= 0;
@@ -259,9 +279,7 @@ module ax03c_an706_observer #(
         end
     end
 
-    wire cal_busy, cal_done, cal_failed, config_rejected;
     wire [15:0] cal_count;
-    reg cal_permit;
     reg [CAL_AGE_WIDTH-1:0] cal_slots;
     reg cal_timed_out, cal_start_denied;
     reg config_rejected_seen, cal_failed_seen, cal_done_seen;
@@ -291,6 +309,8 @@ module ax03c_an706_observer #(
             end
             if (cal_failed) cal_failed_seen <= 1;
             if (cal_done) cal_done_seen <= 1;
+            if (MBDL4 && (config_apply || cal_failed || cal_cancel || cal_clear))
+                cal_done_seen <= 0;
             if (cal_start) cal_start_denied <= !cal_begin;
             if (cal_begin) begin
                 cal_permit <= 1;
@@ -417,13 +437,28 @@ module ax03c_an706_observer #(
     wire [2:0] observed_phase_valid = (measurement_current && !slot_phase_cal && !phase_cal) ?
         measured_phase_valid : 3'd0;
     wire frame_good = measurement_current && !slot_revoked && !revoke_now &&
-        !phase_cal && measured_foc_good &&
+        !phase_cal && measured_foc_good && (!MBDL4 || (cal_done_seen && !resetting)) &&
         slot_qep_ready && slot_illegal==previous_illegal;
     // 方向与本槽原始计数一起发布，R5 的相对位置/限位与生成角使用同一方向。
     wire [31:0] frame_quality = {22'd0, ENCODER_REVERSE, 1'b0, raw_seen && raw_good, 2'd0, 1'b0,
         frame_good,frame_good,frame_good,slot_qep_ready};
     wire fault_diag_valid = (&fault_diag_ready) && ax04b_ctrl_enable_i;
-    wire [31:0] frame_fault = {28'd0, fault_diag_valid, ax04b_fault_o,
+    // Same sample as FOC. Saturate before narrowing, including INT32_MIN.
+    function automatic [26:0] phase_abs(input [31:0] sample);
+        reg [31:0] mag;
+        begin
+            mag = sample[31] ? (~sample + 32'd1) : sample;
+            phase_abs = |mag[31:27] ? 27'h7ffffff : mag[26:0];
+        end
+    endfunction
+    wire [26:0] abs_a = phase_abs(measured_ia);
+    wire [26:0] abs_b = phase_abs(measured_ib);
+    wire [26:0] abs_c = phase_abs(measured_ic);
+    wire [26:0] peak_ab = abs_a > abs_b ? abs_a : abs_b;
+    wire [26:0] phase_peak = peak_ab > abs_c ? peak_ab : abs_c;
+    wire [27:0] current_sample = MBDL4 && (&observed_phase_valid) ?
+        {1'b1, phase_peak} : 28'd0;
+    wire [31:0] frame_fault = {current_sample, fault_diag_valid, ax04b_fault_o,
         fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault, (result_seen ? measured_versions[31:0] : 32'd0),
         (result_seen ? measured_versions[31:0] : 32'd0), frame_quality,
@@ -440,8 +475,9 @@ module ax03c_an706_observer #(
             invalid_angle <= phase == JOIN_PHASE && !(angle_strobe && angle_valid);
         end
     end
-    assign ax04b_invalidate_o = change_cal || cal_permit || invalid_slot || invalid_angle;
-    assign ax04b_pwm_stop_o = fault_assert || ax04b_fault_o || ax04b_inhibit_i ||
+    wire drive_trip;
+    assign ax04b_invalidate_o = resetting || drive_trip || change_cal || cal_permit || invalid_slot || invalid_angle;
+    assign ax04b_pwm_stop_o = resetting || fault_assert || ax04b_fault_o || ax04b_inhibit_i ||
         change_cal || cal_permit || invalid_slot;
 
     // 角度仍由原生成核计算，输入是 P0 的位置。唯一启动相位限定唯一回执。
@@ -457,7 +493,7 @@ module ax03c_an706_observer #(
     AX04_Angle_Encoder_Angle angle_path (
         .clk(s_axi_aclk), .reset(!s_axi_aresetn), .clk_enable(1'b1),
         .sample_strobe(ax04b_frame_o), .count(slot_count), .ready(slot_qep_ready),
-        .zero_count(32'd0), .phase_offset_count(16'd0), .direction(ENCODER_REVERSE), .config_version(32'd0),
+        .zero_count(MBDL4 ? mechanical_zero_i : 32'd0), .phase_offset_count(16'd0), .direction(ENCODER_REVERSE), .config_version(32'd0),
         .theta_q32(encoder_theta), .valid(angle_valid), .result_strobe(angle_strobe),
         .version(encoder_version), .phase_count(encoder_phase), .ce_out());
     // 用本槽生成角回执更新诊断。整圈角独立于参考选择及控制偏置。
@@ -485,6 +521,9 @@ module ax03c_an706_observer #(
     wire control_status;
     wire [1023:0] control_debug;
     wire [127:0] dq_observation;
+`ifdef MC_IQ
+    wire [63:0] raw_dq;
+`endif
     motor_foc_control #(.FREEZE_PHASE(FREEZE_PHASE), .SAME_FRAME_VDC(1)) controller (
         .clk(s_axi_aclk), .rst(!s_axi_aresetn), .sample_event(ax04b_p0_o),
         .sample_id(next_id), .sample_tick(tick), .feedback_event(join_event),
@@ -494,13 +533,16 @@ module ax03c_an706_observer #(
         .ref_id(ax04b_reference_i[31:0]), .ref_iq(ax04b_reference_i[63:32]),
         .ref_omega(omega[39:0]), .ref_vdc(32'd0), .ref_pi_reset(ref_flags[2]),
         .ref_version(ax04b_reference_i[255:224]),
-        .ref_arm(ax04b_ref_valid_i && ref_flags[3] && ref_flags[1] && (!T11_PREVIEW || drive_intent[2]) && !ax04b_pwm_stop_o),
+        .ref_arm(ax04b_ref_valid_i && ref_flags[3] && ref_flags[1] && (!(T11_PREVIEW || MBDL4) || drive_intent[2]) && !ax04b_pwm_stop_o),
         .invalidate(ax04b_pwm_stop_o || ax04b_ps_revoke_i),
         .auto_ready(auto_ready_i), .auto_online(auto_online_i), .auto_applied_seq(auto_applied_seq_i),
         .auto_valid(auto_valid_o), .auto_compare(auto_compare_o), .auto_seq(auto_seq_o),
         .auto_inhibit(auto_inhibit_o), .status_strobe(control_status), .debug_o(control_debug)
 `ifdef AX05A_FOC_OBSERVATION
         ,.dq_observation(dq_observation)
+`ifdef MC_IQ
+        ,.raw_dq(raw_dq)
+`endif
 `endif
     );
 `ifndef AX05A_FOC_OBSERVATION
@@ -508,16 +550,67 @@ module ax03c_an706_observer #(
 `endif
 
     // 独立 schema 保留 80 字读回宽度，不与 AN9238 的诊断含义混用。
-    generate if (T11_PREVIEW) begin : preview
+    generate if (MBDL4) begin : physical
+        // Registered cumulative outputs avoid glitches across stage changes.
+        reg [2:0] stage;
+        reg ready, trip, producing;
+        wire [2:0] request_bits={ref_flags[1],ref_flags[5],ref_flags[4]};
+        wire veto=ax04b_pwm_stop_o || ax04b_ps_revoke_i || !ax04b_ref_valid_i ||
+            invalid_angle || !cal_done_seen;
+        wire bad_flags=!ref_flags[3] || ref_flags[6] || ref_flags[7];
+        wire lost_pwm=stage==7 && ((producing && auto_inhibit_o) ||
+            (phase==2510 && (auto_inhibit_o || auto_applied_seq_i!=slot_id)));
+        always @(posedge s_axi_aclk) begin
+            if (!s_axi_aresetn || veto) begin
+                stage<=0;
+                ready<=0;
+                trip<=0;
+                producing<=0;
+            end else if (request_bits==0 && stage==0) begin
+                ready<=ref_flags[3] && ref_flags[7] && !ref_flags[6];
+            end else if (!ready || bad_flags || lost_pwm ||
+                !((stage==0 && request_bits==1) ||
+                  (stage==1 && (request_bits==1 || request_bits==3)) ||
+                  (stage==3 && (request_bits==3 || request_bits==7)) ||
+                  (stage==7 && request_bits==7))) begin
+                stage<=0;
+                ready<=0;
+                trip<=1;
+                producing<=0;
+            end else begin
+                stage<=request_bits;
+                if (stage==7 && !auto_inhibit_o) producing<=1;
+            end
+        end
+        assign drive_trip=trip;
+        assign drive_intent={1'b0,stage};
+        assign ax04b_relcon_o=stage[0] && !veto;
+        assign ax04b_encon_o=stage[1] && !veto;
+        assign ax04b_pwm_enable_o=stage[2] && !veto && !auto_inhibit_o;
+        assign drive_status_o={reset_toggle,resetting,cal_done_seen,ready && !veto,
+            ax04b_pwm_enable_o,stage & {3{!veto}}};
+    end else begin : isolated
+        assign drive_status_o=0;
+        assign drive_trip=0;
+        assign ax04b_relcon_o=0;
+        assign ax04b_encon_o=0;
+        assign ax04b_pwm_enable_o=0;
+        if (T11_PREVIEW) begin : preview
         t11_sequence drive(.clk(s_axi_aclk),.rst_n(s_axi_aresetn),
             .stop(ax04b_pwm_stop_o || ax04b_ps_revoke_i),
             // slot_encoder_valid is cleared at every P0. The applied reference
             // already carries previous-frame checks. Invalidate on a missed join.
             .valid_ref(ax04b_ref_valid_i),.frame_ok(!invalid_angle && !invalid_slot),
             .flags(ref_flags),.intent(drive_intent));
-    end else assign drive_intent=0;
+        end else assign drive_intent=0;
+    end
     endgenerate
-    reg [2559:0] snapshot_payload;
+`ifdef MC_IQ
+    localparam integer DIAG_WORDS = 82;
+`else
+    localparam integer DIAG_WORDS = 80;
+`endif
+    reg [32*DIAG_WORDS-1:0] snapshot_payload;
     always @* begin
         snapshot_payload = 0;
         snapshot_payload[0+:32] = 32'h41374331;
@@ -554,8 +647,11 @@ module ax03c_an706_observer #(
         snapshot_payload[41*32+:1024] = control_debug;
         snapshot_payload[73*32+:128] = dq_observation;
         snapshot_payload[77*32+:96] = {active_version[4],active_version[3],active_version[2]};
+`ifdef MC_IQ
+        snapshot_payload[80*32+:64] = raw_dq;
+`endif
     end
-    ax03b1_snapshot_axi #(.SNAP_WORDS(80)) snapshot (
+    ax03b1_snapshot_axi #(.SNAP_WORDS(DIAG_WORDS)) snapshot (
         .clk(s_axi_aclk),.rst_n(s_axi_aresetn),.publish_i(control_status),
         .payload_i(snapshot_payload),.epoch_i(32'h41374301),
         .s_axi_araddr(s_axi_araddr),.s_axi_arvalid(s_axi_arvalid),.s_axi_arready(s_axi_arready),

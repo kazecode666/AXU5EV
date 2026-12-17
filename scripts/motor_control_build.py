@@ -28,6 +28,9 @@ TIMING=C.get('irq_timing',False)
 AN706_NOMINAL=C.get('an706_nominal',False)
 AN706_UNIFIED=C.get('an706_unified',False)
 T11=C.get('t11_preview',False)
+MBDL4=C.get('mbdl4_control',False)
+if MBDL4 and (T11 or not AN706_UNIFIED):
+    raise ValueError('MBDL4 requires dedicated unified hardware')
 if T11 and not AN706_UNIFIED:
     raise ValueError('T11 requires AN706 unified feedback')
 if AN706_UNIFIED and not AN706_NOMINAL:
@@ -45,7 +48,7 @@ IRQ_STACK_BYTES=0x4000
 GENERATED_R5=(ROOT/C['generated_r5']).resolve() if AX04B else None
 MODEL_VERSION=C['model_version'] if AX04B else None
 AX05A=C.get('online_schema')==1
-EXPECTED_APP_ID=0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
+EXPECTED_APP_ID=0x4158520d if MBDL4 else 0x41585208 if T11 else 0x41585207 if AN706_UNIFIED else (0x41585206 if AN706_NOMINAL else (0x41585205 if ETHERNET else 0x41585204))
 if AX05A and (not AX04B or APP_ID!=EXPECTED_APP_ID):
     raise ValueError('Online schema 1 requires the corresponding AX04B application identity')
 AX05A_DQ=C.get('dq_extension_id')
@@ -77,16 +80,16 @@ if an706_path and PROFILE!='AN706':
     raise ValueError('MOTOR_CONTROL_AN706_CANDIDATE applies only to AN706')
 AN706_CANDIDATE=Path(an706_path).resolve() if an706_path else None
 if AN706_NOMINAL:
-    candidate_name='T11_MOTOR' if T11 else 'R03_UNIFIED' if AN706_UNIFIED else 'R02_NOMINAL'
+    candidate_name='MBDL4_CONTROL' if MBDL4 else 'T11_MOTOR' if T11 else 'R03_UNIFIED' if AN706_UNIFIED else 'R02_NOMINAL'
     if AN706_CANDIDATE is None or AN706_CANDIDATE.name!=candidate_name:
         raise ValueError('Use a separate '+candidate_name+' candidate directory')
 CANDIDATE=QEP_CANDIDATE or AN706_CANDIDATE
 WS=CANDIDATE/'vitis' if CANDIDATE else (ROOT/C['workspace']).resolve()
 XSA=(CANDIDATE/'hardware'/f'ax04b_{PROFILE.lower()}.xsa' if CANDIDATE else (ROOT/C['xsa']).resolve())
 PLATFORM_WS=(QEP_ROOT/C['qep_platform_workspace']).resolve() if QEP_FEEDBACK else WS
-if AN706_NOMINAL and not T11:
+if AN706_NOMINAL and not (T11 or MBDL4):
     PLATFORM_WS=CANDIDATE.with_name('R01')/'vitis'
-REUSE_PLATFORM=QEP_FEEDBACK or (AN706_NOMINAL and not T11)
+REUSE_PLATFORM=QEP_FEEDBACK or (AN706_NOMINAL and not (T11 or MBDL4))
 if AX05A_DQ is not None and (AX05A_DQ!='0x41583501' or not AX05A):
     raise ValueError('AX-05A dq extension requires a new routed hardware bundle')
 if ETHERNET and not AX05A_DQ:
@@ -180,6 +183,9 @@ def ax04b_hardware_set(prepare=False):
         if PROFILE=='AN706':
             settings['ax04b_realtime_0']['AN706_PROFILE']='1'
             settings['adc_observer_0']={'T11_PREVIEW':'1'} if T11 else {}
+            if MBDL4:
+                for instance in ('ax04b_realtime_0','adc_observer_0'):
+                    settings[instance]['MBDL4']='1'
             if 'ax03c_an706_observer' not in modules['adc_observer_0'].get('VLNV',''):
                 raise ValueError('XSA lacks the AN706 schema 2 observer')
         if QEP_DEBUG:
@@ -273,6 +279,14 @@ def ax04b_sources():
         raise ValueError('Expected a versioned experiment model export')
     sources=[GENERATED_R5/name for name in names]
     sources+=sorted(GENERATED_R5.glob('*.h'))
+    if MBDL4:
+        from hashlib import sha256
+        cfg=json.loads((ROOT/'scripts/motor_control_studio/motor.json').read_text(encoding='utf8'))
+        files={'r5/'+p.name:sha256(p.read_bytes()).hexdigest()
+               for p in sources if p.name!='motor_params.h'}
+        digest=sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
+        if digest!=cfg['r5_sha256'] or cfg['fingerprint'] not in (GENERATED_R5/'motor_params.h').read_text():
+            raise ValueError('Mismatch between ERT, motor_params.h and Studio')
     header=(GENERATED_R5/(model+'.h')).read_text(encoding='utf-8')
     version=re.search(r'^ \* Model version\s+: (\d+\.\d+)\s*$',header,re.M)
     if (not version or version[1]!=MODEL_VERSION or f"model '{model}'" not in header
@@ -321,6 +335,8 @@ def ax04b_check_startup():
         required.update({'ax05a_submit','ax05a_read_sample','ax05a_read_diagnostics',
                          'ax05a_trace_start','ax05a_trace_poll','ax05a_trace_stop',
                          'ax05a_trace_info','ax05a_trace_read','ax05a_control_status'})
+    if MBDL4:
+        required.add('mbdl4_status')
     if ETHERNET:
         required.update({'MotorControlGemConnect','XEmacPs_IntrHandler','emac_bd_space',
                          'motor_control_net_poll','motor_control_reply','__wrap_outbyte'})
@@ -534,6 +550,8 @@ def build(resume):
             flags+=' -DMOTOR_CONTROL_AN706=1'
         if AN706_NOMINAL:
             flags+=' -DMOTOR_CONTROL_AN706_NOMINAL=1'
+        if MBDL4:
+            flags+=' -DMBDL4_CONTROL=1'
         if T11:
             flags+=' -DT11_PREVIEW=1'
         if AN706_UNIFIED:

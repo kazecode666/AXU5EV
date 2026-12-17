@@ -28,6 +28,10 @@ proc mc_sources {root kind} {
                     generated/experiment/ax05a_03/pl/AXU5EV_Experiment_FOC/
                 } $relative]
             }
+            if {$kind eq "experiment" && [info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1 &&
+                [string match AX04_FOC_* [file tail $relative]]} {
+                set relative [file join $::env(MC_FOC_DIR) [file tail $relative]]
+            }
             lappend sources [file normalize [file join $root $relative]]
         }
     }
@@ -78,11 +82,19 @@ proc mc_integrate {root out} {
         set defines {AX04B_EXPERIMENT}
         if {[mc_foc_observation]} {lappend defines AX05A_FOC_OBSERVATION}
         if {[mc_qep_debug]} {lappend defines AX04B_QEP_DEBUG}
+        if {[info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1} {
+            foreach key {MC_ID MC_IQ MC_HASH} {
+                if {![string is integer -strict $::env($key)]} {error "Invalid $key"}
+                lappend defines "$key=$::env($key)"
+            }
+        }
         set_property verilog_define $defines [get_filesets sources_1]
     }
     set with_auto [expr {[info exists ::env(MC_AUTO)] && $::env(MC_AUTO)==1}]
     add_files -norecurse [mc_hdl_sources $root $with_auto $profile]
     set t11 [expr {$profile eq "AN706" && [info exists ::env(MC_T11)] && $::env(MC_T11)==1}]
+    set physical [expr {$profile eq "AN706" && [info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1}]
+    if {$physical && ($t11 || ![info exists ::env(MC_AN706_PREPROCESS_LIST)])} {error "Use independent MBDL4 build and T10"}
     if {$t11} {add_files -norecurse $root/hardware/axu5ev/motor_control/rtl/top/t11_sequence.sv}
     update_compile_order -fileset sources_1
     update_ip_catalog -update_module_ref
@@ -105,6 +117,13 @@ proc mc_integrate {root out} {
         set_property CONFIG.SELFTEST $selftest [get_bd_cells ax04b_realtime_0]
         if {$profile eq "AN706"} {
             set_property CONFIG.AN706_PROFILE 1 [get_bd_cells ax04b_realtime_0]
+            if {$physical} {
+                foreach cell {adc_observer_0 ax04b_realtime_0} {
+                    set_property CONFIG.MBDL4 1 [get_bd_cells $cell]
+                }
+                connect_bd_net [get_bd_pins ax04b_realtime_0/mechanical_zero_o] [get_bd_pins adc_observer_0/mechanical_zero_i]
+                connect_bd_net [get_bd_pins ax04b_realtime_0/drive_status_i] [get_bd_pins adc_observer_0/drive_status_o]
+            }
             connect_bd_net [get_bd_pins ax04b_realtime_0/ps_revoke_o] [get_bd_pins adc_observer_0/ax04b_ps_revoke_i]
             connect_bd_net [get_bd_pins ax04b_realtime_0/calibration_blocked_o] [get_bd_pins adc_observer_0/ax04b_calibration_blocked_i]
         }
