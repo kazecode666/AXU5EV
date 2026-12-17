@@ -2,7 +2,7 @@
 
 2026-12-17 · kazecode666/AXU5EV [Draft #97](https://github.com/kazecode666/AXU5EV/pull/97) · 关联 #93 · **保持功率启动禁止，交 ChatGPT 复审。**
 
-**59 / 4.3625 = 13.5244。** 两边均以 Apeak 误差产生 V 指令，比例支路没有隐藏的 Ts 或 ADC 码值倍率。AX 按电机、采样周期和 ξ 推导，DSP 备份直接指定一组不同零点的系数。只缩放 Kp 不能复现另一套控制器。半拍延迟的静止 RL 对比中，AX 首峰较低但触发电压限幅，三拍延迟下失稳。延迟与反馈符号仍需独立核实，未据此整定。
+**59 / 4.3625 = 13.5244。** 两边均以 Apeak 误差产生 V 指令，比例支路没有隐藏的 Ts 或 ADC 码值倍率。AX 的 Kp=59 按 AQM30-B2 并联、L=11.8 mH、T=100 µs、ξ=1/√2 推导。F28335 的 Kp=4.3625 由用户在当时试验中自行选定。两者的数值差异本身不构成缺陷。只缩放 Kp 不能复现另一套控制器。半拍延迟的静止 RL 对比中，AX 首峰较低但触发电压限幅，三拍延迟下失稳。延迟与反馈符号仍需独立核实，未据此整定。
 
 ## 1 · 证据边界
 
@@ -23,7 +23,7 @@ D/FOC_Algorithm/{d,Iq} 和 P/{Id,Iq} 中 Sum 为参考减反馈，Add1 用旧 x�
 |AX|59 e[k] + x[k] + (−ω Lq iq, ω (Ld id + ψ))|x[k] + 0.725 e[k] − 0.0122881356 δ[k−1]|
 
 - 两边 dq_voltage_limiter 均取 s=min(1, 0.9 Vdc / (√3 (‖r‖₂ + 10⁻⁶)))，u=s r，δ=r−u。Subtract/1 后 Unit Delay/1 才回 Gain，回算量不再乘 T。0.999 用于标志比较。48 V 时半径 24.9415 V。DSP 常数 Udc，AX 用同帧 CH5。PI_Reset_EN 置零输出和下一积分，残差另有延迟，复位释放需留意旧值。DSP Uq_Zero_EN 另可复位 q，测试电压开关可绕过正常限幅。D 的 we 两输入接常零，Product1 注释，脚本 flux=0。AX 的 ω 来自 C:1993 速度换算和参考包，固定角路径另选。
-- [init_params.m](../../simulation/MotorControl/init_params.m) 电流段给 ξ=1/√2，L/(4ξ²T)=59，Kp R/L=7250，min(0.2,TR/L)=0.0122881356。DSP 注释为保守带宽，未给整定过程。其 Ki/Kp=1358.17 s⁻¹，AX 为 122.88 s⁻¹，后者匹配 R/L。Ki 比仅 1.224，Kaw 也不同。DSP 历史选择原因未知。ADC 增益在误差之前，不能用两套 ADC 每码电流比解释 PI 比例。
+- [init_params.m](../../simulation/MotorControl/init_params.m) 电流段给 ξ=1/√2，L/(4ξ²T)=59，Kp R/L=7250，min(0.2,TR/L)=0.0122881356。据[复审记录](https://github.com/kazecode666/AXU5EV/pull/97#pullrequestreview-6386153497)中的用户补充，DSP 的 Kp 为试验选值，脚本注释为保守带宽。其 Ki/Kp=1358.17 s⁻¹，AX 为 122.88 s⁻¹，后者匹配 R/L。Ki 比仅 1.224，Kaw 也不同。ADC 增益在误差之前，不能用两套 ADC 每码电流比解释 PI 比例。
 - FOC_DUT.sv:55–73 相电流及给定 signed32 Q24、角 signed40 Q32、ω signed40 Q24、Vdc unsigned32 Q24，内部观测 signed64 Q40，duty unsigned32 Q30。Id.sv:141/159/192、Iq.sv:163/181/214 的十六进制乘数 3B0000000000、B99999999A、32550B480 各除 2⁴⁰ 得上表 Kp、KiT、Kaw。乘积扩位再舍入/饱和，Id:389 减耦合项，Iq 的 Sum1 加前馈。诊断电压字 80/81 与 75/76 为限前/后 Q20（[对照表](../../simulation/MotorControl/DSP.md)），不作内部 Q40 使用。DSP Sum 继承类型，无等价 Q 格式证据。
 
 ### 同一时基下的采样与采用
@@ -70,7 +70,7 @@ DSP 块名 ePWM4/5/6 的 useModule 实为 ePWM1/2/3。150 MHz 上下计数 TBPRD
 
 ## 4 · 驱动门控与失效路径
 
-D/DRIVE_IO_Manager 的掩码、注释和接线（system_1435.xml）显示 GPIO48=手动值 OR 延迟行程故障，高断开共享输出，初值 1。GPIO60 RELCON 恒 1，48 拉低开放时即请求吸合。GPIO61 ENCON 手动高有效，默认 0。GPIO58 FReset_Manual 默认 0、脚本指示短暂置 1，GPIO59 固定 0。软件逻辑与接插件间反相未知。ePWM1–3 均 OSHT1/2 单次锁存、A/B 强制 Low。[旧接口表](../../references/legacy/PMLSM_Hardware_Interface_Map.md) 的 ERRI→TZ2、ERRU→TZ1 低有效及 GPIO67/68 是 F28388D 证据，F28335 两路具体接线未知。TZ 钳 PWM 不证明继电器断开。备份未见 AX 式暂停、心跳或重连握手，保留高电平 Start 有再入风险。
+D/DRIVE_IO_Manager 的掩码、注释和接线（system_1435.xml）显示 GPIO48=手动值 OR 延迟行程故障，高断开共享输出，初值 1。GPIO60 RELCON 恒 1，48 拉低开放时即请求吸合。GPIO61 ENCON 手动高有效，默认 0。GPIO58 FReset_Manual 默认 0、脚本指示短暂置 1，GPIO59 固定 0。软件逻辑与接插件间反相未知。ePWM1–3 均 OSHT1/2 单次锁存、A/B 强制 Low。据用户提供的《MDBL4转接板》PWM 19/20 脚、《28335B PLUS》U20 及[迁移记录](ax03a_real_feedback_intake.md#L186)，F28335 设计接线为 PWM 19 脚 ERRI → XTZ2 → TZ2、PWM 20 脚 ERRU → XTZ1 → TZ1。实物有效极性和关断响应均未实测。[旧接口表](../../references/legacy/PMLSM_Hardware_Interface_Map.md)中的 GPIO67/68 仅适用于 F28388D。TZ 钳 PWM 不证明继电器断开。备份未见 AX 式暂停、心跳或重连握手，保留高电平 Start 有再入风险。
 
 AX 核查 [顶层](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv):143–162,479–481,551–590、[AXI](../../hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv):143–150,315,382–386、main:414–487,739–767,1569–1593,1708–1735 和 [Studio](../../scripts/motor_control_studio/window.py):478–498。下表为设计逻辑，C/R/E/P 分别是高有效 CTRL_EN、RELCON、ENCON、PWM_EN。ERRI_n/ERRU_n 正常 1，F_Reset_n 平时 1。表中驱动阶段在当前默认配置不可达。
 
