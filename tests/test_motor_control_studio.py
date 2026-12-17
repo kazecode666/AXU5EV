@@ -1320,6 +1320,7 @@ class StudioTests(unittest.TestCase):
                     for field, key in (("iq_a","iq_limit"), ("position_mm","x_soft"), ("speed_mm_s","v_limit")):
                         self.assertEqual(window.refs[field].maximum(), cfg["values"][key])
                     self.assertIn(str(cfg["values"]["align_n"]), window.params.toPlainText())
+                    self.assertIn("仅限离线模拟", window.params.toPlainText())
                     self.assertIn("构建保护值", window.params.toPlainText())
                     self.assertIn(f"{cfg['values']['i_trip']:g} A峰值", window.params.toPlainText())
                 finally:

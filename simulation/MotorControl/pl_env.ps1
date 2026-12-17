@@ -6,5 +6,5 @@ $env:MC_AN706_PREPROCESS_LIST=(Resolve-Path "$PSScriptRoot/../../verification/ex
 $cfg=Get-Content "$Run/params.json" -Raw | ConvertFrom-Json
 $env:MC_ID=[string][int]$cfg.id_q24
 $env:MC_IQ=[string][int]$cfg.iq_q24
-$env:MC_HASH=python "$PSScriptRoot/params.py" $Run
+$env:MC_HASH=python "$PSScriptRoot/params.py" $Run --release
 if($LASTEXITCODE){throw 'Parameter export failed'}

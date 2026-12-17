@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 from zipfile import ZipFile
+from params import export
 
 HERE = Path(__file__).resolve().parent
 
@@ -15,6 +16,7 @@ def digest(path):
 
 
 def collect(source, output):
+    export(source.parents[1], release=True, verify=True)
     hardware, vitis = source / "hardware", source / "vitis"
     reports = hardware / "reports"
     startup = vitis / "startup_validation.json"

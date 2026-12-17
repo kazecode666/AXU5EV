@@ -36,6 +36,10 @@ def describe(confirmed):
              "simulation/MotorControl/init_params.m  ·  电流按峰值标示",
              "增益是名义值，实际通道和零偏请查系统诊断。", CONFIG["fingerprint"]]
     values = CONFIG["values"]
+    if values.get("protection_source") == "offline-only":
+        lines.append("仅限离线模拟，禁止实机使用")
+    elif values.get("protection_source") == "bench-v1":
+        lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
         lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
                      f"速度 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")

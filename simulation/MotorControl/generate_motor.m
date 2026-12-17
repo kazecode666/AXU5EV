@@ -1,4 +1,4 @@
-function generate_motor(folder)
+function generate_motor(folder,protectionFile)
 % 离线生成正式控制程序。使用新的本地输出目录。
 base=fileparts(mfilename('fullpath'));
 r5='AXU5EV_Motor_Control_System';
@@ -6,7 +6,13 @@ pl='Motor_PL';
 assert(startsWith(strrep(char(folder),char(92),'/'),'D:/Project/AXU5EV/.runtime/','IgnoreCase',true));
 assert(~isfolder(folder),'Use a new output directory.');
 assert(~bdIsLoaded(pl),'Close the saved Motor_PL before HDL generation.');
-cfg=motor_config(folder);
+if nargin==1
+    cfg=motor_config(folder);
+else
+    cfg=motor_config(folder,init_params(),protectionFile);
+    profile=jsondecode(fileread(fullfile(folder,'params.json')));
+    assert(strcmp(profile.protection_source,'bench-v1'),'Offline profile cannot generate a release');
+end
 folders=Simulink.fileGenControl('getConfig');
 cleanup=onCleanup(@()Simulink.fileGenControl('setConfig','config',folders));
 Simulink.fileGenControl('set','CacheFolder',fullfile(folder,'cache'), ...

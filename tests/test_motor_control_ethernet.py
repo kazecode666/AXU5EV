@@ -395,7 +395,9 @@ class MotorControlNetworkTests(unittest.TestCase):
                 prepare(Mode.CURRENT, True)
             if case == "unset":
                 prepare(Mode.ALIGNMENT, True)
-                self.assertFalse(client.request("status")["armed"])
+                status = client.request("status")
+                self.assertFalse(status["armed"])
+                self.assertFalse(status["clear_confirmed"])
                 return
             prepare(Mode.ALIGNMENT)
             if case in ("current", "missing", "positive_speed", "negative_speed", "travel"):
@@ -500,7 +502,12 @@ class MotorControlNetworkTests(unittest.TestCase):
                     with self.assertRaisesRegex(RequestError, "STOP_FIRST"):
                         client.request("trace-read", 1, 0)
                     self.assertEqual(client.command(Action.SETPOINT, mode, rev, iq_a=.125*boundary)["decision"], 0)
-                    c.fixture_move(boundary*109999 - 128, 1)
+                    # A single 110 mm jump trips overspeed before travel can be checked.
+                    # Approach at 10 counts/frame (100 mm/s, below the research fixture's 400).
+                    frames, tail = divmod(109999 - boundary * 128, 10)
+                    c.fixture_move(boundary * 10, frames)
+                    c.fixture_move(boundary * tail, 1)
+                    self.assertEqual(c.fixture_trip(), 0)
                     self.assertTrue(client.request("status")["armed"])
                     c.fixture_move(boundary, 1)
                     self.assertFalse(client.request("status")["armed"])
