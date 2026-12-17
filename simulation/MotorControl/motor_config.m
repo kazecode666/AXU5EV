@@ -1,6 +1,15 @@
 function cfg = motor_config(folder,c)
 % 从唯一参数入口产生本轮模型快照、PL 标识和离线清单。
 if nargin<2, c=init_params(); end
+% 调参入口只提供给定上限。保留旧构建格式，避免把缺失保护当成允许启动。
+guard = {'i_trip','v_trip','v_margin'};
+present = isfield(c,guard);
+assert(~any(present) || all(present));
+if ~any(present)
+    c.i_trip=0;
+    c.v_trip=0;
+    c.v_margin=0;
+end
 sim=fileparts(fileparts(mfilename('fullpath')));
 addpath(fullfile(sim,'experiment','parameters'),fullfile(sim,'experiment','pl'),fullfile(sim,'experiment','scripts'));
 for name=fieldnames(c)'

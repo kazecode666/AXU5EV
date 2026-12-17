@@ -1,6 +1,10 @@
 function check_feedback(root)
 % 仅离线主机仿真。合成阈值不得导入正式交付。
 c=init_params();
+guard={'i_trip','v_trip','v_margin'};
+assert(~any(isfield(c,guard)));
+partial=c; partial.i_trip=1.5;
+reject(root,partial);
 c.i_trip=1.5; c.v_trip=100; c.v_margin=30;
 for pair={'i_trip', 'v_trip','v_margin'}
     bad=c; bad.(pair{1})=0;
@@ -20,7 +24,10 @@ for name=["formal","reduced"]
     cfg=motor_config(dest,c);
     original=jsondecode(fileread(fullfile(root,name,"params.json")));
     test=jsondecode(fileread(fullfile(dest,"params.json")));
-    fields={'i_trip','v_trip','v_margin','trip_ready','trip_q24'};
+    assert(~original.trip_ready && original.trip_q24==0);
+    assert(all([original.i_trip original.v_trip original.v_margin]==0));
+    assert(test.trip_ready);
+    fields=[guard {'trip_ready','trip_q24'}];
     assert(isequaln(rmfield(original,fields),rmfield(test,fields)));
     assert(isequaln(cfg.FOC_Fixed_Config,axu5ev_experiment_parameters().FOC_Fixed_Config));
     copyfile(fullfile(root,name,"r5"),fullfile(dest,"r5"));

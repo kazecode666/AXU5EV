@@ -22,7 +22,6 @@ def matched(info):
 
 # Labels describe build constants. Live calibration belongs to diagnostics.
 GROUPS = (
-    ("实测保护 · 三项全零时禁止启动", "i_trip:A峰值 v_trip:mm/s跳闸 v_margin:mm/s余量 trip_ready:阈值已配置"),
     ("系统与反馈", "pwm_hz:Hz dead_us:μs ts_acr:s ts_asr:s ts_pos:s rs:Ω ld:H lq:H tau:mm kf:N/A psi:Wb udc:V名义值 nm_count:nm/计数 delay_n:拍 zero_n:采样点 i_gain:A/count dc_gain:A/count u_gain:V/count phase_sign:三相符号 qep_sign:方向"),
     ("电流环", "id_limit:A给定上限 iq_limit:A给定及速度环输出上限 xi:阻尼 kp_acr:V/A ki_acr:V/(A·s) ki_ts_acr:每拍积分 kaw_acr:抗饱和 mod_max:调制限制"),
     ("速度环", "kp_asr:A/(mm/s) ki_asr:A/mm ki_ts_asr:每拍积分 kaw_asr:抗饱和 iq_int_limit:A积分限制 v_limit:mm/s给定上限 acc_up:mm/s² acc_dn:mm/s² v_ff_eps:mm/s v_over_eps:mm/s v_zero:mm/s"),
@@ -36,6 +35,12 @@ def describe(confirmed):
     lines = ["R5 与 PL 参数标识已匹配" if confirmed else "仅本地构建值，未与设备核对",
              "simulation/MotorControl/init_params.m  ·  电流按峰值标示",
              "增益是名义值，实际通道和零偏请查系统诊断。", CONFIG["fingerprint"]]
+    values = CONFIG["values"]
+    if values["trip_ready"]:
+        lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
+                     f"速度 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
+    else:
+        lines.append("实测电流、速度保护未配置，禁止启动")
     for title, fields in GROUPS:
         lines.extend(("", title))
         for item in fields.split():
