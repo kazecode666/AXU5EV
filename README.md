@@ -31,7 +31,8 @@ REAL IO 拒绝 ARM/START，六路外部 PWM、PWM_EN、RELCON、ENCON 保持硬�
 | 用途 | 入口 |
 | --- | --- |
 | 纯仿真 | [START_SIMULATION.m](simulation/START_SIMULATION.m) → [Hybrid 闭环](simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx) · [仿真参数](simulation/closed_loop/parameters/init_AXU5EV.m) |
-| 实机模型与生成 | [START_EXPERIMENT.m](simulation/START_EXPERIMENT.m) → [实机主模型](simulation/experiment/AXU5EV_Motor_Control_System.slx) · [独立实机参数](simulation/experiment/parameters/axu5ev_experiment_parameters.m) · [实机模型白盒说明](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) |
+| 实验模型查看 | [START_EXPERIMENT.m](simulation/START_EXPERIMENT.m) → [实机主模型](simulation/experiment/AXU5EV_Motor_Control_System.slx) · [参数映射](simulation/experiment/parameters/axu5ev_experiment_parameters.m) · [实机模型白盒说明](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) |
+| MBDL4_CONTROL 正式生成 | [日常参数](simulation/MotorControl/init_params.m) · [generate_motor](simulation/MotorControl/generate_motor.m) 使用 R5 主模型和 [Motor_PL](simulation/MotorControl/Motor_PL.slx) · [独立保护配置与构建](simulation/MotorControl/README.md)（默认禁止功率启动） |
 | 当前无功率部署准备 | [GEM3 SELFTEST/REAL IO 成套候选与首运行](firmware/r5/motor_control/FIRST_RUN_GEM3_ZH.md) · [SELFTEST R02 配置](firmware/r5/motor_control/build_config.gem3.selftest.timing.json) · [REAL IO R03 配置](firmware/r5/motor_control/build_config.gem3.real.r03.json) · [GEM3 TCP 协议](integration/r5_ethernet/MOTOR_CONTROL_GEM3_ZH.md) |
 | PC 实验操作 | [Motor Control Studio 使用说明](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [Windows 启动脚本](scripts/start_motor_control_studio.ps1) · [Python TCP 客户端](scripts/motor_control_client.py) |
 | 历史 AX-04B R1 候选 | [原 R1 首运行指南](firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md) · [原 R5 生成源](generated/experiment/ax04b_r1_01/r5)（用于追溯，非 GEM3 当前 ELF） |
