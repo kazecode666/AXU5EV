@@ -10,11 +10,15 @@
 
 参见闭环操作说明中的[模型调度、Runtime 与 FOC](closed_loop/README_闭环操作.md#模块怎样组成闭环)。
 
-## 实机模型
+## MBDL4_CONTROL 正式生成
 
-运行 [START_EXPERIMENT.m](START_EXPERIMENT.m)，打开 [AXU5EV_Motor_Control_System.slx](experiment/AXU5EV_Motor_Control_System.slx)。实机算法、函数和参数位于 `experiment/{r5,pl,parameters,scripts}`，与纯仿真源分别维护。参数快照存入实机模型的 ModelWorkspace。
+[generate_motor](MotorControl/generate_motor.m) 使用同一 R5 主模型和 [Motor_PL.slx](MotorControl/Motor_PL.slx)，会保存两份源模型。日常设置见 [init_params.m](MotorControl/init_params.m)，台架保护与新输出目录见 [构建说明](MotorControl/README.md)。默认禁止功率启动。
 
-[axu5ev_experiment_parameters.m](experiment/parameters/axu5ev_experiment_parameters.m)提供独立参数。`axu5ev_experiment('parameters')` 显式刷新停止且已保存的实机模型，写入内存后可显式保存实机源。普通打开保留已有参数和未保存编辑。
+## 实验模型查看和分区生成
+
+运行 [START_EXPERIMENT.m](START_EXPERIMENT.m)，打开 [AXU5EV_Motor_Control_System.slx](experiment/AXU5EV_Motor_Control_System.slx) 和 [实验 PL](experiment/pl/AXU5EV_Experiment_PL_HDL.slx)。实机算法、函数和参数位于 `experiment/{r5,pl,parameters,scripts}`，与纯仿真源分别维护。参数快照存入实机模型的 ModelWorkspace。
+
+[axu5ev_experiment_parameters.m](experiment/parameters/axu5ev_experiment_parameters.m)映射日常参数。`axu5ev_experiment('parameters')` 显式刷新停止且已保存的实机模型，写入内存后可显式保存实机源。普通打开保留已有参数和未保存编辑。
 
 `axu5ev_experiment('check')` 更新检查主模型的编译、依赖与实机边界。可分别调用 `generate_r5`、`generate_pl` 定向生成，或调用 `axu5ev_experiment('generate',new_work_dir,new_generated_dir)` 串联生成。建议使用独立 MATLAB `-batch` 进程。工作目录及生成目录均须全新，串联生成的 R5 C 和 PL HDL 分别写入 `new_generated_dir/{r5,pl}`，日志与定向验证写入工作目录。
 
@@ -28,7 +32,7 @@ axu5ev_experiment('generate', ...
     'D:/Project/AXU5EV/generated/experiment/version_new')
 ```
 
-本入口用于模型与代码生成。AX-04B R1 的 IRQ、跨帧接口和驱动 IO 代码绑定已经离线完成。当前 R5 生成 C 对应模型 1.173 和应用 `0x41585203`，实板执行仍为 `NOT_RUN`。成套部署从 [当前交接](../coordination/HANDOFF.md)和 [AX-04B 首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)进入。[R5 生成源](../generated/experiment/ax04b_r1_01/r5)
+本入口用于模型与代码生成。AX-04B R1 的 IRQ、跨帧接口和驱动 IO 代码绑定已经离线完成。该历史版本的 R5 生成 C 对应模型 1.173 和应用 `0x41585203`，实板执行仍为 `NOT_RUN`。追溯该版本从 [当前交接](../coordination/HANDOFF.md)和 [AX-04B 首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)进入。[R5 生成源](../generated/experiment/ax04b_r1_01/r5)
 
 ## 测试与历史
 
