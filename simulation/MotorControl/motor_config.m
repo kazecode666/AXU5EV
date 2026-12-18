@@ -1,6 +1,21 @@
-function cfg = motor_config(folder,c)
+function cfg = motor_config(folder,c,protectionFile)
 % 从唯一参数入口产生本轮模型快照、PL 标识和离线清单。
 if nargin<2, c=init_params(); end
+assert(~isfile(fullfile(folder,'params.json')),'Use a fresh parameter directory');
+% 调参入口只提供给定上限。保留旧构建格式，避免把缺失保护当成允许启动。
+guard = {'i_trip','v_trip','v_margin'};
+present = isfield(c,guard);
+assert(~any(present) || all(present));
+if nargin==3
+    assert(~any(present) && isequaln(c,init_params()),'Protection requires the current daily parameters');
+    [c,record]=read_motor_protection(protectionFile,c);
+    present(:)=true;
+end
+if ~any(present)
+    c.i_trip=0;
+    c.v_trip=0;
+    c.v_margin=0;
+end
 sim=fileparts(fileparts(mfilename('fullpath')));
 addpath(fullfile(sim,'experiment','parameters'),fullfile(sim,'experiment','pl'),fullfile(sim,'experiment','scripts'));
 for name=fieldnames(c)'
@@ -31,10 +46,26 @@ c.trip_ready=any([c.i_trip c.v_trip c.v_margin]~=0);
 c.trip_q24=floor(c.i_trip*2^24);
 if c.trip_ready
     % 2 A 是定点模型输入包络，不能用作设备额定值。
-    assert(c.i_trip>0 && c.i_trip<=cfg.FOC_Fixed_Config.Ranges.phase_current_A);
-    assert(c.trip_q24>round(hypot(c.iq_limit,c.id_limit)*2^24));
-    assert(c.v_margin>0 && c.v_trip>c.v_limit && c.v_trip>=c.v_limit+c.v_margin);
-    assert(c.v_trip<=cfg.FOC_Fixed_Config.Ranges.omega_abs_radps*c.tau/(2*pi)); % FOC 电角速度设计包络 100 rad/s
+    assert(c.i_trip>0 && c.i_trip<=cfg.FOC_Fixed_Config.Ranges.phase_current_A, ...
+        'Motor:Range','i_trip outside phase-current envelope');
+    assert(c.trip_q24>round(hypot(c.iq_limit,c.id_limit)*2^24), ...
+        'Motor:Range','i_trip must exceed the reference vector after quantization');
+    assert(c.v_margin>0 && c.v_trip>c.v_limit && c.v_trip>=c.v_limit+c.v_margin, ...
+        'Motor:Range','Insufficient speed margin');
+    assert(c.v_trip<=cfg.FOC_Fixed_Config.Ranges.omega_abs_radps*c.tau/(2*pi), ...
+        'Motor:Range','v_trip outside electrical speed envelope');
+end
+% Metadata is fingerprinted but never assigned to either model.
+if nargin==3
+    assert(c.trip_ready,'Explicit protection cannot be disabled');
+    if startsWith(record,'offline:')
+        c.protection_source='offline-only';
+    else
+        c.protection_source='bench-v1';
+    end
+    c.protection_record=record;
+elseif any(present)
+    c.protection_source='offline-only';
 end
 c.psi=cfg.PMLSM_psi_f_Wb;
 c.ki_ts_acr=c.ki_acr*c.ts_acr;

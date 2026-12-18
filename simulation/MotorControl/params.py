@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import sys
 
 
@@ -13,11 +14,19 @@ def sources(run):
     return {p.relative_to(run).as_posix(): sha256(p.read_bytes()).hexdigest() for p in files}
 
 
-def export(run):
+def export(run, *, release=False, verify=False):
     if sources(run) != json.loads((run / "generation.json").read_text()):
         raise ValueError("Mixed generation: regenerate ERT, HDL and parameters together")
     data = (run / "params.json").read_bytes()
     c = json.loads(data)
+    if release:
+        if c["trip_ready"] is True:
+            if c.get("protection_source") != "bench-v1" or not re.fullmatch(
+                    r"reviewed:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", c.get("protection_record", "")):
+                raise ValueError("Offline or unclassified protection cannot be released")
+        elif (c["trip_ready"] is not False or "protection_source" in c or
+              any(c[key] != 0 for key in ("i_trip", "v_trip", "v_margin", "trip_q24"))):
+            raise ValueError("Inconsistent disabled protection")
     files = sorted((run / "hdl/AXU5EV_Experiment_FOC").glob("*.sv"))
     if len(files) != 29 or not any("obs_ud_raw" in f.read_text(encoding="utf8") for f in files):
         raise ValueError("Incomplete Motor_PL FOC export")
@@ -39,9 +48,17 @@ def export(run):
                    f"#define MC_TRIP_Q24 {int(c['trip_q24'])}u",
                    f"#define MC_V_TRIP {float(c['v_trip'])!r}"])
     header.append("#define MC_PHASE_SIGN {" + ",".join(map(str, c["phase_sign"])) + "}")
-    (run / "motor_params.h").write_bytes(("\n".join(header) + "\n").encode())
-    (run / "motor.json").write_text(json.dumps(dict(values=c, fingerprint=fingerprint,
-        pl_hash=sig, pl_sha256=pl.hexdigest(), r5_sha256=ert.hexdigest()), indent=2) + "\n", encoding="utf8", newline="\n")
+    config = dict(values=c, fingerprint=fingerprint, pl_hash=sig,
+                  pl_sha256=pl.hexdigest(), r5_sha256=ert.hexdigest())
+    outputs = {"motor_params.h": "\n".join(header), "motor.json": json.dumps(config, indent=2)}
+    for name, body in outputs.items():
+        target = run / name
+        expected = (body + "\n").encode()
+        if verify:
+            if target.read_bytes() != expected:
+                raise ValueError(f"Mismatched export: {name}")
+        else:
+            target.write_bytes(expected)
     return sig
 
 
@@ -50,5 +67,11 @@ if __name__ == "__main__":
     if sys.argv[2:] == ["--seal"]:
         with (run / "generation.json").open("x") as stream:
             json.dump(sources(run), stream, indent=2)
-    else:
+    elif sys.argv[2:] == ["--verify"]:
+        print(export(run, release=True, verify=True))
+    elif sys.argv[2:] == ["--release"]:
+        print(export(run, release=True))
+    elif not sys.argv[2:]:
         print(export(run))
+    else:
+        raise SystemExit("Expected --seal, --verify, --release or no flag")

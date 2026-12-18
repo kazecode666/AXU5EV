@@ -1320,7 +1320,9 @@ class StudioTests(unittest.TestCase):
                     for field, key in (("iq_a","iq_limit"), ("position_mm","x_soft"), ("speed_mm_s","v_limit")):
                         self.assertEqual(window.refs[field].maximum(), cfg["values"][key])
                     self.assertIn(str(cfg["values"]["align_n"]), window.params.toPlainText())
-                    self.assertIn("i_trip", window.params.toPlainText())
+                    self.assertIn("仅限离线模拟", window.params.toPlainText())
+                    self.assertIn("构建保护值", window.params.toPlainText())
+                    self.assertIn(f"{cfg['values']['i_trip']:g} A峰值", window.params.toPlainText())
                 finally:
                     window.close()
 
@@ -1331,6 +1333,9 @@ class StudioTests(unittest.TestCase):
                 self.assertIn("实际驱动输出", window.identity_line.text())
                 self.assertTrue(window.an706_panel.mbdl4)
                 self.assertTrue(window.params.isReadOnly())
+                self.assertIn("实测电流、速度保护未配置，禁止启动", window.params.toPlainText())
+                for name in ("i_trip", "v_trip", "v_margin"):
+                    self.assertNotIn(name, window.params.toPlainText())
                 self.assertTrue(window.params.property("confirmed"))
                 self.assertEqual(window.refs["iq_a"].maximum(), 1.2)
                 self.assertTrue(window.mode.view().isRowHidden(window.mode.findData(Mode.CURRENT)))
