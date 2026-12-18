@@ -57,7 +57,11 @@ typedef struct {
 
 typedef struct {
     uint32_t selected_revision, confirmed_revision, dispatched_revision;
+#if defined(RO_CONTROL) || defined(RO_NETWORK)
+    uint32_t selected_mode; /* Inter-core ABI, independent of GCC enum width. */
+#else
     Ax05aMode selected_mode;
+#endif
     bool selection_confirmed, armed, clear_confirmed, stop_pending;
 } Ax05aControlStatus;
 

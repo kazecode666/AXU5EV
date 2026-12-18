@@ -59,9 +59,16 @@ static uint8_t packet[8192];
  * foreground calls; CP15 PMCR.D is set by BSP startup (CPU/64).
  */
 u32_t sys_now(void){
+#ifdef RO_NETWORK
+ uint64_t ticks, hz;
+ __asm__ volatile("mrs %0, cntpct_el0" : "=r"(ticks));
+ __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
+ return (u32_t)((ticks / hz)*1000 + ticks % hz * 1000 / hz);
+#else
  static XTime previous;static uint64_t ticks;XTime now;
  XTime_GetTime(&now);ticks+=(uint32_t)(now-previous);previous=now;
  return (u32_t)(ticks*1000U/(COUNTS_PER_SECOND));
+#endif
 }
 void eth01_fail_stop(void){for(;;){__asm__ volatile("wfi");}}
 #ifdef MBDL4_CONTROL
@@ -193,14 +200,20 @@ static bool NetListen(void)
 }
 
 #ifdef MOTOR_CONTROL_ETHERNET
+#ifndef RO_NETWORK
 extern volatile const uint32_t ax04b_application_id, ax04b_build_mode;
+#endif
 static bool listening;
 
 bool motor_control_net_start(void)
 {
  listening = NetInterfaceStart() && NetListen();
  if (listening) {
+#ifdef RO_NETWORK
+  motor_control_net_identity(0, 0, eth_phy_speed);
+#else
   motor_control_net_identity(ax04b_application_id, ax04b_build_mode, eth_phy_speed);
+#endif
   xil_printf("GEM3 TCP_READY 192.168.50.%u:%u\r\n", ETH_IP_LAST, ETH_TCP_PORT);
  }
  return listening;

@@ -147,6 +147,20 @@ class Loopback:
             self.c.fixture_advance(frames, now_ms)
 
 class MotorControlNetworkTests(unittest.TestCase):
+    def test_a53_mailbox(self):
+        motor = ROOT / "firmware/r5/motor_control"
+        binary = self.output / "a53_fixture.exe"
+        subprocess.run([self.compiler, "-DMBDL4_CONTROL", "-DRO_NETWORK", "-DMOTOR_CONTROL_AN706",
+                        "-DMOTOR_CONTROL_AN706_NOMINAL", "-I" + str(ROOT / "firmware/a53_ro"),
+                        "-I" + str(motor / "ax04b"), "-I" + str(motor / "ethernet"),
+                        "-I" + str(ROOT / "generated/experiment/MotorControl/r5"),
+                        str(ROOT / "tests/a53_ro_fixture.c"), str(motor / "ethernet/motor_control_ethernet.c"),
+                        "-o", str(binary)], check=True)
+        replies = [json.loads(line) for line in subprocess.check_output([binary]).splitlines() if line.strip()]
+        self.assertEqual(replies[3]["transport_core"], "A53_0")
+        self.assertFalse(replies[3]["external_outputs"])
+        self.assertEqual(replies[4]["r5_frame"], 101)
+
     def test_an706_schema2_qualification_calibration_and_qep(self):
         c = build_fixture(self.compiler, self.output, 3)
         c.fixture_an706_register.restype = ctypes.c_uint32

@@ -9,6 +9,33 @@ from PySide6.QtCore import QThread, Signal
 from scripts.motor_control_client import Action, MotorControlClient, RequestError
 
 
+RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
+
+
+def candidate(info):
+    if not RO_ID.keys() & info.keys():
+        return False
+    if info.get("read_only") is not True or not RO_ID.items() <= info.items():
+        raise RequestError("A53 只读身份不匹配")
+    if info.get("data_valid") is False:
+        return True
+    from .parameters import matched
+    if (info.get("data_valid") is not True or info.get("external_outputs") is not False
+            or info.get("mbdl4_control") is not True or info.get("dq_extension_id") != 0x41583501
+            or not matched(info) or not info.get("boot") or not info.get("net_boot")
+            or type(info.get("r5_frame")) is not int):
+        raise RequestError("A53 控制器身份或参数无效")
+    return True
+
+
+def check_frame(identity, reply, previous):
+    frame = reply.get("r5_frame")
+    if (any(reply.get(k) != identity[k] for k in ("boot", "net_boot"))
+            or type(frame) is not int or not 0 < (frame - previous) % 2**32 < 2**31):
+        raise ConnectionError("R5F 数据失效，请重新握手")
+    return frame
+
+
 class Connection(QThread):
     event = Signal(str, object)
 
@@ -32,6 +59,19 @@ class Connection(QThread):
         try:
             with MotorControlClient(self.host, self.port, timeout=1.2) as client:
                 identity = client.request("version")
+                readonly = candidate(identity)
+                if readonly:
+                    self.event.emit("waiting", None)
+                    client.timeout = 0.35
+                    while not identity["data_valid"]:
+                        try:
+                            if self._jobs.get(timeout=0.1)[2] == "disconnect":
+                                return
+                        except Empty:
+                            pass
+                        identity = client.request("version")
+                        if not candidate(identity):
+                            raise RequestError("A53 身份改变")
                 nominal = (identity.get("hardware_profile") == 3 and
                            identity.get("an706_nominal") is True)
                 expected_app = 0x41585205
@@ -45,7 +85,8 @@ class Connection(QThread):
                         raise RequestError("T11 输出状态不匹配")
                     expected_app = 0x41585208
                 if identity.get("mbdl4_control") is True:
-                    if (expected_app != 0x41585207 or identity.get("external_outputs") is not True
+                    outputs = not readonly
+                    if (expected_app != 0x41585207 or identity.get("external_outputs") is not outputs
                             or identity.get("pl_interface_id") != 0x41584205):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
                     from .parameters import matched
@@ -59,6 +100,9 @@ class Connection(QThread):
                     raise RequestError("候选身份或协议版本不匹配")
                 if identity.get("hardware_profile") == 3 and identity.get("adc_schema") != 2:
                     raise RequestError("AN706 诊断版本不匹配")
+                if readonly:
+                    self.observe(client, identity)
+                    return
                 self.event.emit("connected", identity)
                 self.event.emit("status", client.request("status"))
                 next_sample = monotonic()
@@ -170,6 +214,8 @@ class Connection(QThread):
                     except RequestError as error:
                         self.event.emit("error", error.code)
         except (OSError, ValueError, KeyError, RequestError) as error:
+            if identity.get("transport_core") == "A53_0":
+                self.event.emit("invalid", None)
             message = str(error)
             if identity.get("mbdl4_control"):
                 message = "通信中断，停机状态未确认。请检查独立急停。 " + message
@@ -177,3 +223,44 @@ class Connection(QThread):
         finally:
             if transfer is not None:
                 transfer.close()
+
+    def observe(self, client, identity):
+        frame = identity["r5_frame"]
+        first = True
+        deadline = monotonic() + 0.1
+        while True:
+            try:
+                if monotonic() >= deadline:
+                    raise Empty
+                _, _, kind, args = self._jobs.get(timeout=max(0, deadline - monotonic()))
+            except Empty:
+                kind, args = "poll", ()
+            if kind == "disconnect" or (kind == "command" and args[0] == Action.STOP):
+                reply = client.command(Action.STOP)
+                if reply["decision"] or reply["armed"] or reply["drive_status"] & 31:
+                    raise ConnectionError("STOP 未确认")
+                if kind == "disconnect":
+                    return
+                self.event.emit("reply", (Action.STOP, reply))
+                continue
+            if kind == "request" and args == ("diagnostics",):
+                diag = client.request("diagnostics")
+                if any(diag.get(k) != identity[k] for k in ("boot", "net_boot")):
+                    raise ConnectionError("控制器已重启")
+                self.event.emit("diagnostics", diag)
+                continue
+            if kind != "poll":
+                self.event.emit("error", "A53 只读")
+                continue
+            sample = client.request("sample")
+            frame = check_frame(identity, sample, frame)
+            status = client.request("status")
+            if any(status.get(k) != identity[k] for k in ("boot", "net_boot")):
+                raise ConnectionError("控制器已重启")
+            if first:
+                self.event.emit("connected", identity)
+                first = False
+            self.event.emit("status", status)
+            self.event.emit("sample", sample["sample"])
+            self.event.emit("frame", frame)
+            deadline = monotonic() + 0.1
