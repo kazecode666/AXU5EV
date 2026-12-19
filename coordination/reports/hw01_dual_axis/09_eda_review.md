@@ -1,6 +1,8 @@
 # HW-01 · 原生原理图复核记录
 
-[14 页客户端导出](HW01_Schematic.pdf) · [页码索引](README.md) · [接口与线束](07_function_pins.md) · [取舍](08_decisions.md)
+> 初版历史记录，以下 ERC、预算和 PDF 属于 [0cbdb72](https://github.com/kazecode666/AXU5EV/tree/0cbdb72345c9e0e57fe21dcada0fda2a71eef3d0/coordination/reports/hw01_dual_axis)。现行 [R2 图](HW01_Schematic.pdf) · [电气复核](10_R2_review.md) · [差异与 ERC](11_R2_checks.md)。
+
+[14 页客户端导出](https://github.com/kazecode666/AXU5EV/blob/0cbdb72345c9e0e57fe21dcada0fda2a71eef3d0/coordination/reports/hw01_dual_axis/HW01_Schematic.pdf) · [页码索引](README.md) · [接口与线束](07_function_pins.md) · [取舍](08_decisions.md)
 
 ## 检查结论
 

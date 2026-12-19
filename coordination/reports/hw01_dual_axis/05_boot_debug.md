@@ -1,5 +1,7 @@
 # S05 · 启动与调试
 
+**R2 装配**　[电源组合、拨码和 VTref](10_R2_review.md)。SW1 是单件四位，默认调试 0000。BAT 不装时 R83 0 Ω 接地，选装电池前必须移除 R83。
+
 [评审包目录](README.md) · [功能逐针表](07_function_pins.md)
 
 ## 新板接线选项
@@ -20,7 +22,8 @@
 +3V3 ─ 4×4.7k ─ PS_MODE[3:0] ─ SW 各触点 ─ 4×220Ω ─ DGND
 +3V3 ─ 4×10k  ─ JT.1/3/5/9 （每线各自钳位至 +3V3 与 DGND）
 +3V3 ─ 10k ─ MR ─ KEY.3/4 ↔ KEY.1/2 ─ DGND
-BAT.+ ─ VBAT_IN ─ X3.73     BAT.− ─ DGND （备份座选装）
+BAT.+ ─ VBAT_IN ─ X3.73     BAT.− ─ DGND （默认不装）
+R83  0 Ω    VBAT_IN ─ DGND （与 BAT 互斥）
 JUSB.1 → UBR.8/.7   JUSB.2/.3 ↔ UBR.5/.4   JUSB.5 → DGND
 UBR.6 VDD ─ 上拉 ─ UBR.9 RST    UBR.3 → DGND   UTX.2 → DGND
 USD.24 SEL ─ 下拉 ─ DGND   USD.2/11/25 → DGND   B1 信号空置

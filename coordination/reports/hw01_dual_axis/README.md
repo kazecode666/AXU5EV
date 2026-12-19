@@ -1,22 +1,22 @@
 # HW-01 · ACU5EV 双轴控制底板原理图评审包
 
-## 原生 EDA 初版 · 先看这里
+## R2 · 原生原理图第二版
 
-[打开 14 页原理图 PDF](HW01_Schematic.pdf) · [客户端检查、功率边界与待决项](09_eda_review.md) · [线束与针号](07_function_pins.md) · [四类取舍](08_decisions.md)
+[打开 14 页原理图 PDF](HW01_Schematic.pdf) · [电气复核与原板定位](10_R2_review.md) · [逐端点差异、封装与 ERC](11_R2_checks.md) · [线束与针号](07_function_pins.md) · [四类取舍](08_decisions.md)
 
-本机嘉立创 EDA 专业版 4.1.99，打开 `D:\Project\PCB\ACU5EV-DualAxis\Carrier\ACU5EV_HW01.eprj3`。索引、sch 目录和内嵌符号需一起保留。可移植副本在其上级目录的 `ACU5EV_HW01_Review.zip`，解压后打开。仓库只放原创可读导出与审查资料。目录中的 S01–S08 为设计资料编号，**不等于 EDA 页号**。
+本机嘉立创 EDA 专业版 4.1.99，打开 `D:\Project\PCB\ACU5EV-DualAxis\Carrier_R2\ACU5EV_HW01.eprj3`。索引、sch 目录和内嵌符号需一起保留。可移植副本在其上级目录的 `ACU5EV_HW01_R2.zip`，解压后打开。仓库只放原创可读导出与审查资料。目录中的 S01–S08 为设计资料编号，**不等于 EDA 页号**。
 
 | PDF 页 | EDA 图页 | 核对入口 |
 |---|---|---|
-| 1 | 00_System | 边界、TP1–6 和五处地测点 |
+| 1 | 00_System | 系统互联及页码索引 |
 | 2–5 | 01A_X1、01B_X2、01C_X3、01D_X4 | 480 触点及同号配合 |
-| 6 | 02_Power | JIN、D1、F1、三路 Buck 与独立 P65 |
+| 6 | 02_Power | JIN、D1、F1、三路 Buck、独立 P65、TP1–5、TP11/12 |
 | 7–8 | 03A_Boot、03B_UART_TF | 启动、复位、JTAG、PS UART0、SD1 |
 | 9–10 | 04A_GEM3、04B_PHY_Mag | 仅 PS 口，时序、供电、磁口 |
 | 11–12 | 05_Axis_A、06_Axis_B | JA、JB 各自 26 针，控制、故障与 QEP |
 | 13–14 | 07_AN706、08_Harness | JAD、模块外 WA / WB 到 J10，返回端留空 |
 
-原生检查未放行。61 处缺封装和 1 组 29 脚浮空保留，不能由静态信号匹配推导可制板。
+原生检查未放行。15 处缺封装，1 组 17 脚未定义。另有 12 个板外返回待核。设计比较以 R2 及其核验表为准，初版记录保留追溯。
 
 
 **本轮建议**　四座同号配合，驱动直出两组 26 针，采样用一片 AN706，通信保留 PS GEM3。保留 65 独立 1.2 V 候选与 66 共用 1.8 V 支路。仅供电气评审，非布板输入。

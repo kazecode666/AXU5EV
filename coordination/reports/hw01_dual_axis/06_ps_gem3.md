@@ -1,8 +1,10 @@
 # S06 · PS GEM3 单千兆口
 
+**R2 实际网表**　UETH.33 → JNET.14，JNET.13 经 R51 接地。UETH.34 经 R50 至 JNET.12，JNET.11 接 3V3。JNET.15/16 地、17/18 NC。[原板追溯](10_R2_review.md)。
+
 [评审包目录](README.md) · [功能逐针表](07_function_pins.md)
 
-本页 D9、R25、R97、R111 等均依 D7 参考位号；[原生图 04](HW01_Schematic.pdf#page=9) 对应 D10、R47、R48、R49。低压支路和软件复核见 [S09](09_eda_review.md)。
+本页 D9、R25、R97、R111 等均依 D7 参考位号；[原生图 04](HW01_Schematic.pdf#page=9) 对应 D10、R47、R48、R49。低压支路和软件复核见 [S09](10_R2_review.md)。
 
 ## 新板单口实施稿
 

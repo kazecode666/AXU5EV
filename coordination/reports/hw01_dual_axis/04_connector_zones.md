@@ -1,5 +1,7 @@
 # S04 · 核心板连接器电气分区
 
+[R2 同孔基准坐标与 1→3 方向](10_R2_review.md)。下方轮廓只帮助读图。
+
 [评审包目录](README.md) · [功能逐针表](07_function_pins.md)
 
 ## 新板装配边界 · 先定位再选针
@@ -18,7 +20,7 @@
 | 定位索引 | 已知 | 缺件与用途 |
 |---|---|---|
 | ACU5EV尺寸结构.pdf p1、同名 DXF、背面位置图 p1 | 80 × 60 mm 板框，70 × 50 mm 安装孔距，孔径 3.175 mm | 缺 J29～32 相对孔基准的中心 XY、旋转与位置公差 |
-| AXU5EV-E尺寸结构.pdf p1、AXU5EVB-E_Allegro_PCB.brd | 前者只作方向参照，后者未提取坐标 | 需 B-E 四座与固定孔同原点坐标、配合公差及禁布区 |
+| AXU5EV-E尺寸结构.pdf p1、AXU5EVB-E_Allegro_PCB.brd | 前者只作方向参照，后者已提取四座、每座 122 条记录与四孔基准 | 仍需带柱图、核心配合公差及禁布区 |
 | [松下座](https://industry.panasonic.com/ap/en/products/control/connector/base-fpc/number/axk5a2137yg)、[头](https://industry.panasonic.com/ap/en/products/control/connector/base-fpc/number/axk6a2337yg) | 0.5 mm 节距，3.0 mm 标称配合高度 | 需双侧带视图标识的推荐焊盘图、定位柱、附加脚和公差，核叠高与器件净空 |
 
 下图中 J1～4 指原厂位号；新板使用 X1～4。
