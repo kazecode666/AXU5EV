@@ -382,7 +382,8 @@ class Studio(QMainWindow):
         self.profile_badge.setProperty("online", False)
         self.profile_badge.style().unpolish(self.profile_badge)
         self.profile_badge.style().polish(self.profile_badge)
-        self.identity_line.setText("候选身份待重新读取")
+        if "数据失效" not in self.identity_line.text():
+            self.identity_line.setText("候选身份待重新读取")
         self.identity_line.setToolTip("")
         for key in ("position_mm", "speed_mm_s"):
             self.monitor.values[key].setToolTip("")
@@ -496,7 +497,13 @@ class Studio(QMainWindow):
                 f"复位回执位 {bits >> 7} · 不代表触点已吸合")
             if not CONFIG["values"]["trip_ready"]:
                 self.drive_line.setText("实测电流、速度保护未配置，禁止启动\n" + self.drive_line.text())
-        if profile == 3 and real:
+        readonly = bool(self.identity.get("read_only"))
+        for widget in (self.mode, *self.refs.values()):
+            widget.setEnabled(not readonly)
+        if readonly:
+            self.an706_panel.setEnabled(False)
+            self.records.set_connected(False)
+        if (profile == 3 and real) or readonly:
             for action, button_widget in self.actions.items():
                 button_widget.setEnabled(action == Action.STOP and connected)
 
@@ -566,7 +573,14 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
-        if topic == "connected":
+        if topic == "waiting":
+            self.profile_badge.setText("A53_0 · 只读")
+            self.identity_line.setText("等待 R5F_0 帧推进")
+        elif topic == "invalid":
+            self.identity_line.setText("A53 · R5F 数据失效")
+        elif topic == "frame":
+            self.profile_badge.setText(f"只读 · 帧 {data}")
+        elif topic == "connected":
             self.identity = data
             app_id = data.get("application_id")
             self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
@@ -597,8 +611,13 @@ class Studio(QMainWindow):
             if data["hardware_profile"] == 2:
                 for key in ("position_mm", "speed_mm_s"):
                     self.monitor.values[key].setToolTip("R5 数字反馈 · REAL IO 物理反馈未确认")
-            self.report("已连接。命令需显式提交。")
-            self.records.set_connected(True)
+            self.report("A53 只读，仅允许 STOP 和断开。" if data.get("read_only") else "已连接。命令需显式提交。")
+            if data.get("read_only"):
+                self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
+                self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
+            else:
+                self.identity_line.setText("R5F_0 · " + self.identity_line.text())
+            self.records.set_connected(not data.get("read_only"))
             self.refresh_controls()
         elif topic == "status":
             self.update_status(data)

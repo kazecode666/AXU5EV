@@ -208,6 +208,7 @@ static void write_diagnostics(Response *response, const Ax05aDiagnostics *diag)
     append(response, "]");
 }
 
+#ifndef RO_NETWORK
 static void write_trace_info(Response *response, const Ax05aTraceInfo *info)
 {
     UINT_FIELD(info, schema);
@@ -234,6 +235,7 @@ static void write_trace_info(Response *response, const Ax05aTraceInfo *info)
     BOOL_FIELD(info, discontinuous);
 }
 
+#endif
 static const char *skip_space(const char *text)
 {
     while (isspace((unsigned char)*text)) {
@@ -460,7 +462,7 @@ static const char *timing_dispatch(Response *response, const char *verb, const c
 }
 #endif
 
-#ifdef MOTOR_CONTROL_AN706
+#if defined(MOTOR_CONTROL_AN706) && !defined(RO_NETWORK)
 static bool i32_arg(const char **text, int32_t *value)
 {
     char *end;
@@ -552,6 +554,66 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
 }
 #endif
 
+#ifdef RO_NETWORK
+#include "link_ro.h"
+static Snapshot view;
+
+uint32_t mbdl4_position_flags(void) { return view.position; }
+uint32_t mbdl4_status(void) { return view.drive; }
+
+static const char *dispatch(Response *response, const char *verb, const char *args)
+{
+    if (!strcmp(verb, "command")) {
+        uint32_t action;
+        if (!uint_arg(&args, &action) || action != AX05A_STOP) return "READ_ONLY";
+        uint32_t mode, revision;
+        if (!uint_arg(&args, &mode) || !uint_arg(&args, &revision)) return "BAD_REQUEST";
+        for (unsigned i = 0; i < 5; ++i) {
+            char *end;
+            double v = strtod(args, &end);
+            if (end == args || !isfinite(v) || (*end && !isspace((unsigned char)*end)))
+                return "BAD_REQUEST";
+            args = skip_space(end);
+        }
+        if (*args) return "BAD_REQUEST";
+        if (!ro_stop(&view)) return "STOP_UNCONFIRMED";
+        append(response, ",\"decision\":0,\"firmware_request_id\":%" PRIu32
+            ",\"accepted_revision\":0,\"receipt_tick\":%" PRIu64, view.ack, view.diag.rt_tick);
+        write_status(response, &view.status);
+        return NULL;
+    }
+    if (*args) return "READ_ONLY";
+    bool version = !strcmp(verb, "version");
+    bool valid = ro_read(&view, version);
+    if (version) {
+        append(response, ",\"transport_core\":\"A53_0\",\"control_core\":\"R5F_0\","
+            "\"build_id\":\"" RO_BUILD "\",\"read_only\":true,\"data_valid\":%s",
+            valid ? "true" : "false");
+        if (!valid) return NULL;
+        append(response, ",\"protocol\":%u,\"schema\":%u,\"application_id\":%" PRIu32
+            ",\"hardware_profile\":%" PRIu32 ",\"pl_interface_id\":%" PRIu32
+            ",\"dq_extension_id\":%" PRIu32 ",\"link_mbps\":%" PRIu32
+            ",\"params\":\"%.64s\",\"pl_hash\":%" PRIu32 ",\"adc_schema\":%" PRIu32
+            ",\"an706_nominal\":true,\"qep_feedback\":true,\"mbdl4_control\":true,\"external_outputs\":false",
+            PROTOCOL_VERSION, view.sample.schema, view.app, view.profile, view.pl,
+            view.sample.dq_extension_id, link_speed, view.params, view.hash, view.diag.diagnostic_schema);
+    } else if (!valid) {
+        return "R5_INVALID";
+    } else if (!strcmp(verb, "sample")) {
+        append(response, ",\"sample\":");
+        write_sample(response, &view.sample);
+    } else if (!strcmp(verb, "status")) {
+        write_status(response, &view.status);
+    } else if (!strcmp(verb, "diagnostics")) {
+        write_diagnostics(response, &view.diag);
+    } else {
+        return "READ_ONLY";
+    }
+    append(response, ",\"boot\":%" PRIu32 ",\"net_boot\":%" PRIu32 ",\"r5_frame\":%" PRIu32,
+        view.boot, view.peer, view.diag.irq_frames);
+    return NULL;
+}
+#else
 static const char *dispatch(Response *response, const char *verb, const char *args)
 {
 #ifdef MBDL4_CONTROL
@@ -719,6 +781,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     return NULL;
 }
 
+#endif
 size_t motor_control_reply(char *out, size_t capacity, const uint8_t *bytes, size_t length)
 {
     uint32_t id = 0;
@@ -758,9 +821,13 @@ void motor_control_net_identity(uint32_t application, uint32_t profile, uint32_t
 
 void motor_control_record_poll(uint32_t now_ms)
 {
+#ifdef RO_NETWORK
+    (void)now_ms;
+#else
     static uint32_t previous;
     if (now_ms - previous >= TRACE_INTERVAL_MS) {
         previous = now_ms;
         (void)ax05a_trace_poll();
     }
+#endif
 }

@@ -88,6 +88,45 @@ class StudioTests(unittest.TestCase):
         window.actions[action].click()
         until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
+    def test_a53_read_only(self):
+        from scripts.motor_control_studio.parameters import CONFIG
+        from scripts.motor_control_studio.worker import RO_ID, check_frame
+        info = dict(RO_ID, data_valid=True, protocol=1, schema=1, application_id=0x4158520d,
+                    hardware_profile=3, an706_nominal=True, qep_feedback=True, adc_schema=2,
+                    pl_interface_id=0x41584205, dq_extension_id=0x41583501, link_mbps=1000,
+                    mbdl4_control=True, external_outputs=False, params=CONFIG["fingerprint"],
+                    pl_hash=CONFIG["pl_hash"], boot=2, net_boot=3, r5_frame=10)
+        for field in ("boot", "net_boot", "r5_frame"):
+            with self.assertRaises(ConnectionError):
+                check_frame(info, dict(info, r5_frame=11) | {field: 10}, 10)
+        window = Studio()
+        self.addCleanup(window.close)
+        window.on_event("waiting", None)
+        self.assertFalse(window.identity)
+        window.on_event("connected", info)
+        window.on_event("frame", 11)
+        self.assertIn("A53_0", window.identity_line.text())
+        self.assertTrue(window.actions[Action.STOP].isEnabled())
+        self.assertFalse(any(b.isEnabled() for k, b in window.actions.items() if k != Action.STOP))
+        window.on_event("invalid", None)
+        window.connection_finished()
+        self.assertFalse(window.identity)
+        self.assertIn("失效", window.identity_line.text())
+        for change in ({"pl_interface_id": 1}, {"params": "wrong"}, {"external_outputs": True},
+                       {"qep_feedback": False}, {"adc_schema": 1}, {}):
+            events = []
+            worker = Connection("127.0.0.1", 5002)
+            worker.event.connect(lambda k, v: events.append(k))
+            with patch("scripts.motor_control_studio.worker.MotorControlClient") as factory:
+                client = factory.return_value.__enter__.return_value
+                client.request.side_effect = [dict(RO_ID, data_valid=False), info | change,
+                                              dict(info, r5_frame=11, sample={}), info, info]
+                worker.submit("command", Action.START)
+                worker.run()
+                client.command.assert_not_called()
+            self.assertEqual("connected" in events, not change)
+            self.assertIn("invalid", events)
+
     def test_an706_raw_observation_offline(self):
         from scripts.motor_control_studio.telemetry import ADC_SERIES, ADC_VOLTS_PER_COUNT, export_csv
         from scripts.motor_control_studio.trend_reader import PageStart, read_page
