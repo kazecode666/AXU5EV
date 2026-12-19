@@ -1,5 +1,35 @@
 # S05 · 启动与调试
 
+[评审包目录](README.md) · [功能逐针表](07_function_pins.md)
+
+## 新板接线选项
+
+沿用下图各引脚编号。新板别名为 JT=J8、SW=SW1、KEY=KEY2、BAT=BT1、UTX=U33、UBR=U34、JUSB=J13、USD=U21、JTF=J17。K2 的 JTAG、PS_MODE、PS_POR_B 属 503，K3 的 UART0 与 SD1 属 501。JTAG 按 D4 3.3 V 直连，JT 顶视插合面以 1 在左上、2 在右上，奇偶两列向下至 9/10，首脚加标记。线缆键向与 VTref 待核，不向目标板送电。
+
+| SW 位 1/2/3/4 = MODE3/2/1/0 | 电平 | 新板用途 |
+|---|---|---|
+| ON ON ON ON | 0000 | 建议交付默认 JTAG |
+| ON ON OFF ON | 0010 | 保留 QSPI32 选择 |
+| ON OFF ON OFF | 0101 | TF 按 SD1 2.0 |
+| ON OFF OFF ON | 0110 | 核心板 eMMC 选择 |
+| OFF OFF OFF ON | 1110 | 仅列 SoC SD1 LS 3.0 编码，本稿不支持 |
+
+据 ALINX p49 表 3-17-1 与 [AMD UG1085 Boot Modes](https://docs.amd.com/r/en-US/ug1085-zynq-ultrascale-trm/Boot-Modes)。ON 拉低，OFF 上拉。1110 需 SD 3.0 合规电平转换器，不能据拨位推断 USD 支持。UART0 使用 MIO42/43，TF 只布 45–51，不分配扩展功能。实际启动兼容性仍须核目标 MIO 配置。
+
+```text
++3V3 ─ 4×4.7k ─ PS_MODE[3:0] ─ SW 各触点 ─ 4×220Ω ─ DGND
++3V3 ─ 4×10k  ─ JT.1/3/5/9 （每线各自钳位至 +3V3 与 DGND）
++3V3 ─ 10k ─ MR ─ KEY.3/4 ↔ KEY.1/2 ─ DGND
+BAT.+ ─ VBAT_IN ─ X3.73     BAT.− ─ DGND （备份座选装）
+JUSB.1 → UBR.8/.7   JUSB.2/.3 ↔ UBR.5/.4   JUSB.5 → DGND
+UBR.6 VDD ─ 上拉 ─ UBR.9 RST    UBR.3 → DGND   UTX.2 → DGND
+USD.24 SEL ─ 下拉 ─ DGND   USD.2/11/25 → DGND   B1 信号空置
+JTF.9 ─ R94 330Ω ─ SD_CD ─ R93 10k ─ +1V8   JTF.6/壳 → DGND
+```
+
+取值按 D4/11/12 参考。检测触点按接地闭合时低有效设计，座型常开/常闭待核。USB 的 VBUS 只供桥片，TXS0102 的两侧电源来自 S02。
+
+
 [S04 核心板边界](04_connector_zones.md) · [S06 PHY 复位](06_ps_gem3.md)。K、D 用 PDF 页序。以下 J8、J13、J17、U33 等为原厂追溯位号。器件和阻容值均为参考，新板选型、取值待定。
 
 ## JTAG、启动选择与复位 · K2/18/19/21，D2–4

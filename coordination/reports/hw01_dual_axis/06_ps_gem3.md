@@ -1,5 +1,24 @@
 # S06 · PS GEM3 单千兆口
 
+[评审包目录](README.md) · [功能逐针表](07_function_pins.md)
+
+## 新板单口实施稿
+
+UETH=下图 U5、JNET=J6，沿用 D7 图符脚序作候选，跨页使用 PHY1 前缀。PS Bank 502 与 PHY IODVDD 同为 1.8 V，不加转换。根据 [ALINX §3.5](https://docs.alinx.com/wiki/AMD-Dev-Board/MPSoC/AXU5EVB-E/AXU5EVB-E-User-Manual.html)（本地 PDF p37–38），原厂为 JL2121-N040I、地址 001、TX/RX 各 2 ns。新板优先相同后缀和地址，暂由 PHY 单侧提供双向延时，PS 不重复插入，实际绑带、PHY 寄存器默认值与走线时序仍待资料确认。
+
+```text
++1V8 → L12 → PHY1_IODVDD → R34 1.5k → MDIO
+                         → R35 100k → RSTn ─ C36 10µF → DGND
+PS_POR_B ← D9 阴极 | 阳极 ─ RSTn
++3V3 → UETH.29、L13 输入、R25/R97/R111 上端
+UETH.36 ─ Y1 25 MHz ─ UETH.37   两端各经负载电容至 DGND
+UETH.39 ─ R27 → DGND   UETH.31 ─ R24 → +3V3（不占 PS 输入）
+UETH.33/.34 → JNET 指示灯支路    UETH.35 CLKOUT 空置
+```
+
+D7 元件数值仅作追溯。供电依赖为 3.3 V 数字和模拟输入、1.8 V IO、REGOUT 经 L3 后的内核和滤波模拟轨。复位节点同时受 PS_POR_B 与 IO 域 RC 影响，不把 RC 常数当作实际复位时间。新板须以 PHY 门限、晶振稳定时间和各轨有效窗口核释放条件。JNET 保留四对磁性隔离及指示灯，中心抽头、屏蔽端与指示灯具体针脚随磁口型号定，不能把 D7 的插座脚号套给其他型号。
+
+
 [S04 核心板边界](04_connector_zones.md) · [S05 复位](05_boot_debug.md) · [电源树](02_power_tree.md)。K19、D3、D7 均用 PDF 页序。D7 是 PS Ethernet1，未取 D8 的 PL 口。D7 U5 图符同时写 RTL8211F 和 JL2121，[板卡记录](../../../hardware/axu5ev/ALINX_BOARD_FACTS.md)确认现板 JL2121。下列管脚和绑带按 D7 图符追溯，新板 JL2121 具体后缀、封装及阻容值待定。
 
 ## 数据、管理和网口
