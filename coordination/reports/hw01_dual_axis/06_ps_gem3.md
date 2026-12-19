@@ -2,6 +2,8 @@
 
 [评审包目录](README.md) · [功能逐针表](07_function_pins.md)
 
+本页 D9、R25、R97、R111 等均依 D7 参考位号；[原生图 04](HW01_Schematic.pdf#page=9) 对应 D10、R47、R48、R49。低压支路和软件复核见 [S09](09_eda_review.md)。
+
 ## 新板单口实施稿
 
 UETH=下图 U5、JNET=J6，沿用 D7 图符脚序作候选，跨页使用 PHY1 前缀。PS Bank 502 与 PHY IODVDD 同为 1.8 V，不加转换。根据 [ALINX §3.5](https://docs.alinx.com/wiki/AMD-Dev-Board/MPSoC/AXU5EVB-E/AXU5EVB-E-User-Manual.html)（本地 PDF p37–38），原厂为 JL2121-N040I、地址 001、TX/RX 各 2 ns。新板优先相同后缀和地址，暂由 PHY 单侧提供双向延时，PS 不重复插入，实际绑带、PHY 寄存器默认值与走线时序仍待资料确认。
@@ -10,7 +12,7 @@ UETH=下图 U5、JNET=J6，沿用 D7 图符脚序作候选，跨页使用 PHY1 �
 +1V8 → L12 → PHY1_IODVDD → R34 1.5k → MDIO
                          → R35 100k → RSTn ─ C36 10µF → DGND
 PS_POR_B ← D9 阴极 | 阳极 ─ RSTn
-+3V3 → UETH.29、L13 输入、R25/R97/R111 上端
++3V3 → UETH.29、L13 输入、R25/R97 上端；R111 下拉至地
 UETH.36 ─ Y1 25 MHz ─ UETH.37   两端各经负载电容至 DGND
 UETH.39 ─ R27 → DGND   UETH.31 ─ R24 → +3V3（不占 PS 输入）
 UETH.33/.34 → JNET 指示灯支路    UETH.35 CLKOUT 空置
@@ -65,6 +67,6 @@ D7 的 GPHY1_CLK 通过 R26（NC）候选接入，初绘仅用 Y1。U5.39 PHY1_R
 |---|---|---|
 | 22 RXD3_ADR0、27 RXC_ADR1、26 RXCTL_ADR2 | R109 上拉到 IODVDD，R99、R100 分别下拉 | ADR[2:0] = 001 |
 | 24 RXD1_TXDLY、25 RXD0_RXDLY | R105、R102 上拉，R104、R101 标 NC | 具体延时及 PS 侧配置待定 |
-| 32 LED0/ENB_LDO、33 LED1/V_SEL0、34 LED2/V_SEL1 | R25、R97、R111 至 +3.3 V，后两路兼接 J6 LED | D7 文字标禁用内部 LDO、V_SEL=10、RGMII 1.8 V。不能仅按上拉数量解码，需核 JL2121 绑带真值表和 LED 负载 |
+| 32 LED0/ENB_LDO、33 LED1/V_SEL0、34 LED2/V_SEL1 | R25、R97 至 +3.3 V，R111 至地，后两路兼接 J6 LED | D7 文字标禁用内部 LDO、V_SEL=10、RGMII 1.8 V。不能仅按上拉数量解码，需核 JL2121 绑带真值表和 LED 负载 |
 
 待补 JL2121 对应版本的引脚、稳压拓扑、复位时序、晶体负载和绑带资料。原厂参考网络不等于新板定值。
