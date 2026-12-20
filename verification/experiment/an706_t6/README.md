@@ -49,7 +49,7 @@ python verification/experiment/an706_t6/check_bundle_regression.py --capture $ca
 
 - AD7606 独立 XSim 3,131,711 项检查、28 次决策，最晚成功 5.42 µs（P271）。[采集逐帧记录](capture_frames.csv)
 - 独立工程采集封装 XSim 包含完整 30 ms 上电等待，连续通过 8 槽、64 个不同位置的锁存字、5000 tick 槽间距、编号和计数，以及 J16 全程规定常量。[候选封装仿真](an706_capture_candidate_tb.sv)
-- 完整链 XSim 2,041,152 项检查、82 槽，含失效、故障、STOP、在途撤销及截止。长回归 12,865,304 项检查、512 相邻有效槽，每槽均有同帧 FOC 和内部 PWM 采用。[联合链记录](chain_timing.csv) · [512 槽事件](continuous_timing.csv.gz)
+- 完整链 XSim 2,041,152 项检查、82 槽，含失效、故障、STOP、在途撤销及截止。长回归 12,865,304 项检查、512 相邻有效槽，每槽均有同帧 FOC 和内部 PWM 采用。[联合链记录（与 T5 导出逐字节相同）](../an706_t5/chain_timing.csv) · [512 槽事件](continuous_timing.csv.gz)
 - 50/100 MHz 名义时钟、P0→P2500 的 50 µs、10 kHz 槽节拍及 P300 IRQ→P4984 提交窗口沿用。93.68 µs 为预算。采样身份及同帧捕获方法见 [T4 时序](../../../coordination/reports/ax03c_an706_t4_r1.md)。
 - GEM3 C 主机回环 7/7。Windows Qt 100% 全量 16/16，125% 的 AN706 专项流程通过。覆盖取消前后事件顺序、提交后计数重置、再次 Apply 与版本未知时锁定 Apply。正常标定仍核对 1024 帧。绑定版本未知时，先从最新生效读回同步三相零偏，保留增益草稿。[先提交再取消](an706-abort-after-commit.png) · [结果未知时锁定 Apply](an706-abort-sync-required.png)
 - 使用基线标定面板运行同一新增回归时，等待「标定结果已生效」超时；T6 面板通过相同断言及后续 Apply 回读。

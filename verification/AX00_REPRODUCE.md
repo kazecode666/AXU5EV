@@ -3,18 +3,19 @@
 工具实测：MATLAB/Simulink R2026b `26.2.0.3386108`，Vivado/xsim 2026.1，Python 3.14，PowerShell 7.6.5。使用本机已有安装，不升级或重装。以下从新仓库根目录运行；MATLAB每条命令是独立进程。日志和大数据输出到忽略的 `.runtime`。
 
 ```powershell
-# matlab.exe 使用本机实际安装的绝对路径；下列是本机路径。
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_run_case('frozen',0)"
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_run_case('active',0)"
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_run_case('frozen',1)"
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_run_case('active',1)"
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_compare"
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_run_units('live')"
-& 'D:/Program Files/MATLAB/R2026b/bin/matlab.exe' -batch "addpath('D:/Project/AXU5EV/scripts');ax00_run_units('alignment')"
-python scripts/ax00_verify_assets.py
+# 先将 matlab.exe 加入 PATH。以下命令从仓库根目录启动。
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_case('frozen',0)"
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_case('active',0)"
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_case('frozen',1)"
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_case('active',1)"
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_compare"
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_units('live')"
+matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_units('alignment')"
+# 仅在 AX-00 迁移时的版本核对当时的文件清单，现行目录已变化。
+# python scripts/ax00_verify_assets.py
 ```
 
-每条命令检查退出码。标准工况显式设为1 mm、1.2 s、V5/A50，初始化文件的用户默认不变。比较每个同名信号完整时间与数据，不做插值、容差放宽或PI修改。独立进程加载清单和 `which -all` 记录在 `coordination/reports/path_*.json`。资产校验默认仅依赖新库；`--check-source` 只供本机迁移保护审计，额外读取忽略的原始快照及旧源。
+每条命令检查退出码。标准工况显式设为1 mm、1.2 s、V5/A50，初始化文件的用户默认不变。比较每个同名信号完整时间与数据，不做插值、容差放宽或PI修改。历史 `coordination/reports/path_*.json` 保留当时的相对路径、信号和状态。现行 active 使用 `simulation/closed_loop` 和旧初始化转发，frozen 使用 p3 独立副本。新运行完整路径只写入 `.runtime/ax00/<kind>_<backend>/paths.json`。资产校验默认仅依赖新库；`--check-source` 只供本机迁移保护审计，额外读取忽略的原始快照及旧源。
 
 RTL smoke（每次用新的输出目录；示例目录已存在时不要覆盖或删除证据）：
 
