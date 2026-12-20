@@ -1,4 +1,4 @@
-% 唯一日常参数文件；停止后由START_HERE加载，运行中不要重新初始化。
+% 唯一日常参数文件；停止后由START_SIMULATION加载，运行中不要重新初始化。
 PMLSM_M1A_InitVersion=0; %#ok<NASGU> 失败时使旧标识失效
 if ~exist('AXU5EV_Simulation_Motor','var')
     AXU5EV_Simulation_Motor='AUM3';

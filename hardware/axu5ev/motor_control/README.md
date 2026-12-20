@@ -17,7 +17,7 @@ PR41 在 PR39 基线上连通原 ADC/ABZ→电流与电角度 HDL→p3 FOC→比
 | 查看数字链测试模型 | [AXU5EV_DigitalChain_Test.slx](../../../simulation/tests/digital_chain/AXU5EV_DigitalChain_Test.slx)和[数字链运行说明](../../../simulation/tests/digital_chain/motor_control_README.md) |
 | 电流数值/生成 | [simulation/tests/adc](../../../simulation/tests/adc)内的 `ax03b1_current_preprocess.m` 和 `adc_generate_hdl`，以及原 `Current_Preprocess` 库块 |
 | PL电角度数值/生成 | [simulation/tests/encoder](../../../simulation/tests/encoder)内的 `encoder_angle_step.m`、`Encoder_Angle` 库块和 `encoder_generate_hdl` |
-| 原FOC数值/生成合同 | [p3 模型](../../../baselines/pr53_p3/source/PMLSM_FOC_FixedPoint.slx)、[候选记录](../../../baselines/pr53_p3/codegen/candidate.json)和[历史独立生成入口](../../../simulation/archive/axu5ev_build_pl_target.m)。PR41 直接复用 `generated/legacy_m3_p3/manifest.json` 列出的29份设计SV及原帧壳 |
+| 原FOC数值/生成合同 | [p3 模型](../../../baselines/pr53_p3/source/PMLSM_FOC_FixedPoint.slx)、[候选记录](../../../baselines/pr53_p3/codegen/candidate.json)和[历史独立生成入口](../../../references/legacy/simulation/axu5ev_build_pl_target.m)。PR41 直接复用 `generated/legacy_m3_p3/manifest.json` 列出的29份设计SV及原帧壳 |
 | duty到PWM比较值 | [simulation/tests/digital_chain](../../../simulation/tests/digital_chain)内的 `duty_to_compare.m` 和 `motor_control_generate_mapper`。冻结输出在 `generated/motor_control/AXU5EV_Duty_Adapter_HDL/` |
 | R5位置/50间隔测速 | [simulation/tests/encoder](../../../simulation/tests/encoder)内的 `encoder_position_speed.m` 和 `encoder_generate_c`，复用其生成C和原字段适配器 |
 | 外设/冻结/调度/跨频接口 | 本目录 `rtl/` 与原 `integration/rtl/ax03b1/ax03b1_abz_receiver.sv`；`sources.list` 为实际清单 |

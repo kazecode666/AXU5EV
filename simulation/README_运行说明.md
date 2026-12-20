@@ -1,5 +1,13 @@
 # Simulink 双入口
 
+| 工作 | 模型与参数 | 操作 |
+|---|---|---|
+| R5F + PL 纯仿真 | [Hybrid 闭环](closed_loop/AXU5EV_Hybrid_ClosedLoop.slx) 和 [仿真参数](closed_loop/parameters/init_AXU5EV.m) | 运行 [START_SIMULATION.m](START_SIMULATION.m) |
+| MBDL4_CONTROL 正式代码生成 | [R5F 主模型](experiment/AXU5EV_Motor_Control_System.slx)、[PL 电流环](MotorControl/Motor_PL.slx) 和 [实机参数](MotorControl/init_params.m) | 按 [构建说明](MotorControl/README.md) 使用 [generate_motor](MotorControl/generate_motor.m)，会保存两份源模型，默认禁止功率启动 |
+| 实验分区查看与验证 | 同一 R5F 主模型和 [实验 PL 总模型](experiment/pl/AXU5EV_Experiment_PL_HDL.slx) | 运行 [START_EXPERIMENT.m](START_EXPERIMENT.m)，该入口不打开 Motor_PL |
+
+`closed_loop` 独立维护纯仿真。`experiment` 提供正式 R5F 源、参数映射和生成函数，需与 `MotorControl` 一同保留。不要递归添加整个仓库。根目录的 axu5ev_project_root 和 axu5ev_simulation_paths 供显式入口定位工程。
+
 ## 纯仿真
 
 运行 [START_SIMULATION.m](START_SIMULATION.m)，打开 [AXU5EV_Hybrid_ClosedLoop.slx](closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)。[START_HERE.m](START_HERE.m)保留为同一入口的兼容脚本。
@@ -32,6 +40,6 @@ axu5ev_experiment('generate', ...
 
 ## 测试与历史
 
-原数字链壳保留为测试模型 [AXU5EV_DigitalChain_Test.slx](tests/digital_chain/AXU5EV_DigitalChain_Test.slx)。ADC、编码器、数字链和以太网 fixture 保存在 `tests`，通过 `axu5ev_test_paths` 显式选用。测试方法见[数字链说明](tests/digital_chain/motor_control_README.md)。
+原数字链壳保留为测试模型 [AXU5EV_DigitalChain_Test.slx](tests/digital_chain/AXU5EV_DigitalChain_Test.slx)。ADC、编码器、数字链和以太网 fixture 保存在 `tests`，选择 ADC、编码器或数字链时，从仓库根执行 `addpath("simulation","simulation/tests"); axu5ev_test_paths`。以太网用例单独选择 tests/ethernet。测试方法见[数字链说明](tests/digital_chain/motor_control_README.md)。
 
-`archive` 保存历史生成入口。新纯仿真缓存、MEX 与结果位于 `.runtime/closed_loop/<session>`，新实机生成使用调用者指定的新目录。历史 `.runtime/ax01b` 的 MEX/XSI 可供纯仿真只读复用。
+[旧 PL 分立模型](../references/legacy/simulation/experiment_pl/README.md)和 [p3 复现脚本](../references/legacy/simulation/axu5ev_build_pl_target.m) 已移出活动目录。历史复现时显式添加 simulation 和 references/legacy/simulation。旧 [R5 库](experiment/r5/README.md)与 [AN9238](experiment/pl/legacy/README.md) 保留原路径供专项调用。新纯仿真缓存、MEX 与结果位于 `.runtime/closed_loop/<session>`，新实机生成使用调用者指定的新目录。历史 `.runtime/ax01b` 的 MEX/XSI 可供纯仿真只读复用。

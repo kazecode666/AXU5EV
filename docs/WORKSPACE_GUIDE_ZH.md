@@ -5,7 +5,8 @@
 | 用途 | 入口与位置 |
 |---|---|
 | 纯仿真 | [START_SIMULATION.m](../simulation/START_SIMULATION.m)打开[混合闭环模型](../simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)，使用[纯仿真参数](../simulation/closed_loop/parameters/init_AXU5EV.m)。[START_HERE.m](../simulation/START_HERE.m)是兼容入口。 |
-| 实机模型与生成 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m)打开[实机主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx)，使用[独立实机参数](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)和模型内的 Model Workspace 快照。 |
+| 正式 R5F + PL 代码生成 | [MotorControl](../simulation/MotorControl/README.md) 使用 [R5F 主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx) 和 [Motor_PL](../simulation/MotorControl/Motor_PL.slx)。默认禁止功率启动。 |
+| 实验分区查看 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m)打开[实机主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx)，使用[实机参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)和模型内的 Model Workspace 快照。 |
 | 模型打开、检查和生成说明 | [Simulink 双入口](../simulation/README_运行说明.md) |
 | 当前交付、验收进度和下一步 | [HANDOFF](../coordination/HANDOFF.md) |
 | 独立 J16 接口板静态验证 | [VIO 测试工程](../hardware/axu5ev/j16_level_test/README.md) · [接口板首板记录](https://github.com/kazecode666/J16-MBDL4-Module/blob/main/docs/writing/interface_board_static_test_record.md) |
@@ -19,7 +20,7 @@
 | 位置 | 保存内容 |
 |---|---|
 | [simulation/closed_loop](../simulation/closed_loop) 与 [simulation/experiment](../simulation/experiment) | 两套按用途独立维护的模型、算法和参数。打开入口保留未保存编辑，并遵循各自参数刷新规则。 |
-| [simulation/tests](../simulation/tests) 与 [simulation/archive](../simulation/archive) | 显式测试 fixture 与历史生成入口。 |
+| [simulation/tests](../simulation/tests) 与 [references/legacy/simulation](../references/legacy/simulation) | 显式测试 fixture 与历史生成入口。 |
 | `.runtime/closed_loop/<session>` | 本地纯仿真缓存、MEX 与结果。 |
 | `.runtime/experiment/<新目录>` | 新生成的日志、定向验证和其他本地产物。生成时显式选择独立目录。 |
 | [generated/experiment](../generated/experiment) | 版本化实机生成 C/HDL。当前 R5 源依候选索引选择。 |

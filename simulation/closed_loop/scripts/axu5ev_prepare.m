@@ -9,7 +9,7 @@ work=axu5ev_closed_loop_work(root);
 legacy=fullfile(root,'.runtime','ax01b');
 axu5ev_simulation_paths(root);addpath(work);
 assert(evalin('base','exist(''PMLSM_M1A_InitVersion'',''var'')==1'), ...
-    'AXU5EV:INIT','请先运行simulation/START_HERE.m。');
+    'AXU5EV:INIT','请先运行simulation/START_SIMULATION.m。');
 model='AXU5EV_Hybrid_ClosedLoop';
 if bdIsLoaded(model)
     assert(strcmp(get_param(model,'SimulationStatus'),'stopped'), ...
