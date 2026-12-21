@@ -50,7 +50,7 @@ volatile const uint32_t ax04b_fabric_irq = AX04B_FABRIC_IRQ;
 volatile const uint32_t ax04b_build_mode = AX04B_BUILD_MODE;
 volatile const uint32_t ax04b_diag_base = AX04B_DIAG_BASE;
 
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 extern char inbyte(void);
 #endif
 
@@ -276,7 +276,7 @@ static inline uint32_t pmu_tick(void)
     return value;
 }
 
-#if !defined(MOTOR_CONTROL_ETHERNET) || defined(AX04B_TIMING)
+#if (!defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)) || defined(AX04B_TIMING)
 static uint32_t pmu_divisor(void)
 {
     uint32_t control;
@@ -1244,7 +1244,7 @@ static bool configure_zero_current(void)
         return false; /* Requires the dedicated command with explicit confirmation. */
     }
     if (ax04b_build_mode == AX04B_REAL && !real_gains_supplied) {
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
         xil_printf("AX04B CAL DENIED: supply measured REAL Q24 gains with g first\r\n");
 #endif
         return false;
@@ -1263,7 +1263,7 @@ static bool configure_zero_current(void)
     if (!test) {
         write_rt(AX04B_IO_CONTROL, 1u);
     }
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
     xil_printf("AX04B %s calibration requested, output disabled\r\n",
         test ? "synthetic" : "REAL provisional no-power");
 #endif
@@ -1295,7 +1295,7 @@ bool motor_control_stage_real_gains(const char *line)
     return true;
 }
 
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 static void read_real_gains(void)
 {
     if (ax04b_build_mode != AX04B_REAL) {
@@ -1338,7 +1338,7 @@ static bool drive_at(uint32_t stage)
 static bool arm_test(void)
 {
     if (!internal_control()) {
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
         xil_printf("AX04B REAL ARM DENIED: physical validation pending\r\n");
 #endif
         return false;
@@ -1359,7 +1359,7 @@ static bool arm_test(void)
     if (!ready || safety.armed ||
         (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED | AX04B_LIVE_INVALID)) != 0u) {
         irq_unlock(cpsr);
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
         xil_printf("AX04B ARM DENIED: wait for qualification and explicit clear\r\n");
 #endif
         return false;
@@ -1373,7 +1373,7 @@ static bool arm_test(void)
             revoke_permission(stopped, after, requested);
         }
         irq_unlock(cpsr);
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
         xil_printf("AX04B PL ARM rejected\r\n");
 #endif
         return false;
@@ -1394,7 +1394,7 @@ static bool arm_test(void)
     safety.clear_confirmed = false;
     publish_command(&command);
     irq_unlock(cpsr);
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 #ifdef MBDL4_CONTROL
     xil_printf("MBDL4 armed, waiting for PL stage readback\r\n");
 #elif defined(T11_PREVIEW)
@@ -1413,7 +1413,7 @@ static bool clear_request(void)
     observe_pl_permission(read_rt(AX04B_STATUS), &command);
     if (safety.armed) {
         irq_unlock(cpsr);
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
         xil_printf("AX04B CLEAR DENIED: stop first\r\n");
 #endif
         return false;
@@ -1422,7 +1422,7 @@ static bool clear_request(void)
     ++command.clear_ticket;
     publish_command(&command);
     irq_unlock(cpsr);
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
     xil_printf("AX04B clear requested on the next clean frame\r\n");
 #endif
     return true;
@@ -1834,7 +1834,7 @@ Ax05aControlStatus ax05a_control_status(void)
 }
 #endif
 
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 static void status_report(void)
 {
     double values[AX04B_TELEMETRY_WORDS];
@@ -1955,7 +1955,7 @@ static uint32_t diagnostic_word(unsigned index)
     return read_diag(0x0cu + index * 4u);
 }
 
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 static void diagnostics_dump(void)
 {
 #ifdef AX05A_ONLINE
@@ -2468,7 +2468,7 @@ bool ax05a_trace_read(uint32_t capture_id, uint32_t index, Ax05aSample *sample)
     return true;
 }
 
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 static void print_sample(const Ax05aSample *sample)
 {
     printf("AX05A id=%" PRIu32 " tick=%" PRIu64 " groups=%x"
@@ -2546,7 +2546,7 @@ Ax05aReply motor_control_submit(Ax05aRequest request)
     return ax05a_submit(&request);
 }
 
-#ifndef MOTOR_CONTROL_ETHERNET
+#if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
 static void online_uart_command(void)
 {
     char input[192];
@@ -2597,9 +2597,23 @@ static void online_trace_dump(void)
 #endif
 #endif
 
+#ifdef RO_CONTROL
+#include "link_ro.h"
+#include "xil_mpu.h"
+
+uint32_t ro_irq_frame(void)
+{
+    return *(volatile const uint32_t *)&counters.frames;
+}
+#endif
+
 int main(void)
 {
     Xil_ExceptionDisableMask(XIL_EXCEPTION_IRQ);
+#ifdef RO_CONTROL
+    if (Xil_SetMPURegion(RO_BASE, 0x200000, NORM_SHARED_NCACHE | PRIV_RW_USER_RW) != XST_SUCCESS)
+        return 3;
+#endif
     Xil_ICacheEnable();
     Xil_DCacheEnable();
     /* PL reset independently inhibits output. Avoid writes to an address
@@ -2634,7 +2648,9 @@ int main(void)
         xil_printf("AX04B GIC setup failed, stopped\r\n");
         return 2;
     }
-#ifdef MOTOR_CONTROL_ETHERNET
+#ifdef RO_CONTROL
+    ro_publish();
+#elif defined(MOTOR_CONTROL_ETHERNET)
     if (motor_control_net_start() && gem_device != NULL) {
         XScuGic_Enable(&interrupt_controller, GEM_IRQ);
     } else {

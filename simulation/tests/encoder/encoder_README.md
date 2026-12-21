@@ -1,7 +1,7 @@
 # Encoder numerical entries
 
 AX-04 retains this directory as the PR45 encoder test fixture. Select it
-explicitly with `axu5ev_test_paths`. The experiment entry uses its independent
+explicitly with `axu5ev_test_paths` after adding both `simulation` and `simulation/tests` to the MATLAB path. The experiment entry uses its independent
 copies under `simulation/experiment`.
 
 `encoder_test_scale.json` is the explicit synthetic scale: 1000nm per effective

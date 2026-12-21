@@ -53,7 +53,8 @@ HDL/C新候选集中在 `generated/dsp_reuse/{adc,angle,feedback_c}`。原板级
 在MATLAB MCP调用统一入口。每次选择新的证据目录。
 
 ```matlab
-addpath('D:/Project/AXU5EV/simulation');
+addpath('D:/Project/AXU5EV/simulation','D:/Project/AXU5EV/simulation/tests');
+axu5ev_test_paths;
 task1_dsp_reuse('open');
 task1_dsp_reuse('verify','D:/Project/AXU5EV/.runtime/dsp_reuse/my_verify');
 task1_dsp_reuse('generate','D:/Project/AXU5EV/.runtime/dsp_reuse/my_generation');

@@ -147,6 +147,30 @@ class Loopback:
             self.c.fixture_advance(frames, now_ms)
 
 class MotorControlNetworkTests(unittest.TestCase):
+    def test_a53_mailbox(self):
+        motor = ROOT / "firmware/r5/motor_control"
+        binary = self.output / "a53_fixture.exe"
+        (self.output / "ax04b_bsp.h").write_text(
+            "#define AX04B_APPLICATION_ID 0x4158520dU\n#define AX04B_BUILD_MODE 3U\n")
+        subprocess.run([self.compiler, "-DMBDL4_CONTROL", "-DRO_NETWORK", "-DMOTOR_CONTROL_AN706",
+                        "-DMOTOR_CONTROL_AN706_NOMINAL", "-I" + str(self.output), "-I" + str(ROOT / "firmware/a53_ro"),
+                        "-I" + str(motor / "ax04b"), "-I" + str(motor / "ethernet"),
+                        "-I" + str(ROOT / "generated/experiment/MotorControl/r5"),
+                        str(ROOT / "tests/a53_ro_fixture.c"), str(motor / "ethernet/motor_control_ethernet.c"),
+                        "-o", str(binary)], check=True)
+        replies = [json.loads(line) for line in subprocess.check_output([binary]).splitlines() if line.strip()]
+        self.assertEqual(replies[3]["transport_core"], "A53_0")
+        self.assertFalse(replies[3]["external_outputs"])
+        self.assertEqual(replies[4]["r5_frame"], 101)
+        by_id = {reply["id"]: reply for reply in replies}
+        stop = by_id[19]
+        self.assertEqual((stop["decision"], stop["firmware_request_id"], stop["receipt_tick"]),
+                         (0, 42, 123456))
+        self.assertFalse(stop["armed"])
+        self.assertEqual(stop["drive_status"] & 31, 0)
+        for rejected in (10, 20, 21, 22, 23, 24, 25):
+            self.assertEqual(by_id[rejected], {"id": rejected, "error": "STOP_UNCONFIRMED"})
+
     def test_an706_schema2_qualification_calibration_and_qep(self):
         c = build_fixture(self.compiler, self.output, 3)
         c.fixture_an706_register.restype = ctypes.c_uint32

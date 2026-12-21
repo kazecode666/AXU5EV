@@ -9,7 +9,7 @@ if strcmp(stage,'baseline')
  output=fullfile(runtime,'baseline');assert(~isfile(fullfile(folder,'baseline_behavior.json')),'M1B:BASELINE_EXISTS','修订前参考不得覆盖。');if ~isfolder(output),mkdir(output);end
  evalin('base','init_AXU5EV;');
  evalin('base','Host_Target_mm=1;M1A_StopTime_s=1.2;Host_Traj_Vmax=5;Host_Traj_Amax=50;');
- if ~bdIsLoaded(m),open_system(fullfile(root,'simulink模型',[m '.slx']));end
+ if ~bdIsLoaded(m),open_system(fullfile(root,'simulation','closed_loop','components',[m '.slx']));end
  if isfile(fullfile(output,'default_1mm_1p2s.mat')),saved=load(fullfile(output,'default_1mm_1p2s.mat'));out=saved.out;parameters=saved.parameters;else
  out=sim(m);parameters=evalin('base','struct(''Kp_ACR'',Kp_ACR,''Ki_ACR'',Ki_ACR,''Kaw_d'',Kaw_d,''Kp_ASR'',Kp_ASR,''Ki_ASR'',Ki_ASR,''Kaw_s'',Kaw_s,''Kp_pos'',Kp_pos,''deadtime'',PMLSM_deadtime_s,''Ts'',Ts_ACR)');
  save(fullfile(output,'default_1mm_1p2s.mat'),'out','parameters','-v7.3');end
@@ -61,7 +61,7 @@ end
 function result=run_point_live(root,alignment)
 m='PMLSM_PI_FOC_Float_Baseline';evalin('base','init_AXU5EV;Host_Target_mm=0.1;M1A_StopTime_s=20;Host_Traj_Vmax=5;Host_Traj_Amax=50;');
 if alignment,evalin('base','Alignment_Enable=1;Init_Start=1;Host_AutoStart_EN=0;');end
-if ~bdIsLoaded(m),open_system(fullfile(root,'simulink模型',[m '.slx']));end
+if ~bdIsLoaded(m),open_system(fullfile(root,'simulation','closed_loop','components',[m '.slx']));end
 set_param(m,'EnablePacing','on','PacingRate','0.5');set_param(m,'SimulationCommand','start');startWall=tic;events=struct([]);bit=0;
 % Busy/alignment request is consumed through the same physical Host submit inlet.
 while get_param(m,'SimulationTime')<.12 && toc(startWall)<120,drawnow;pause(.01);end

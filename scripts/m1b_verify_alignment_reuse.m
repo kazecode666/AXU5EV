@@ -3,7 +3,7 @@ function result=m1b_verify_alignment_reuse(stage)
 if nargin==0,stage='all';end
 root=fileparts(fileparts(mfilename('fullpath')));addpath(fullfile(root,'simulation'));axu5ev_simulation_paths(root);evalin('base','init_AXU5EV;');
 source='PMLSM_ControlCore_Block/PMLSM_ControlCore/Angle_Init';m='PMLSM_PI_FOC_Float_Baseline';target=[m '/Alignment_Task_10kHz/Enabled_Original_MIL/Angle_Init'];
-load_system(fullfile(root,'references/legacy/mil/PMLSM_ControlCore_Block.slx'));if ~bdIsLoaded(m),open_system(fullfile(root,'simulink模型',[m '.slx']));end
+load_system(fullfile(root,'references/legacy/mil/PMLSM_ControlCore_Block.slx'));if ~bdIsLoaded(m),open_system(fullfile(root,'simulation','closed_loop','components',[m '.slx']));end
 r=sfroot;a=r.find('-isa','Stateflow.Chart','Path',source);b=r.find('-isa','Stateflow.Chart','Path',target);assert(isequal(labels(a),labels(b)),'M1B:CHART_CHANGED','源状态动作或转移优先级变化。');
 folder=fullfile(root,'docs/reports/m1b_repeat_moves_alignment');cases={'normal','no_start','reset','fault','reset_after_done'};rows=struct([]);
 for k=1:numel(cases)

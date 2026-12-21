@@ -1,5 +1,5 @@
 function result=axu5ev_run_case(mode,scene)
-% 先运行START_HERE；本函数只复验指定工况，不恢复默认参数。
+% 先运行START_SIMULATION；本函数只复验指定工况，不恢复默认参数。
 %% 后端与面板绑定入口
 if nargin<1,mode=evalin('base','AXU5EV_Backend');end
 if nargin<2,scene='default';end

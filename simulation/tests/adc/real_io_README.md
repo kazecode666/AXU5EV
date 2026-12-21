@@ -1,7 +1,7 @@
 # ADC source and observation compatibility
 
 AX-04 retains this directory as the PR45 ADC observation test fixture.
-Select it explicitly with `axu5ev_test_paths`. The experiment entry uses
+Select it explicitly with `axu5ev_test_paths` after adding both `simulation` and `simulation/tests` to the MATLAB path. The experiment entry uses
 independent copies under `simulation/experiment`.
 
 The observer is `simulation/tests/adc/AXU5EV_ADC_Observer.slx`; its linked

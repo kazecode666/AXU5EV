@@ -17,7 +17,7 @@ PR41 在 PR39 基线上连通原 ADC/ABZ→电流与电角度 HDL→p3 FOC→比
 | 查看数字链测试模型 | [AXU5EV_DigitalChain_Test.slx](../../../simulation/tests/digital_chain/AXU5EV_DigitalChain_Test.slx)和[数字链运行说明](../../../simulation/tests/digital_chain/motor_control_README.md) |
 | 电流数值/生成 | [simulation/tests/adc](../../../simulation/tests/adc)内的 `ax03b1_current_preprocess.m` 和 `adc_generate_hdl`，以及原 `Current_Preprocess` 库块 |
 | PL电角度数值/生成 | [simulation/tests/encoder](../../../simulation/tests/encoder)内的 `encoder_angle_step.m`、`Encoder_Angle` 库块和 `encoder_generate_hdl` |
-| 原FOC数值/生成合同 | [p3 模型](../../../baselines/pr53_p3/source/PMLSM_FOC_FixedPoint.slx)、[候选记录](../../../baselines/pr53_p3/codegen/candidate.json)和[历史独立生成入口](../../../simulation/archive/axu5ev_build_pl_target.m)。PR41 直接复用 `generated/legacy_m3_p3/manifest.json` 列出的29份设计SV及原帧壳 |
+| 原FOC数值/生成合同 | [p3 模型](../../../baselines/pr53_p3/source/PMLSM_FOC_FixedPoint.slx)、[候选记录](../../../baselines/pr53_p3/codegen/candidate.json)和[历史独立生成入口](../../../references/legacy/simulation/axu5ev_build_pl_target.m)。PR41 直接复用 `generated/legacy_m3_p3/manifest.json` 列出的29份设计SV及原帧壳 |
 | duty到PWM比较值 | [simulation/tests/digital_chain](../../../simulation/tests/digital_chain)内的 `duty_to_compare.m` 和 `motor_control_generate_mapper`。冻结输出在 `generated/motor_control/AXU5EV_Duty_Adapter_HDL/` |
 | R5位置/50间隔测速 | [simulation/tests/encoder](../../../simulation/tests/encoder)内的 `encoder_position_speed.m` 和 `encoder_generate_c`，复用其生成C和原字段适配器 |
 | 外设/冻结/调度/跨频接口 | 本目录 `rtl/` 与原 `integration/rtl/ax03b1/ax03b1_abz_receiver.sv`；`sources.list` 为实际清单 |
@@ -154,17 +154,16 @@ SDF slow/max与fast/min均PASS，各515检查、9次选样、37次开通边沿�
 在 MATLAB 中（通过 MCP）打开：
 
 ```matlab
-addpath('D:/Project/AXU5EV/simulation', ...
-        'D:/Project/AXU5EV/simulation/adc', ...
-        'D:/Project/AXU5EV/simulation/real_io');
+addpath('D:/Project/AXU5EV/simulation','D:/Project/AXU5EV/simulation/tests');
+axu5ev_test_paths;
 open_system('AXU5EV_ADC_HDL');
 open_system('AXU5EV_ADC_Observer');
 ```
 
-- **改数值算法**：唯一权威源仍为 `simulation/real_io/ax03b1_current_preprocess.m`，未改公式。库中 MATLAB Function 只调用该函数，没有脚本复制。
-- **改算法端口/寄存器**：`simulation/AXU5EV_PL_Algorithm_Library.slx` 的 `Current_Preprocess`。保留原18个输入、14个输出以及各输出一级 UnitDelay。
-- **HDL 壳/后续算法顶层复用边界**：`simulation/AXU5EV_ADC_HDL.slx`。raw/采样资格/校准控制从左输入，电流/状态从右输出，内部是库链接。后续顶层引用同一库块，不复制算法；本次未接旧FOC。
-- **观察验证壳**：`simulation/AXU5EV_ADC_Observer.slx`，同样为库链接。激励、ADC流水参考、理想ABZ参考和显示均属 SIM_ONLY，不整体综合。
+- **改数值算法**：唯一权威源仍为 `simulation/tests/adc/ax03b1_current_preprocess.m`，未改公式。库中 MATLAB Function 只调用该函数，没有脚本复制。
+- **改算法端口/寄存器**：`simulation/closed_loop/components/AXU5EV_PL_Algorithm_Library.slx` 的 `Current_Preprocess`。保留原18个输入、14个输出以及各输出一级 UnitDelay。
+- **HDL 壳/后续算法顶层复用边界**：`simulation/tests/adc/AXU5EV_ADC_HDL.slx`。raw/采样资格/校准控制从左输入，电流/状态从右输出，内部是库链接。后续顶层引用同一库块，不复制算法；本次未接旧FOC。
+- **观察验证壳**：`simulation/tests/adc/AXU5EV_ADC_Observer.slx`，同样为库链接。激励、ADC流水参考、理想ABZ参考和显示均属 SIM_ONLY，不整体综合。
 
 原 `simulation/AXU5EV_RealIO_NoPower.slx` 有用户本地修改，原样保留，不作为活动HDL生成源。新观察壳取自 PR33 已审查版本并改成库链接，未取用或覆盖用户未提交的模型/参数。旧名称仅保留历史，不维护第二套活动算法组件。
 
@@ -173,6 +172,8 @@ open_system('AXU5EV_ADC_Observer');
 唯一 ADC HDL 生成入口：
 
 ```matlab
+addpath('D:/Project/AXU5EV/simulation','D:/Project/AXU5EV/simulation/tests');
+axu5ev_test_paths;
 adc_generate_hdl('D:/Project/AXU5EV/.runtime/adc_consolidation/matlab_01');
 ```
 

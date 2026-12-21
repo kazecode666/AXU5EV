@@ -13,7 +13,7 @@ Issue42 Task1 将旁路 `R5_Position_And_50Interval_Speed` 改为新帧使能子
 在 MATLAB MCP 中执行唯一运行入口：
 
 ```matlab
-addpath('D:/Project/AXU5EV/simulation');
+addpath('D:/Project/AXU5EV/simulation','D:/Project/AXU5EV/simulation/tests');
 axu5ev_test_paths;
 motor_control_run('D:/Project/AXU5EV/.runtime/motor_control/<新目录>');
 % 同一实际RTL帧表的模型比较（目录中含 current_events/angle_events/foc_frames.txt）：
@@ -39,7 +39,7 @@ motor_control_run('D:/Project/AXU5EV/.runtime/motor_control/<另一个新目录>
 | --- | --- |
 | 电流零偏与换算 | 共享PL库 Current_Offset_Calibration / Current_Preprocess 可见图，`adc_generate_hdl.m`，新结果写调用者指定目录；PR45历史候选路径为 `generated/dsp_reuse/adc` |
 | 电角度 | Encoder_Angle 可见定点尺度及保留的串行状态机，`encoder_generate_hdl.m`，新结果写调用者指定目录；PR45历史候选路径为 `generated/dsp_reuse/angle` |
-| FOC/坐标变换/PI/SVPWM | 已接受p3固定点模型与 `baselines/pr53_p3/codegen/candidate.json`；`simulation/archive/axu5ev_build_pl_target.m` 是历史冻结候选的独立batch复现入口。本测试复用原生成RTL，冻结包保留原样 |
+| FOC/坐标变换/PI/SVPWM | 已接受p3固定点模型与 `baselines/pr53_p3/codegen/candidate.json`；`references/legacy/simulation/axu5ev_build_pl_target.m` 是历史冻结候选的独立batch复现入口。本测试复用原生成RTL，冻结包保留原样 |
 | Q30→比较尺度 | 唯一新数值源 `duty_to_compare.m`，模型 `AXU5EV_Duty_Adapter_HDL/Duty_To_Compare`，`motor_control_generate_mapper(new_dir)` 生成两个SV |
 | 位置/50间隔测速C | 共享 Caculate_measurement / AXU5EV_Encoder_Feedback，`encoder_generate_c.m` 写新结果目录的 `exported_c`；PR45历史输出为 `generated/dsp_reuse/feedback_c` |
 | ADC/QEP/PWM/AXI/跨频 | 同一motor_control源清单、手写RTL与BD，不由系统SIM_ONLY块生成 |
