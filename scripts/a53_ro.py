@@ -10,19 +10,24 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/'scripts'))
 from eth01_lwip_overlay import prepare
 
-base = root/'.runtime/MotorProtection/Drive/MBDL4_CONTROL'
-ws = root/'.runtime/a99/vitis'
-ws.mkdir(parents=True, exist_ok=True)
+e2 = 'E2_RUN' in os.environ
+baseline = Path(os.environ.get('E2_BASE', root)).resolve() if e2 else root
+base = baseline/'.runtime/MotorProtection/Drive/MBDL4_CONTROL'
+ws = baseline/'.runtime/a99/vitis'
+if e2:
+    assert (ws/'dual/export/.buildstatus').is_file(), 'Build the matching ro8 platform first'
+else:
+    ws.mkdir(parents=True, exist_ok=True)
 xsa = base/'hardware/ax04b_an706.xsa'
 assert hashlib.sha256(xsa.read_bytes()).hexdigest() == '5050ced35870b5d85a286f400b26c97a50327b39b3cc7cac6695bc8726f7bc58'
 client = vitis.create_client()
 try:
-    tag = os.environ.get('RO_RUN', 'candidate')
+    tag = os.environ['E2_RUN'] if e2 else os.environ.get('RO_RUN', 'candidate')
     assert tag.isalnum()
-    apps = ws.parent/tag
+    apps = root/'.runtime/e2'/tag if e2 else ws.parent/tag
     built = (ws/'dual/export/.buildstatus').exists()
     if built:
-        apps.mkdir()
+        apps.mkdir(parents=True)
     client.set_workspace(str(apps if built else ws))
     client.add_embedded_sw_repo(level='LOCAL', path=str(prepare(root, ws.parent, deferred_gem=True)))
     if not built and (ws/'dual').exists():
@@ -59,7 +64,7 @@ try:
     assert '#define MC_TRIP_READY 0' in (GENERATED_R5/'motor_params.h').read_text()
     launch = json.loads((old/'_ide/launch.json').read_text())
     entry = launch['configurations'][0]
-    entry['name'] = 'MBDL4_A53_RO_Manual'
+    entry['name'] = 'MBDL4_E2_Manual' if e2 else 'MBDL4_A53_RO_Manual'
     setup = entry['targetSetup']
     setup['zuInitialization']['usingFSBL']['fsblFile'] = (export/'sw/boot/fsbl.elf').as_posix()
     template = setup['downloadElf'][0]
@@ -71,6 +76,12 @@ try:
                  '-DMOTOR_CONTROL_AN706_NOMINAL=1 -DMBDL4_CONTROL=1 -DMOTOR_CONTROL_AN706_UNIFIED=1')
         link = f'-Wl,-Map={name}.map'
         files = [ro/'link_ro.h']
+        if e2:
+            flags += ' -DE2_DUAL'
+            if name == 'control':
+                files.append(ro/'e2_service.inc')
+            else:
+                files += [ro/'e2_proxy.inc', src/'ax04b/ax05a_parse.h']
         if name == 'control':
             cpu = 'psu_cortexr5_0'
             files += [bsp, ro/'publish.c']
