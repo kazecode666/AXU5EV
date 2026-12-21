@@ -1,0 +1,90 @@
+/* R5 foreground only. The IRQ retains all deadlines and host timeout logic. */
+extern Ax05aReply motor_control_submit(Ax05aRequest request);
+extern bool motor_control_qep_feedback_enable(void);
+
+static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
+{
+    Result *out = &s->result;
+    out->serial = c->serial;
+    out->pc = c->pc;
+    out->ok = out->firmware_id = out->revision = 0;
+    out->decision = AX05A_BAD_REQUEST;
+    /* Do not execute a delayed request after a foreground stall. */
+    if (!stop && (frame - c->frame >= 500U || !s->ready)) return;
+    switch (c->op) {
+    case E2_COMMAND: {
+        if (c->arg > AX05A_LAST_ACTION || c->value > AX05A_ALIGNMENT ||
+            stop != (c->arg == AX05A_STOP)) break;
+        Ax05aReply reply = motor_control_submit((Ax05aRequest){
+            .schema = AX05A_SCHEMA, .action = (Ax05aAction)c->arg,
+            .mode = (Ax05aMode)c->value, .selected_revision = c->revision,
+            .position_mm = c->position, .speed_mm_s = c->speed,
+            .id_a = c->id, .iq_a = c->iq, .fine_phase_rad = c->phase
+        });
+        out->firmware_id = reply.request_id;
+        out->decision = reply.decision;
+        out->revision = reply.accepted_revision;
+        out->ok = 1;
+        break;
+    }
+    case E2_HEARTBEAT:
+        if (ax05a_control_status().armed) {
+            t11_status_received();
+            out->ok = 1;
+        }
+        break;
+    case E2_QEP:
+        out->ok = motor_control_qep_feedback_enable();
+        break;
+    case E2_CONFIG:
+        out->ok = ax05a_an706_configure(c->arg, c->value, c->bias, c->gain);
+        break;
+    case E2_CAL:
+        out->ok = ax05a_an706_calibration(c->arg, c->value);
+        break;
+    case E2_TRACE_START:
+        out->ok = ax05a_trace_start(c->arg);
+        break;
+    case E2_TRACE_STOP:
+        ax05a_trace_stop();
+        out->ok = 1;
+        break;
+    case E2_TRACE_READ:
+        if (!ax05a_control_status().armed)
+            out->ok = ax05a_trace_read(c->arg, c->value, &out->record);
+        break;
+    }
+    out->tick = ax05a_an706_receipt_tick();
+}
+
+static bool service_request(Snapshot *s, const Request *r, uint32_t frame)
+{
+    if (r->peer != s->boot) return false;
+    if (s->peer != r->boot) {
+        mbdl4_disconnected();
+        s->peer = r->boot;
+        s->ack = 0;
+        s->result = (Result){0};
+        /* The first exchange establishes ownership, never inherits a command. */
+        if (!r->stop) {
+            s->result.serial = r->call.serial;
+            return true;
+        }
+    }
+    const Call *c = &r->call;
+    if (r->stop != s->ack) {
+        if (!r->stop) return false;
+        if (c->op == E2_COMMAND && c->arg == AX05A_STOP)
+            execute(s, c, frame, true);
+        else {
+            mbdl4_disconnected();
+            s->result = (Result){.serial = c->serial};
+        }
+        s->ack = r->stop;
+        return true;
+    }
+    if (!c->op || !c->serial || c->serial == s->result.serial ||
+        c->serial - s->result.serial >= 0x80000000U) return false;
+    execute(s, c, frame, false);
+    return true;
+}

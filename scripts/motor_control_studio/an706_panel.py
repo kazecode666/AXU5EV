@@ -279,7 +279,8 @@ class An706Panel(QGroupBox):
     def update_status(self, status):
         op = self.operation
         if op and op.verb == "stop" and op.acknowledged:
-            op.stopped_status = not status["armed"] and not status["stop_pending"]
+            op.stopped_status = (not status["armed"] and not status["stop_pending"]
+                                 and not (status.get("drive_status", 0) & 31))
 
     def receipt(self, ticket, verb, response):
         op = self.operation

@@ -92,6 +92,8 @@ def main():
                                           cwd=root).decode("utf-8")
                   if args.firmware_ref else (root / relative).read_text(encoding="utf-8"))
         if file == "ax04b_main.c":
+            if args.online and '#include "ax05a_parse.h"' in source:
+                firmware_files.append("ax05a_parse.h")
             file = "ax04b_main_host.inc"
             source = local_main(source)
         (output / file).write_text(source, encoding="utf-8", newline="\n")

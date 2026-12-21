@@ -10,17 +10,20 @@ from scripts.motor_control_client import Action, MotorControlClient, RequestErro
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
+E2_ID = dict(RO_ID, read_only=False, build_id="mbdl4-e2-1")
 
 
 def candidate(info):
     if not RO_ID.keys() & info.keys():
         return False
-    if info.get("read_only") is not True or not RO_ID.items() <= info.items():
-        raise RequestError("A53 只读身份不匹配")
+    readonly = info.get("read_only")
+    if type(readonly) is not bool or not (RO_ID if readonly else E2_ID).items() <= info.items():
+        raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
     from .parameters import matched
-    if (info.get("data_valid") is not True or info.get("external_outputs") is not False
+    outputs = not readonly
+    if (info.get("data_valid") is not True or info.get("external_outputs") is not outputs
             or info.get("mbdl4_control") is not True or info.get("dq_extension_id") != 0x41583501
             or not matched(info) or not info.get("boot") or not info.get("net_boot")
             or type(info.get("r5_frame")) is not int):
@@ -59,9 +62,10 @@ class Connection(QThread):
         try:
             with MotorControlClient(self.host, self.port, timeout=1.2) as client:
                 identity = client.request("version")
-                readonly = candidate(identity)
-                if readonly:
-                    self.event.emit("waiting", None)
+                dual = candidate(identity)
+                if dual:
+                    build = identity["build_id"]
+                    self.event.emit("waiting", build)
                     client.timeout = 0.35
                     while not identity["data_valid"]:
                         try:
@@ -70,8 +74,9 @@ class Connection(QThread):
                         except Empty:
                             pass
                         identity = client.request("version")
-                        if not candidate(identity):
+                        if not candidate(identity) or identity["build_id"] != build:
                             raise RequestError("A53 身份改变")
+                readonly = dual and identity["read_only"]
                 nominal = (identity.get("hardware_profile") == 3 and
                            identity.get("an706_nominal") is True)
                 expected_app = 0x41585205
@@ -103,8 +108,12 @@ class Connection(QThread):
                 if readonly:
                     self.observe(client, identity)
                     return
+                state = client.request("status")
+                if dual and (state["armed"] or state["drive_status"] & 31):
+                    client.command(Action.STOP)
+                    raise ConnectionError("新会话检测到驱动输出，请独立核对停机")
                 self.event.emit("connected", identity)
-                self.event.emit("status", client.request("status"))
+                self.event.emit("status", state)
                 next_sample = monotonic()
                 next_status = next_sample + 1
                 operator = False
@@ -129,9 +138,9 @@ class Connection(QThread):
                                 except RequestError as error:
                                     self.event.emit("error", error.code)
                             return
+                        if kind not in ("poll", "download") and sequence < stop_sequence:
+                            continue
                         if kind == "command":
-                            if sequence < stop_sequence:
-                                continue
                             action, mode, revision, values, *operation_ticket = args
                             if action == Action.STOP:
                                 stop_sequence = sequence
@@ -158,8 +167,6 @@ class Connection(QThread):
                                 next_status = monotonic()
                             self.event.emit("reply", (action, reply))
                         elif kind == "an706-operation":
-                            if sequence < stop_sequence:
-                                continue
                             ticket, verb, *params = args
                             try:
                                 data = client.request(verb, *params)
@@ -168,8 +175,6 @@ class Connection(QThread):
                             self.event.emit("an706-operation-reply", (ticket, verb, data))
                         elif kind == "request":
                             verb, *params = args
-                            if verb == "calibration-gains" and sequence < stop_sequence:
-                                continue
                             data = client.request(verb, *params)
                             topic = "trace" if verb.startswith("trace-") else verb
                             if verb == "calibration-gains":
@@ -212,6 +217,9 @@ class Connection(QThread):
                                 self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:
+                        if dual and error.code == "NOT_ARMED":
+                            operator = False
+                            next_status = monotonic()
                         self.event.emit("error", error.code)
         except (OSError, ValueError, KeyError, RequestError) as error:
             if identity.get("transport_core") == "A53_0":

@@ -1,15 +1,18 @@
 """Check the paired ELF files and manual launch without a target."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[1]
-run = root/'.runtime/a99'/sys.argv[1]
-platform = run.parent/'vitis/dual/export/dual'
-base = root/'.runtime/MotorProtection/Drive/MBDL4_CONTROL'
+e2 = sys.argv[1] == '--e2'
+baseline = Path(os.environ.get('E2_BASE', root)).resolve() if e2 else root
+run = root/'.runtime/e2'/sys.argv[2] if e2 else root/'.runtime/a99'/sys.argv[1]
+platform = baseline/'.runtime/a99/vitis/dual/export/dual'
+base = baseline/'.runtime/MotorProtection/Drive/MBDL4_CONTROL'
 gnu = Path('E:/AMDDesignTools/2026.1/gnu')
 a53 = gnu/'aarch64/nt/aarch64-none/bin/aarch64-none-elf'
 r5 = gnu/'armr5/nt/gcc-arm-none-eabi/bin/armr5-none-eabi'
@@ -58,7 +61,7 @@ fsbl = platform/'sw/boot/fsbl.elf'
 assert 'XFsbl_Exit' in inspect(a53, 'nm', fsbl)
 launch = json.loads((run/'network/_ide/launch.json').read_text())['configurations'][0]
 setup = launch['targetSetup']
-assert launch['name'] == 'MBDL4_A53_RO_Manual' and setup['enableRPUSplitMode']
+assert launch['name'] == ('MBDL4_E2_Manual' if e2 else 'MBDL4_A53_RO_Manual') and setup['enableRPUSplitMode']
 assert setup['zuInitialization']['usingFSBL']['fsblFile'] == fsbl.as_posix()
 assert [i['core'] for i in setup['downloadElf']] == ['psu_cortexr5_0', 'psu_cortexa53_0']
 for item, name in zip(setup['downloadElf'], ('control', 'network')):
@@ -66,6 +69,36 @@ for item, name in zip(setup['downloadElf'], ('control', 'network')):
 net = {'lwip_init', 'MotorControlGemConnect', 'motor_control_reply', 'XEmacPs_IntrHandler',
        'phy_setup_emacps', 'tcp_listen_with_backlog', 'motor_control_net_start', 'emac_bd_space'}
 rt = {'PL_Frame_IRQ', 'ax04b_model_run', 'ro_publish', 'Xil_SetMPURegion'}
+if e2:
+    net.update({'e2_exchange', 'e2_stop_line'})
+    rt.update({'ax05a_submit', 'ax05a_trace_poll', 'ax05a_trace_read', 'ax05a_an706_configure'})
+    assert not setup['programDevice'] and setup['resetSystem']
+    init = setup['zuInitialization']
+    assert init['usingFSBL']['initWithFSBL'] and not init['usingPsuInit']['runPsuInit']
+    assert init['usingFSBL']['fsblExitSymbol'] == 'XFsbl_Exit'
+    for suffix, expected in {
+        'xsa': '5050ced35870b5d85a286f400b26c97a50327b39b3cc7cac6695bc8726f7bc58',
+        'bit': '635b8718f98fda04d255ecf28a4e98b8b5a2a08c87fb699932c1bb6ddeed569a',
+        'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051',
+    }.items():
+        data = (base/'hardware'/('ax04b_an706.' + suffix)).read_bytes()
+        assert sha256(data).hexdigest() == expected
+        if suffix == 'bit':
+            assert (run/'network/_ide/bitstream/ax04b_an706.bit').read_bytes() == data
+    assert sha256(fsbl.read_bytes()).hexdigest() == 'd691478b5852c6ff559ff7e6dc65ef267e6ad997d3f11dc1f13e1be60d15d64b'
+    assert b'mbdl4-e2-1' in (run/'network/build/network.elf').read_bytes()
+    params = (root/'generated/experiment/MotorControl/r5/motor_params.h').read_bytes()
+    assert b'#define MC_TRIP_READY 0' in params
+    for cpu, files in {
+        'network': ['network.c', 'reader.inc', 'e2_proxy.inc', 'gem_irq.inc'],
+        'control': ['publish.c', 'e2_service.inc'],
+    }.items():
+        for file in files + ['link_ro.h']:
+            assert (run/cpu/file).read_bytes() == (root/'firmware/a53_ro'/file).read_bytes(), file
+        assert (run/cpu/'motor_params.h').read_bytes() == params
+        assert 'hw=SUCCESS' in (run/cpu/'build/.buildstatus').read_text()
+        flags = (run/cpu/'compile_commands.json').read_text()
+        assert '-DE2_DUAL' in flags and '-DMC_CURRENT_RESEARCH' not in flags
 check('network', a53, 'AArch64', 0x10000000,
       [(0x10000000, 0x10200000), (0x10200000, 0x1ff00000)], net, rt)
 check('control', r5, 'ARM', 0x3c, [(0, 0x10000), (0x100000, 0x10000000)], rt, net)

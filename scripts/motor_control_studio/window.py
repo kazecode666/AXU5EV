@@ -390,6 +390,10 @@ class Studio(QMainWindow):
         self.sample_line.setText("实时趋势 · 会话已中断")
         self.frame_receipt.setText("帧回读已中断")
         self.running.setText("控制状态待重新读取")
+        self.receipt.setText("待重新连接")
+        self.receipt.setToolTip("")
+        self.requested.setText("暂无请求")
+        self.drive_line.clear()
         self.records.set_connected(False)
         self.refresh_controls()
         if self.closing:
@@ -574,7 +578,7 @@ class Studio(QMainWindow):
 
     def on_event(self, topic, data):
         if topic == "waiting":
-            self.profile_badge.setText("A53_0 · 只读")
+            self.profile_badge.setText("A53_0 · E2" if data == "mbdl4-e2-1" else "A53_0 · 只读")
             self.identity_line.setText("等待 R5F_0 帧推进")
         elif topic == "invalid":
             self.identity_line.setText("A53 · R5F 数据失效")
@@ -615,6 +619,10 @@ class Studio(QMainWindow):
             if data.get("read_only"):
                 self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
+            elif data.get("transport_core") == "A53_0":
+                self.profile_badge.setText("E2 · 双核控制")
+                self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 实际驱动输出")
+                self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             else:
                 self.identity_line.setText("R5F_0 · " + self.identity_line.text())
             self.records.set_connected(not data.get("read_only"))
@@ -635,6 +643,10 @@ class Studio(QMainWindow):
                 decision = "等待 PL 采用上一步，请核对输出后重试"
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
                                  f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
+            if "ipc_request_id" in reply:
+                self.receipt.setToolTip(f"PC #{reply['id']} · 核间 #{reply['ipc_request_id']}")
+            else:
+                self.receipt.setToolTip("")
             self.update_status(reply)
             if action == Action.STOP:
                 self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")

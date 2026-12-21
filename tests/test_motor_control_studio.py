@@ -112,7 +112,9 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(events, ["an706-operation-reply", "reply"])
         self.assertEqual(panel.operation.receipt_tick, 123)
         self.assertFalse(panel.operation.stopped_status)
-        panel.update_status(dict(armed=False, stop_pending=False))
+        panel.update_status(dict(armed=False, stop_pending=False, drive_status=8))
+        self.assertFalse(panel.operation.stopped_status)
+        panel.update_status(dict(armed=False, stop_pending=False, drive_status=32))
         self.assertTrue(panel.operation.stopped_status)
         sample = dict(tick=123, adc_quality=0, active_enable=0, qep_buffer_requested=False,
                       adc_lanes=[dict(bias_q16=0)] * 5)
@@ -1408,6 +1410,50 @@ class StudioTests(unittest.TestCase):
                     self.assertIn(f"{cfg['values']['i_trip']:g} A峰值", window.params.toPlainText())
                 finally:
                     window.close()
+
+    def test_e2_dual_studio(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)) as board:
+            board.c.fixture_e2_stream(1)
+            window = self.setup_window(board)
+            try:
+                self.assertIn("E2", window.profile_badge.text())
+                self.assertEqual(window.identity["build_id"], "mbdl4-e2-1")
+                self.assertTrue(window.records.start.isEnabled())
+                self.assertFalse(window.actions[Action.ARM].isEnabled())
+                self.assertIn("禁止启动", window.drive_line.text())
+                window.mode.setCurrentIndex(window.mode.findData(Mode.SPEED))
+                self.action(window, Action.SELECT)
+                until(lambda: window.control.get("selected_revision"))
+                self.assertIn("核间", window.receipt.toolTip())
+                window.actions[Action.CONFIRM].click()
+                until(lambda: window.control["selection_confirmed"])
+                window.send("command", Action.ARM, Mode.SPEED, window.control["confirmed_revision"], {})
+                until(lambda: "控制器请求 #3" in window.receipt.text())
+                self.assertFalse(window.control["armed"])
+                self.assertNotIn("已接受", window.receipt.text())
+                window.records.start.click()
+                until(lambda: window.records.info.get("active"))
+                until(lambda: window.latest["sample_id"] > 0)
+                QTest.qWait(420)
+                window.records.freeze.click()
+                until(lambda: window.records.download.isEnabled())
+                path = self.output / "e2.ndjson"
+                window.records.begin_download(path)
+                until(lambda: path.exists() and not window.records.downloading)
+                self.assertGreater(len(path.read_text().splitlines()), 1)
+                window.actions[Action.STOP].click()
+                until(lambda: "控制器已停止" in window.an706_panel.summary.text())
+                with board.lock:
+                    board.c.fixture_e2_restart()
+                until(lambda: window.worker is None)
+                self.assertFalse(window.identity or window.control or window.an706_panel.operation)
+                self.assertFalse(window.records.info)
+                window.connect_button.click()
+                until(lambda: window.control and window.latest)
+                self.assertFalse(window.control["armed"] or window.control["selection_confirmed"])
+                self.assertFalse(window.actions[Action.START].isEnabled())
+            finally:
+                self.close_window(window)
 
     def test_mbdl4_studio(self):
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True)) as board:
