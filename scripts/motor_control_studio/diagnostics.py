@@ -282,7 +282,7 @@ class Diagnostics(QWidget):
                     reading.setMinimumHeight((value.count("\n") + 1) * reading.fontMetrics().lineSpacing() + 4)
         self.io_hint.setText(values["output_warning"])
         self.output_alert = values["output_alert"]
-        if self.identity.get("read_only"):
+        if self.identity.get("read_only") or self.identity.get("transport_core") == "A53_0":
             if self.previous is None:
                 note = "首次读取 · overrun 含启动累计，运行增量待下次读取"
             elif delta is not None:

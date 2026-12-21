@@ -50,6 +50,8 @@ class MotorControlClient:
         self._socket = socket.create_connection((host, port), timeout=timeout)
         self.timeout = timeout
         self._request_id = 0
+        self._boots = None
+        self._sample_frame = None
 
     def __enter__(self):
         return self
@@ -86,12 +88,42 @@ class MotorControlClient:
             response = json.loads(data)
             if response["id"] != self._request_id:
                 raise ConnectionError("reply ID does not match request")
+            if response.get("error") in ("R5_INVALID", "R5_IDENTITY", "STOP_UNCONFIRMED", "STALE_REQUEST"):
+                raise ConnectionError(response["error"])
+            if "error" not in response:
+                boots = (response.get("net_boot"), response.get("boot"))
+                if self._boots is not None:
+                    frame = response.get("r5_frame")
+                    if boots != self._boots or type(frame) is not int:
+                        raise ConnectionError("双核已重启或数据失效，请重新连接")
+                    if verb == "sample":
+                        if (self._sample_frame is not None and
+                                not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
+                            raise ConnectionError("R5 采样未推进，请重新连接")
+                        self._sample_frame = frame
+                elif (verb == "version" and response.get("build_id") == "mbdl4-e2-1"
+                      and response.get("data_valid") is True):
+                    self._boots = boots
         except (OSError, ValueError, KeyError):
             self.close()
             raise
         if "error" in response:
             raise RequestError(response["error"])
         return response
+
+    def handshake(self):
+        """Wait for the paired publisher on a new connection. Never replay a command."""
+        deadline = time.monotonic() + self.timeout
+        identity = self.request("version")
+        build = identity.get("build_id")
+        while identity.get("data_valid") is False:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("R5 handshake timeout")
+            time.sleep(0.1)
+            identity = self.request("version")
+            if identity.get("build_id") != build:
+                raise ConnectionError("controller changed during handshake")
+        return identity
 
     def command(self, action, mode=Mode.IDLE, revision=0, *,
                 position_mm=0.0, speed_mm_s=0.0, id_a=0.0, iq_a=0.0, fine_phase_rad=0.0):
@@ -222,7 +254,12 @@ def main():
     args = parser.parse_args()
     try:
         with MotorControlClient(args.host, args.port) as client:
-            if args.verb == "command":
+            # STOP bypasses handshake, including on a stale or stopped publisher.
+            if args.verb != "command" or args.action != "STOP":
+                identity = client.handshake()
+            if args.verb == "version":
+                result = identity
+            elif args.verb == "command":
                 result = client.command(Action[args.action], Mode[args.mode], args.revision,
                                         position_mm=args.position_mm, speed_mm_s=args.speed_mm_s,
                                         id_a=args.id_a, iq_a=args.iq_a, fine_phase_rad=args.fine_phase_rad)
