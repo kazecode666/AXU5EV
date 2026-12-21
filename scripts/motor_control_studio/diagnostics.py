@@ -282,6 +282,11 @@ class Diagnostics(QWidget):
                     reading.setMinimumHeight((value.count("\n") + 1) * reading.fontMetrics().lineSpacing() + 4)
         self.io_hint.setText(values["output_warning"])
         self.output_alert = values["output_alert"]
+        if self.identity.get("read_only"):
+            if self.previous is None:
+                note = "首次读取 · overrun 含启动累计，运行增量待下次读取"
+            elif delta is not None:
+                note += f" · 区间新增 overrun +{data['overruns'] - self.previous['overruns']}"
         self.fields["counter_note"].setText(note)
         for index, (key, (total, change)) in enumerate(self.counter_cells.items()):
             total.setText(str(data[key]))

@@ -88,6 +88,79 @@ class StudioTests(unittest.TestCase):
         window.actions[action].click()
         until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
+    def test_a53_stop_receipt(self):
+        window = Studio()
+        self.addCleanup(window.close)
+        panel = window.an706_panel
+        ticket = panel.start_stop()
+        worker = Connection("127.0.0.1", 5002)
+        events = []
+
+        def receive(topic, data):
+            events.append(topic)
+            if topic == "an706-operation-reply":
+                window.on_event(topic, data)
+            if topic == "reply":
+                worker.submit("disconnect")
+
+        worker.event.connect(receive)
+        worker.submit("command", Action.STOP, 0, 0, {}, ticket)
+        with patch("scripts.motor_control_studio.worker.MotorControlClient") as client:
+            client.command.return_value = dict(decision=0, armed=False, drive_status=0, receipt_tick=123,
+                                               firmware_request_id=7, accepted_revision=0)
+            worker.observe(client, dict(r5_frame=1))
+        self.assertEqual(events, ["an706-operation-reply", "reply"])
+        self.assertEqual(panel.operation.receipt_tick, 123)
+        self.assertFalse(panel.operation.stopped_status)
+        panel.update_status(dict(armed=False, stop_pending=False))
+        self.assertTrue(panel.operation.stopped_status)
+        sample = dict(tick=123, adc_quality=0, active_enable=0, qep_buffer_requested=False,
+                      adc_lanes=[dict(bias_q16=0)] * 5)
+        panel.update_sample(sample)
+        self.assertIsNotNone(panel.operation)
+        panel.update_sample(dict(sample, tick=10123))
+        self.assertIsNone(panel.operation)
+        self.assertIn("控制器已停止", panel.summary.text())
+
+    def test_a53_read_only(self):
+        from scripts.motor_control_studio.parameters import CONFIG
+        from scripts.motor_control_studio.worker import RO_ID, check_frame
+        info = dict(RO_ID, data_valid=True, protocol=1, schema=1, application_id=0x4158520d,
+                    hardware_profile=3, an706_nominal=True, qep_feedback=True, adc_schema=2,
+                    pl_interface_id=0x41584205, dq_extension_id=0x41583501, link_mbps=1000,
+                    mbdl4_control=True, external_outputs=False, params=CONFIG["fingerprint"],
+                    pl_hash=CONFIG["pl_hash"], boot=2, net_boot=3, r5_frame=10)
+        for field in ("boot", "net_boot", "r5_frame"):
+            with self.assertRaises(ConnectionError):
+                check_frame(info, dict(info, r5_frame=11) | {field: 10}, 10)
+        window = Studio()
+        self.addCleanup(window.close)
+        window.on_event("waiting", None)
+        self.assertFalse(window.identity)
+        window.on_event("connected", info)
+        window.on_event("frame", 11)
+        self.assertIn("A53_0", window.identity_line.text())
+        self.assertTrue(window.actions[Action.STOP].isEnabled())
+        self.assertFalse(any(b.isEnabled() for k, b in window.actions.items() if k != Action.STOP))
+        window.on_event("invalid", None)
+        window.connection_finished()
+        self.assertFalse(window.identity)
+        self.assertIn("失效", window.identity_line.text())
+        for change in ({"pl_interface_id": 1}, {"params": "wrong"}, {"external_outputs": True},
+                       {"qep_feedback": False}, {"adc_schema": 1}, {}):
+            events = []
+            worker = Connection("127.0.0.1", 5002)
+            worker.event.connect(lambda k, v: events.append(k))
+            with patch("scripts.motor_control_studio.worker.MotorControlClient") as factory:
+                client = factory.return_value.__enter__.return_value
+                client.request.side_effect = [dict(RO_ID, data_valid=False), info | change,
+                                              dict(info, r5_frame=11, sample={}), info, info]
+                worker.submit("command", Action.START)
+                worker.run()
+                client.command.assert_not_called()
+            self.assertEqual("connected" in events, not change)
+            self.assertIn("invalid", events)
+
     def test_an706_raw_observation_offline(self):
         from scripts.motor_control_studio.telemetry import ADC_SERIES, ADC_VOLTS_PER_COUNT, export_csv
         from scripts.motor_control_studio.trend_reader import PageStart, read_page
@@ -185,6 +258,16 @@ class StudioTests(unittest.TestCase):
         after = dict(snap, rt_tick=115000, rt_sample_id=11500, irq_frames=22, exact_ack_count=22, overruns=1)
         diag.update_snapshot(after)
         self.assertEqual(diag.counter_cells["overruns"][1].text(), "+1")
+        diag.set_identity(dict(diag.identity, read_only=True))
+        diag.previous = None
+        diag.update_snapshot(dict(snap, overruns=37))
+        self.assertIn("启动累计", diag.fields["counter_note"].text())
+        self.assertEqual(diag.counter_cells["overruns"][1].text(), "—")
+        diag.update_snapshot(dict(after, overruns=37))
+        self.assertIn("新增 overrun +0", diag.fields["counter_note"].text())
+        diag.update_snapshot(dict(after, rt_tick=120000, rt_sample_id=12000,
+                                  irq_frames=23, exact_ack_count=23, overruns=38))
+        self.assertIn("新增 overrun +1", diag.fields["counter_note"].text())
         QApplication.processEvents()
         scroll = diag.findChild(QScrollArea)
         self.assertGreater(scroll.verticalScrollBar().maximum(), 0)

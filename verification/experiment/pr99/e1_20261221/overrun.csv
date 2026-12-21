@@ -1,0 +1,4 @@
+figure,studio_update_local,studio_live_frame,r5_rt_time_s,r5_rt_sample_id,pl_snapshot_time_s,pl_snapshot_sample_id,pl_snapshot_tick,irq_frames,exact_ack_count,commits,overrun_read,reference_rejects,irq_delta_shown,ack_delta_shown,commits_delta_shown,overrun_delta_shown,rejects_delta_shown,periods_minus_irq_derived,source
+01,17:26:54,1802290,208.718800,1043594500,208.718700,1043594000,10435935000,1796750,1796750,0,290438,0,44770,44770,0,0,0,290438,screenshots/01_diagnostics_a.webp
+02,17:27:06,1924280,221.207800,1106039500,221.207800,1106039500,11060390000,1921640,1921640,0,290438,0,124890,124890,0,0,0,290438,screenshots/02_diagnostics_b.webp
+06,17:28:52,2982291,326.731900,1633660000,326.731800,1633659500,16336590000,2976881,,,,,,,,,,290438,screenshots/06_reconnected.webp
