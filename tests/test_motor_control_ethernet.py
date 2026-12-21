@@ -22,7 +22,7 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False, run=None):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False, run=None, e2=False):
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
     output.mkdir()
@@ -46,7 +46,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
     main = local_main((firmware / "ax04b_main.c").read_text(encoding="utf-8"))
     (output / "ax04b_main_host.inc").write_text(main, encoding="utf-8")
     binary = output / f"motor_control_{mode}{'_timing' if timing else ''}.dll"
-    files = [Path(__file__).with_name("motor_control_ethernet_fixture.c"),
+    files = [Path(__file__).with_name("e2_fixture.c" if e2 else "motor_control_ethernet_fixture.c"),
              firmware / "ax04b_adapter.c", service / "motor_control_ethernet.c",
              transport / "eth_service.c",
              *sorted(generated.glob("*.c"))]
@@ -57,6 +57,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
         env["PATH"] = str(Path(compiler).parent) + os.pathsep + env["PATH"]
     exports = ["-Wl,--export-all-symbols"] if os.name == "nt" else []
     subprocess.run([compiler, "-std=c11", "-DAX05A_ONLINE=1", "-DMOTOR_CONTROL_ETHERNET=1",
+                    *(["-DE2_DUAL", "-DRO_NETWORK", "-I" + str(ROOT / "firmware/a53_ro")] if e2 else []),
                     *(["-DAX04B_TIMING=1", "-DXPAR_CPU_CORE_CLOCK_FREQ_HZ=499994995u"] if timing else []),
                     *(["-DAX04B_QEP_FEEDBACK=1"] if qep else []),
                     *(["-DMOTOR_CONTROL_AN706=1"] if mode == 3 else []),
@@ -95,6 +96,9 @@ class Loopback:
         self.done = threading.Event()
         self.error = None
         self.c.fixture_boot()
+        self.e2 = hasattr(self.c, "fixture_e2_boot")
+        if self.e2:
+            self.c.fixture_e2_boot()
 
     def __enter__(self):
         self.thread = threading.Thread(target=self.serve)
@@ -123,6 +127,8 @@ class Loopback:
                         self.c.EthSessionReset()
                     while data := connection.recv(53):
                         with self.lock:
+                            if self.e2:
+                                self.c.fixture_e2_poll()
                             assert self.c.EthRxTryPush(data, len(data)) == 0
                             while (progress := self.c.EthNetService()) > 0:
                                 assert self.c.EthRxTakeCredit() > 0
@@ -136,6 +142,9 @@ class Loopback:
                                 connection.sendall(packet[7:])
                                 self.c.EthTxConsume(count.value - 7)
                             assert progress == 0
+                    if self.e2:
+                        with self.lock:
+                            self.c.fixture_e2_disconnect()
         except Exception as error:
             self.error = error
 
@@ -147,6 +156,106 @@ class Loopback:
             self.c.fixture_advance(frames, now_ms)
 
 class MotorControlNetworkTests(unittest.TestCase):
+    def test_e2_feedback_and_reconnect(self):
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)
+        with Loopback(c) as board:
+            with board.client() as client:
+                identity = client.handshake()
+                self.assertEqual(identity["build_id"], "mbdl4-e2-1")
+                with self.assertRaisesRegex(RequestError, "NOT_ARMED"):
+                    client.request("drive-heartbeat")
+                pairs = (711154598, 58182, 710853001, 58182, 711862256, 58182, 0, 0, 0, 0)
+                receipt = client.request("an706-config", 22, 7, "nominal", *pairs)
+                self.assertIn("ipc_request_id", receipt)
+                self.assertTrue(receipt["receipt_tick"])
+                c.fixture_an706_calibration(1)
+                sample = client.sample()
+                self.assertEqual(sample["active_enable"], 7)
+                self.assertEqual([lane["bias_q16"] for lane in sample["adc_lanes"]], list(pairs[::2]))
+                client.request("an706-zero", 23, "isolated", "zero-current")
+                c.fixture_an706_calibration(3)
+                self.assertEqual(client.sample()["cal_samples"], 1024)
+                client.request("an706-abort")
+                client.request("an706-clear")
+                c.fixture_an706_calibration(6)
+                self.assertEqual(client.sample()["active_enable"], 0)
+                client.request("qep-feedback", "enable")
+                client.request("trace-start", 15)
+                for i in range(4):
+                    board.advance(20, 2*i)
+                    client.request("trace-status")
+                self.assertGreater(client.request("trace-stop")["count"], 1)
+                path = self.output / "e2.ndjson"
+                capture = client.download(path)
+                self.assertEqual(len(path.read_text().splitlines()), 1 + capture["count"])
+                before = client.command(Action.SELECT, Mode.SPEED)
+                self.assertEqual(before["decision"], 0)
+                with board.lock:
+                    c.fixture_e2_network()
+                with self.assertRaises(ConnectionError):
+                    client.command(Action.START)
+            with board.client() as client:
+                current = client.handshake()
+                self.assertNotEqual(current["net_boot"], identity["net_boot"])
+                self.assertEqual(current["boot"], identity["boot"])
+                self.assertFalse(client.request("status")["armed"])
+                after = client.command(Action.SELECT, Mode.POSITION)
+                self.assertEqual(after["decision"], 0)
+                self.assertGreater(after["firmware_request_id"], before["firmware_request_id"])
+                self.assertNotEqual(client.command(Action.START)["decision"], 0)
+                with board.lock:
+                    c.fixture_e2_pause(1)
+                with self.assertRaisesRegex(ConnectionError, "STOP_UNCONFIRMED"):
+                    client.command(Action.STOP)
+
+    def test_e2_stop_priority(self):
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)
+        with Loopback(c) as board, board.client() as client:
+            client.handshake()
+            old = client.command(Action.SELECT, Mode.POSITION)
+            # Queue whole lines deterministically. A STOP not yet received in
+            # full cannot preempt an already submitted request.
+            def push(data):
+                self.assertEqual(c.EthRxTryPush(data, len(data)), 0)
+
+            def consume():
+                size = ctypes.c_size_t()
+                data = ctypes.string_at(c.EthTxPeek(ctypes.byref(size)), size.value)
+                c.EthTxConsume(size.value)
+                return json.loads(data)
+
+            with board.lock:
+                push(b"20 trace-status\n")
+                self.assertEqual(c.EthNetService(), 1)
+                queued = b"21 command 0 2 0 0 0 0 0 0\n"
+                push(queued + b"22 command 4 0 0 0 0 0 0 0\n")
+                self.assertEqual(c.EthNetService(), 0)  # previous TX still pending
+                self.assertEqual(c.fixture_e2_last_pc(), 22)  # STOP already executed
+                self.assertEqual(consume()["id"], 20)
+                self.assertEqual(c.EthNetService(), 1)
+                stopped = consume()
+                self.assertEqual(stopped["id"], 22)
+                self.assertEqual(stopped["firmware_request_id"], old["firmware_request_id"] + 1)
+                self.assertFalse(stopped["armed"] or stopped["drive_status"] & 31)
+                self.assertEqual(stopped["selected_revision"], old["selected_revision"])
+                push(queued)
+                self.assertEqual(c.EthNetService(), 1)
+                self.assertEqual(consume()["error"], "STALE_REQUEST")
+                push(b"23 command 0 2 0 0 0 0 0 0\n24 command 4 0 0 0 0 0 0 0")
+                self.assertEqual(c.EthNetService(), 1)
+                self.assertEqual(consume()["id"], 23)
+                push(b"\n")
+                self.assertEqual(c.EthNetService(), 1)
+                self.assertEqual(consume()["id"], 24)
+
+    @unittest.skipUnless(os.getenv("MC_TEST_ROOT"), "requires paired offline exports")
+    def test_e2_drive(self):
+        root = Path(os.environ["MC_TEST_ROOT"])
+        self.run_drive(7500, False, case="unset", run=root/"formal", e2=True)
+        self.run_drive(7500, False, case="stop_position", run=root/"formal_test", e2=True)
+        self.run_drive(7500, False, case="timeout", run=root/"formal_test", e2=True)
+        self.run_drive(7500, False, case="disconnect", run=root/"formal_test", e2=True)
+
     def test_a53_mailbox(self):
         motor = ROOT / "firmware/r5/motor_control"
         binary = self.output / "a53_fixture.exe"
@@ -347,10 +456,10 @@ class MotorControlNetworkTests(unittest.TestCase):
                 with self.subTest(name=name, case=case):
                     self.run_drive(7500, False, case=case, run=root/(name+"_test"))
 
-    def run_drive(self, origin, reverse, boundary=0, case=None, run=None):
-        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, research=run is None, run=run)
+    def run_drive(self, origin, reverse, boundary=0, case=None, run=None, e2=False):
+        c = build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, research=run is None, run=run, e2=e2)
         with Loopback(c) as board, board.client() as client:
-            identity = client.request("version")
+            identity = client.handshake() if e2 else client.request("version")
             self.assertEqual(identity["application_id"], 0x4158520d)
             self.assertEqual(identity["pl_interface_id"], 0x41584205)
             self.assertTrue(identity["external_outputs"] and identity["mbdl4_control"])
@@ -424,6 +533,34 @@ class MotorControlNetworkTests(unittest.TestCase):
                 self.assertFalse(status["clear_confirmed"])
                 return
             prepare(Mode.ALIGNMENT)
+            if case == "disconnect":
+                self.assertTrue(client.request("status")["armed"])
+                client.close()
+                with board.client() as fresh:
+                    fresh.handshake()
+                    state = fresh.request("status")
+                    self.assertFalse(state["armed"] or state["selection_confirmed"] or state["drive_status"] & 31)
+                    with self.assertRaisesRegex(RequestError, "NOT_ARMED"):
+                        fresh.request("drive-heartbeat")
+                    self.assertNotEqual(fresh.command(Action.START)["decision"], 0)
+                return
+            if case == "timeout":
+                board.advance(15000, 1500)
+                client.request("drive-heartbeat")
+                self.assertEqual(c.fixture_host_frames(), 25000)
+                board.advance(15000, 3000)
+                self.assertTrue(client.request("status")["armed"])
+                client.request("diagnostics")
+                client.request("trace-status")
+                with self.assertRaisesRegex(RequestError, "STOP_FIRST"):
+                    client.request("trace-read", 1, 0)
+                self.assertEqual(c.fixture_host_frames(), 10000)
+                board.advance(10000, 4000)
+                self.assertFalse(client.request("status")["armed"])
+                self.assertNotEqual(client.command(Action.START)["decision"], 0)
+                with self.assertRaisesRegex(RequestError, "NOT_ARMED"):
+                    client.request("drive-heartbeat")
+                return
             if case in ("current", "missing", "positive_speed", "negative_speed", "travel"):
                 if case == "travel":
                     c.fixture_move(int(cset["x_count"]), 1)

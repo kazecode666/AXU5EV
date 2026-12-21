@@ -1,0 +1,68 @@
+/* Cooperative scheduling only. Use the actual IRQ, generated model, mailbox,
+ * TCP dispatcher and PL fixture, without any board or network drivers. */
+#undef E2_DUAL
+#define request host_request
+#define mbdl4_disconnected r5_disconnect
+#include "motor_control_ethernet_fixture.c"
+#undef request
+#define E2_DUAL 1
+#include "link_ro.h"
+static Mailbox shared;
+#undef BOX
+#define BOX (&shared)
+uint32_t ro_irq_frame(void) { return counters.frames; }
+#include "publish.c"
+#undef mbdl4_disconnected
+
+static Publisher publisher;
+static bool paused, streaming;
+static uint32_t clock_ms;
+static uint32_t sys_now(void)
+{
+    if (!paused) publish_step(&publisher, ro_irq_frame());
+    return clock_ms++;
+}
+#include "reader.inc"
+
+EXPORT void fixture_e2_network(void)
+{
+    request = (Request){.abi = RO_ABI, .boot = advance(shared.request.boot)};
+    progress = (Progress){0};
+    negotiated = false;
+    last_pc = 0;
+    put_request(BOX, &request);
+    publish_step(&publisher, ro_irq_frame());
+}
+
+EXPORT void fixture_e2_boot(void)
+{
+    initialize(&publisher);
+    fixture_e2_network();
+}
+
+EXPORT void fixture_e2_restart(void)
+{
+    r5_disconnect();
+    initialize(&publisher);
+}
+
+EXPORT void fixture_e2_pause(int value) { paused = value != 0; }
+EXPORT void fixture_e2_stream(int value) { streaming = value != 0; }
+EXPORT uint32_t fixture_host_frames(void) { return host_frames; }
+
+EXPORT void fixture_e2_poll(void)
+{
+    if (paused) return;
+    if (streaming || !negotiated) fixture_advance(10, 0);
+    /* Explicit scheduling boundary even for tests stepping a single IRQ. */
+    publisher.previous = ro_irq_frame() - 10;
+    publish_step(&publisher, ro_irq_frame());
+}
+
+EXPORT void fixture_e2_disconnect(void)
+{
+    mbdl4_disconnected();
+    publish_step(&publisher, ro_irq_frame());
+}
+
+EXPORT uint32_t fixture_e2_last_pc(void) { return publisher.snapshot.result.pc; }
