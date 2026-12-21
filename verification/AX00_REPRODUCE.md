@@ -11,11 +11,11 @@ matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_case('active',1)"
 matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_compare"
 matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_units('live')"
 matlab.exe -batch "addpath(fullfile(pwd,'scripts'));ax00_run_units('alignment')"
-# 仅在 AX-00 迁移时的版本核对当时的文件清单，现行目录已变化。
-# python scripts/ax00_verify_assets.py
 ```
 
-每条命令检查退出码。标准工况显式设为1 mm、1.2 s、V5/A50，初始化文件的用户默认不变。比较每个同名信号完整时间与数据，不做插值、容差放宽或PI修改。历史 `coordination/reports/path_*.json` 保留当时的相对路径、信号和状态。现行 active 使用 `simulation/closed_loop` 和旧初始化转发，frozen 使用 p3 独立副本。新运行完整路径只写入 `.runtime/ax00/<kind>_<backend>/paths.json`。资产校验默认仅依赖新库；`--check-source` 只供本机迁移保护审计，额外读取忽略的原始快照及旧源。
+每条命令检查退出码。标准工况显式设为1 mm、1.2 s、V5/A50，初始化文件的用户默认不变。比较每个同名信号完整时间与数据，不做插值、容差放宽或PI修改。历史 `coordination/reports/path_*.json` 保留当时的相对路径、信号和状态。现行 active 使用 `simulation/closed_loop` 和旧初始化转发，frozen 使用 p3 独立副本。新运行完整路径只写入 `.runtime/ax00/<kind>_<backend>/paths.json`。
+
+**历史资产审计（不属于现行复验）**　`ax00_verify_assets.py` 仅适用于 2026-10-25 首次引入 [migration_inventory.csv](../coordination/reports/migration_inventory.csv) 的 AX-00 迁移版本（`feat: migrate accepted FOC baseline and verify independent AXU5EV project`）。它按当时清单核对工作树、暂存区和迁移来源，来源保护检查还需要本地快照和旧源。后续目录迁移和去重已改变清单对应关系，当前版本跳过此项。
 
 RTL smoke（每次用新的输出目录；示例目录已存在时不要覆盖或删除证据）：
 

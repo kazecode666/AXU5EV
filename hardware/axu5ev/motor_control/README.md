@@ -154,17 +154,16 @@ SDF slow/max与fast/min均PASS，各515检查、9次选样、37次开通边沿�
 在 MATLAB 中（通过 MCP）打开：
 
 ```matlab
-addpath('D:/Project/AXU5EV/simulation', ...
-        'D:/Project/AXU5EV/simulation/adc', ...
-        'D:/Project/AXU5EV/simulation/real_io');
+addpath('D:/Project/AXU5EV/simulation','D:/Project/AXU5EV/simulation/tests');
+axu5ev_test_paths;
 open_system('AXU5EV_ADC_HDL');
 open_system('AXU5EV_ADC_Observer');
 ```
 
-- **改数值算法**：唯一权威源仍为 `simulation/real_io/ax03b1_current_preprocess.m`，未改公式。库中 MATLAB Function 只调用该函数，没有脚本复制。
-- **改算法端口/寄存器**：`simulation/AXU5EV_PL_Algorithm_Library.slx` 的 `Current_Preprocess`。保留原18个输入、14个输出以及各输出一级 UnitDelay。
-- **HDL 壳/后续算法顶层复用边界**：`simulation/AXU5EV_ADC_HDL.slx`。raw/采样资格/校准控制从左输入，电流/状态从右输出，内部是库链接。后续顶层引用同一库块，不复制算法；本次未接旧FOC。
-- **观察验证壳**：`simulation/AXU5EV_ADC_Observer.slx`，同样为库链接。激励、ADC流水参考、理想ABZ参考和显示均属 SIM_ONLY，不整体综合。
+- **改数值算法**：唯一权威源仍为 `simulation/tests/adc/ax03b1_current_preprocess.m`，未改公式。库中 MATLAB Function 只调用该函数，没有脚本复制。
+- **改算法端口/寄存器**：`simulation/closed_loop/components/AXU5EV_PL_Algorithm_Library.slx` 的 `Current_Preprocess`。保留原18个输入、14个输出以及各输出一级 UnitDelay。
+- **HDL 壳/后续算法顶层复用边界**：`simulation/tests/adc/AXU5EV_ADC_HDL.slx`。raw/采样资格/校准控制从左输入，电流/状态从右输出，内部是库链接。后续顶层引用同一库块，不复制算法；本次未接旧FOC。
+- **观察验证壳**：`simulation/tests/adc/AXU5EV_ADC_Observer.slx`，同样为库链接。激励、ADC流水参考、理想ABZ参考和显示均属 SIM_ONLY，不整体综合。
 
 原 `simulation/AXU5EV_RealIO_NoPower.slx` 有用户本地修改，原样保留，不作为活动HDL生成源。新观察壳取自 PR33 已审查版本并改成库链接，未取用或覆盖用户未提交的模型/参数。旧名称仅保留历史，不维护第二套活动算法组件。
 
@@ -173,6 +172,8 @@ open_system('AXU5EV_ADC_Observer');
 唯一 ADC HDL 生成入口：
 
 ```matlab
+addpath('D:/Project/AXU5EV/simulation','D:/Project/AXU5EV/simulation/tests');
+axu5ev_test_paths;
 adc_generate_hdl('D:/Project/AXU5EV/.runtime/adc_consolidation/matlab_01');
 ```
 
