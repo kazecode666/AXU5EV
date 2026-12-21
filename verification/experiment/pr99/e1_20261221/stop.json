@@ -1,0 +1,20 @@
+{
+  "action": "STOP",
+  "reply": {
+    "id": 2388,
+    "decision": 0,
+    "firmware_request_id": 1,
+    "accepted_revision": 0,
+    "receipt_tick": 12151985000,
+    "selected_revision": 0,
+    "confirmed_revision": 0,
+    "dispatched_revision": 0,
+    "selected_mode": 0,
+    "selection_confirmed": false,
+    "armed": false,
+    "clear_confirmed": false,
+    "stop_pending": false,
+    "position_flags": 0,
+    "drive_status": 0
+  }
+}
