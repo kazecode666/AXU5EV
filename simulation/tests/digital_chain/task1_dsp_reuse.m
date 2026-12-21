@@ -9,6 +9,7 @@ oldpath=path;folders=Simulink.fileGenControl('getConfig');
 if ~strcmp(action,'open')
     cleanup=onCleanup(@()restore(oldpath,folders));
 end
+addpath(fullfile(root,'simulation','tests'));
 axu5ev_test_paths(root);
 switch action
     case 'open'

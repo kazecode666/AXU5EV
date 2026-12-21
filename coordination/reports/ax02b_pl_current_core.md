@@ -10,7 +10,7 @@
 
 MATLAB R2026b Update1 26.2.0.3433840、HDL Coder26.2，Vivado2026.1；未安装或更换工具。HDL Coder family枚举从本机2025.1插件的device_list.xml读取，确实含`xczu5ev-sfvc784-2-i`，回读为Zynq UltraScale+／xczu5ev／sfvc784／-2、50MHz。Vivado本机get_parts确认为同一合法part。手册XC/-2与厂商XA/-1差异继续保留，实际芯片完整料号/PCB修订仍待用户核对，未宣称实物匹配。
 
-新入口`simulation/axu5ev_build_pl_target.m`在独立MATLAB batch进程内，把冻结模型复制为`AX02B_P3_5EV`，隔离path/cache/codegen并恢复配置；未保存用户模型，也未在交互base workspace初始化控制参数。Oversampling5000、同步reset、CE、PI_Reset、时序重启及全部数值类型不变。源采样100µs、快时钟50MHz、duty应用参考边界50µs均保留。
+历史入口`references/legacy/simulation/axu5ev_build_pl_target.m`在独立MATLAB batch进程内，把冻结模型复制为`AX02B_P3_5EV`，隔离path/cache/codegen并恢复配置；未保存用户模型，也未在交互base workspace初始化控制参数。Oversampling5000、同步reset、CE、PI_Reset、时序重启及全部数值类型不变。源采样100µs、快时钟50MHz、duty应用参考边界50µs均保留。
 
 本轮实际生成成功：`.runtime/ax02b/candidate_01`。29份design SV与`generated/legacy_m3_p3/`对应文件**逐字节相同**，没有逻辑/相位变化或7系列专用原语/IP。三相HDL调度报告仍为post-edge314；不是只替换旧报告的器件名称。[生成设置回读](../../verification/ax02b/hdl_config_readback.json)、[生成记录](../../verification/ax02b/generation.json)。
 
@@ -78,8 +78,9 @@ OOC边界输入/输出预算、真实50MHz时钟产生/抖动、系统复位、C
 生成需由MATLAB MCP启动独立MATLAB `-batch`进程，其表达式为（每次更换未占用candidate路径）：
 
 ```matlab
-addpath('D:/Project/AXU5EV/simulation');
-axu5ev_build_pl_target('D:/Project/AXU5EV/.runtime/ax02b/candidate_02');
+root = pwd; % 从仓库根目录启动
+addpath(fullfile(root,'simulation'),fullfile(root,'references','legacy','simulation'));
+axu5ev_build_pl_target(fullfile(root,'.runtime','ax02b','candidate_new'));
 ```
 
 不要在交互会话直接执行该表达式：入口会检查batch模式，避免污染用户参数。实际首轮生成日志`.runtime/ax02b/generate_02.log`，HTML调度/资源/优化报告在`candidate_01/rtl/AX02B_P3_5EV/html`，生成SLX也只在该候选目录。

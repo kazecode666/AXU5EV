@@ -9,6 +9,7 @@ if nargin<2,hdl_dir=fullfile(output_dir,'hdl');end
 if ~isfolder(output_dir),mkdir(output_dir);end
 oldpath=path;gen=Simulink.fileGenControl('getConfig');
 cleanup=onCleanup(@()restore(oldpath,gen)); %#ok<NASGU>
+addpath(fullfile(root,'simulation','tests'));
 axu5ev_test_paths(root);
 Simulink.fileGenControl('set','CacheFolder',fullfile(output_dir,'cache'), ...
  'CodeGenFolder',fullfile(output_dir,'code'),'createDir',true);

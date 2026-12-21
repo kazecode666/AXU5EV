@@ -1,3 +1,8 @@
+# MATLAB editor backups and local Simulink work products
+/simulation/**/*.m~
+/simulation/**/*.slx.r*~
+/simulation/**/slexprj/
+
 # Runtime and generated tool caches
 .runtime/
 .local/

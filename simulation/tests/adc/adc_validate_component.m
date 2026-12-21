@@ -3,6 +3,7 @@ function result=adc_validate_component(output_dir)
 root=axu5ev_project_root(mfilename('fullpath'));
 oldpath=path;gen=Simulink.fileGenControl('getConfig');
 cleanup=onCleanup(@()restore(oldpath,gen)); %#ok<NASGU>
+addpath(fullfile(root,'simulation','tests'));
 axu5ev_test_paths(root);
 if ~isfolder(output_dir),mkdir(output_dir);end
 Simulink.fileGenControl('set','CacheFolder',fullfile(output_dir,'cache'), ...
