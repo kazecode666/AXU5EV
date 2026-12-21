@@ -15,7 +15,38 @@ static uint8_t *bulk;
 static uint32_t build_id,link_speed,transfer,lastseq,total,written,bulk_tid;
 static int session,sealed;
 #endif
+#ifdef E2_DUAL
+/* A queued STOP must reach R5 even while a previous trace reply is draining.
+ * The protocol is single-flight. Discard superseded complete lines before STOP. */
+extern bool e2_stop_line(const uint8_t *bytes, size_t length);
+static uint8_t stop_reply[1024];
+static size_t stop_size;
+
+static int prioritize_stop(void)
+{
+    size_t start = 0;
+    while (start < used) {
+        const uint8_t *end = memchr(rx + start, '\n', used - start);
+        if (!end) break;
+        size_t length = (size_t)(end - rx) - start;
+        if (e2_stop_line(rx + start, length)) {
+            stop_size = motor_control_reply((char *)stop_reply, sizeof(stop_reply), rx + start, length);
+            if (!stop_size) return -1;
+            size_t consumed = start + length + 1;
+            credit += consumed;
+            used -= consumed;
+            memmove(rx, rx + consumed, used);
+            break;
+        }
+        start += length + 1;
+    }
+    return 0;
+}
+#endif
 void EthSessionReset(void){
+#ifdef E2_DUAL
+ stop_size=0;
+#endif
  used=txsize=txsent=credit=0;
 #ifndef MOTOR_CONTROL_ETHERNET
  transfer=lastseq=total=written=bulk_tid=0;session=sealed=0;
@@ -47,7 +78,17 @@ size_t EthRxTakeCredit(void){size_t n=credit;credit=0;return n;}
 size_t EthRxBuffered(void){return used;}
 int EthNetService(void){
 #ifdef MOTOR_CONTROL_ETHERNET
+#ifdef E2_DUAL
+ if(!stop_size && prioritize_stop()<0)return -1;
  if(txsize)return 0;
+ if(stop_size){
+  memcpy(tx,stop_reply,stop_size);
+  txsize=stop_size;txsent=stop_size=0;
+  return 1;
+ }
+#else
+ if(txsize)return 0;
+#endif
  const uint8_t *end=memchr(rx,'\n',used);
  if(!end)return used==sizeof(rx)?-1:0;
  const size_t length=(size_t)(end-rx);

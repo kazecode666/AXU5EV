@@ -13,6 +13,9 @@
 #include <string.h>
 #ifdef MBDL4_CONTROL
 #include "motor_params.h"
+#ifdef E2_DUAL
+#include "e2_proxy.inc"
+#endif
 #endif
 
 enum { PROTOCOL_VERSION = 1, LINE_SIZE = 192, TRACE_BATCH = 2, TRACE_INTERVAL_MS = 2 };
@@ -208,7 +211,7 @@ static void write_diagnostics(Response *response, const Ax05aDiagnostics *diag)
     append(response, "]");
 }
 
-#ifndef RO_NETWORK
+#if !defined(RO_NETWORK) || defined(E2_DUAL)
 static void write_trace_info(Response *response, const Ax05aTraceInfo *info)
 {
     UINT_FIELD(info, schema);
@@ -462,7 +465,7 @@ static const char *timing_dispatch(Response *response, const char *verb, const c
 }
 #endif
 
-#if defined(MOTOR_CONTROL_AN706) && !defined(RO_NETWORK)
+#if defined(MOTOR_CONTROL_AN706) && (!defined(RO_NETWORK) || defined(E2_DUAL))
 static bool i32_arg(const char **text, int32_t *value)
 {
     char *end;
@@ -554,7 +557,7 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
 }
 #endif
 
-#ifdef RO_NETWORK
+#if defined(RO_NETWORK) && !defined(E2_DUAL)
 #include "link_ro.h"
 static Snapshot view;
 
@@ -614,7 +617,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     return NULL;
 }
 #else
-static const char *dispatch(Response *response, const char *verb, const char *args)
+static const char *dispatch_control(Response *response, const char *verb, const char *args)
 {
 #ifdef MBDL4_CONTROL
     if ((!strcmp(verb, "trace-read") || !strcmp(verb, "timing-read") ||
@@ -745,7 +748,11 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 #ifdef MBDL4_CONTROL
     } else if (strcmp(verb, "drive-heartbeat") == 0) {
         if (*args) return "BAD_REQUEST";
+#ifdef E2_DUAL
+        if (!view.status.armed || !send_call((Call){.op = E2_HEARTBEAT})) return "NOT_ARMED";
+#else
         t11_status_received();
+#endif
         const Ax05aControlStatus state = ax05a_control_status();
         write_status(response, &state);
 #endif
@@ -781,6 +788,66 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     return NULL;
 }
 
+#ifdef E2_DUAL
+static bool is_stop(const char *verb, const char *args)
+{
+    Ax05aRequest r;
+    return !strcmp(verb, "command") && motor_control_parse_request(args, &r) &&
+           r.action == AX05A_STOP;
+}
+
+bool e2_stop_line(const uint8_t *bytes, size_t length)
+{
+    if (length >= LINE_SIZE || memchr(bytes, 0, length)) return false;
+    char line[LINE_SIZE];
+    memcpy(line, bytes, length);
+    line[length] = 0;
+    const char *p = line;
+    uint32_t id;
+    return uint_arg(&p, &id) && id && !strncmp(p, "command", 7) &&
+           isspace((unsigned char)p[7]) && is_stop("command", p + 7);
+}
+
+static const char *dispatch(Response *response, const char *verb, const char *args)
+{
+    const bool version = !strcmp(verb, "version") && !*args;
+    const bool stop = is_stop(verb, args);
+    transport_error = NULL;
+    if (!e2_ordered(pc_id) && !stop) return "STALE_REQUEST";
+    if (!stop) {
+        bool valid = ro_read(&view, version);
+        if (valid && (view.app != 0x4158520dU || view.profile != AX04B_AN706 ||
+            view.pl != AX04B_INTERFACE_ID || view.hash != MC_PL_HASH ||
+            memcmp(view.params, MC_FINGERPRINT, sizeof(view.params)) ||
+            view.sample.schema != AX05A_SCHEMA || view.sample.dq_extension_id != AX05A_DQ_IDENT ||
+            view.diag.diagnostic_schema != AN706_DIAG_SCHEMA)) {
+            mbdl4_disconnected();
+            return "R5_IDENTITY";
+        }
+        if (version) {
+            append(response, ",\"transport_core\":\"A53_0\",\"control_core\":\"R5F_0\","
+                "\"build_id\":\"" RO_BUILD "\",\"read_only\":false,\"data_valid\":%s",
+                valid ? "true" : "false");
+            if (!valid) return NULL;
+            app_id = view.app;
+            hardware_profile = view.profile;
+        } else if (!valid) {
+            mbdl4_disconnected();
+            return "R5_INVALID";
+        }
+    }
+    const char *error = dispatch_control(response, verb, args);
+    if (transport_error) return transport_error;
+    if (error) return error;
+    append(response, ",\"boot\":%" PRIu32 ",\"net_boot\":%" PRIu32 ",\"r5_frame\":%" PRIu32,
+           view.boot, view.peer, view.diag.irq_frames);
+    if (view.result.pc == pc_id)
+        append(response, ",\"ipc_request_id\":%" PRIu32, view.result.serial);
+    return NULL;
+}
+#else
+#define dispatch dispatch_control
+#endif
 #endif
 size_t motor_control_reply(char *out, size_t capacity, const uint8_t *bytes, size_t length)
 {
@@ -801,6 +868,9 @@ size_t motor_control_reply(char *out, size_t capacity, const uint8_t *bytes, siz
             const char *args = skip_space(end);
             *end = '\0';
             append(&reply, "{\"id\":%" PRIu32, id);
+#ifdef E2_DUAL
+            pc_id = id;
+#endif
             error = dispatch(&reply, verb, args);
         }
     }

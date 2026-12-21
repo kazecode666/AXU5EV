@@ -1,6 +1,17 @@
 static Request request;
 static Progress progress;
 static bool negotiated;
+#ifdef E2_DUAL
+static uint32_t last_pc;
+static bool owns_drive;
+
+bool e2_ordered(uint32_t id)
+{
+    if (last_pc && (id == last_pc || id - last_pc >= 0x80000000U)) return false;
+    last_pc = id;
+    return true;
+}
+#endif
 
 bool ro_read(Snapshot *s, bool version)
 {
@@ -10,10 +21,17 @@ bool ro_read(Snapshot *s, bool version)
         if (s->boot != request.peer) {
             request.peer = s->boot;
             request.stop = 0;
+#ifdef E2_DUAL
+            owns_drive = false;
+            request.call = (Call){0};
+#endif
             put_request(BOX, &request);
             break;
         }
         if (s->peer != request.boot || !s->ready) break;
+#ifdef E2_DUAL
+        if (s->ack != request.stop) break;
+#endif
         negotiated = progressing(&progress, s, sys_now());
         return negotiated;
     }
@@ -25,6 +43,9 @@ bool ro_read(Snapshot *s, bool version)
 static void request_stop(void)
 {
     request.stop = advance(request.stop);
+#ifdef E2_DUAL
+    request.call = (Call){.serial = advance(request.call.serial)};
+#endif
     put_request(BOX, &request);
 }
 
@@ -32,9 +53,47 @@ void mbdl4_disconnected(void)
 {
     negotiated = false;
     progress = (Progress){0};
+#ifdef E2_DUAL
+    last_pc = 0;
+    owns_drive = false;
+#endif
     request_stop();
 }
 
+#ifdef E2_DUAL
+bool e2_exchange(Snapshot *s, Call call)
+{
+    const bool stop = call.op == E2_COMMAND && call.arg == AX05A_STOP;
+    if (!stop && !negotiated) return false;
+    if (stop) owns_drive = false;
+    if (call.op == E2_HEARTBEAT && !owns_drive) return false;
+    const uint32_t start = sys_now();
+    call.serial = advance(request.call.serial);
+    call.frame = s->diag.irq_frames;
+    request.call = call;
+    if (stop) request.stop = advance(request.stop);
+    put_request(BOX, &request);
+    do {
+        if (!get_snapshot(BOX, s)) continue;
+        if (s->boot != request.peer || s->peer != request.boot) break;
+        if (s->result.serial != call.serial || s->result.pc != call.pc ||
+            s->ack != request.stop) continue;
+        if (stop) {
+            if (confirmed(&request, s) && s->result.ok &&
+                s->result.decision == AX05A_ACCEPTED) return true;
+        } else if (s->ready) {
+            if (!s->status.armed) owns_drive = false;
+            else if (call.op == E2_COMMAND && call.arg == AX05A_ARM_MBDL4 &&
+                     s->result.ok && s->result.decision == AX05A_ACCEPTED)
+                owns_drive = true;
+            return true;
+        }
+    } while (sys_now() - start < (stop ? 50U : 10U));
+    /* Outcome unknown. Supersede the slot and force a new handshake. */
+    mbdl4_disconnected();
+    return false;
+}
+#else
 bool ro_stop(Snapshot *s)
 {
     uint32_t start = sys_now();
@@ -45,3 +104,4 @@ bool ro_stop(Snapshot *s)
     } while (sys_now() - start < 50U);
     return false;
 }
+#endif

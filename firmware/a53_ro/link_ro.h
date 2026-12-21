@@ -3,12 +3,39 @@
 #include <string.h>
 
 #define RO_BASE 0x20000000U
+#ifdef E2_DUAL
+#define RO_ABI 0x45320001U
+#define RO_BUILD "mbdl4-e2-1"
+enum {
+    E2_NONE, E2_COMMAND, E2_HEARTBEAT, E2_QEP, E2_CONFIG, E2_CAL,
+    E2_TRACE_START, E2_TRACE_STOP, E2_TRACE_READ
+};
+
+/* Never exchange pointers or target-dependent enum representations. */
+typedef struct {
+    uint32_t op, serial, pc, frame;
+    uint32_t arg, value, revision;
+    int32_t bias[AN706_LANES], gain[AN706_LANES];
+    double position, speed, id, iq, phase;
+} Call;
+
+typedef struct {
+    uint32_t serial, pc, ok, firmware_id, decision, revision;
+    uint64_t tick;
+    Ax05aTraceInfo capture;
+    Ax05aSample record;
+} Result;
+#else
 #define RO_ABI 0x524f0001U
 #define RO_BUILD "mbdl4-ro-1"
+#endif
 
 /* Paired little-endian GCC images only. Pin layout in both targets. */
 typedef struct {
     uint32_t abi, boot, peer, stop;
+#ifdef E2_DUAL
+    Call call;
+#endif
 } Request;
 
 typedef struct {
@@ -19,6 +46,9 @@ typedef struct {
     Ax05aSample sample;
     Ax05aDiagnostics diag;
     uint32_t ready;
+#ifdef E2_DUAL
+    Result result;
+#endif
 } Snapshot;
 
 typedef struct {
@@ -29,8 +59,18 @@ typedef struct {
 } Mailbox;
 
 #include <stddef.h>
+#ifdef E2_DUAL
+_Static_assert(sizeof(Call) == 112 && offsetof(Call, position) == 72 &&
+    sizeof(Request) == 128 && offsetof(Mailbox, rx) == 192 &&
+    offsetof(Snapshot, sample) == 128 && offsetof(Snapshot, diag) == 640 &&
+    offsetof(Snapshot, result) == 1088 && offsetof(Result, record) == 136 &&
+    sizeof(Snapshot) == 1736 && sizeof(Mailbox) == 1984, "E2 ABI mismatch");
+bool e2_ordered(uint32_t id);
+bool e2_exchange(Snapshot *s, Call call);
+#else
 _Static_assert(sizeof(Snapshot) == 1088 && offsetof(Snapshot, sample) == 128 &&
     offsetof(Snapshot, diag) == 640 && sizeof(Mailbox) == 1216, "RO ABI mismatch");
+#endif
 
 #define BOX ((volatile Mailbox *)(uintptr_t)RO_BASE)
 #if defined(__arm__) || defined(__aarch64__)
@@ -82,5 +122,7 @@ static inline bool confirmed(const Request *r, const Snapshot *s)
 }
 
 bool ro_read(Snapshot *s, bool version);
+#ifndef E2_DUAL
 bool ro_stop(Snapshot *s);
+#endif
 void ro_publish(void);
