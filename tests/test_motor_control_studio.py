@@ -88,6 +88,40 @@ class StudioTests(unittest.TestCase):
         window.actions[action].click()
         until(lambda: window.receipt.text().startswith(f"{ACTION_NAMES[action]} · {decision}"))
 
+    def test_a53_stop_receipt(self):
+        window = Studio()
+        self.addCleanup(window.close)
+        panel = window.an706_panel
+        ticket = panel.start_stop()
+        worker = Connection("127.0.0.1", 5002)
+        events = []
+
+        def receive(topic, data):
+            events.append(topic)
+            if topic == "an706-operation-reply":
+                window.on_event(topic, data)
+            if topic == "reply":
+                worker.submit("disconnect")
+
+        worker.event.connect(receive)
+        worker.submit("command", Action.STOP, 0, 0, {}, ticket)
+        with patch("scripts.motor_control_studio.worker.MotorControlClient") as client:
+            client.command.return_value = dict(decision=0, armed=False, drive_status=0, receipt_tick=123,
+                                               firmware_request_id=7, accepted_revision=0)
+            worker.observe(client, dict(r5_frame=1))
+        self.assertEqual(events, ["an706-operation-reply", "reply"])
+        self.assertEqual(panel.operation.receipt_tick, 123)
+        self.assertFalse(panel.operation.stopped_status)
+        panel.update_status(dict(armed=False, stop_pending=False))
+        self.assertTrue(panel.operation.stopped_status)
+        sample = dict(tick=123, adc_quality=0, active_enable=0, qep_buffer_requested=False,
+                      adc_lanes=[dict(bias_q16=0)] * 5)
+        panel.update_sample(sample)
+        self.assertIsNotNone(panel.operation)
+        panel.update_sample(dict(sample, tick=10123))
+        self.assertIsNone(panel.operation)
+        self.assertIn("控制器已停止", panel.summary.text())
+
     def test_a53_read_only(self):
         from scripts.motor_control_studio.parameters import CONFIG
         from scripts.motor_control_studio.worker import RO_ID, check_frame
@@ -224,6 +258,16 @@ class StudioTests(unittest.TestCase):
         after = dict(snap, rt_tick=115000, rt_sample_id=11500, irq_frames=22, exact_ack_count=22, overruns=1)
         diag.update_snapshot(after)
         self.assertEqual(diag.counter_cells["overruns"][1].text(), "+1")
+        diag.set_identity(dict(diag.identity, read_only=True))
+        diag.previous = None
+        diag.update_snapshot(dict(snap, overruns=37))
+        self.assertIn("启动累计", diag.fields["counter_note"].text())
+        self.assertEqual(diag.counter_cells["overruns"][1].text(), "—")
+        diag.update_snapshot(dict(after, overruns=37))
+        self.assertIn("新增 overrun +0", diag.fields["counter_note"].text())
+        diag.update_snapshot(dict(after, rt_tick=120000, rt_sample_id=12000,
+                                  irq_frames=23, exact_ack_count=23, overruns=38))
+        self.assertIn("新增 overrun +1", diag.fields["counter_note"].text())
         QApplication.processEvents()
         scroll = diag.findChild(QScrollArea)
         self.assertGreater(scroll.verticalScrollBar().maximum(), 0)

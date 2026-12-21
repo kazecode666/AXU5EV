@@ -2,6 +2,8 @@
 
 kazecode666/AXU5EV · codex/a53-gem3-standalone · 实施提交 1ff30b1835dac75652a60ca3a9f3e1cb03bc07a5。仅离线评审。未改控制算法、PL、生成源或门禁。trip_ready=false，禁止输出。
 
+[双核 E1 记录与 STOP 回执判读](a53_e1.md) 单独记录后续验证。本页 NOT_RUN 对应原 ro8 离线交付时点。
+
 ## 固定基线
 
 配置 build_config.mbdl4.json 的默认 MotorControl/Drive 副本实为 0x4158520c，Issue #93 R2 文档为 0x4158520b / 0x41584203。两者均不得作为本次回退包。使用本机 .runtime/MotorProtection/Drive/MBDL4_CONTROL 的 hardware/ax04b_an706.* 和 vitis/ax04b_realtime。原 ELF 的 .rodata 0x125fe0 读出 0x4158520d，profile 3，IRQ 121，配套头文件 PL 0x41584205。原启动为 MBDL4_CONTROL_Manual。XSA 与平台导出一致，bit 与 IDE 副本和新平台 SDT 一致，LTX 与原 impl_1/design_1_wrapper.ltx 一致。原 motor_params.h 与当前生成头逐字节相同，复用原构建脚本核验 ERT 1.174 和参数指纹 7b364626acfac27e0b2da219eed2be9bacfda3f9bd00293bda2c433b36528847。PL 实际读回待上板。
@@ -86,6 +88,6 @@ python scripts/check_a53_ro.py ro8
 以下仅供另行授权后的无功率现场验收。此次板卡连接、JTAG、复位、下载、介质写入、上电、GEM3 实链路、真实 AN706、两核重启与 STOP、10 kHz 最坏时延、闭环和回退实操全部 NOT_RUN。
 
 1. 隔离功率级，核对前述硬件三件套。使用 .runtime/a99/ro8 工作区，network/_ide/launch.json 的 MBDL4_A53_RO_Manual。继承原手动配置 programDevice=false，需按原流程单独核对并加载对应 bit，LTX 仅用于匹配调试。系统初始化只做一次，RPU split，A53 FSBL 到 XFsbl_Exit，使用 vitis/dual/export/dual/sw/boot/fsbl.elf，不能再执行另一套 PS 初始化。
-2. 同一配置装入 control/build/control.elf 到 R5F_0、network/build/network.elf 到 A53_0，均停入口。建议先放行 R5 再放行 A53，勿再次系统复位或运行另一启动项。逆序应显示等待。真实启动顺序及 FSBL 交接尚待现场确认。
+2. 同一配置装入 control/build/control.elf 到 R5F_0、network/build/network.elf 到 A53_0，均停入口。先在 Debug 视图选择 R5F_0 并 Continue。如果停在 main() 入口断点，确认当前核与暂停原因后，再对该核 Continue，确认状态为 Running。随后对 A53_0 做同样检查。两核可能分别命中 main()，一次 Continue 不一定已进入主循环。若因异常、其他断点或反复命中入口而暂停，先查明原因。勿再次系统复位或运行另一启动项。逆序应显示等待。真实启动顺序及 FSBL 交接尚待现场确认。
 3. 用 .runtime/studio/venv/Scripts/python.exe -m scripts.motor_control_studio 连接 192.168.50.10:5002。核对 A53_0 通信 · R5F_0 控制 · 只读、悬停构建号、帧推进和采样有效位。写入、运动、控制器历史记录均不可用。数据失效需断开重连。STOP 回执不能证明物理停机。
 4. 异常时独立确认停机并保持隔离，断开 Studio，停止两核，退出候选。恢复上述 MotorProtection 原整套 XSA/bit/LTX、原 FSBL、PS 初始化及原 R5 ELF，使用原 vitis 工作区 MBDL4_CONTROL_Manual。确认仅 R5F_0 网络服务和原参数身份，不运行 A53 网络 ELF。

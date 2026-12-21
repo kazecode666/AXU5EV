@@ -241,6 +241,8 @@ class Connection(QThread):
                     raise ConnectionError("STOP 未确认")
                 if kind == "disconnect":
                     return
+                if len(args) == 5:
+                    self.event.emit("an706-operation-reply", (args[4], "stop", reply))
                 self.event.emit("reply", (Action.STOP, reply))
                 continue
             if kind == "request" and args == ("diagnostics",):
