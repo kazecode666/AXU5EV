@@ -143,7 +143,7 @@ class TrendCsv:
         self.writer = csv.writer(self.stream)
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
-                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS,
+                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS, "mode", "reference_permitted",
                                   *(ADC_FLAT_COLUMNS if flat_adc else ())))
         except OSError:
             self.stream.close()
@@ -154,6 +154,7 @@ class TrendCsv:
         self.writer.writerow((sample["tick"], sample["sample_id"], sample["groups"],
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
                               *(int(value is not None) for value in values), *values, *an706_csv(sample),
+                              sample.get("mode"), sample.get("reference_permitted"),
                               *(flat_adc_values(sample) if self.flat_adc else ())))
         self.count += 1
 

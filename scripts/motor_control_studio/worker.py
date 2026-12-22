@@ -217,6 +217,8 @@ class Connection(QThread):
                         elif kind == "request":
                             verb, *params = args
                             data = client.request(verb, *params)
+                            if verb == "trace-start":
+                                self.event.emit("trace-started", data["capture_id"])
                             topic = "trace" if verb.startswith("trace-") else verb
                             if verb == "calibration-gains":
                                 if not data.get("staged"):

@@ -96,7 +96,7 @@ class Tuning(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         wide = self.width() > 405
-        for i, width in enumerate((91 if wide else 72, 106 if wide else 82, 66 if wide else 52), 1):
+        for i, width in enumerate((91 if wide else 72, 114 if wide else 90, 66 if wide else 52), 1):
             self.table.setColumnWidth(i, width)
 
     def by_mode(self):
@@ -138,13 +138,11 @@ class Tuning(QFrame):
             if key in EDIT:
                 origin = self.w.refs[EDIT[key]]
                 spin = QDoubleSpinBox()
-                spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
-                spin.setStyleSheet("QDoubleSpinBox {padding: 1px; font-size:12px;} "
-                                   "QLineEdit {padding:0; border:0; background:transparent; font-size:12px;}")
+                spin.setStyleSheet("QDoubleSpinBox {padding: 1px 16px 1px 1px; font-size:12px;}"
+                                   "QDoubleSpinBox::up-button,QDoubleSpinBox::down-button {width:14px;}")
                 spin.setDecimals(origin.decimals())
                 spin.setRange(origin.minimum(), origin.maximum())
                 spin.setValue(origin.value())
-                spin.lineEdit().setText(spin.textFromValue(origin.value()))
                 spin.setSingleStep(origin.singleStep())
                 spin.setAccessibleName(NAMES[key] + "草稿")
                 spin.valueChanged.connect(origin.setValue)

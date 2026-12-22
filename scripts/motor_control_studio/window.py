@@ -29,6 +29,7 @@ from .style import set_alert
 from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
 from .workspace import Columns, Workspace
+from .experiments import Capture, Experiments
 from .diagnostic_values import pwm_permission
 
 MODES = {
@@ -129,7 +130,8 @@ class Studio(QMainWindow):
         self.watch.layout().addWidget(button("加入实时波形", lambda: self.favorite(plot=True)))
         self.tabs.addWidget(self.live)
         self.tabs.addWidget(self.device)
-        self.tabs.addWidget(self.records)
+        self.experiments = Experiments(self)
+        self.tabs.addWidget(self.experiments)
         self.back_page = self.live
         self.pages = {}
         for title, widget in (("连接详情", self.connection),
@@ -340,6 +342,7 @@ class Studio(QMainWindow):
             item.setText(title + "  " + state)
         self.watch.refresh()
         self.update_run()
+        self.experiments.refresh()
         self.workspace.refresh()
         if self.device.isVisible():
             self.device.refresh()
@@ -654,6 +657,9 @@ class Studio(QMainWindow):
         if self.is_an706():
             self.drafts[self.identity["application_id"]] = [
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
+        self.experiments.log("断开连接 · " + reason)
+        self.experiments.trace = None
+        self.experiments.trace_pending = False
         self.an706_panel.reset("连接已断开，待处理结果无法确认。")
         self.device.origin = self.device.mark = None
         self.results.clear()
@@ -958,6 +964,13 @@ class Studio(QMainWindow):
 
     def send(self, kind, *args):
         if self.worker is not None and self.identity and not self.disconnecting:
+            if kind == "command":
+                action, mode, revision, values, *_ = args
+                self.experiments.log(f"本机提交 · {self.action_name(action)} · {MODES.get(mode)} #{revision} {values}")
+            elif kind == "an706-operation":
+                self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}")
+            elif kind == "request" and args[0] == "calibration-gains":
+                self.experiments.log(f"本机提交 · Q24 {args[1:]}")
             self.worker.submit(kind, *args)
 
     def action_name(self, action):
@@ -1113,6 +1126,7 @@ class Studio(QMainWindow):
                 decision += "，驱动仍可能输出，请重试暂停或 STOP"
             if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
                 decision = "等待 PL 采用上一步，请核对输出后重试"
+            self.experiments.log(f"{self.action_name(action)} · {decision} · 给定 #{reply['accepted_revision']}")
             self.results[action] = (monotonic(), decision)
             if action in (Action.SELECT, Action.SETPOINT) and self.submissions:
                 mode, sent = self.submissions.popleft()
@@ -1146,7 +1160,11 @@ class Studio(QMainWindow):
                 # Logging received packets is independent of eligibility for live display.
                 return
             self.latest = data
+            self.experiments.sample(data)
             if restarted:
+                self.edit_draft()
+                self.submissions.clear()
+                self.results.clear()
                 self.control = {}
                 self.status_time = None
                 self.device.origin = self.device.mark = None
@@ -1174,6 +1192,8 @@ class Studio(QMainWindow):
                 self.an706_panel.update_sample(data)
                 if self.sample_time:
                     self.an706_panel.received = self.sample_time
+                if stop and self.an706_panel.operation is None:
+                    self.experiments.log(f"{stop.verb} #{stop.ticket} · {self.an706_panel.summary.text()}")
                 if stopping and self.an706_panel.operation is None:
                     self.report(self.an706_panel.summary.text())
                 self.sample_line.setText("实时反馈")
@@ -1192,7 +1212,11 @@ class Studio(QMainWindow):
                 self.cal_snapshot.setText(result)
         elif topic == "diagnostic_error":
             self.diagnostics.complete(str(data))
+        elif topic == "trace-started":
+            self.experiments.trace = Capture(self)
+            self.experiments.trace.capture_id = data
         elif topic == "trace":
+            self.experiments.trace_response(data)
             self.records.update_trace(data)
         elif topic == "progress":
             self.records.update_progress(*data)
@@ -1204,6 +1228,7 @@ class Studio(QMainWindow):
             self.report(f"记录传输未完成：{data}")
         elif topic == "calibration-gains":
             a, b = data
+            self.experiments.log(f"Q24 {a} / {b} 已暂存 · 无应用值回读")
             self.gain_status.setText(
                 f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）"
                 " · 来源未验证 · 已应用值无回读")
@@ -1214,7 +1239,11 @@ class Studio(QMainWindow):
             if verb != "stop":
                 self.diagnostics.set_feedback_reply(verb, response)
             self.an706_panel.receipt(ticket, verb, response)
+            self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}")
         elif topic == "error":
+            self.experiments.trace_pending = False
+            self.experiments.next_poll = monotonic() + 1
+            self.experiments.log(f"请求失败 · {data}")
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
                 self.diagnostics.complete(str(data))
@@ -1338,7 +1367,9 @@ class Studio(QMainWindow):
         except OSError as error:
             self.report(f"无法开始保存趋势：{error}")
             return
-        self.trend_status.setText(f"正在保存 {path.name} ｜ 0 条")
+        self.experiments.pc = Capture(self)
+        self.trend_status.setToolTip(str(path))
+        self.trend_status.setText("PC · 0.0 s · 0 新帧")
         self.refresh_controls()
 
     def save_trend_sample(self, sample):
@@ -1351,17 +1382,19 @@ class Studio(QMainWindow):
             self.stop_trend()
             self.trend_status.setText(f"写入中止 ｜ {recording.path.name}")
             self.report(f"趋势 CSV 写入失败：{error}")
-        else:
-            self.trend_status.setText(f"正在保存 {recording.path.name} ｜ {recording.count} 条")
+
 
     def stop_trend(self):
         recording = self.trend_file
         if recording is None:
             return
         self.trend_file = None
+        cap, self.experiments.pc = self.experiments.pc, None
+        cap.finish()
         try:
             recording.close()
-            self.trend_status.setText(f"已保存 {recording.path.name} ｜ {recording.count} 条")
+            self.trend_status.setText(f"已保存 · {cap.elapsed():.1f} s · {cap.count} 新帧")
+            self.experiments.register(recording.path, cap)
         except OSError as error:
             self.trend_status.setText(f"关闭失败 ｜ {recording.path.name}")
             self.report(f"趋势 CSV 关闭失败：{error}")

@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
@@ -47,6 +47,8 @@ FILE_IO = ThreadPoolExecutor(max_workers=1, thread_name_prefix="StudioCSV")
 
 
 class Records(QWidget):
+    opened = Signal(object, object)
+
     def __init__(self, send, report):
         super().__init__()
         self.send, self.report = send, report
@@ -57,7 +59,7 @@ class Records(QWidget):
         self.downloading = False
         self.info = {}
         layout = QVBoxLayout(self)
-        layout.addWidget(label("历史回看  /  控制器 Trace · 最多 256 条 · E2 间隔至少 20 IRQ · 底栏始终显示在线反馈"))
+        layout.addWidget(label("控制器 Trace · 最多 256 条 · E2 间隔至少 20 IRQ · 底栏始终显示在线反馈"))
         controls = QHBoxLayout()
         self.start = button("开始记录", lambda: send("request", "trace-start", 15))
         self.refresh = button("读取状态", lambda: send("request", "trace-status"))
@@ -193,6 +195,8 @@ class Records(QWidget):
         else:
             self.csv_pages = self.csv_pages[:index] + [start]
             self.csv_path = path
+            if not index:
+                self.opened.emit(path, None)
             self.csv_index = index
             self.csv_next = following
             self.loaded = None
@@ -234,6 +238,7 @@ class Records(QWidget):
         self.next_page.hide()
         self.png.setEnabled(bool(rows))
         self.loaded = info, rows
+        self.opened.emit(path, info)
         timeline = Timeline(frequency=info["pl_ticks_hz"], gap=0.03)
         for row in rows:
             timeline.append(row)
