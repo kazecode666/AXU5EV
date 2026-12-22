@@ -357,6 +357,10 @@ class Device(QSplitter):
         for metric, key in zip(self.metrics, ("position_mm", "speed_mm_s", "qep_count")):
             metric.setText(w.monitor.values[key].text())
         position = sample.get("position_mm") if sample.get("position_valid") and qualified and requested else None
+        op = w.an706_panel.operation
+        if op is not None and op.verb == "stop":
+            position = None
+            qualified = False
         self.mark_button.setEnabled(position is not None)
         epoch = sample.get("qep_feedback_epoch")
         count = sample.get("qep_count") if qualified and requested else None

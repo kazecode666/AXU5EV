@@ -21,7 +21,7 @@ from test_motor_control_ethernet import Loopback, ROOT, build_fixture
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSettings, QTimer, QEventLoop
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QScrollArea, QToolButton
@@ -42,7 +42,11 @@ def until(predicate, seconds=5):
     while not predicate():
         if monotonic() >= deadline:
             raise AssertionError("Studio event did not arrive before timeout")
-        QTest.qWait(20)
+        # Run the normal Qt dispatcher while the Python worker and loopback
+        # server share this process. Keep the original assertion deadline.
+        loop = QEventLoop()
+        QTimer.singleShot(20, loop.quit)
+        loop.exec()
 
 
 def csv_rows(path):
@@ -69,14 +73,29 @@ class StudioTests(unittest.TestCase):
             QFontDatabase.addApplicationFont(str(font))
         style(cls.app)
 
+    def setUp(self):
+        local = QSettings(str(self.output / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
+        settings = patch("scripts.motor_control_studio.window.QSettings", return_value=local)
+        settings.start()
+        self.addCleanup(settings.stop)
+
     def setup_window(self, board):
         window = Studio("127.0.0.1", board.port, demo_port=board.port)
+        window.resize(1366, 768)
         window.show()
         self.addCleanup(self.close_window, window)
+        # Let Windows lay out both views before the one-shot fixture tick.
+        QApplication.processEvents()
         self.assertIsNone(window.worker)
         self.assertFalse(window.actions[Action.STOP].isEnabled())
         window.connect_button.click()
-        until(lambda: window.control and window.latest)
+        try:
+            until(lambda: window.control and window.latest)
+        except AssertionError:
+            print("Startup", window.notice.text(), window.sample_line.text(),
+                  list(window.requests)[:4], list(window.requests)[-1:])
+            self.close_window(window)
+            raise
         return window
 
     def close_window(self, window):
@@ -169,8 +188,11 @@ class StudioTests(unittest.TestCase):
 
         window = Studio("127.0.0.1", 0)
         window.resize(1240, 840)
+        window.resize(1366, 768)
         window.show()
         self.addCleanup(self.close_window, window)
+        # Let Windows lay out both views before the one-shot fixture tick.
+        QApplication.processEvents()
         self.assertIsNone(window.worker)
         if os.environ.get("STUDIO_EXPECTED_DPR"):
             self.assertAlmostEqual(window.devicePixelRatioF(), float(os.environ["STUDIO_EXPECTED_DPR"]))
@@ -192,6 +214,7 @@ class StudioTests(unittest.TestCase):
         window.charts.show_rows(timeline.rows, 10)
         window.charts.set_preset((7,))
         window.charts.stats_action.setChecked(True)
+        window.charts.more.setChecked(True)
         window.charts.update_stats()
         self.assertIn("有效 2", window.charts.stats.text())
         self.assertIn("峰峰 0", window.charts.stats.text())
@@ -222,6 +245,7 @@ class StudioTests(unittest.TestCase):
         menu = {action.text(): action for action in tool.menu().actions()}
         menu["AN706 ADC 名义输入电压"].trigger()
         chart.stats_action.setChecked(True)
+        chart.more.setChecked(True)
         QApplication.processEvents()
         full_min, full_max = chart.plots[8].getViewBox().viewRange()[1]
         self.assertGreater(full_max - full_min, 1.)
@@ -265,11 +289,15 @@ class StudioTests(unittest.TestCase):
         diag.update_snapshot(dict(snap, overruns=37))
         self.assertIn("启动累计", diag.fields["counter_note"].text())
         self.assertEqual(diag.counter_cells["overruns"][1].text(), "—")
+        diag.pin.click()
         diag.update_snapshot(dict(after, overruns=37))
         self.assertIn("新增 overrun +0", diag.fields["counter_note"].text())
         diag.update_snapshot(dict(after, rt_tick=120000, rt_sample_id=12000,
                                   irq_frames=23, exact_ack_count=23, overruns=38))
         self.assertIn("新增 overrun +1", diag.fields["counter_note"].text())
+        self.assertEqual(diag.counter_cells["irq_frames"][1].text(), "+3")
+        self.assertIn("固定基线", diag.fields["counter_note"].text())
+        diag.pin.click()
         QApplication.processEvents()
         scroll = diag.findChild(QScrollArea)
         self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
@@ -315,7 +343,8 @@ class StudioTests(unittest.TestCase):
                 window.show()
                 window.timer.stop()
                 window.identity = {"hardware_profile": 3}
-                window.control = {"selected_revision": 1}
+                window.control = {"selected_revision": 1, "armed": False}
+                window.status_time = monotonic()
                 window.refresh_controls()
                 window.charts.set_preset((7,))
                 window.charts.stats_action.setChecked(True)
@@ -888,6 +917,7 @@ class StudioTests(unittest.TestCase):
             cleanup.callback(self.close_window, window)
             window.resize(1080, 570)
             diag = window.diagnostics
+            diag.period.setCurrentIndex(0)
             window.go_task(5)
             fields = {key: widget.text for key, widget in diag.fields.items()}
             scroll = diag.findChild(QScrollArea)
@@ -1146,6 +1176,7 @@ class StudioTests(unittest.TestCase):
         self.addCleanup(self.close_window, window)
         charts = window.charts
         charts.stats_bar.show()
+        charts.more.setChecked(True)
         timeline = Timeline()
         start = 500_000_000
         base = {"current_valid": True, "groups": 2}
@@ -1190,6 +1221,7 @@ class StudioTests(unittest.TestCase):
         QTest.qWait(100)
         center = plot.mapFromScene(plot.getViewBox().sceneBoundingRect().center())
         QTest.mouseClick(plot.viewport(), Qt.MouseButton.LeftButton, pos=center)
+        self.assertTrue(window.pause_draw.isChecked())
         self.assertIn("15.000000", charts.cursor.text())
         self.assertFalse(charts.cursor.isHidden())
         window.pause_draw.setChecked(True)
@@ -1433,7 +1465,25 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(window.records.start.isEnabled())
                 self.assertFalse(window.actions[Action.ARM].isEnabled())
                 self.assertIn("禁止启动", window.drive_line.text())
+                worker = window.worker
                 window.mode.setCurrentIndex(window.mode.findData(Mode.SPEED))
+                window.refs["speed_mm_s"].setValue(-2)
+                window.conditions[1].click()
+                self.assertEqual(window.device.stack.currentIndex(), 1)
+                until(lambda: window.diagnostics.snapshot is not None)
+                diag = window.diagnostics
+                diag.freeze.click()
+                frozen, tick = diag.snapshot, window.latest["tick"]
+                until(lambda: window.latest["tick"] != tick)
+                self.assertIs(diag.snapshot, frozen)
+                diag.read.click()
+                until(lambda: diag.snapshot is not frozen)
+                window.show_wave(1)
+                self.assertEqual(window.charts.indices, (9, 10))
+                self.assertEqual(window.mode.currentData(), Mode.SPEED)
+                self.assertEqual(window.refs["speed_mm_s"].value(), -2)
+                self.assertIs(window.worker, worker)
+                self.assertFalse(any(r["verb"] in ("command", "drive-heartbeat") for r in window.requests))
                 self.action(window, Action.SELECT)
                 until(lambda: window.control.get("selected_revision"))
                 self.assertIn("核间", window.receipt.toolTip())
@@ -1446,18 +1496,24 @@ class StudioTests(unittest.TestCase):
                 window.records.start.click()
                 until(lambda: window.records.info.get("active"))
                 until(lambda: window.latest["sample_id"] > 0)
-                QTest.qWait(420)
+                # Allow several distinct sample replies while the capture runs.
+                before = window.latest["tick"]
+                until(lambda: window.latest and window.latest["tick"] >= before + 150000)
                 window.records.freeze.click()
                 until(lambda: window.records.download.isEnabled())
                 path = self.output / "e2.ndjson"
                 window.records.begin_download(path)
                 until(lambda: path.exists() and not window.records.downloading)
                 self.assertGreater(len(path.read_text().splitlines()), 1)
+                window.open_tool(window.watch)
+                self.assertTrue(window.actions[Action.STOP].isVisible())
                 window.actions[Action.STOP].click()
                 until(lambda: "控制器已停止" in window.an706_panel.summary.text())
                 with board.lock:
                     board.c.fixture_e2_restart()
                 until(lambda: window.worker is None)
+                self.assertTrue(window.diagnostics.historical)
+                self.assertIn("输出未知", window.live_state.text())
                 self.assertFalse(window.identity or window.control or window.an706_panel.operation)
                 self.assertFalse(window.records.info)
                 window.connect_button.click()

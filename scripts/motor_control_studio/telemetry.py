@@ -119,6 +119,19 @@ def measured(sample, series):
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
+def display_value(sample, series):
+    """A placeholder zero in an inactive loop is not an applied reference."""
+    key = series[1]
+    if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
+        if sample.get("reference_permitted") is False:
+            return None
+        if "mode" in sample:
+            from scripts.motor_control_client import Mode
+            if sample["mode"] != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
+                return None
+    return measured(sample, series)
+
+
 class TrendCsv:
     """Persist each received sample independently of drawing and firmware Trace."""
 

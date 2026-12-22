@@ -2,15 +2,20 @@
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QActionGroup, QFontMetrics
-from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
-from .telemetry import ADC_PANELS, ADC_SERIES, PANELS, SERIES, TICK_HZ, measured
+from .telemetry import ADC_PANELS, ENCODER_PANELS, PANELS, TICK_HZ, display_value
 
-PLOT_PANELS = PANELS + ADC_PANELS
-PLOT_SERIES = SERIES + ADC_SERIES
+MOTION, PHASES, DQ, ENCODER = (3, 2), (0, 11), (1, 12), (9, 10)
+PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER))
+# Keep the original combined views for legacy records. Move the actual curves
+# between plots instead of maintaining two copies of each sample stream.
+PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
+    ("三相和", "A", ()), ("q 轴电流", "A", ()),
+)
 
 
 class ValueAxis(pg.AxisItem):
@@ -38,6 +43,9 @@ class ValueAxis(pg.AxisItem):
 
 
 class Charts(QWidget):
+    locked = Signal()
+    preset_changed = Signal(tuple)
+
     def __init__(self):
         super().__init__()
         outer = QVBoxLayout(self)
@@ -46,6 +54,7 @@ class Charts(QWidget):
         self.grid.setSpacing(6)
         outer.addLayout(self.grid, 1)
         self.plots, self.curves = [], {}
+        self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
         self.frames = []
         self.rows = ()
@@ -57,6 +66,7 @@ class Charts(QWidget):
         self.frequency = TICK_HZ
         self.selection = QComboBox()
         self.dq_empty = True
+        self.selection.setMaximumWidth(205)
         self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PLOT_PANELS):
             chart = pg.PlotWidget(background=PLOT_BG, axisItems={"left": ValueAxis("left")})
@@ -71,12 +81,15 @@ class Charts(QWidget):
                 axis.setTextPen(AXIS_TEXT)
                 axis.setPen(AXIS_LINE)
             chart.setLabel("left", units=unit, color=AXIS_TEXT)
+            chart.getAxis("left").setWidth(76)
             chart.getAxis("left").enableAutoSIPrefix(False)
             chart.getAxis("bottom").enableAutoSIPrefix(False)
             chart.showGrid(x=True, y=True, alpha=0.14)
             chart.hideButtons()
             for name, key, _, _, color in series:
                 pen_style = Qt.PenStyle.DashLine if "参考" in name else Qt.PenStyle.SolidLine
+                if "参考" in name:
+                    color = "#D87C18"
                 self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
                 self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
@@ -94,15 +107,18 @@ class Charts(QWidget):
         self.stats.setToolTip("RMS 含直流分量。观察噪声与波动时看总体 σ 和峰峰值。")
         bar.addWidget(self.selection)
         bar.addWidget(self.stats, 1)
+        self.more = QCheckBox("详细统计")
+        self.more.toggled.connect(self.update_stats)
+        bar.addWidget(self.more)
         outer.addWidget(self.stats_bar)
-        self.stats_bar.hide()
         self.selection.currentIndexChanged.connect(self.update_stats)
         self.cursor = QLabel()
         self.cursor.setWordWrap(True)
         outer.addWidget(self.cursor)
         self.clear_cursor()
-        self.set_preset((0, 1))
-        self.plots[1].getAxis("left").setStyle(showValues=False)
+        self.set_preset(PHASES)
+        for i in (1, 12):
+            self.plots[i].getAxis("left").setStyle(showValues=False)
 
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
@@ -118,6 +134,17 @@ class Charts(QWidget):
 
     def set_preset(self, indices):
         self.indices = indices
+        for source, target, moved in ((0, 11, (3,)), (1, 12, (1, 3))):
+            split = target in indices
+            if bool(self.series[target]) != split:
+                lines = PANELS[source][2]
+                self.series[source] = tuple(line for i, line in enumerate(lines) if i not in moved or not split)
+                self.series[target] = tuple(lines[i] for i in moved) if split else ()
+                a, b = (source, target) if split else (target, source)
+                for i in moved:
+                    curve = self.curves[lines[i][1]]
+                    self.plots[a].removeItem(curve)
+                    self.plots[b].addItem(curve)
         for frame in self.frames:
             self.grid.removeWidget(frame)
             frame.hide()
@@ -126,17 +153,32 @@ class Charts(QWidget):
             row, col = divmod(pos, 2) if len(indices) > 2 else (pos, 0)
             self.grid.addWidget(frame, row, col, 1, 2 if len(indices) <= 2 or index == 4 else 1)
             frame.show()
-        names = {line[1] for index in indices for line in PLOT_PANELS[index][2]}
+        names = {line[1] for index in indices for line in self.series[index]}
+        for n in range(self.selection.count()):
+            self.selection.view().setRowHidden(n, self.selection.itemData(n) not in names)
+        self.selection.blockSignals(True)
         if self.selection.currentData() not in names:
             self.selection.setCurrentIndex(self.selection.findData(PLOT_PANELS[indices[0]][2][0][1]))
+        self.selection.blockSignals(False)
+        self.follow = True
         self.update_titles()
+        self.show_rows(self.rows, self.window)
         self.restore()
+        self.preset_changed.emit(indices)
 
     def update_titles(self):
-        for chart, (title, _, series) in zip(self.plots, PLOT_PANELS):
-            legend = "&nbsp;&nbsp;".join(f'<span style="color:{color}">{"┄" if "参考" in name else "━"} {name}</span>'
-                               for name, key, _, _, color in series if self.curves[key].isVisible())
-            hint = "　当前无有效 dq 数据" if chart is self.plots[1] and self.dq_empty else ""
+        for i, chart in enumerate(self.plots):
+            title = PLOT_PANELS[i][0]
+            if i == 1 and 12 in self.indices:
+                title = "d 轴电流"
+            if i == 2 and getattr(self, "relative", False):
+                title = "相对位置 · 本次反馈起点"
+            if i == 10:
+                title += " · " + getattr(self, "alignment", "对齐未知")
+            legend = "&nbsp;&nbsp;".join(
+                f'<span style="color:{"#D87C18" if "参考" in name else color}">{"┄" if "参考" in name else "━"} {name}</span>'
+                for name, key, _, _, color in self.series[i] if self.curves[key].isVisible())
+            hint = "　当前无有效 dq 数据" if i in (1, 12) and self.dq_empty else ""
             chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}{hint}', size="10pt", color=AXIS_TEXT)
             chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color=AXIS_TEXT)
 
@@ -148,14 +190,13 @@ class Charts(QWidget):
         menu = QMenu(button)
         presets = QActionGroup(menu)
         adc_presets, channel_actions = {}, {}
-        for title, indices in (("电流监视", (0, 1)), ("三相电流", (0,)), ("dq 电流", (1,)),
-                               ("速度与位置", (3, 2)), ("母线电流与电压", (5, 6)),
+        for title, indices in (*PRESETS, ("电流监视", (0, 1)), ("母线电流与电压", (5, 6)),
                                ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
             action = menu.addAction(title)
             presets.addAction(action)
             action.setCheckable(True)
             action.setChecked(indices == self.indices)
-            if indices[0] >= len(PANELS):
+            if indices in ((7,), (8,)):
                 adc_presets[indices] = action
                 action.triggered.connect(lambda _, selected=indices: adc_view(selected))
             else:
@@ -178,6 +219,8 @@ class Charts(QWidget):
                 action.triggered.connect(lambda _, selected=indices, field=key: adc_view(selected, field))
         channels = menu.addMenu("显示通道")
         for title, _, series in PLOT_PANELS:
+            if not series:
+                continue
             group = channels.addMenu(title)
             for name, key, *_ in series:
                 action = group.addAction(name)
@@ -186,12 +229,14 @@ class Charts(QWidget):
                 channel_actions[key] = action
                 action.toggled.connect(self.curves[key].setVisible)
                 action.toggled.connect(self.update_titles)
+                action.toggled.connect(self.update_stats)
         pl = menu.addAction("原 PL 时间 (s)")
         pl.setCheckable(True)
         pl.toggled.connect(self.set_timebase)
         stats = menu.addAction("当前视野统计")
         self.stats_action = stats
         stats.setCheckable(True)
+        stats.setChecked(True)
         stats.toggled.connect(self.stats_bar.setVisible)
         stats.toggled.connect(self.update_stats)
         menu.addAction("恢复视野", self.restore)
@@ -221,16 +266,19 @@ class Charts(QWidget):
             return
         nearest = int(np.abs(self.x - target).argmin())
         sample = self.rows[nearest][1]
-        title, unit, series = PLOT_PANELS[index]
         parts = []
-        for line in series:
-            if self.curves[line[1]].isVisible():
-                value = measured(sample, line)
-                parts.append(f"{line[0]} {value:.5g} {unit}" if value is not None else f"{line[0]} —")
+        for i in self.indices:
+            title, unit, _ = PLOT_PANELS[i]
+            for line in self.series[i]:
+                if self.curves[line[1]].isVisible():
+                    value = display_value(sample, line)
+                    name = (title if line[0] in ("实际", "参考") else "") + line[0]
+                    parts.append(f"{name} {value:.5g} {unit}" if value is not None else f"{name} —")
+        self.locked.emit()
         for marker in self.markers:
             marker.setPos(self.x[nearest])
             marker.show()
-        self.cursor.setText(f"{title}　{self.x[nearest]:.6f} s　" + "　".join(parts))
+        self.cursor.setText(f"游标　{self.x[nearest]:.6f} s　" + "　".join(parts))
         self.cursor.show()
 
     def show_rows(self, rows, window=None):
@@ -245,15 +293,16 @@ class Charts(QWidget):
                     tick = sample["tick"]
                 self.x[index] = tick / self.frequency
         self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
-        dq_empty = True
-        for line in PLOT_SERIES:
-            data = np.array([measured(sample, line) for _, sample in self.rows], dtype=float)
+        dq_empty = not any(sample and sample.get("groups", 0) & 12 and
+                           any(display_value(sample, line) is not None for line in PANELS[1][2])
+                           for _, sample in self.rows)
+        for line in (line for i in self.indices for line in self.series[i]):
+            data = np.array([display_value(sample, line) for _, sample in self.rows], dtype=float)
             self.curves[line[1]].setData(self.x, data, connect="finite")
-            if line in PANELS[1][2] and np.isfinite(data).any():
-                dq_empty = False
         if self.dq_empty != dq_empty:
             self.dq_empty = dq_empty
-            self.plots[1].getAxis("left").setStyle(showValues=not dq_empty)
+            for i in (1, 12):
+                self.plots[i].getAxis("left").setStyle(showValues=not dq_empty)
             self.update_titles()
         if self.follow:
             self.apply_range()
@@ -293,12 +342,13 @@ class Charts(QWidget):
         left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
         field = self.selection.currentData()
         curve = self.curves[field]
-        data = curve.yData
+        data = curve.yData if curve.isVisible() else None
         values = data[(self.x >= left) & (self.x <= right) & np.isfinite(data)] if data is not None else []
         result = f"{left:.4g} 至 {right:.4g} s　有效 {len(values)}"
         if len(values):
-            result += (f"　均值 {values.mean():.7g}　总体 σ {values.std():.6g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
-                       f"　峰峰 {np.ptp(values):.4g}　最小 {values.min():.7g}　最大 {values.max():.7g}")
-        if len(values) and field.startswith("adc_ch"):
+            result += f"　最小 {values.min():.7g}　最大 {values.max():.7g}　均值 {values.mean():.7g}"
+            if self.more.isChecked():
+                result += f"　峰峰 {np.ptp(values):.4g}　总体 σ {values.std():.6g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
+        if len(values) and self.more.isChecked() and field.startswith("adc_ch"):
             result += "　RMS 含直流"
         self.stats.setText(result)

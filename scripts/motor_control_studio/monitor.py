@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from .diagnostics import DRIVE_FIELDS, ENCODER_FIELDS, FAULT_FIELDS, PWM_FIELDS
 from .diagnostic_values import COUNTERS
 from .panels import label
-from .telemetry import PANELS, ADC_PANELS, ENCODER_PANELS, measured
+from .telemetry import PANELS, ADC_PANELS, ENCODER_PANELS, display_value
 
 
 DEFAULT = ("ia_a", "ib_a", "ic_a", "id_a", "iq_a", "speed_mm_s", "position_mm", "qep_count")
@@ -90,13 +90,13 @@ class FeedbackStrip(QScrollArea):
         self.values["ic_a"].setToolTip("AN706 CH3 独立测量" if sample.get("adc_schema") == 2
                                        else "由两相测得的电流计算，Ic = −(Ia + Ib)。")
         for key, (_, _, series) in LIVE.items():
-            reading = measured(sample, series)
+            reading = display_value(sample, series)
             value = self.values[key]
             digits = "—" if reading is None else (str(reading) if isinstance(reading, int)
                      and (key == "qep_count" or key.endswith("_raw")) else f"{reading:.4f}")
-            if reading is not None and (len(digits) > 11 or (value.isVisible() and
+            if reading is not None and (len(digits) > 11 or (value.width() > 0 and
                     value.fontMetrics().horizontalAdvance(digits) > value.width())):
-                digits = f"{reading:.2e}"
+                digits = f"{reading:.1e}"
             value.setText(digits)
 
     def expire(self):
@@ -117,16 +117,16 @@ class Watch(QWidget):
         self.hint = label("勾选 4–8 项固定到底栏，按设备配置保存在本机。")
         layout.addWidget(self.hint)
         self.table = QTableWidget(len(FIELDS), 5)
-        self.table.setHorizontalHeaderLabels(["收藏 / 变量", "工程字段", "数值与单位", "来源与质量", "采集时刻"])
+        self.table.setHorizontalHeaderLabels(["收藏 / 变量", "数值与单位", "工程字段", "来源与质量", "采集时刻"])
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((142, 142, 128, 112, 99)):
+        for column, width in enumerate((132, 107, 131, 112, 99)):
             self.table.setColumnWidth(column, width)
         layout.addWidget(self.table)
         for row, (key, title) in enumerate(FIELDS.items()):
-            for col, text in enumerate((title, key, "—", "—", "—")):
+            for col, text in enumerate((title, "—", key, "—", "—")):
                 self.table.setItem(row, col, QTableWidgetItem(text))
         self.profile({})
         self.table.itemChanged.connect(self.changed)
@@ -146,7 +146,7 @@ class Watch(QWidget):
     def changed(self, item):
         if item.column():
             return
-        key = self.table.item(item.row(), 1).text()
+        key = self.table.item(item.row(), 2).text()
         keys = list(self.strip.keys)
         if key in keys:
             keys.remove(key)
@@ -193,7 +193,7 @@ class Watch(QWidget):
                     cell.setText(cell.fontMetrics().elidedText(value, Qt.TextElideMode.ElideRight, cell.width()))
                     cell.setToolTip(f"{FIELDS[key]} · {value} · {diag.stamp.text()}")
             if visible:
-                for col, text in enumerate((value, state, stamp), 2):
+                for col, text in ((1, value), (3, state), (4, stamp)):
                     item = self.table.item(row, col)
                     if item.text() != text:
                         item.setText(text)
