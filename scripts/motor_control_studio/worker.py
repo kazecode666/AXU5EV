@@ -39,6 +39,35 @@ def check_frame(identity, reply, previous):
     return frame
 
 
+class ObservedClient(MotorControlClient):
+    """Time the actual wire requests, including nested Trace transfers."""
+
+    queued = None
+    last_tick = last_advance = None
+
+    def request(self, verb, *args):
+        started = monotonic()
+        queued, self.queued = self.queued, None
+        self.sent_at = self.received_at = None
+        error = None
+        try:
+            reply = super().request(verb, *args)
+            if verb == "sample":
+                tick = reply["sample"].get("tick")
+                if tick is not None and tick != self.last_tick:
+                    self.last_tick, self.last_advance = tick, monotonic()
+            return reply
+        except (OSError, ValueError, KeyError, RequestError) as exc:
+            error = f"{type(exc).__name__} {exc}"
+            raise
+        finally:
+            self.publish("traffic", dict(
+                id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
+                queued=queued if queued is not None else started, started=started,
+                sent=self.sent_at, received=self.received_at, finished=monotonic(),
+                tick=self.last_tick, advanced=self.last_advance, error=error))
+
+
 class Connection(QThread):
     event = Signal(str, object)
 
@@ -54,13 +83,16 @@ class Connection(QThread):
             priority = 0
         elif kind == "command" and args[0] == Action.STOP:
             priority = 1
-        self._jobs.put((priority, next(self._sequence), kind, args))
+        elif kind == "request" and args == ("diagnostics",):
+            priority = 3
+        self._jobs.put((priority, next(self._sequence), kind, args, monotonic()))
 
     def run(self):
         transfer = None
         identity = {}
         try:
-            with MotorControlClient(self.host, self.port, timeout=1.2) as client:
+            with ObservedClient(self.host, self.port, timeout=1.2) as client:
+                client.publish = self.event.emit
                 identity = client.request("version")
                 dual = candidate(identity)
                 if dual:
@@ -123,7 +155,14 @@ class Connection(QThread):
                     deadline = min(next_sample, next_status)
                     try:
                         wait = max(0, deadline - monotonic()) if transfer is None else 0
-                        _, sequence, kind, args = self._jobs.get(timeout=wait)
+                        job = self._jobs.get(timeout=wait)
+                        priority, sequence, kind, args, queued = job
+                        # Only disconnect / STOP may preempt a due control heartbeat.
+                        if priority > 1 and operator and monotonic() >= next_status:
+                            self._jobs.put(job)
+                            transfer_turn = False
+                            raise Empty
+                        client.queued = queued
                     except Empty:
                         kind = "poll"
                         args = ()
@@ -139,6 +178,8 @@ class Connection(QThread):
                                     self.event.emit("error", error.code)
                             return
                         if kind not in ("poll", "download") and sequence < stop_sequence:
+                            if args == ("diagnostics",):
+                                self.event.emit("diagnostic_error", "STOP 优先，本次读取已取消")
                             continue
                         if kind == "command":
                             action, mode, revision, values, *operation_ticket = args
@@ -201,7 +242,8 @@ class Connection(QThread):
                                     transfer.close()
                                     transfer = None
                                     self.event.emit("download_error", str(error))
-                            elif now >= next_sample:
+                            elif now >= next_sample and not (operator and now >= next_status):
+                                client.queued = next_sample
                                 try:
                                     self.event.emit("sample", client.sample())
                                 except RequestError as error:
@@ -211,12 +253,16 @@ class Connection(QThread):
                                 next_sample = monotonic() + 0.1
                                 transfer_turn = True
                             elif now >= next_status:
+                                client.queued = next_status
                                 next_status = now + 1
                                 state = client.request("drive-heartbeat" if operator else "status")
                                 operator = operator and state["armed"]
                                 self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:
+                        if kind == "request" and args == ("diagnostics",):
+                            self.event.emit("diagnostic_error", error.code)
+                            continue
                         if dual and error.code == "NOT_ARMED":
                             operator = False
                             next_status = monotonic()
@@ -240,7 +286,7 @@ class Connection(QThread):
             try:
                 if monotonic() >= deadline:
                     raise Empty
-                _, _, kind, args = self._jobs.get(timeout=max(0, deadline - monotonic()))
+                _, _, kind, args, client.queued = self._jobs.get(timeout=max(0, deadline - monotonic()))
             except Empty:
                 kind, args = "poll", ()
             if kind == "disconnect" or (kind == "command" and args[0] == Action.STOP):
@@ -254,7 +300,11 @@ class Connection(QThread):
                 self.event.emit("reply", (Action.STOP, reply))
                 continue
             if kind == "request" and args == ("diagnostics",):
-                diag = client.request("diagnostics")
+                try:
+                    diag = client.request("diagnostics")
+                except RequestError as error:
+                    self.event.emit("diagnostic_error", error.code)
+                    continue
                 if any(diag.get(k) != identity[k] for k in ("boot", "net_boot")):
                     raise ConnectionError("控制器已重启")
                 self.event.emit("diagnostics", diag)
@@ -262,6 +312,7 @@ class Connection(QThread):
             if kind != "poll":
                 self.event.emit("error", "A53 只读")
                 continue
+            client.queued = deadline
             sample = client.request("sample")
             frame = check_frame(identity, sample, frame)
             status = client.request("status")

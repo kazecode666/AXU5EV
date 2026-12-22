@@ -1,6 +1,8 @@
 """Windows operator interface for the existing no-power GEM3 candidates."""
 
+from collections import deque
 from datetime import datetime
+from time import monotonic
 from .parameters import CONFIG, matched, describe
 from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
@@ -77,6 +79,12 @@ class Studio(QMainWindow):
         self.resize(min(1390, area.width() - 24), min(880, area.height() - 56))
         self.setMinimumSize(900, 570)
         self.demo_port = demo_port
+        self.requests = deque(maxlen=240)
+        self.events = deque(maxlen=100)
+        self.last_fault = ()
+        self.status_time = self.sample_time = self.diag_time = None
+        self.timer_due = monotonic() + .1
+        self.timer_lag = 0
         self.worker = None
         self.closing = False
         self.disconnecting = False
@@ -234,7 +242,7 @@ class Studio(QMainWindow):
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
         legacy_layout.addWidget(self.gain_status)
         setup_layout.addWidget(self.legacy_calibration)
-        self.cal_read = button("读取 ADC 数据", lambda: self.send("request", "diagnostics"))
+        self.cal_read = button("读取 ADC 数据", lambda: self.diagnostics.request_once())
         cal_tools = QHBoxLayout()
         cal_tools.addWidget(self.cal_read)
         cal_tools.addWidget(self.gain_preview_button)
@@ -328,6 +336,7 @@ class Studio(QMainWindow):
 
     def report(self, message):
         self.notice.setText(message)
+        self.events.append(f"{datetime.now():%H:%M:%S}  {message}")
 
     def connect_target(self):
         host = self.host.text().strip()
@@ -339,6 +348,7 @@ class Studio(QMainWindow):
         if self.demo_port and (host != "127.0.0.1" or self.port.value() != self.demo_port):
             self.report("演示仅连接本地回环。")
             return
+        self.status_time = self.sample_time = self.diag_time = None
         self.control, self.latest = {}, {}
         self.timeline = Timeline(window=max(TREND_WINDOWS))
         self.charts.follow = True
@@ -366,6 +376,9 @@ class Studio(QMainWindow):
         self.worker = None
         if worker is not None:
             worker.deleteLater()
+        reason = "主动断开" if self.disconnecting else self.notice.text()
+        if not self.disconnecting:
+            self.last_fault = tuple(self.requests)[-20:]
         self.disconnecting = False
         self.an706_panel.reset("连接已断开，待处理结果无法确认。")
         self.identity, self.control, self.latest = {}, {}, {}
@@ -395,6 +408,7 @@ class Studio(QMainWindow):
         self.requested.setText("暂无请求")
         self.drive_line.clear()
         self.records.set_connected(False)
+        self.report("输出未知 · 无法确认停止 · " + reason)
         self.refresh_controls()
         if self.closing:
             self.close()
@@ -515,8 +529,7 @@ class Studio(QMainWindow):
         return self.identity.get("hardware_profile") == 3
 
     def read_visible_diagnostics(self, _index):
-        if self.is_an706() and self.tabs.currentWidget() is self.diagnostics:
-            self.send("request", "diagnostics")
+        self.diagnostics.poll(self.tabs.currentWidget() is self.diagnostics)
 
     def send(self, kind, *args):
         if self.worker is not None and self.identity and not self.disconnecting:
@@ -577,7 +590,17 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
-        if topic == "waiting":
+        if topic == "traffic":
+            data.update(visible=self.isVisible() and not self.isMinimized(),
+                        timer_lag=self.timer_lag, ui_lag=round(monotonic() - data["finished"], 4))
+            self.requests.append(data)
+            if data["verb"] == "sample":
+                self.sample_time = data["advanced"]
+            elif data["verb"] == "diagnostics":
+                self.diag_time = data["received"]
+            elif data["verb"] in ("status", "drive-heartbeat", "command") and not data["error"]:
+                self.status_time = data["received"]
+        elif topic == "waiting":
             self.profile_badge.setText("A53_0 · E2" if data == "mbdl4-e2-1" else "A53_0 · 只读")
             self.identity_line.setText("等待 R5F_0 帧推进")
         elif topic == "invalid":
@@ -667,10 +690,16 @@ class Studio(QMainWindow):
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
+            if self.sample_time is not None and monotonic() - self.sample_time >= self.monitor.stale_seconds:
+                self.monitor.clear_values("积压帧已过期", "过期")
+                self.invalidate_live_feedback("实时反馈已过期", "在线状态已过期", "控制读数已过期")
+                return
             stop = self.an706_panel.operation if self.is_an706() else None
             stopping = stop is not None and stop.verb == "stop"
             self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False,
                                             encoder_angle_valid=False) if stopping else data)
+            if self.sample_time is not None:
+                self.monitor.received = self.sample_time
             self.diagnostics.update_live(self.monitor, data)
             self.redraw = True
             if self.is_an706():
@@ -688,9 +717,11 @@ class Studio(QMainWindow):
             self.monitor.clear_values("暂无有效采样")
             self.invalidate_live_feedback("暂无可用样本", "运行状态未知", "暂无有效采样")
         elif topic == "diagnostics":
-            self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
-            self.report(("诊断已更新。" if self.is_an706() else f"已读取诊断数据 #{data['sequence']}。")
-                        if self.diagnostics.snapshot else STALE)
+            result = self.diagnostics.update_snapshot(data, self.diag_time)
+            if result:
+                self.cal_snapshot.setText(result)
+        elif topic == "diagnostic_error":
+            self.diagnostics.complete(str(data))
         elif topic == "trace":
             self.records.update_trace(data)
         elif topic == "progress":
@@ -714,9 +745,7 @@ class Studio(QMainWindow):
         elif topic == "error":
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
-                self.diagnostics.clear_snapshot(STALE)
-                self.diagnostics.update_live(self.monitor, self.latest)
-                self.cal_snapshot.setText(feedback_table(STALE))
+                self.diagnostics.complete(str(data))
 
     def invalidate_live_feedback(self, sample_status, live_status, receipt_status):
         self.timeline.interrupt()
@@ -736,6 +765,10 @@ class Studio(QMainWindow):
             self.invalidate_live_feedback("实时反馈已过期", "在线状态已过期", "控制读数已过期")
 
     def refresh_feedback(self):
+        now = monotonic()
+        self.timer_lag = round(max(0, now - self.timer_due), 4)
+        self.timer_due = now + .1
+        self.read_visible_diagnostics(None)
         self.expire_live_feedback()
         if self.is_an706():
             self.an706_panel.tick()

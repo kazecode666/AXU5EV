@@ -6,7 +6,7 @@ from time import monotonic
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QPlainTextEdit,
+    QApplication, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QPlainTextEdit,
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -74,8 +74,27 @@ class Diagnostics(QWidget):
         self.counter_cells = {}
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
-        self.read = button("更新诊断", lambda: send("request", "diagnostics"), "primary")
-        controls.addWidget(self.read)
+        self.send = send
+        self.pending = self.automatic = False
+        self.next_read = 0
+        self.failure = ""
+        self.historical = False
+        self.session = 0
+        self.source = {}
+        self.baseline = None
+        self.read = button("刷新", self.request_once, "primary")
+        self.period = QComboBox()
+        for title, seconds in (("手动", 0), ("0.5 秒", .5), ("1 秒", 1), ("2 秒", 2)):
+            self.period.addItem(title, seconds)
+        self.period.setCurrentIndex(2)
+        self.period.setToolTip("仅在诊断可见或订阅快照时自动读取")
+        self.freeze = button("冻结", self.toggle_hold)
+        self.freeze.setCheckable(True)
+        self.pin = button("设为基线", self.pin_baseline)
+        self.pin.setCheckable(True)
+        self.pin.setEnabled(False)
+        for item in (self.period, self.freeze, self.read, self.pin):
+            controls.addWidget(item)
         self.stamp = label("等待手动读取")
         controls.addWidget(self.stamp, 1)
         self.advanced_toggle = QCheckBox("高级诊断")
@@ -168,6 +187,36 @@ class Diagnostics(QWidget):
         self.advanced_toggle.toggled.connect(lambda shown: self.stack.setCurrentIndex(int(shown)))
         self.set_identity({})
 
+    def toggle_hold(self):
+        self.freeze.setText("继续" if self.freeze.isChecked() else "冻结")
+        self.next_read = 0
+        self.refresh_age()
+
+    def pin_baseline(self):
+        self.baseline = self.snapshot if self.pin.isChecked() else None
+        self.pin.setText("取消基线" if self.baseline else "设为基线")
+        self.pin.setToolTip(f"对照基线 · {self.clock_time}" if self.baseline else "")
+
+    def poll(self, subscribed):
+        if (subscribed and self.period.currentData() and not self.freeze.isChecked()
+                and monotonic() >= self.next_read):
+            self.request_once(automatic=True)
+
+    def request_once(self, *, automatic=False):
+        if self.pending or not self.identity or not self.read.isEnabled():
+            return
+        self.pending = True
+        self.automatic = automatic
+        self.requested_at = monotonic()
+        self.send("request", "diagnostics")
+
+    def complete(self, error=""):
+        delay = monotonic() - self.requested_at if self.pending else 0
+        self.pending = False
+        self.next_read = monotonic() + max(self.period.currentData(), 2 if error or delay > .2 else 0)
+        self.failure = error
+        self.refresh_age()
+
     def group(self, grid, row, col, title, terms):
         frame = QGroupBox(title)
         inner = QGridLayout(frame)
@@ -192,7 +241,8 @@ class Diagnostics(QWidget):
 
     def set_identity(self, identity):
         self.identity = identity
-        an706 = identity.get("hardware_profile") == 3
+        display = self.source if self.snapshot is not None else identity
+        an706 = display.get("hardware_profile") == 3
         for widget in self.legacy_adc_widgets:
             widget.setVisible(not an706)
         self.fields["an706_adc"].setVisible(an706)
@@ -223,12 +273,12 @@ class Diagnostics(QWidget):
         self.refresh_advanced()
 
     def set_reply(self, action, reply):
-        self.last_reply = {"action": action.name, "reply": reply}
+        self.last_reply = {"action": action.name, "reply": reply, "time": datetime.now().isoformat(timespec="seconds")}
         self.copy_reply.setEnabled(True)
         self.refresh_advanced()
 
     def set_feedback_reply(self, request, response):
-        self.last_feedback_reply = {"request": request, "response": response}
+        self.last_feedback_reply = {"request": request, "response": response, "time": datetime.now().isoformat(timespec="seconds")}
         self.copy_reply.setEnabled(True)
         self.refresh_advanced()
 
@@ -236,7 +286,7 @@ class Diagnostics(QWidget):
         self.advanced_toggle.setChecked(False)
         self.set_identity({})
         self.clear_epoch("会话已断开 · 等待重新读取")
-        self.overview.setText("会话已断开")
+        self.refresh_overview()
 
     def clear_epoch(self, reason):
         self.last_reply = None
@@ -244,35 +294,47 @@ class Diagnostics(QWidget):
         self.copy_reply.setEnabled(False)
         self.fields["position"].setText("—")
         self.fields["speed"].setText("—")
-        self.clear_snapshot(reason)
-
-    def clear_snapshot(self, reason):
-        self.previous = self.snapshot = self.received = None
-        self.output_alert = False
+        self.previous = self.baseline = None
+        self.pin.setEnabled(False)
+        self.pin.setChecked(False)
+        self.pin.setText("设为基线")
+        self.historical = self.snapshot is not None
+        self.session += 1
+        self.pending = False
+        self.next_read = 0
         self.stamp.setText(reason)
-        for key, reading in self.fields.items():
-            if key not in ("position", "speed"):
-                reading.setText("—")
-        for key in ("an706_adc", "an706_raw"):
-            self.fields[key].setMinimumHeight(0)
-        for pair in self.counter_cells.values():
-            for reading in pair:
-                reading.setText("—")
-        self.io_hint.setText("PL 输出逻辑 · 物理输出待测")
-        self.raw.setRowCount(0)
-        self.copy_raw.setEnabled(False)
-        self.refresh_overview()
+        self.refresh_age()
         self.refresh_advanced()
 
-    def update_snapshot(self, data):
-        words = data["words"]
+    def update_snapshot(self, data, received=None):
+        discard = self.pending and self.automatic and self.freeze.isChecked()
+        self.complete()
+        if discard:
+            return None
+        words = data.get("words", [])
         profile = self.identity.get("hardware_profile")
         expected = [0x41374331, 2] if profile == 3 else [0x4D435431, 3]
         if len(words) != 80 or words[:2] != expected or (profile == 3 and data.get("diagnostic_epoch") != 0x41374301):
-            self.clear_snapshot(STALE)
-            return feedback_table(STALE)
-        delta, note = counter_deltas(self.previous, data)
-        values = snapshot_fields(data, profile, self.previous, delta)
+            self.complete(STALE)
+            return None
+        endpoint = self.baseline or self.previous
+        try:
+            delta, note = counter_deltas(endpoint, data)
+            values = snapshot_fields(data, profile, endpoint, delta)
+            totals = [data[key] for key in self.counter_cells]
+        except (KeyError, IndexError, TypeError, ValueError):
+            self.complete(STALE)
+            return None
+        self.source = self.identity
+        self.snapshot = data
+        self.historical = False
+        self.captured_session = self.session
+        self.pin.setEnabled(True)
+        self.set_identity(self.identity)
+        if profile == 3 and self.identity.get("external_outputs"):
+            values["output_warning"] = "具备驱动输出能力 · 物理状态未测"
+        note = note.replace("上次手动读取", "固定基线" if self.baseline else "上帧")
+
         for key, value in values.items():
             if key in self.fields:
                 reading = self.fields[key]
@@ -283,17 +345,17 @@ class Diagnostics(QWidget):
         self.io_hint.setText(values["output_warning"])
         self.output_alert = values["output_alert"]
         if self.identity.get("read_only") or self.identity.get("transport_core") == "A53_0":
-            if self.previous is None:
+            if endpoint is None:
                 note = "首次读取 · overrun 含启动累计，运行增量待下次读取"
             elif delta is not None:
-                note += f" · 区间新增 overrun +{data['overruns'] - self.previous['overruns']}"
+                note += f" · 区间新增 overrun +{data['overruns'] - endpoint['overruns']}"
         self.fields["counter_note"].setText(note)
         for index, (key, (total, change)) in enumerate(self.counter_cells.items()):
-            total.setText(str(data[key]))
+            total.setText(str(totals[index]))
             change.setText(f"+{delta[index]}" if delta is not None else "—")
         self.snapshot = self.previous = data
-        self.received = monotonic()
-        self.clock_time = datetime.now().strftime("%H:%M:%S")
+        self.received = received or monotonic()
+        self.clock_time = datetime.fromtimestamp(datetime.now().timestamp() - (monotonic() - self.received)).strftime("%H:%M:%S")
         self.refresh_age()
         self.refresh_overview()
         rows(self.raw, [(index, value, f"0x{value:08X}") for index, value in enumerate(words)])
@@ -309,19 +371,24 @@ class Diagnostics(QWidget):
     def refresh_age(self):
         if self.snapshot is not None:
             age = int(monotonic() - self.received)
-            if self.identity.get("hardware_profile") == 3:
-                self.stamp.setText(f"{self.clock_time} 更新 · {age} s 前" if age < 5 else "历史诊断 · 请更新后判断当前状态")
-                if age >= 5:
-                    self.fields["an706_raw"].setText("ADC 手动快照已过期 · 请更新诊断")
-            else:
-                self.stamp.setText(f"读数 #{self.snapshot['sequence']} · {self.clock_time} 读取（{age} s 前）")
+            tag = "历史诊断" if age >= 5 or self.historical else "快照"
+            if self.freeze.isChecked():
+                tag += " · 已冻结"
+            self.stamp.setText(f"{tag} · 会话 {self.captured_session + 1} · {self.clock_time} 读取 · {age} s 前")
+        if self.failure:
+            self.stamp.setText((self.stamp.text() + " · " if self.snapshot else "") + "读取失败 " + self.failure)
 
     def refresh_overview(self):
+        if self.historical:
+            self.overview.setText("历史快照 · 当前输出不能依据此帧判断")
+            return
         if self.identity.get("hardware_profile") == 3:
             app = self.identity.get("application_id")
             interface = self.identity.get("pl_interface_id")
             ids = f" · 应用 0x{app:08X} / 接口 0x{interface:08X}" if app is not None and interface is not None else ""
-            self.overview.setText("AN706 · 仅反馈测试 · 设计为功率禁止 · 物理状态待测" + ids)
+            capability = ("只读" if self.identity.get("read_only") else
+                          "具备驱动输出能力" if self.identity.get("external_outputs") else "外部输出禁止")
+            self.overview.setText(f"AN706 · {capability} · 物理状态未测" + ids)
             set_alert(self.overview, False)
             return
         set_alert(self.overview, self.output_alert)
@@ -350,7 +417,7 @@ class Diagnostics(QWidget):
     def refresh_advanced(self):
         metadata = {key: value for key, value in (self.snapshot or {}).items() if key != "words"}
         self.raw_detail.setPlainText(self.as_json({
-            "identity": self.identity, "diagnostics": metadata, "last_command_receipt": self.last_reply,
+            "identity": self.identity, "snapshot_identity": self.source, "diagnostics": metadata, "last_command_receipt": self.last_reply,
             "last_feedback_receipt": self.last_feedback_reply,
         }))
 

@@ -105,7 +105,7 @@ class StudioTests(unittest.TestCase):
 
         worker.event.connect(receive)
         worker.submit("command", Action.STOP, 0, 0, {}, ticket)
-        with patch("scripts.motor_control_studio.worker.MotorControlClient") as client:
+        with patch("scripts.motor_control_studio.worker.ObservedClient") as client:
             client.command.return_value = dict(decision=0, armed=False, drive_status=0, receipt_tick=123,
                                                firmware_request_id=7, accepted_revision=0)
             worker.observe(client, dict(r5_frame=1))
@@ -153,7 +153,7 @@ class StudioTests(unittest.TestCase):
             events = []
             worker = Connection("127.0.0.1", 5002)
             worker.event.connect(lambda k, v: events.append(k))
-            with patch("scripts.motor_control_studio.worker.MotorControlClient") as factory:
+            with patch("scripts.motor_control_studio.worker.ObservedClient") as factory:
                 client = factory.return_value.__enter__.return_value
                 client.request.side_effect = [dict(RO_ID, data_valid=False), info | change,
                                               dict(info, r5_frame=11, sample={}), info, info]
@@ -281,7 +281,10 @@ class StudioTests(unittest.TestCase):
             self.assertTrue(window.grab().save(str(self.screenshots / "adc-raw-diagnostics.png")))
         diag.received -= 6
         diag.refresh_age()
-        self.assertIn("已过期", diag.fields["an706_raw"].text())
+        self.assertIn("历史诊断", diag.stamp.text())
+        self.assertIn("CH8", diag.fields["an706_raw"].text())
+        diag.copy_raw.click()
+        self.assertEqual(json.loads(QApplication.clipboard().text()), diag.snapshot)
         invalid = words.copy()
         invalid[2] |= 2 << 8
         diag.update_snapshot(dict(snap, words=invalid))
@@ -993,7 +996,8 @@ class StudioTests(unittest.TestCase):
             self.assertIn("无有效", fields["speed"]())
             self.assertIs(diag.snapshot, saved)
             window.on_event("error", "NO_DIAGNOSTICS")
-            self.assertIsNone(diag.snapshot)
+            self.assertIs(diag.snapshot, saved)
+            self.assertIn("NO_DIAGNOSTICS", diag.stamp.text())
             self.assertIn("0.0000 mm", fields["position"]())
             diag.update_snapshot(saved)
             window.monitor.received -= 1
@@ -1002,9 +1006,11 @@ class StudioTests(unittest.TestCase):
             self.assertIn("无有效", fields["position"]())
             self.assertIs(diag.snapshot, saved)
             window.on_event("sample", dict(latest, tick=0, sample_id=0))
-            self.assertIsNone(diag.snapshot)
-            self.assertEqual(diag.raw.rowCount(), 0)
-            self.assertFalse(diag.copy_raw.isEnabled())
+            self.assertTrue(diag.historical)
+            self.assertIs(diag.snapshot, saved)
+            self.assertIsNone(diag.previous)
+            self.assertEqual(diag.raw.rowCount(), 80)
+            self.assertTrue(diag.copy_raw.isEnabled())
             self.assertFalse(diag.copy_reply.isEnabled())
             worker.event.connect(window.on_event)
 
@@ -1037,9 +1043,10 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(diag.overview.text(), "上次诊断无 PL 输出逻辑回读")
             self.assertFalse(diag.overview.property("alert"))
             window.on_event("error", "NO_DIAGNOSTICS")
-            self.assertEqual(diag.overview.text(), "待读取驱动输出状态")
+            self.assertIn("读取失败", diag.stamp.text())
             self.close_window(window)
-            self.assertIsNone(diag.snapshot)
+            self.assertTrue(diag.historical)
+            self.assertIsNotNone(diag.snapshot)
             self.assertIsNone(diag.last_reply)
             self.assertFalse(diag.read.isEnabled())
 
