@@ -244,10 +244,13 @@ class Workspace(QWidget):
         for i, (button_widget, checked) in enumerate(zip(self.w.sections, data["sections"])):
             button_widget.setChecked(checked and not (self.short and i in (1, 2)
                                                       and data.get("height", 0) > self.height()+100))
+        self.restore_pins(data)
+        self.layouts.setCurrentIndex(self.layouts.findText(data["name"]))
+
+    def restore_pins(self, data):
         pins = data.get("pins", [])
         if 4 <= len(pins) <= 8 and set(pins) <= FIELDS.keys():
             self.w.watch.apply(pins)
-        self.layouts.setCurrentIndex(self.layouts.findText(data["name"]))
 
     def manage_layouts(self):
         self.editor.setVisible(self.editor.isHidden())
@@ -342,7 +345,7 @@ class Workspace(QWidget):
                 reason = "当前配置受限"
             elif op == Action.ALIGN_START and state.get("selected_mode") != 4:
                 reason = "未选对齐模式"
-            elif state.get("drive_status", 0) & {Action.RELAY: 1, Action.ENABLE: 2}.get(op, 0):
+            elif (state.get("drive_status") or 0) & {Action.RELAY: 1, Action.ENABLE: 2}.get(op, 0):
                 reason = "逻辑已开启"
             elif not state.get("armed"):
                 reason = "无运行许可"

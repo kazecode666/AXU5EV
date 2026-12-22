@@ -233,6 +233,9 @@ class Device(QSplitter):
     def mark_here(self):
         if self.w.monitor.received and monotonic() - self.w.monitor.received < .75:
             self.mark = self.w.latest.get("position_mm")
+            sample = self.w.latest
+            if sample.get("qep_count") is not None:
+                self.origin = sample.get("qep_feedback_epoch"), sample["qep_count"], monotonic()
             self.refresh()
 
     def drive_tools(self):
@@ -384,7 +387,8 @@ class Device(QSplitter):
                             f"非法跳变  {illegal}    ·    {d.stamp.text()}")
         if self.origin:
             delta = count - self.origin[1]
-            note = f"观察 {monotonic()-self.origin[2]:.1f} s    计数差 {delta:+d}    "
+            direction = "正向" if delta > 0 else "反向" if delta < 0 else "无净变化"
+            note = f"观察 {monotonic()-self.origin[2]:.1f} s    计数差 {delta:+d} · {direction}    "
             note += "若已移动却计数不变，请核对信号和缓冲。" if not delta else "请独立核对方向、比例与零点。"
         else:
             note = "开启反馈会同时请求控制输出和反馈输入共享缓冲，须核对当前隔离条件。"

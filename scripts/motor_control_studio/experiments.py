@@ -241,6 +241,7 @@ class Experiments(QSplitter):
         bar.addWidget(QLabel("历史回看", objectName="sectionTitle"))
         bar.addWidget(button("单次回看", lambda: self.stack.setCurrentIndex(0)))
         self.channel = QComboBox()
+        self.channel.setToolTip("选择通道后点击叠加。原始时基与幅值保存在各自文件中。")
         for key, (name, unit, _) in LIVE.items():
             self.channel.addItem(f"{name}  /  {unit}", key)
         self.channel.setCurrentIndex(self.channel.findData("speed_mm_s"))

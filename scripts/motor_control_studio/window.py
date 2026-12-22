@@ -265,7 +265,7 @@ class Studio(QMainWindow):
         self.global_state = QLabel("模式未知 · 许可未知", objectName="badge")
         strip.addWidget(self.global_state)
         self.indicators = []
-        for title, task in (("编码器", 1), ("继电器请求", 2), ("驱动使能", 2), ("PWM许可", 2), ("保护", 2)):
+        for title, task in (("编码器", 1), ("继电器请求", 2), ("驱动使能", 2), ("PWM许可", 2), ("驱动保护", 2)):
             item = button(title + "  未知", lambda _, t=task: self.go_task(t), "link")
             strip.addWidget(item)
             self.indicators.append((item, title))
@@ -981,9 +981,10 @@ class Studio(QMainWindow):
             reason = "请检查驱动保护、清故障回执和运行许可。"
         self.reason.setText(reason)
         self.prep_summary.parentWidget().setVisible(self.is_an706() and not readonly)
-        adc_status = "待采样" if not sample else "就绪" if sample.get("active_enable", 0) & 7 == 7 else "待配置"
+        adc_status = ("待采样" if not sample else "已校准" if calibrated else
+                      "已启用" if sample.get("active_enable", 0) & 7 == 7 else "待配置")
         enc_status = "未知" if not sample else "有效" if enc else "等待" if sample.get("qep_buffer_requested") else "未开启"
-        self.prep_summary.setText(f"准备  ·  三相{adc_status}  |  编码器{enc_status}")
+        self.prep_summary.setText(f"三相{adc_status}  |  编码器{enc_status}")
         self.prep_result.setText(self.an706_panel.summary.text())
         if self.workspace.height() < 490 and confirmed:
             self.sent_values.hide()
@@ -1121,6 +1122,10 @@ class Studio(QMainWindow):
                 self.an706_panel.summary.setText("已保留零偏 · 增益为本地草稿，请核对活动配置")
             self.diagnostics.set_identity(data)
             self.watch.profile(data)
+            # A named layout explicitly opts into its own display pins.
+            current = self.workspace.layouts.currentText()
+            if current in self.workspace.custom:
+                self.workspace.restore_pins(self.workspace.custom[current])
             if self.tabs.currentWidget() is self.pages[self.connection]:
                 self.show_log()
             self.charts.relative = self.is_an706()
@@ -1183,7 +1188,7 @@ class Studio(QMainWindow):
                 self.sent_values.setVisible(bool(sent))
             elif action in (Action.STOP, Action.PAUSE, Action.START, Action.ALIGN_START) and not index:
                 self.sent_values.hide()
-            # SELECT confirms the choice. START dispatches a separate revision
+            # SELECT stages a choice. START dispatches a separate revision
             # even when the values have not changed since that choice.
             if (action in (Action.START, Action.ALIGN_START) and not index and self.draft_revision
                     and self.draft_revision == reply.get("confirmed_revision")):
