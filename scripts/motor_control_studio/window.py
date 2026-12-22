@@ -22,7 +22,7 @@ from .device import Device
 from .gains import GainDialog
 from .monitor import FeedbackStrip, Watch
 from .charts import Charts, PRESETS, DQ, MOTION, ENCODER, PHASES
-from .diagnostic_values import fault_summary
+from .diagnostic_values import fault_summary, pwm_permission
 from .diagnostics import Diagnostics
 from .panels import Preparation, Records, button, feedback_table, label
 from .style import set_alert
@@ -30,18 +30,9 @@ from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
 from .workspace import Columns, Workspace
 from .experiments import Capture, Experiments
-from .diagnostic_values import pwm_permission
+from .selection import MODES, REFERENCES, REFERENCE_LABELS, Selection, format_values
 
-MODES = {
-    Mode.IDLE: "IDLE · 停止", Mode.CURRENT: "CURRENT · 电流测试", Mode.SPEED: "SPEED · 速度闭环",
-    Mode.POSITION: "POSITION · 位置闭环", Mode.ALIGNMENT: "ALIGNMENT · 自动对齐",
-}
-REFERENCES = {
-    Mode.IDLE: (), Mode.ALIGNMENT: (), Mode.CURRENT: ("id_a", "iq_a"),
-    Mode.SPEED: ("speed_mm_s", "id_a"), Mode.POSITION: ("position_mm", "id_a"),
-}
-REFERENCE_LABELS = {"position_mm": "位置 (mm)", "speed_mm_s": "速度 (mm/s)",
-                    "id_a": "Id (A)", "iq_a": "Iq (A)", "fine_phase_rad": "微调角 (rad)"}
+WAITING_FOR_REPLY = "给定已提交 · 等待回执"
 DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请先停机", "操作条件未满足",
              "实机模式禁止此操作", "处理中", "PL 拒绝操作")
 REAL_DISABLED = {Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
@@ -108,7 +99,7 @@ class Studio(QMainWindow):
         self.shortcuts = []
         self.draft_status = "给定草稿 · 未提交"
         self.draft_revision = None
-        self.submissions = deque()
+        self.accepted_selection = None
         self.settings = QSettings("AXU5EV", "MotorControlStudio3")
         self.tabs = QStackedWidget()
         self.monitor = FeedbackStrip()
@@ -698,7 +689,7 @@ class Studio(QMainWindow):
         self.device.origin = self.device.mark = None
         self.sent_values.hide()
         self.results.clear()
-        self.submissions.clear()
+        self.accepted_selection = None
         self.edit_draft()
         self.identity, self.control, self.latest = {}, {}, {}
         self.stop_trend()
@@ -1014,7 +1005,8 @@ class Studio(QMainWindow):
         if self.worker is not None and self.identity and not self.disconnecting:
             if kind == "command":
                 action, mode, revision, values, *_ = args
-                self.experiments.log(f"本机提交 · {self.action_name(action)} · {MODES.get(mode)} #{revision} {values}")
+                detail = " · " + format_values(values) if values else ""
+                self.experiments.log(f"本机提交 · {self.action_name(action)} · {MODES.get(mode)} · 请求所用版本 #{revision}{detail}")
             elif kind == "an706-operation":
                 self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}")
             elif kind == "request" and args[0] == "calibration-gains":
@@ -1026,13 +1018,19 @@ class Studio(QMainWindow):
             return DRIVE_ACTIONS[action]
         return ACTION_NAMES[action]
 
+    def confirmed_selection(self):
+        return Selection.confirmed(self.fresh_status(), self.accepted_selection)
+
+    def draft_values(self, mode):
+        return {key: self.refs[key].value() for key in REFERENCES[mode]}
+
     def send_action(self, action):
         mode = Mode(self.control.get("selected_mode", Mode.IDLE))
         revision = self.control.get("selected_revision", 0)
         values = {}
         if action in (Action.SELECT, Action.SETPOINT):
             mode = Mode(self.mode.currentData())
-            values = {key: self.refs[key].value() for key in REFERENCES[mode]}
+            values = self.draft_values(mode)
         elif action == Action.FINE_PHASE:
             values = {"fine_phase_rad": self.fine.value()}
         if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START, Action.RELAY, Action.ENABLE):
@@ -1040,22 +1038,31 @@ class Studio(QMainWindow):
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
         if self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
             worker = self.worker
-            if not self.an706_panel.confirmation("MBDL4 实机控制", DRIVE_CHECKS[action]):
+            prompt = DRIVE_CHECKS[action]
+            starting = action in (Action.START, Action.ALIGN_START)
+            if starting:
+                selection = self.confirmed_selection()
+                if not selection:
+                    self.report("未取得当前已确认版本，请重新核对模式与给定。")
+                    return
+                draft_mode = Mode(self.mode.currentData())
+                prompt = selection.prompt(draft_mode, self.draft_values(draft_mode)) + "\n\n" + prompt
+            if not self.an706_panel.confirmation("MBDL4 实机控制", prompt):
                 return
             if (worker is not self.worker or not self.actions[action].isEnabled()
                     or not self.fresh_status() or mode != self.control.get("selected_mode")
+                    or (starting and self.confirmed_selection() != selection)
                     or (action != Action.REFERENCE and revision != self.control.get("confirmed_revision"))):
                 self.report("设备状态已变化，请重新核对操作条件。")
                 return
             if action == Action.ARM:
                 action = Action.ARM_MBDL4
         if action in (Action.SELECT, Action.SETPOINT):
-            self.submissions.append((mode, values))
-            self.draft_status = "给定已提交 · 等待回执"
+            self.draft_status = WAITING_FOR_REPLY
             self.draft_revision = None
         if action == Action.STOP:
             self.results.clear()
-            self.submissions.clear()
+            self.accepted_selection = None
             self.edit_draft()
         heading = self.action_name(action)
         if action in (Action.SELECT, Action.SETPOINT, Action.FINE_PHASE):
@@ -1106,6 +1113,7 @@ class Studio(QMainWindow):
         elif topic == "frame":
             self.profile_badge.setText(f"只读 · 帧 {data}")
         elif topic == "connected":
+            self.accepted_selection = None
             self.identity = data
             app_id = data.get("application_id")
             self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
@@ -1170,7 +1178,7 @@ class Studio(QMainWindow):
             if self.is_an706():
                 self.an706_panel.update_status(data)
         elif topic == "reply":
-            action, reply = data
+            action, reply, mode, revision, sent = data
             self.diagnostics.set_reply(action, reply)
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
@@ -1181,12 +1189,15 @@ class Studio(QMainWindow):
                 decision = "等待 PL 采用上一步，请核对输出后重试"
             self.experiments.log(f"{self.action_name(action)} · {decision} · 给定 #{reply['accepted_revision']}")
             self.results[action] = (monotonic(), decision)
-            if action == Action.SELECT and not index and self.submissions:
-                _, values = self.submissions[0]
-                sent = " · ".join(f"{REFERENCE_LABELS[k]} {v:g}" for k, v in values.items())
-                self.sent_values.setText(f"本机提交 #{reply['accepted_revision']}  {sent}")
-                self.sent_values.setVisible(bool(sent))
-            elif action in (Action.STOP, Action.PAUSE, Action.START, Action.ALIGN_START) and not index:
+            if action in (Action.SELECT, Action.FINE_PHASE) and not index:
+                known = Selection.from_reply(action, reply, mode, revision, sent, self.accepted_selection)
+                self.accepted_selection = known
+                if known and known.values:
+                    self.sent_values.setText(f"本机提交 #{known.revision}  {format_values(known.values)}")
+                self.sent_values.setVisible(bool(known and known.values))
+            elif action in (Action.STOP, Action.PAUSE, Action.START, Action.ALIGN_START, Action.REFERENCE) and not index:
+                if action in (Action.STOP, Action.REFERENCE):
+                    self.accepted_selection = None
                 self.sent_values.hide()
             # SELECT stages a choice. START dispatches a separate revision
             # even when the values have not changed since that choice.
@@ -1196,9 +1207,8 @@ class Studio(QMainWindow):
                 self.draft_status = f"给定 #{self.draft_revision} · 已下发 · 等待回读"
             if action == Action.PAUSE and not index:
                 self.edit_draft()
-            if action in (Action.SELECT, Action.SETPOINT) and self.submissions:
-                mode, sent = self.submissions.popleft()
-                if mode == self.mode.currentData() and all(self.refs[k].value() == v for k, v in sent.items()):
+            if action in (Action.SELECT, Action.SETPOINT):
+                if mode == self.mode.currentData() and sent == self.draft_values(mode):
                     self.draft_revision = reply["accepted_revision"] if index == 0 else None
                     self.draft_status = ("拒绝 · " + decision if index else
                                          f"给定 #{self.draft_revision} · " +
@@ -1232,7 +1242,7 @@ class Studio(QMainWindow):
             if restarted:
                 self.edit_draft()
                 self.sent_values.hide()
-                self.submissions.clear()
+                self.accepted_selection = None
                 self.results.clear()
                 self.control = {}
                 self.status_time = None
@@ -1313,8 +1323,7 @@ class Studio(QMainWindow):
             self.an706_panel.receipt(ticket, verb, response)
             self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}")
         elif topic == "error":
-            if self.submissions:
-                self.submissions.clear()
+            if self.draft_status == WAITING_FOR_REPLY:
                 self.draft_revision = None
                 self.draft_status = f"提交结果未知 · {data}"
             self.experiments.trace_pending = False
@@ -1357,6 +1366,10 @@ class Studio(QMainWindow):
         self.update_shared()
 
     def update_status(self, status):
+        known = self.accepted_selection
+        if known and (known.mode != status.get("selected_mode") or known.revision != status.get("selected_revision")):
+            self.accepted_selection = None
+            self.sent_values.hide()
         self.control = status
         if not self.status_time:
             self.status_time = monotonic()
@@ -1445,7 +1458,7 @@ class Studio(QMainWindow):
             return
         self.experiments.pc = Capture(self)
         self.trend_status.setToolTip(str(path))
-        self.trend_status.setText("PC · 0.0 s · 0 新帧")
+        self.trend_status.setText("PC 记录中 · 0.0 s · 0 新帧")
         self.refresh_controls()
 
     def save_trend_sample(self, sample):

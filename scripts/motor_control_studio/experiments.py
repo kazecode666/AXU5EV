@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from .monitor import LIVE
 from .panels import FILE_IO, button, label
 from .parameters import CONFIG, matched
+from .selection import Selection
 from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
 from .telemetry import Timeline, display_value, load_record
 from .trend_reader import PageStart, read_page
@@ -40,7 +41,9 @@ def snapshot(w):
             device[f"{key} [{unit}]"] = display_value(sample, line)
     local = {f"{k} [{unit}]": CONFIG["values"][k] for k, (_, unit) in PARAMS.items()}
     match = "标识匹配" if matched(w.identity) else "未核对"
-    return {"设备回读 · null 表示未知": device, "本机构建 · " + match: local}
+    selection = Selection.confirmed(status, w.accepted_selection)
+    return {"开始时已确认的给定": selection.snapshot() if selection else "未知 · 无有效确认",
+            "设备回读 · null 表示未知": device, "本机构建 · " + match: local}
 
 
 class Capture:
@@ -66,7 +69,14 @@ class Capture:
         if sample["groups"] & 1 and self.applied != key:
             self.applied = key
             state = "已生效" if key[2] is True else "未许可" if key[2] is False else "许可未知"
-            self.log(f"采样回读 · 模式 {key[0]} · 给定 #{key[1]} · {state}")
+            readings = []
+            if key[2] is True:
+                for field, (name, unit, line) in LIVE.items():
+                    if "_ref_" in field:
+                        value = display_value(sample, line)
+                        if value is not None:
+                            readings.append(f"{name} {value:+.8g} {unit}")
+            self.log(" · ".join([f"采样回读 · 模式 {key[0]} · 给定 #{key[1]} · {state}", *readings]))
 
     def log(self, message):
         if self.duration is None:
@@ -407,7 +417,7 @@ class Experiments(QSplitter):
     def refresh(self):
         r = self.w.records
         if self.pc:
-            self.w.trend_status.setText(f"PC · {self.pc.elapsed():.1f} s · {self.pc.count} 新帧")
+            self.w.trend_status.setText(f"PC 记录中 · {self.pc.elapsed():.1f} s · {self.pc.count} 新帧")
         if r.info.get("active") and r.connected and not self.trace_pending and monotonic() >= self.next_poll:
             self.trace_pending = True
             self.w.send("request", "trace-status")

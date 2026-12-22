@@ -1551,6 +1551,80 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(csv_rows(path)), 10)
         self.assertIsNone(fresh.worker)
 
+    def test_e2_start_selection_and_recording(self):
+        from scripts.motor_control_studio.experiments import snapshot
+
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)) as board:
+            board.c.fixture_e2_stream(1)
+            window = self.setup_window(board)
+            window.mode.setCurrentIndex(window.mode.findData(Mode.SPEED))
+            editor = window.workspace.tuning.editors["speed_ref_mm_s"]
+
+            def confirm():
+                old = window.control["selected_revision"]
+                window.actions[Action.SELECT].click()
+                until(lambda: window.control["selected_revision"] != old)
+                self.assertIsNone(window.confirmed_selection())
+                window.actions[Action.CONFIRM].click()
+                until(lambda: window.control["selection_confirmed"])
+                return window.control["confirmed_revision"]
+
+            def start_prompt():
+                # Exercise the existing dialog only. The formal build remains inhibited.
+                with patch.object(window.an706_panel, "confirmation", return_value=False) as dialog, \
+                        patch.object(window, "send") as send:
+                    window.send_action(Action.START)
+                    dialog.assert_called_once()
+                    send.assert_not_called()
+                    return dialog.call_args.args[1]
+
+            window.refs["speed_mm_s"].setValue(2)
+            first = confirm()
+            editor.setValue(-2)
+            used, draft = start_prompt().split("草稿 · 未提交")
+            self.assertIn(f"速度闭环  ·  已确认版本 #{first}", used)
+            self.assertIn("+2 mm/s", used)
+            self.assertIn("-2 mm/s", draft)
+            self.assertNotIn("-2 mm/s", used)
+
+            path = self.output / "confirmed-selection.csv"
+            window.begin_trend(path)
+            self.assertIn("记录中", window.trend_status.text())
+            initial = window.experiments.pc.params
+            self.assertIsNone(initial["设备回读 · null 表示未知"]["speed_ref_mm_s [mm/s]"])
+            selection = initial["开始时已确认的给定"]
+            self.assertEqual(selection["已确认版本"], first)
+            self.assertEqual(selection["给定"], {"速度 (mm/s)": 2, "Id (A)": 0})
+            second = confirm()
+            self.assertNotEqual(second, first)
+            message = start_prompt()
+            self.assertIn(f"已确认版本 #{second}", message)
+            self.assertIn("-2 mm/s", message)
+            self.assertNotIn("未提交", message)
+            window.stop_trend()
+            exp = window.experiments.index[str(path.absolute())]
+            self.assertEqual(exp["snapshot"]["开始时已确认的给定"], selection)
+            self.assertTrue(any("速度 -2 mm/s" in event for event in exp["events"]))
+
+            # A different revision, or the same number after reconnect, cannot
+            # identify the local payload from the previous controller session.
+            old_status = dict(window.control)
+            window.update_status(dict(old_status, selected_revision=second + 20, confirmed_revision=second + 20))
+            self.assertIn("数值未知", start_prompt())
+            self.assertIsNone(snapshot(window)["开始时已确认的给定"]["给定"]["速度 (mm/s)"])
+            previous = confirm()
+            before_disconnect = dict(window.control)
+            window.disconnect_button.click()
+            until(lambda: window.worker is None)
+            self.assertIsNone(window.confirmed_selection())
+            window.connect_button.click()
+            until(lambda: window.control and window.latest)
+            window.update_status(before_disconnect)
+            self.assertEqual(window.confirmed_selection().revision, previous)
+            self.assertIsNone(window.confirmed_selection().values)
+            self.assertIn("数值未知", start_prompt())
+            self.close_window(window)
+
     def test_e2_dual_studio(self):
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)) as board:
             board.c.fixture_e2_stream(1)

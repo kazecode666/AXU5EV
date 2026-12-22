@@ -6,7 +6,7 @@ from time import monotonic
 
 from PySide6.QtCore import QThread, Signal
 
-from scripts.motor_control_client import Action, MotorControlClient, RequestError
+from scripts.motor_control_client import Action, Mode, MotorControlClient, RequestError
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
@@ -206,7 +206,9 @@ class Connection(QThread):
                                 result = reply if reply["decision"] == 0 else {"error": "STOP_DENIED"}
                                 self.event.emit("an706-operation-reply", (operation_ticket[0], "stop", result))
                                 next_status = monotonic()
-                            self.event.emit("reply", (action, reply))
+                            # Keep the exact sent payload paired with its own reply, even
+                            # when STOP cancels other queued commands or an input changes.
+                            self.event.emit("reply", (action, reply, mode, revision, values))
                         elif kind == "an706-operation":
                             ticket, verb, *params = args
                             try:
@@ -299,7 +301,7 @@ class Connection(QThread):
                     return
                 if len(args) == 5:
                     self.event.emit("an706-operation-reply", (args[4], "stop", reply))
-                self.event.emit("reply", (Action.STOP, reply))
+                self.event.emit("reply", (Action.STOP, reply, Mode.IDLE, 0, {}))
                 continue
             if kind == "request" and args == ("diagnostics",):
                 try:
