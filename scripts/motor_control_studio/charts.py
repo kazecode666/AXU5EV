@@ -56,6 +56,7 @@ class Charts(QWidget):
         outer.addWidget(self.splitter, 1)
         self.solo = None
         self.full_sizes = []
+        self.previous_stat = None
         self.colors = {}
         self.zoom_buttons = []
         self.plots, self.curves = [], {}
@@ -153,14 +154,19 @@ class Charts(QWidget):
     def resize_plots(self, heights):
         values = list(heights) if len(heights) == len(self.indices) and all(heights) else [1]*len(self.indices)
         room = max(1, self.splitter.height() - self.splitter.handleWidth()*(len(values)-1))
-        self.splitter.setSizes([round(room*v/sum(values)) for v in values] + [0]*(len(self.frames)-len(values)))
+        self.splitter.setSizes([max(1, round(room*v/sum(values))) for v in values] +
+                               [0]*(len(self.frames)-len(values)))
 
     def maximize(self, index):
         if self.solo is None:
             self.full_sizes = self.heights()
             self.solo = index
+            self.previous_stat = self.selection.currentData()
+            if self.previous_stat not in (line[1] for line in self.series[index]):
+                self.selection.setCurrentIndex(self.selection.findData(self.series[index][0][1]))
         else:
             self.solo = None
+            self.selection.setCurrentIndex(self.selection.findData(self.previous_stat))
         for i in self.indices:
             self.frames[i].setVisible(self.solo in (None, i))
             self.zoom_buttons[i].setText("还原" if self.solo == i else "放大")

@@ -53,6 +53,7 @@ class Records(QWidget):
         super().__init__()
         self.send, self.report = send, report
         self.saved_file = None
+        self.completing_download = False
         self.loaded = None
         self.drive_armed = False
         self.connected = False
@@ -77,6 +78,8 @@ class Records(QWidget):
         files = QHBoxLayout()
         self.open_file = button("打开记录…", self.choose_record)
         files.addWidget(self.open_file)
+        self.png_timer = QTimer(self, interval=50)
+        self.png_timer.timeout.connect(self.finish_png)
         self.csv_job = None
         self.csv_timer = QTimer(self, interval=35)
         self.csv_timer.timeout.connect(self.finish_page)
@@ -96,7 +99,7 @@ class Records(QWidget):
         files.addWidget(self.flat_adc)
         self.charts = Charts()
         files.addWidget(self.charts.channel_button())
-        self.png = button("导出波形 PNG", self.choose_png)
+        self.png = button("导出 PNG", self.choose_png)
         self.png.setEnabled(False)
         files.addWidget(self.png)
         files.addStretch()
@@ -150,15 +153,19 @@ class Records(QWidget):
         self.progress.hide()
         if info is not None:
             self.update_trace(info)
-            self.open_record(self.saved_file)
+            self.completing_download = True
+            try:
+                self.open_record(self.saved_file)
+            finally:
+                self.completing_download = False
         self.update_buttons()
 
     def choose_png(self):
         path, _ = QFileDialog.getSaveFileName(self, "导出当前记录视野", "waveform.png", "PNG (*.png)")
         if path:
-            self.save_png(Path(path))
+            self.save_png(Path(path), background=True)
 
-    def save_png(self, path):
+    def save_png(self, path, *, background=False):
         image = QImage(self.charts.size() * 2, QImage.Format.Format_RGB32)
         image.fill(Qt.GlobalColor.white)
         painter = QPainter(image)
@@ -167,7 +174,20 @@ class Records(QWidget):
             self.charts.render(painter, QPoint())
         finally:
             painter.end()
-        self.report(f"波形已保存：{path}" if image.save(str(path), "PNG") else "保存 PNG 失败")
+        if background:
+            self.png.setEnabled(False)
+            self.png_path = path
+            self.png_job = FILE_IO.submit(image.save, str(path), "PNG")
+            self.png_timer.start()
+        else:
+            self.report(f"波形已保存：{path}" if image.save(str(path), "PNG") else "保存 PNG 失败")
+
+    def finish_png(self):
+        if not self.png_job.done():
+            return
+        self.png_timer.stop()
+        self.png.setEnabled(True)
+        self.report(f"波形已保存：{self.png_path}" if self.png_job.result() else "保存 PNG 失败")
 
     def request_page(self, index):
         path = self.csv_path

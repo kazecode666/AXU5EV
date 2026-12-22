@@ -65,7 +65,8 @@ class Capture:
         key = (sample.get("mode"), sample.get("command_revision"), sample.get("reference_permitted"))
         if sample["groups"] & 1 and self.applied != key:
             self.applied = key
-            self.log(f"采样回读 · 模式 {key[0]} · 给定 #{key[1]} · 许可 {key[2]}")
+            state = "已生效" if key[2] is True else "未许可" if key[2] is False else "许可未知"
+            self.log(f"采样回读 · 模式 {key[0]} · 给定 #{key[1]} · {state}")
 
     def log(self, message):
         if self.duration is None:
@@ -125,9 +126,12 @@ class Comparison(QWidget):
         self.heading = label("", "sectionTitle")
         box.addWidget(self.heading)
         self.plot = pg.PlotWidget(background=PLOT_BG)
-        self.plot.addLegend(brush=pg.mkBrush("#ffffff"), labelTextColor=AXIS_TEXT)
+        self.plot.addLegend(brush=pg.mkBrush(255, 255, 255, 180), labelTextColor=AXIS_TEXT)
         self.plot.setLabel("bottom", "各记录段首帧起算", units="s", color=AXIS_TEXT)
         self.plot.showGrid(x=True, y=True, alpha=.18)
+        for axis in ("left", "bottom"):
+            self.plot.getAxis(axis).setTextPen(AXIS_TEXT)
+            self.plot.getAxis(axis).enableAutoSIPrefix(False)
         box.addWidget(self.plot, 1)
         self.stats = QPlainTextEdit(readOnly=True)
         self.stats.setMaximumHeight(145)
@@ -301,6 +305,8 @@ class Experiments(QSplitter):
     def persist(self):
         self.w.settings.setValue("experiments", json.dumps(self.index, ensure_ascii=False))
         self.w.settings.sync()
+        if self.w.settings.status() != self.w.settings.Status.NoError:
+            self.w.report("实验索引未能写入本机设置，请检查权限和可用空间。")
 
     def register(self, path, cap=None, info=None):
         path = path.absolute()
@@ -312,6 +318,12 @@ class Experiments(QSplitter):
         key = str(path)
         identity = [stat.st_size, stat.st_mtime_ns]
         if self.index.get(key, {}).get("file") == identity:
+            self.query.clear()
+            for i in range(self.list.count()):
+                item = self.list.item(i)
+                if item.data(Qt.ItemDataRole.UserRole) == key:
+                    self.list.setCurrentItem(item)
+                    break
             return
         source = "Trace" if info else "PC 趋势"
         sampling = (f"#{info['capture_id']} · {info['count']} 帧 · PL {info['pl_ticks_hz']} Hz"
@@ -334,7 +346,7 @@ class Experiments(QSplitter):
 
     def loaded(self, path, info):
         cap = None
-        if (info and self.trace and path == self.w.records.saved_file
+        if (info and self.trace and self.w.records.completing_download
                 and self.trace.capture_id == info["capture_id"]):
             cap = self.trace
         self.register(path, cap, info)
@@ -355,6 +367,7 @@ class Experiments(QSplitter):
         if len(files) < 2:
             self.w.report("请勾选至少两次实验。")
             return
+        self.channel.setEnabled(False)
         self.compare.setEnabled(False)
         self.pending_key = self.channel.currentData()
         self.job = FILE_IO.submit(compare_files, files, self.pending_key)
@@ -364,6 +377,7 @@ class Experiments(QSplitter):
         if not self.job.done():
             return
         self.timer.stop()
+        self.channel.setEnabled(True)
         self.compare.setEnabled(True)
         try:
             lines = self.job.result()

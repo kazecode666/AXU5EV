@@ -91,7 +91,15 @@ class Tuning(QFrame):
         self.progress = label("", "diagValue")
         layout.addWidget(self.progress)
         self.w.mode.currentIndexChanged.connect(self.by_mode)
+        for key, field in EDIT.items():
+            self.w.refs[field].valueChanged.connect(lambda value, k=key: self.mirror(k, value))
         self.by_mode()
+
+    def mirror(self, key, value):
+        spin = self.editors.get(key)
+        if spin and not spin.hasFocus():
+            with QSignalBlocker(spin):
+                spin.setValue(value)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -164,7 +172,8 @@ class Tuning(QFrame):
             source = "本机构建值 · 参数标识已匹配" if matched(self.w.identity) else "本机构建值 · 未核对"
             self.info.setText(f"{key}   {source}。协议无在线写入及独立读回接口。")
         elif key in LIVE:
-            source = "实时采样" if self.w.monitor.received else "无新鲜样本"
+            source = ("无新鲜样本" if not self.w.monitor.received else "实时采样 · 无效"
+                      if self.w.monitor.values[key].text() == "—" else "实时采样 · 有效")
             self.info.setText(f"{key}  ·  {source}  {self.w.monitor.clock}" +
                               ("\n草稿与左栏同步，由左栏显式提交。" if key in EDIT else "\n反馈只读 · 单位 " + LIVE[key][1]))
         else:
