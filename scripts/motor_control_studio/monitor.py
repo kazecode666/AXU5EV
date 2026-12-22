@@ -12,16 +12,31 @@ from PySide6.QtWidgets import (
 from .diagnostics import DRIVE_FIELDS, ENCODER_FIELDS, FAULT_FIELDS, PWM_FIELDS
 from .diagnostic_values import COUNTERS
 from .panels import label
-from .telemetry import PANELS, ADC_PANELS, ENCODER_PANELS, display_value
+from .telemetry import PANELS, ADC_PANELS, ENCODER_PANELS, MEANINGS, display_value, meaning
 
 
 DEFAULT = ("ia_a", "ib_a", "ic_a", "id_a", "iq_a", "speed_mm_s", "position_mm", "qep_count")
-NAMES = dict(ia_a="A 相电流", ib_a="B 相电流", ic_a="C 相电流", position_mm="相对位置",
-             speed_mm_s="实际速度", qep_count="累计计数", encoder_angle_rad="编码器电角度")
-LIVE = {key: (NAMES.get(key, f"{group} {title}" if title in ("实际", "参考", "采集", "FOC 使用") else title),
-              unit, line)
-        for group, unit, lines in PANELS + ADC_PANELS + ENCODER_PANELS
-        for line in lines for title, key, *_ in (line,)}
+LIVE = {line[1]: (line[0], unit, line)
+        for _, unit, lines in PANELS + ADC_PANELS + ENCODER_PANELS for line in lines}
+
+
+def matches(query, names):
+    """An exact symbol wins over incidental substrings in diagnostic keys."""
+    def compact(value):
+        return "".join(value.casefold().split())
+    q = compact(query)
+    if not q:
+        return set(names)
+    exact, partial = set(), set()
+    for key, name in names.items():
+        terms = [compact(v) for v in (key, name, MEANINGS.get(key, ""))]
+        if q in terms:
+            exact.add(key)
+        elif any(q in term for term in terms):
+            partial.add(key)
+    return exact or partial
+
+
 SNAP = {key: title for key, title, _ in DRIVE_FIELDS + ENCODER_FIELDS + FAULT_FIELDS + PWM_FIELDS + COUNTERS
         if key not in ("speed", "position")}
 SNAP.update(frozen_frame="诊断采样", rt_frame="实时帧编号")
@@ -44,12 +59,13 @@ class FeedbackStrip(QScrollArea):
         self.grid = QGridLayout(self.panel)
         self.grid.setContentsMargins(14, 5, 14, 6)
         self.grid.setVerticalSpacing(0)
-        self.status = QLabel("在线反馈\n等候", objectName="monitorStatus")
-        self.grid.addWidget(self.status, 0, 0, 2, 1)
+        self.status = QLabel("在线反馈\n等候", self.panel)
+        self.status.hide()
         for key, title in FIELDS.items():
             self.titles[key] = QLabel(title, self.panel, objectName="measureName")
+            self.titles[key].setToolTip(meaning(key, title))
             value = QLabel("—", self.panel, objectName="measureValue")
-            value.setAccessibleName(title)
+            value.setAccessibleName(MEANINGS.get(key, title))
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             self.values[key] = value
@@ -57,7 +73,8 @@ class FeedbackStrip(QScrollArea):
 
     def choose(self, keys):
         self.keys = keys
-        self.panel.setMinimumWidth(100 + 118 * len(keys))
+        width = max(118, self.values["ia_a"].fontMetrics().horizontalAdvance("-1.0e+300") + 12)
+        self.panel.setMinimumWidth(32 + width * len(keys))
         for column in range(1, 9):
             self.grid.setColumnStretch(column, 0)
         for key, value in self.values.items():
@@ -99,7 +116,11 @@ class FeedbackStrip(QScrollArea):
             if reading is not None and (len(digits) > 11 or (value.width() > 0 and
                     value.fontMetrics().horizontalAdvance(digits) > value.width())):
                 digits = f"{reading:.1e}"
+                if value.fontMetrics().horizontalAdvance(digits) > value.width():
+                    digits = f"{reading:.0e}"
             value.setText(digits)
+            if key != "ic_a":
+                value.setToolTip(meaning(key, LIVE[key][0]) + (f"  /  {reading} {LIVE[key][1]}" if reading is not None else ""))
 
     def expire(self):
         if self.received is not None and monotonic() - self.received >= self.stale_seconds:
@@ -130,6 +151,7 @@ class Watch(QWidget):
         for row, (key, title) in enumerate(FIELDS.items()):
             for col, text in enumerate((title, "—", key, "—", "—")):
                 self.table.setItem(row, col, QTableWidgetItem(text))
+            self.table.item(row, 0).setToolTip(meaning(key, title))
         self.profile({})
         self.table.itemChanged.connect(self.changed)
 
@@ -163,8 +185,9 @@ class Watch(QWidget):
         self.hint.setText(f"已收藏 {len(keys)} 项 · 快照显示年龄，冻结不影响在线反馈。")
 
     def filter(self, text):
-        for row, (key, title) in enumerate(FIELDS.items()):
-            self.table.setRowHidden(row, text.lower() not in (key + title).lower())
+        found = matches(text, FIELDS)
+        for row, key in enumerate(FIELDS):
+            self.table.setRowHidden(row, key not in found)
 
     def refresh(self):
         diag = self.diag

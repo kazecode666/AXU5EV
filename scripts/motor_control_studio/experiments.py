@@ -10,7 +10,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QToolButton, QWidgetAction,
     QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -19,7 +19,7 @@ from .panels import FILE_IO, button, label
 from .parameters import CONFIG, matched
 from .selection import Selection
 from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
-from .telemetry import Timeline, display_value, load_record
+from .telemetry import Timeline, display_value, load_record, REFERENCE_FIELDS, meaning
 from .performance import segments
 from .library import Library
 from .analysis_panel import Analysis
@@ -39,7 +39,7 @@ def snapshot(w):
     device.update({k: sample.get(k) for k in ("tick", "mode", "command_revision", "reference_permitted",
                                               "qep_feedback_epoch", "gain_source", "adc_lanes")})
     for key, (_, unit, line) in LIVE.items():
-        if "_ref_" in key:
+        if key in REFERENCE_FIELDS:
             device[f"{key} [{unit}]"] = display_value(sample, line)
     local = {f"{k} [{unit}]": CONFIG["values"][k] for k, (_, unit) in PARAMS.items()}
     match = "标识匹配" if matched(w.identity) else "未核对"
@@ -74,7 +74,7 @@ class Capture:
             readings = []
             if key[2] is True:
                 for field, (name, unit, line) in LIVE.items():
-                    if "_ref_" in field:
+                    if field in REFERENCE_FIELDS:
                         value = display_value(sample, line)
                         if value is not None:
                             readings.append(f"{name} {value:+.8g} {unit}")
@@ -148,7 +148,8 @@ class Comparison(QWidget):
         self.heading.setText(f"历史叠加   /   {title}  ·  {unit}    各自原始零点，未平移幅值")
         self.plot.setLabel("left", title, units=unit, color=AXIS_TEXT)
         for i, (name, x, y) in enumerate(lines):
-            pen = pg.mkPen(CURVE_COLORS[i % len(CURVE_COLORS)], width=1.8)
+            pen = pg.mkPen(CURVE_COLORS[i % len(CURVE_COLORS)], width=1.8,
+                           style=Qt.PenStyle.DashLine if key in REFERENCE_FIELDS else Qt.PenStyle.SolidLine)
             self.plot.plot(x, y, connect="finite", name=escape(name), pen=pen,
                            symbol="o" if len(x) < 50 else None, symbolSize=4, symbolBrush=pen.color())
         self.plot.addItem(self.marker, ignoreBounds=True)
@@ -228,7 +229,8 @@ class Experiments(QSplitter):
         left.addWidget(self.query)
         self.list = QListWidget()
         self.list.setAlternatingRowColors(True)
-        self.list.setSpacing(3)
+        self.list.setSpacing(2)
+        self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         self.list.currentItemChanged.connect(self.show_entry)
         self.list.itemDoubleClicked.connect(self.open_entry)
         left.addWidget(self.list, 2)
@@ -245,6 +247,7 @@ class Experiments(QSplitter):
         from .panels import table
         from PySide6.QtWidgets import QTabWidget
         self.params = table(["参数 / 来源", "数值"])
+        self.params.setShowGrid(False)
         self.timeline = QPlainTextEdit(readOnly=True)
         notes = QTabWidget()
         notes.addTab(self.params, "参数")
@@ -253,19 +256,31 @@ class Experiments(QSplitter):
         left.addWidget(notes, 2)
         right = QFrame(objectName="paper")
         body = QVBoxLayout(right)
-        bar = QHBoxLayout()
-        bar.addWidget(QLabel("历史回看", objectName="sectionTitle"))
-        bar.addWidget(button("单次回看", lambda: self.stack.setCurrentIndex(0)))
+        options = QToolButton()
+        options.setText("对比")
+        options.setToolTip("按通道叠加勾选的实验")
+        options.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(options)
+        options.setMenu(menu)
+        w.records.file_bar.addWidget(options)
+        choices = QWidget()
+        bar = QVBoxLayout(choices)
         self.channel = QComboBox()
         self.channel.setToolTip("选择通道后点击叠加。原始时基与幅值保存在各自文件中。")
         for key, (name, unit, _) in LIVE.items():
             self.channel.addItem(f"{name}  /  {unit}", key)
+            self.channel.setItemData(self.channel.count()-1, meaning(key, name), Qt.ItemDataRole.ToolTipRole)
         self.channel.setCurrentIndex(self.channel.findData("speed_mm_s"))
         bar.addWidget(self.channel)
-        self.compare = button("叠加勾选实验", self.start_compare, "primary")
+        self.compare = button("叠加勾选实验", self.start_compare)
         bar.addWidget(self.compare)
-        bar.addStretch()
-        body.addLayout(bar)
+        self.compare.clicked.connect(menu.close)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(choices)
+        menu.addAction(action)
+        back = button("返回单次回看", lambda: self.stack.setCurrentIndex(0), "link")
+        back.hide()
+        body.addWidget(back, alignment=Qt.AlignmentFlag.AlignLeft)
         self.stack = QStackedWidget()
         self.analysis = Analysis(self)
         w.records.jobs = self.library.jobs
@@ -274,6 +289,7 @@ class Experiments(QSplitter):
         self.stack.addWidget(w.records)
         self.overlay = Comparison(w.report, self.library.jobs)
         self.stack.addWidget(self.overlay)
+        self.stack.currentChanged.connect(lambda n: back.setVisible(n == 1))
         body.addWidget(self.stack, 1)
         self.addWidget(right)
         self.setSizes([345, 1050])

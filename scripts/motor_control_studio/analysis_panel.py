@@ -40,8 +40,9 @@ class Analysis(QWidget):
         layout.setContentsMargins(0, 2, 0, 0)
         bar = QHBoxLayout()
         self.pair = QComboBox()
+        self.pair.setPlaceholderText("选择信号")
         for key, (_, _, unit, _) in PAIRS.items():
-            self.pair.addItem(f"{key}  /  {unit}", key)
+            self.pair.addItem(f"{key.lower()}  /  {unit}", key)
         self.pair.currentIndexChanged.connect(self.select_pair)
         self.start, self.stop = number(0, " s"), number(1, " s")
         for field in (self.start, self.stop):
@@ -57,6 +58,7 @@ class Analysis(QWidget):
         self.low, self.high, self.band = [number(x, " %", 100) for x in (10, 90, 2)]
         for name, field in zip(("上升起点", "上升终点", "调节带 ±"), (self.low, self.high, self.band)):
             thresholds.addRow(name, field)
+            field.valueChanged.connect(self.invalidate_result)
         act = QWidgetAction(menu)
         act.setDefaultWidget(form)
         menu.addAction(act)
@@ -67,6 +69,7 @@ class Analysis(QWidget):
         bar.addStretch()
         self.saved = QComboBox()
         self.saved.activated.connect(self.review)
+        self.saved.setPlaceholderText("查看已保存的分析…")
         self.saved.setMinimumContentsLength(10)
         self.saved.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         layout.addWidget(self.saved)
@@ -82,7 +85,8 @@ class Analysis(QWidget):
             row, col = divmod(n, 5)
             value = QLabel("—", objectName="analysisValue")
             self.values[key] = value
-            cells.addWidget(QLabel(name, objectName="metricName"), row*2, col)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight)
+            cells.addWidget(QLabel(name, objectName="metricName"), row*2, col, Qt.AlignmentFlag.AlignRight)
             cells.addWidget(value, row*2+1, col)
         layout.addWidget(self.grid)
         self.message = label()
@@ -114,7 +118,7 @@ class Analysis(QWidget):
                 return
             pair = suggested_pair(self.c.rows)
             with QSignalBlocker(self.pair):
-                self.pair.setCurrentIndex(self.pair.findData(pair) if pair else 0)
+                self.pair.setCurrentIndex(self.pair.findData(pair) if pair else -1)
             self.region.setRegion((0, 0) if not self.c.x.size else (float(self.c.x[0]), float(self.c.x[-1])))
             self.adjust()
             if pair:
@@ -126,14 +130,16 @@ class Analysis(QWidget):
     def relative(self):
         self.region.setVisible(not self.c.absolute)
         self.step.hide()
-        self.run.setEnabled(not self.c.absolute)
-        if self.c.absolute:
-            self.message.setText("分析使用相对时间，请取消原 PL 时间。")
+        self.run.setEnabled(not self.c.absolute and self.request is None)
+        self.invalidate_result()
+        self.message.setText("分析使用相对时间，请取消原 PL 时间。" if self.c.absolute else "")
 
     def history(self):
         self.saved.clear()
         entry = self.e.index.get(str(self.path.absolute()), {})
         for n, result in enumerate(entry.get("analyses", []), 1):
+            if not isinstance(result, dict):
+                continue
             pair = result.get("pair")
             if (result.get("segment") == self.segment and pair in PAIRS
                     and (result.get("reference"), result.get("feedback"), result.get("unit")) == PAIRS[pair][:3]
@@ -158,18 +164,20 @@ class Analysis(QWidget):
             self.region.setRegion(data["interval"])
             self.adjust()
             self.select_pair()
+            self.saved.setCurrentIndex(n)
             self.present(data)
 
     def select_pair(self):
-        self.grid.hide()
-        self.step.hide()
+        self.invalidate_result()
         self.message.clear()
         self.message.setToolTip("")
         pair = self.pair.currentData()
+        if not pair:
+            return
         issues = {pair_problem(row, pair) for _, row in self.c.rows if row}
         if issues and "" not in issues:
             self.message.setText("当前页 · " + "、".join(sorted(issues)))
-        self.c.choose({"速度": (3,), "位置": (2,), "Id": (1, 12), "Iq": (1, 12)}[self.pair.currentData()])
+        self.c.choose({"速度": (3,), "位置": (2,), "Id": (1, 12), "Iq": (1, 12)}[pair])
         self.relocate()
 
     def relocate(self):
@@ -178,7 +186,11 @@ class Analysis(QWidget):
         if self.plot is not None:
             self.plot.removeItem(self.region)
             self.plot.removeItem(self.step)
-        field = PAIRS[self.pair.currentData()][1]
+        pair = self.pair.currentData()
+        if not pair:
+            self.plot = None
+            return
+        field = PAIRS[pair][1]
         idx = next((i for i in self.c.indices if any(s[1] == field for s in self.c.series[i])), None)
         self.plot = None if idx is None else self.c.plots[idx]
         if self.plot is not None:
@@ -190,17 +202,25 @@ class Analysis(QWidget):
         for editor, value in zip((self.start, self.stop), self.region.getRegion()):
             with QSignalBlocker(editor):
                 editor.setValue(value)
+        self.invalidate_result()
+
+    def invalidate_result(self):
         if not self.grid.isHidden():
             self.message.clear()
             self.message.setToolTip("")
         self.grid.hide()
         self.step.hide()
+        self.saved.setCurrentIndex(-1)
+        self.saved.setVisible(bool(self.saved.count()))
 
     def move(self):
         self.region.setRegion((self.start.value(), self.stop.value()))
 
     def compute(self):
         if not self.path or self.c.absolute:
+            return
+        if not self.pair.currentData():
+            self.message.setText("请选择记录中的分析信号，核对控制模式和参考许可。")
             return
         if self.start.value() >= self.stop.value():
             self.message.setText("终点时间必须大于起点时间。")
@@ -222,7 +242,8 @@ class Analysis(QWidget):
         def current():
             return (token is self.request and (path, segment) == (self.path, self.segment)
                     and self.e.index.get(key) is entry
-                    and self.pair.currentData() == pair and self.region.getRegion() == (lo, hi))
+                    and self.pair.currentData() == pair and self.region.getRegion() == (lo, hi)
+                    and args == [field.value() for field in (self.low, self.high, self.band)])
 
         def work():
             stat = path.stat()
@@ -234,10 +255,12 @@ class Analysis(QWidget):
                 return str(error)
 
         def finish(data):
-            self.run.setEnabled(not self.c.absolute)
             if isinstance(data, str):
                 failed(data)
                 return
+            show_result = current()
+            self.request = None
+            self.run.setEnabled(not self.c.absolute)
             if self.e.index.get(key) is not entry:
                 return
             entry.setdefault("analyses", []).append(data)
@@ -245,13 +268,15 @@ class Analysis(QWidget):
                 self.e.library.save(key, entry)
             else:
                 self.e.persist()
-            if current():
+            if show_result:
                 self.history()
                 self.e.w.report(f"分析已完成 · {entry['name']} · {len(entry['analyses'])} 个区间")
 
         def failed(message):
+            show_error = current()
+            self.request = None
             self.run.setEnabled(not self.c.absolute)
-            if current():
+            if show_error:
                 self.message.setText(message)
                 self.e.w.report(message)
 

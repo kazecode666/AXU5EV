@@ -1,19 +1,21 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
-import re
+from PySide6.QtGui import QIcon
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 from scripts.motor_control_client import Mode
-from .monitor import LIVE, FIELDS
+from .monitor import LIVE, FIELDS, matches
+from .telemetry import REFERENCE_FIELDS, meaning
+from .selection import REF_KEYS, Phase
 from .panels import button, label
+from .style import icon_button
 from .parameters import CONFIG, matched
 
 
-EDIT = {"speed_ref_mm_s": "speed_mm_s", "position_ref_mm": "position_mm",
-        "id_ref_a": "id_a", "iq_ref_a": "iq_a"}
+EDIT = REFERENCE_FIELDS
 PARAMS = {
     "kp_acr": ("电流环 Kp", "V/A"), "ki_acr": ("电流环 Ki", "V/(A·s)"),
     "kp_asr": ("速度环 Kp", "A·s/mm"), "ki_asr": ("速度环 Ki", "A/mm"),
@@ -49,6 +51,36 @@ def group(key):
 
 
 class DraftSpin(QDoubleSpinBox):
+    def __init__(self, window, field):
+        super().__init__()
+        self.w, self.field = window, field
+        self.setKeyboardTracking(False)
+        self.undo = self.lineEdit().addAction(QIcon("studioicons:undo.svg"), QLineEdit.ActionPosition.LeadingPosition)
+        self.undo.setVisible(False)
+        self.undo.triggered.connect(lambda: self.w.refs[field].setValue(self.w.edits.baseline[field]))
+        self.valueChanged.connect(self.decorate)
+
+    def decorate(self):
+        edits = self.w.edits
+        prior = edits.baseline[self.field]
+        changed = self.value() != prior
+        phase = edits.field_phase(self.field)
+        pending = edits.phase in (Phase.WAITING, Phase.SENDING) and self.field in edits.attempt
+        state = "edited" if changed else "pending" if pending else "clean"
+        if self.property("entry") != state:
+            self.setProperty("entry", state)
+            self.undo.setVisible(changed)
+            self.style().unpolish(self)
+            self.style().polish(self)
+        key = REF_KEYS[self.field]
+        detail = meaning(key, LIVE[key][0])
+        if changed:
+            self.undo.setToolTip(f"撤销修改，恢复 {prior:g}")
+            detail += f"  ·  已修改，原值 {prior:g}"
+        if phase != Phase.IDLE:
+            detail += f"  ·  {phase.value}"
+        self.setToolTip(detail)
+
     def wheelEvent(self, event):
         event.ignore()
 
@@ -73,43 +105,44 @@ class Tuning(QFrame):
         self.filter.addItems(GROUPS)
         self.filter.currentIndexChanged.connect(self.search)
         self.query = QLineEdit(placeholderText="搜索变量 / 字段")
+        self.query.addAction(QIcon("studioicons:search.svg"), QLineEdit.ActionPosition.LeadingPosition)
+        self.query.setPlaceholderText("搜索变量")
+        self.query.setClearButtonEnabled(True)
         self.query.textChanged.connect(self.search)
         line = QHBoxLayout()
         line.addWidget(self.query, 1)
         line.addWidget(self.filter)
         layout.addLayout(line)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["变量", "当前值", "待提交", "单位"])
+        self.table.setHorizontalHeaderLabels(["变量", "当前值", "编辑值", "单位"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setAlternatingRowColors(True)
+        self.table.setAlternatingRowColors(False)
         self.table.setShowGrid(False)
-        self.table.setStyleSheet("QTableWidget {font-size:12px;} QTableWidget::item {padding-left:2px;}"
+        self.table.setWordWrap(False)
+        self.table.setStyleSheet("QTableWidget {font-size:13px;} QTableWidget::item {padding:0 3px;}"
                                 "QHeaderView::section {padding:5px 2px;}")
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setMinimumSectionSize(52)
+        self.table.horizontalHeader().setMinimumSectionSize(42)
         self.table.currentCellChanged.connect(self.describe)
         self.table.horizontalHeader().sectionClicked.connect(self.sort)
         layout.addWidget(self.table, 1)
         line = QHBoxLayout()
         line.setSpacing(2)
-        for title, fn, hint in (("＋", self.add, "添加选中变量"), ("−", self.remove, "从监视表移除"),
-                                ("↑", lambda: self.move(-1), "上移"), ("↓", lambda: self.move(1), "下移"),
-                                ("☆", self.star, "切换收藏"), ("加入波形", self.plot, "加入实时波形")):
+        for title, fn, hint in (("plus", self.add, "添加选中变量"), ("minus", self.remove, "从监视表移除"),
+                                ("north", lambda: self.move(-1), "上移"), ("south", lambda: self.move(1), "下移"),
+                                ("star", self.star, "切换收藏"), ("wave", self.plot, "加入实时波形")):
             item = button(title, fn)
-            item.setToolTip(hint)
-            item.setAccessibleName(hint)
-            item.setStyleSheet("padding: 4px 6px; min-width: 14px")
+            icon_button(item, title, hint)
+            item.setText("加入波形" if title == "wave" else "")
+            item.setObjectName("link" if title == "wave" else "tool")
             line.addWidget(item)
         layout.addLayout(line)
         self.info = label()
-        self.info.setMinimumHeight(38)
         layout.addWidget(self.info)
-        self.progress = label("", "diagValue")
-        layout.addWidget(self.progress)
         self.w.mode.currentIndexChanged.connect(self.by_mode)
         for key, field in EDIT.items():
             self.w.refs[field].valueChanged.connect(lambda value, k=key: self.mirror(k, value))
@@ -117,14 +150,15 @@ class Tuning(QFrame):
 
     def mirror(self, key, value):
         spin = self.editors.get(key)
-        if spin and not spin.hasFocus():
+        if spin and spin.value() != value:
             with QSignalBlocker(spin):
                 spin.setValue(value)
+            spin.decorate()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        wide = self.width() > 405
-        for i, width in enumerate((91 if wide else 72, 114 if wide else 90, 66 if wide else 52), 1):
+        wide = self.width() > 400
+        for i, width in enumerate((98 if wide else 84, 120 if wide else 108, 68 if wide else 60), 1):
             self.table.setColumnWidth(i, width)
 
     def by_mode(self):
@@ -141,7 +175,8 @@ class Tuning(QFrame):
 
     def rebuild(self, focus=None):
         focus = focus or self.selected()
-        query = self.query.text().strip().casefold()
+        query = self.query.text().strip()
+        found = matches(query, NAMES)
         section = self.filter.currentIndex()
         self.table.blockSignals(True)
         self.table.setRowCount(0)
@@ -154,7 +189,7 @@ class Tuning(QFrame):
                 continue
             if profile == 3 and not self.w.identity.get("mbdl4_control") and key in EDIT:
                 continue
-            if query not in (key + NAMES[key]).casefold():
+            if key not in found:
                 continue
             if section and not (key in self.favorites if section == 8 else group(key) == section):
                 continue
@@ -163,29 +198,36 @@ class Tuning(QFrame):
             self.rows[key] = i
             unit = PARAMS[key][1] if key in PARAMS else LIVE[key][1] if key in LIVE else "快照"
             prefix = "＋" if key not in self.keys else "★ " if key in self.favorites else ""
-            for col, text in enumerate((prefix + NAMES[key], "—", "本机构建" if key in PARAMS else "只读", unit)):
+            for col, text in enumerate((prefix + NAMES[key], "—", "", unit)):
                 item = QTableWidgetItem(text)
                 if col == 1:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                elif col == 3:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 item.setData(Qt.ItemDataRole.UserRole, key)
-                item.setToolTip(f"{NAMES[key]}  ·  {key}  ·  {unit}")
+                item.setToolTip(meaning(key, NAMES[key]) + "  /  " + unit)
+                if col == 1:
+                    font = item.font()
+                    font.setFamily("Consolas")
+                    font.setPixelSize(14)
+                    item.setFont(font)
                 self.table.setItem(i, col, item)
             if key in EDIT:
                 origin = self.w.refs[EDIT[key]]
-                spin = DraftSpin()
+                spin = DraftSpin(self.w, EDIT[key])
                 spin.setAlignment(Qt.AlignmentFlag.AlignRight)
-                spin.setStyleSheet("QDoubleSpinBox {padding: 1px 16px 1px 1px; font-size:12px;}"
-                                   "QDoubleSpinBox::up-button,QDoubleSpinBox::down-button {width:14px;}")
+                spin.setObjectName("cellSpin")
                 spin.setDecimals(origin.decimals())
                 spin.setRange(origin.minimum(), origin.maximum())
                 spin.setValue(origin.value())
                 spin.setSingleStep(origin.singleStep())
-                spin.setAccessibleName(NAMES[key] + "草稿")
+                spin.setAccessibleName(NAMES[key] + " 编辑值")
                 spin.valueChanged.connect(origin.setValue)
                 spin.setKeyboardTracking(False)
                 self.editors[key] = spin
                 self.table.setCellWidget(i, 2, spin)
         self.table.blockSignals(False)
+        self.table.setColumnHidden(2, not self.editors)
         self.table.selectRow(self.rows.get(focus, 0))
         self.refresh()
 
@@ -193,19 +235,12 @@ class Tuning(QFrame):
         self.rebuild()
 
     def describe(self):
-        key = self.selected()
-        if not key:
-            self.info.setText("输入中文名或字段名，选中后点 ＋ 添加。")
-        elif key in PARAMS:
-            source = "本机构建值 · 参数标识已匹配" if matched(self.w.identity) else "本机构建值 · 未核对"
-            self.info.setText(f"{key}   {source}。协议无在线写入及独立读回接口。")
-        elif key in LIVE:
-            source = ("无新鲜样本" if not self.w.monitor.received else "实时采样 · 无效"
-                      if self.w.monitor.values[key].text() == "—" else "实时采样 · 有效")
-            self.info.setText(f"{key}  ·  {source}  {self.w.monitor.clock}" +
-                              ("\n草稿与左栏同步，由左栏显式提交。" if key in EDIT else "\n反馈只读 · 单位 " + LIVE[key][1]))
-        else:
-            self.info.setText(key + "  " + self.table.item(self.rows[key], 1).text() + "\n" + self.w.diagnostics.stamp.text())
+        local = any(k in PARAMS for k in self.rows)
+        self.info.setVisible(local)
+        if local:
+            status = "标识匹配" if matched(self.w.identity) else "未核对"
+            self.info.setText(f"参数   /   本机构建值 · 只读 · {status}")
+            self.info.setToolTip("控制、电机、采样及保护参数来自本机构建，设备无独立参数回读。")
 
     def refresh(self):
         for key, row in self.rows.items():
@@ -220,9 +255,12 @@ class Tuning(QFrame):
                     d.counter_cells[key[5:]][0].text() if key[5:] in d.counter_cells else "—")
                 self.table.item(row, 3).setText("历史" if d.historical or "历史" in d.stamp.text() else "快照")
             cell = self.table.item(row, 1)
-            if cell.text() != value:
-                cell.setText(value)
-                cell.setToolTip(f"{key}  {value}")
+            shown = value
+            if (key in LIVE or key in PARAMS) and len(value) > 9:
+                shown = f"{float(value):.2e}"
+            if cell.text() != shown:
+                cell.setText(shown)
+            cell.setToolTip(meaning(key, NAMES[key]) + "  /  " + value)
             if key in self.editors:
                 spin = self.editors[key]
                 origin = self.w.refs[EDIT[key]]
@@ -232,9 +270,8 @@ class Tuning(QFrame):
                         spin.setValue(origin.value())
                 enabled = origin.isEnabled() and not origin.isHidden() and self.w.actions_enabled()
                 spin.setEnabled(enabled)
-                spin.setToolTip(f"{origin.minimum()} … {origin.maximum()}  ·  仅编辑草稿" if enabled else "当前模式或设备不允许提交此项")
+                spin.decorate()
         self.describe()
-        self.progress.setText(re.sub(r" #\d+", "", self.w.draft_status))
 
     def add(self, key=None):
         key = key or self.selected()

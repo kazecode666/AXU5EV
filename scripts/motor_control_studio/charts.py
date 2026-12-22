@@ -7,8 +7,8 @@ from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from .scope import ScopeTools
-from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
-from .telemetry import ADC_PANELS, ENCODER_PANELS, PANELS, TICK_HZ, display_value
+from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
+from .telemetry import ADC_PANELS, ENCODER_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
@@ -74,7 +74,7 @@ class Charts(ScopeTools, QWidget):
         self.frequency = TICK_HZ
         self.selection = QComboBox()
         self.dq_empty = True
-        self.selection.setFixedWidth(176)
+        self.selection.setFixedWidth(128)
         self.selection.setMinimumContentsLength(6)
         self.selection.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.selection.setAccessibleName("统计通道")
@@ -86,7 +86,8 @@ class Charts(ScopeTools, QWidget):
             inset.addWidget(chart)
             self.frames.append(frame)
             self.splitter.addWidget(frame)
-            zoom = QPushButton("放大", frame, objectName="plotZoom")
+            zoom = QPushButton("", frame, objectName="plotZoom")
+            icon_button(zoom, "expand", "最大化此图 / 还原")
             zoom.setFixedSize(30, 24)
             zoom.move(10, 6)
             zoom.setToolTip("最大化此图 / 还原")
@@ -101,16 +102,16 @@ class Charts(ScopeTools, QWidget):
             chart.getAxis("left").setWidth(76)
             chart.getAxis("left").enableAutoSIPrefix(False)
             chart.getAxis("bottom").enableAutoSIPrefix(False)
-            chart.showGrid(x=True, y=True, alpha=0.14)
+            chart.showGrid(x=True, y=True, alpha=0.16)
             chart.hideButtons()
             for name, key, _, _, color in series:
-                pen_style = Qt.PenStyle.DashLine if "参考" in name else Qt.PenStyle.SolidLine
-                if "参考" in name:
+                pen_style = Qt.PenStyle.DashLine if key in REFERENCE_FIELDS else Qt.PenStyle.SolidLine
+                if key in REFERENCE_FIELDS:
                     color = "#D87C18"
                 self.colors[key] = color
                 self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
-                caption = (title + name if name in ("参考", "实际", "采集") else name)
-                self.selection.addItem(f"{caption} ({unit})", key)
+                self.selection.addItem(f"{name}  /  {unit}", key)
+                self.selection.setItemData(self.selection.count()-1, meaning(key, name), Qt.ItemDataRole.ToolTipRole)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
             chart.scene().sigMouseClicked.connect(lambda event, i=index: self.inspect_point(i, event))
             marker = pg.InfiniteLine(angle=90, pen=pg.mkPen(CURSOR, style=Qt.PenStyle.DotLine))
@@ -125,7 +126,7 @@ class Charts(ScopeTools, QWidget):
         self.stats_bar = QWidget()
         bar = QHBoxLayout(self.stats_bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        self.stats = QLabel()
+        self.stats = QLabel(objectName="readings")
         self.stats.setWordWrap(True)
         self.stats.setToolTip("RMS 含直流分量。观察噪声与波动时看总体 σ 和峰峰值。")
         bar.addWidget(self.scope_range)
@@ -136,7 +137,7 @@ class Charts(ScopeTools, QWidget):
         bar.addWidget(self.more)
         outer.addWidget(self.stats_bar)
         self.selection.currentIndexChanged.connect(self.update_stats)
-        self.cursor = QLabel()
+        self.cursor = QLabel(objectName="readings")
         self.cursor.setWordWrap(True)
         outer.addWidget(self.cursor)
         self.clear_cursor()
@@ -179,7 +180,7 @@ class Charts(ScopeTools, QWidget):
             self.selection.setCurrentIndex(self.selection.findData(self.previous_stat))
         for i in self.indices:
             self.frames[i].setVisible(self.solo in (None, i))
-            self.zoom_buttons[i].setText("还原" if self.solo == i else "放大")
+            self.zoom_buttons[i].setToolTip("还原" if self.solo == i else "最大化此图")
         if self.solo is None:
             self.resize_plots(self.full_sizes)
 
@@ -201,8 +202,10 @@ class Charts(ScopeTools, QWidget):
         self.channels[key].setChecked(True)
         if key == "current_sum_a":
             legend = self.legends[index]
-            if not legend.getLabel(self.curves[key]):
-                legend.addItem(self.curves[key], next(line[0] for line in self.series[index] if line[1] == key))
+            if legend.getLabel(self.curves[key]) is None:
+                title = next(line[0] for line in self.series[index] if line[1] == key)
+                legend.addItem(self.curves[key], title)
+                legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
 
     def choose(self, indices):
         self.targets.clear()
@@ -233,6 +236,7 @@ class Charts(ScopeTools, QWidget):
                 for title, key, *_ in self.series[i]:
                     if key != "current_sum_a" or self.curves[key].isVisible():
                         legend.addItem(self.curves[key], title)
+                        legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
         for frame in self.frames:
             frame.hide()
         for pos, index in enumerate(indices):
@@ -273,7 +277,7 @@ class Charts(ScopeTools, QWidget):
                 title += " · " + getattr(self, "alignment", "对齐未知")
             if any(self.targets.get(line[1]) == i for line in self.series[i]):
                 title = "自定义"
-            chart.setTitle(title, size="10pt", color=AXIS_TEXT)
+            chart.setTitle(title, size="11pt", color=AXIS_TEXT)
             chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color=AXIS_TEXT)
 
     def channel_button(self):
@@ -326,6 +330,7 @@ class Charts(ScopeTools, QWidget):
             for name, key, *_ in series:
                 # Stored visibility can be true for a channel outside the current layout.
                 item = group.addAction(name)
+                item.setToolTip(meaning(key, name))
                 item.setCheckable(True)
                 item.triggered.connect(lambda checked, k=key: self.pick_channel(k, checked))
                 group.aboutToShow.connect(lambda a=item, k=key: a.setChecked(
@@ -370,6 +375,8 @@ class Charts(ScopeTools, QWidget):
         fields.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         for n in range(self.selection.count()):
             fields.addItem(self.selection.itemText(n), self.selection.itemData(n))
+            role = Qt.ItemDataRole.ToolTipRole
+            fields.setItemData(n, self.selection.itemData(n, role), role)
         def destinations():
             targets.clear()
             targets.addItem("自动分图")
@@ -405,7 +412,8 @@ class Charts(ScopeTools, QWidget):
                 old.deleteLater()
         for i in self.indices:
             for title, key, *_ in self.series[i]:
-                item = QCheckBox((PLOT_PANELS[i][0] if title in ("实际", "参考") else "") + title)
+                item = QCheckBox(title)
+                item.setToolTip(meaning(key, title))
                 item.setChecked(self.channels[key].isChecked())
                 item.clicked.connect(self.channels[key].trigger)
                 self.channels[key].toggled.connect(item.setChecked)
@@ -434,7 +442,7 @@ class Charts(ScopeTools, QWidget):
     def clear_cursor(self):
         self.positions.clear()
         if self.scope_range.currentIndex() == 1:
-            self.stats.setText("单击两处有效采样时刻以选定区间")
+            self.stats.setText("—")
         self.cursor.clear()
         self.cursor.hide()
         for marker in self.markers + self.second:
@@ -496,7 +504,7 @@ class Charts(ScopeTools, QWidget):
             hint = self.hints[i]
             hint.setVisible(not has_data)
             if not has_data:
-                hint.setText(self.hint(i) if self.hint else "等待有效数据")
+                hint.setText(self.hint(i) if self.hint else "")
                 self.center(i)
 
     def restore(self):
@@ -532,7 +540,7 @@ class Charts(ScopeTools, QWidget):
         left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
         if self.scope_range.currentIndex():
             if len(self.positions) != 2:
-                self.stats.setText("单击两处有效采样时刻以选定区间")
+                self.stats.setText("—")
                 return
             left, right = sorted(self.x[self.positions])
         field = self.selection.currentData()
@@ -552,5 +560,5 @@ class Charts(ScopeTools, QWidget):
             if len(values) == 1:
                 result += "　单个样本，无法评估波动"
         else:
-            result += "　通道隐藏或区间内无有效样本"
-        self.stats.setText(result)
+            result = "—"
+        self.stats.setText(result.replace("　", "  "))

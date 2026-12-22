@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from .charts import Charts
+from .style import icon_button
 from .prepare import Candidate, tcl_path
 from .trend_reader import PageStart, read_page
 from .telemetry import TICK_HZ, PROFILES, Timeline, export_csv, load_record
@@ -97,21 +98,24 @@ class Records(QWidget):
             item.hide()
         self.export = button("导出 CSV", self.choose_export)
         self.export.setEnabled(False)
-        files.addWidget(self.export)
         self.flat_adc = QCheckBox("展开 ADC 列")
         self.flat_adc.setToolTip("Trace CSV 追加 CH1–5 原码和名义输入电压")
         self.flat_adc.hide()
-        files.addWidget(self.flat_adc)
         self.charts = Charts()
         files.addWidget(self.charts.channel_button())
+        icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
         files.addWidget(self.charts.mode_button)
         files.addWidget(button("恢复视图", self.charts.restore))
         self.png = button("导出 PNG", self.choose_png)
         self.png.setEnabled(False)
-        files.addWidget(self.png)
         files.addStretch()
+        files.addWidget(self.flat_adc)
+        files.addWidget(self.export)
+        files.addWidget(self.png)
+        self.file_bar = files
         layout.addLayout(files)
-        self.file_state = label("本地回看 · 支持固件 Trace NDJSON、PC 趋势 CSV")
+        self.file_state = label()
+        self.open_file.setToolTip("打开 PC 趋势 CSV 或控制器 Trace NDJSON")
         layout.addWidget(self.file_state)
         layout.addWidget(self.charts, 1)
         self.set_connected(False)

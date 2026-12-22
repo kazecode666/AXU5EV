@@ -4,10 +4,11 @@ import json
 from time import monotonic
 
 from PySide6.QtCore import Qt, QSize
-from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSplitter,
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter,
                                 QSplitterHandle, QToolButton, QVBoxLayout, QWidget)
 from scripts.motor_control_client import Action
 from .panels import button
+from .style import shadow
 from .monitor import FIELDS
 from .tuning import NAMES, Tuning
 
@@ -35,7 +36,7 @@ class Workspace(QWidget):
         self.columns = columns
         self.charts = w.charts
         self.tuning = Tuning(w)
-        self.tuning.setMinimumWidth(312)
+        self.tuning.setMinimumWidth(354)
         self.tuning.setMaximumWidth(1000)
         columns.addWidget(self.tuning)
         columns.home = self.home
@@ -46,25 +47,30 @@ class Workspace(QWidget):
         self.custom = json.loads(w.settings.value("workspaces", "{}"))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(5)
+        outer.setSpacing(8)
         self.band = QFrame(objectName="paper")
+        shadow(self.band)
         bar = QHBoxLayout(self.band)
-        bar.setContentsMargins(8, 4, 8, 4)
+        bar.setContentsMargins(10, 5, 10, 5)
+        bar.setSpacing(8)
         self.quick = {}
         for op, text in ((Action.CLEAR, "清除故障"), (Action.RELAY, "请求继电器吸合"),
                          (Action.ENABLE, "请求驱动使能"), (Action.ALIGN_START, "开始对齐")):
-            block = QVBoxLayout()
-            block.setSpacing(1)
+            block = QHBoxLayout()
+            block.setSpacing(6)
             btn = button(text, w.actions[op].click)
             result = QLabel("", objectName="metricName")
+            result.setMaximumWidth(108)
+            result.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             result.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.quick[op] = (btn, result)
             block.addWidget(btn)
             block.addWidget(result)
             bar.addLayout(block)
+            bar.addSpacing(6)
         bar.addStretch()
         self.layouts = QComboBox()
-        self.layouts.setMinimumWidth(115)
+        self.layouts.setMinimumWidth(127)
         self.layouts.setMaximumWidth(185)
         self.layouts.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.layouts.addItems([*RATIOS, *self.custom])
@@ -72,6 +78,7 @@ class Workspace(QWidget):
         self.layouts.textActivated.connect(self.activate)
         bar.addWidget(self.layouts)
         self.manage = button("管理", self.manage_layouts)
+        self.manage.setToolTip("保存、更新或恢复标准工作区")
         bar.addWidget(self.manage)
         self.folds = {}
         for side, name in ((0, "控制"), (2, "调参")):
@@ -110,7 +117,7 @@ class Workspace(QWidget):
         self.auto_expand = False
 
     def adapt_height(self):
-        self.columns.widget(0).set_compact(self.height() < 520)
+        self.columns.widget(0).set_compact(self.height() < 625 or self.columns.sizes()[0] < 310)
         if self.height() < 680 and not self.short:
             self.short = True
             self.w.sections[1].setChecked(False)
@@ -139,7 +146,7 @@ class Workspace(QWidget):
         for i in self.folds:
             self.columns.widget(i).setVisible(self.weights[i] > 0)
             self.folds[i].setChecked(self.weights[i] > 0)
-        self.zoom.setText("还原分栏" if self.before_zoom else "最大化波形")
+        self.zoom.setText("还原" if self.before_zoom else "最大化")
         width = max(1, self.width() - 6*(sum(bool(v) for v in self.weights)-1))
         self.columns.setSizes([round(width*v/100) for v in self.weights])
         self.adapt_height()
@@ -148,13 +155,14 @@ class Workspace(QWidget):
     def adapt_columns(self):
         sizes = self.columns.sizes()
         self.columns.widget(0).set_wide(sizes[0] >= 514)
-        compact = sizes[1] < 744
+        compact = sizes[1] < 850
         if compact != self.compact:
             self.compact = compact
             self.w.fit.setText("缩放" if compact else "自动缩放")
             self.w.pause_draw.setText("绘图已暂停" if self.w.pause_draw.isChecked() else "暂停绘图")
-            self.w.trend_window.setFixedWidth(76 if compact else 94)
-            self.w.fit.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
+            self.w.trend_window.setFixedWidth(94)
+            for item in (self.w.fit, self.w.charts.mode_button, self.w.pause_draw, self.w.plot_config, self.w.record_button):
+                item.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
             self.w.plot_config.setText("更多" if compact else "布局")
             self.w.full_plot.setVisible(not compact)
 
@@ -345,7 +353,7 @@ class Workspace(QWidget):
                 btn.setText(source.text() if w.identity.get("t11_preview") else
                             "请求驱动使能" if op == Action.ENABLE else "请求继电器吸合")
             if not w.identity:
-                reason = "未连接"
+                reason = ""
             elif w.identity.get("read_only"):
                 reason = "只读"
             elif not state:
@@ -366,6 +374,7 @@ class Workspace(QWidget):
                 reason = "无运行许可"
             else:
                 reason = "等待逻辑读回"
+            result.setVisible(bool(reason))
             result.setText(reason)
             result.setToolTip(source.toolTip() or reason)
         for proxy, source in w.shortcuts:

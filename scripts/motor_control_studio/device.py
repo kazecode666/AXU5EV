@@ -97,7 +97,8 @@ class Device(QSplitter):
             scroll.setWidgetResizable(True)
             body = QFrame(objectName="paper")
             area = QVBoxLayout(body)
-            area.setSpacing(10)
+            area.setContentsMargins(20, 16, 20, 14)
+            area.setSpacing(14)
             header = QHBoxLayout()
             header.addWidget(QLabel(title, objectName="title"))
             header.addStretch()
@@ -181,7 +182,7 @@ class Device(QSplitter):
         for i, text in enumerate(("通道", "原码", "活动零偏 / count", "换算值", "状态")):
             grid.addWidget(QLabel(text, objectName="metricName"), 0, i)
         self.cells = []
-        for i, name in enumerate(("CH1  Ia", "CH2  Ib", "CH3  Ic", "CH4  Idc", "CH5  Vdc"), 1):
+        for i, name in enumerate(("CH1  ia", "CH2  ib", "CH3  ic", "CH4  idc", "CH5  Udc"), 1):
             cells = [QLabel(text, objectName="diagValue") for text in (name, "—", "—", "—", "—")]
             for j, cell in enumerate(cells):
                 grid.addWidget(cell, i, j)
@@ -214,15 +215,17 @@ class Device(QSplitter):
         page.addWidget(self.feedback)
         self.metrics = []
         line = QHBoxLayout()
-        for title in ("相对位置 / mm", "实际速度 / mm/s", "累计计数 / count"):
-            block = QVBoxLayout()
+        for title in ("x_rel / mm", "v / mm/s", "QEP / count"):
+            card = QFrame(objectName="instrument")
+            block = QVBoxLayout(card)
+            block.setContentsMargins(15, 10, 15, 10)
             block.addWidget(QLabel(title, objectName="metricName"), alignment=Qt.AlignmentFlag.AlignRight)
             value = QLabel("—", objectName="metric")
             value.setMinimumWidth(106)
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             block.addWidget(value)
             self.metrics.append(value)
-            line.addLayout(block)
+            line.addWidget(card)
         page.addLayout(line)
         self.delta = label("", "sectionTitle")
         self.ruler = Ruler()
@@ -309,7 +312,7 @@ class Device(QSplitter):
                   align, "仅查看" if readonly else "按需操作",
                   "历史" if d.historical else "已冻结" if d.freeze.isChecked() else "查看详情")
         for item, name, status in zip(self.buttons, TASKS, labels):
-            item.setText(f"{name}\n{status}")
+            item.setText(f"{name}\n{status}" if w.identity or d.historical else name)
         self.copy.setEnabled(bool(d.snapshot))
         self.age.setText(d.stamp.text())
         details = []
@@ -330,7 +333,7 @@ class Device(QSplitter):
         self.source.setVisible(w.is_an706() and self.bus.isChecked())
         self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
-                                   if w.is_an706() else "请连接设备并核对采样配置。" if not w.identity else "双通道采样与校准")
+                                   if w.is_an706() else "—" if not w.identity else "双通道采样与校准")
         for index, (cells, key) in enumerate(zip(self.cells, ("ia_a", "ib_a", "ic_a", "idc_a", "vdc_v"))):
             lanes = sample.get("adc_lanes", ())
             lane = lanes[index] if index < len(lanes) else {}
@@ -376,6 +379,7 @@ class Device(QSplitter):
             qualified = False
         speed = sample.get("speed_mm_s") if qualified and requested and sample.get("speed_valid") else None
         direction = "未知" if speed is None else "正向" if speed > 0 else "反向" if speed < 0 else "零速"
+        self.direction.setVisible(bool(w.identity))
         self.direction.setText(f"实时反馈   /   {enc}       速度方向   {direction}")
         self.mark_button.setEnabled(position is not None)
         epoch = sample.get("qep_feedback_epoch")
@@ -393,8 +397,9 @@ class Device(QSplitter):
         z = result(sample.get("z_seen") if qualified else None, "已见", "未见")
         illegal = d.fields["illegal"].text()
         scale = f"{CONFIG['values']['nm_count']} nm/count" if matched(w.identity) else "比例待核对"
+        self.signal.setVisible(bool(w.identity))
         self.signal.setText(f"共享缓冲请求  {result(requested)}     接收器  {receiver}     {enc}\n"
-                            f"Z 标记  {z}     电角度  {w.monitor.values['encoder_angle_rad'].text()} rad · {align}     {scale}\n"
+                            f"Z 标记  {z}     θe  {w.monitor.values['encoder_angle_rad'].text()} rad · {align}     {scale}\n"
                             f"非法跳变  {illegal}    ·    {d.stamp.text()}")
         if self.origin:
             delta = count - self.origin[1]
@@ -404,8 +409,11 @@ class Device(QSplitter):
         else:
             note = "开启反馈会同时请求控制输出和反馈输入共享缓冲，须核对当前隔离条件。"
         self.observation.setText(note)
+        self.observation.setVisible(bool(w.identity))
         last = d.last_feedback_reply
         receipt = f"最近反馈回执  {last['time'][11:]}  {last['request']}" if last else "本次暂无反馈回执"
         if w.identity.get("read_only"):
             receipt = "只读配置 · 不可主动开启共享缓冲"
-        self.feedback_result.setText(f"{receipt}    ·    {w.an706_panel.summary.text()}")
+        self.feedback_result.setToolTip(receipt)
+        self.feedback_result.setText(w.an706_panel.summary.text())
+        self.feedback_result.setVisible(bool(w.identity and w.an706_panel.summary.text()))

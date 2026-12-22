@@ -104,6 +104,7 @@ class ScopeTools:
             y = self.curves[key].yData
             if y is not None and len(y) == len(self.x):
                 unit = self.units[key]
+                text.append(self.selection.currentText().split("  /  ")[0])
                 vals = [y[i] for i in points]
                 for name, val in zip(("A", "B"), vals):
                     text.append(f"{name}  {val:.6g} {unit}" if np.isfinite(val) else f"{name}  —")

@@ -1,8 +1,11 @@
 """One accepted mode selection, separate from drafts and later running commands."""
 
 from dataclasses import dataclass
+from enum import Enum
+from math import isclose
 
 from scripts.motor_control_client import Action, Mode
+from .telemetry import REFERENCE_FIELDS, SERIES, display_value
 
 
 MODES = {
@@ -16,6 +19,94 @@ REFERENCES = {
 FIELDS = {"position_mm": ("位置", "mm"), "speed_mm_s": ("速度", "mm/s"),
           "id_a": ("Id", "A"), "iq_a": ("Iq", "A"), "fine_phase_rad": ("微调角", "rad")}
 REFERENCE_LABELS = {key: f"{name} ({unit})" for key, (name, unit) in FIELDS.items()}
+
+
+class Phase(Enum):
+    IDLE = ""
+    SENDING = "等待回执"
+    SELECTED = "待确认"
+    CONFIRMED = "已确认"
+    WAITING = "等待回读"
+    APPLIED = "已生效"
+    REJECTED = "拒绝"
+    UNKNOWN = "回读待核对"
+
+
+REF_KEYS = {field: key for key, field in REFERENCE_FIELDS.items()}
+REF_LINES = {line[1]: line for line in SERIES if line[1] in REFERENCE_FIELDS}
+
+
+class Edits:
+    """Local edit baseline and command lifecycle. Neither authorizes an operation."""
+
+    def __init__(self):
+        self.baseline = dict.fromkeys(REF_KEYS, 0.)
+        self.reset()
+
+    def reset(self):
+        self.phase = Phase.IDLE
+        self.mode = self.revision = None
+        self.attempt = {}
+        self.detail = ""
+        self.applied = set()
+
+    def begin(self, mode, values):
+        self.reset()
+        self.mode = mode
+        self.attempt = dict(values)
+        self.phase = Phase.SENDING
+
+    def reply(self, action, reply, mode, sent, decision):
+        if action in (Action.SELECT, Action.SETPOINT):
+            self.begin(mode, sent)
+            if reply["decision"]:
+                self.phase, self.detail = Phase.REJECTED, decision
+                return
+            self.revision = reply["accepted_revision"]
+            if not self.revision:
+                self.phase = Phase.UNKNOWN
+                return
+            self.baseline.update(sent)
+            self.phase = Phase.SELECTED if action == Action.SELECT else Phase.WAITING
+        elif action == Action.CONFIRM and self.revision:
+            if reply["decision"]:
+                self.phase, self.detail = Phase.REJECTED, decision
+            elif self.revision == reply.get("confirmed_revision"):
+                self.phase = Phase.CONFIRMED
+                self.detail = ""
+        elif action in (Action.START, Action.ALIGN_START) and not reply["decision"]:
+            if self.revision and self.revision == reply.get("confirmed_revision"):
+                self.revision = reply["accepted_revision"]
+                self.phase = Phase.WAITING
+        elif action in (Action.PAUSE, Action.REFERENCE, Action.STOP) and not reply["decision"]:
+            self.reset()
+
+    def readback(self, state, sample):
+        self.applied.clear()
+        if self.phase not in (Phase.WAITING, Phase.APPLIED, Phase.UNKNOWN) or not self.revision:
+            return
+        matched = (self.revision == state.get("dispatched_revision") == sample.get("command_revision")
+                   and self.mode == state.get("selected_mode") == sample.get("mode")
+                   and state.get("selection_confirmed") and sample.get("groups", 0) & 1
+                   and sample.get("reference_permitted") is True)
+        if matched:
+            for field, expected in self.attempt.items():
+                actual = display_value(sample, REF_LINES[REF_KEYS[field]])
+                if actual is not None and isclose(expected, actual, rel_tol=1e-6, abs_tol=1e-7):
+                    self.applied.add(field)
+        primary = {Mode.SPEED: {"speed_mm_s"}, Mode.POSITION: {"position_mm"},
+                   Mode.CURRENT: {"id_a", "iq_a"}, Mode.ALIGNMENT: set()}
+        if matched and self.mode in primary and primary[self.mode] <= self.applied:
+            self.phase = Phase.APPLIED
+        elif self.phase == Phase.APPLIED:
+            self.phase = Phase.UNKNOWN
+
+    def field_phase(self, field):
+        if field not in self.attempt:
+            return Phase.IDLE
+        if self.phase == Phase.APPLIED and field not in self.applied:
+            return Phase.WAITING
+        return self.phase
 
 
 def format_values(values):
