@@ -1578,6 +1578,8 @@ class StudioTests(unittest.TestCase):
                 diag.freeze.click()
                 frozen, tick = diag.snapshot, window.latest["tick"]
                 until(lambda: window.latest["tick"] != tick)
+                for metric, key in zip(window.device.metrics, ("position_mm", "speed_mm_s", "qep_count")):
+                    self.assertEqual(metric.text(), window.monitor.values[key].text())
                 self.assertIs(diag.snapshot, frozen)
                 diag.read.click()
                 until(lambda: diag.snapshot is not frozen)

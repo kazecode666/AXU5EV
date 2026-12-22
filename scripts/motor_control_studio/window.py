@@ -1271,6 +1271,9 @@ class Studio(QMainWindow):
                 self.sample_line.setText(f"采样 #{data['sample_id']}")
                 self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz） · 有效组 0x{data['groups']:X}")
             self.update_frame(data)
+            # Update all visible live values before Qt paints this frame. The
+            # timer also refreshes ages and expiry when no new frames arrive.
+            self.update_shared()
         elif topic == "sample_gap":
             self.diagnostics.previous = None
             self.monitor.clear_values("暂无有效采样")
