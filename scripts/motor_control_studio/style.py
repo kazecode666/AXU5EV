@@ -65,6 +65,9 @@ QPushButton#stop { background: #c72b3b; border: 1px solid #a23142; color: #fffff
 QPushButton#stop:hover:enabled { background: #972d40; }
 QPushButton#stop:pressed:enabled { background: #7e2435; }
 QPushButton#stop:disabled { background: #f5e9ea; color: #91686f; border-color: #e6cbd0; }
+QPushButton#plotZoom { background: #edf4f6; border: 0; font-size: 12px; padding: 0; color: #175b70; }
+QPushButton#plotZoom:hover { background: #c9e6e7; }
+QSplitter::handle:hover { background: #70bdb5; }
 QPushButton#check { background: #fff; padding: 4px 8px; border: none; border-bottom: 1px solid #e5edf3; text-align: left; }
 QPushButton#check:hover { color: #006b65; background: #eff9f6; }
 QPushButton#task { font-size: 14px; background: white; border: none; text-align: left; font-weight: 500; padding: 5px 13px; }

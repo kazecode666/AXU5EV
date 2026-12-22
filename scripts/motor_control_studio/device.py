@@ -14,7 +14,7 @@ from .diagnostic_values import stop_reason
 from .parameters import CONFIG, matched
 from .panels import button, label
 
-TASKS = ("采样与校准", "编码器反馈", "驱动与保护", "行程与对齐", "复位工具", "系统诊断")
+TASKS = ("采样与校准", "编码器反馈", "驱动与保护", "行程与对齐", "复位工具", "高级诊断")
 
 
 def result(value, yes="有效", no="关闭"):
@@ -71,7 +71,7 @@ class Device(QSplitter):
         nav.setMinimumWidth(190)
         nav.setMaximumWidth(280)
         left = QVBoxLayout(nav)
-        left.addWidget(QLabel("调试项目", objectName="sectionTitle"))
+        left.addWidget(QLabel("诊断项目", objectName="sectionTitle"))
         for i, title in enumerate(TASKS):
             item = button(title, lambda _, n=i: self.select(n), "task")
             item.setCheckable(True)
@@ -79,6 +79,8 @@ class Device(QSplitter):
             self.buttons.append(item)
             left.addWidget(item)
         left.addStretch()
+        left.addWidget(button("系统概览与通信", lambda: w.open_tool(w.connection)))
+        left.addWidget(button("变量与收藏", lambda: w.open_tool(w.watch)))
         row(left, button("参数", lambda: w.open_tool(w.params)),
             button("实验准备", lambda: w.open_tool(w.prepare)))
         self.addWidget(nav)

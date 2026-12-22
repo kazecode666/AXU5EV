@@ -3,8 +3,8 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QActionGroup, QFontMetrics
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QActionGroup, QFontMetrics, QColor
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
 from .telemetry import ADC_PANELS, ENCODER_PANELS, PANELS, TICK_HZ, display_value
@@ -50,9 +50,14 @@ class Charts(QWidget):
         super().__init__()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        self.grid = QGridLayout()
-        self.grid.setSpacing(6)
-        outer.addLayout(self.grid, 1)
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(6)
+        outer.addWidget(self.splitter, 1)
+        self.solo = None
+        self.full_sizes = []
+        self.colors = {}
+        self.zoom_buttons = []
         self.plots, self.curves = [], {}
         self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
@@ -75,7 +80,14 @@ class Charts(QWidget):
             inset.setContentsMargins(6, 4, 6, 4)
             inset.addWidget(chart)
             self.frames.append(frame)
-            chart.setMinimumHeight(88)
+            self.splitter.addWidget(frame)
+            zoom = QPushButton("放大", frame, objectName="plotZoom")
+            zoom.setFixedSize(30, 24)
+            zoom.move(10, 6)
+            zoom.setToolTip("最大化此图 / 还原")
+            zoom.clicked.connect(lambda _, i=index: self.maximize(i))
+            self.zoom_buttons.append(zoom)
+            chart.setMinimumHeight(54)
             for side in ("left", "bottom"):
                 axis = chart.getAxis(side)
                 axis.setTextPen(AXIS_TEXT)
@@ -90,6 +102,7 @@ class Charts(QWidget):
                 pen_style = Qt.PenStyle.DashLine if "参考" in name else Qt.PenStyle.SolidLine
                 if "参考" in name:
                     color = "#D87C18"
+                self.colors[key] = color
                 self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
                 self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
@@ -132,7 +145,49 @@ class Charts(QWidget):
                 self.plots[index].setXRange(left, right, padding=0)
         self.update_stats()
 
+    def heights(self):
+        if self.solo is not None:
+            return self.full_sizes
+        return self.splitter.sizes()[:len(self.indices)]
+
+    def resize_plots(self, heights):
+        values = list(heights) if len(heights) == len(self.indices) and all(heights) else [1]*len(self.indices)
+        room = max(1, self.splitter.height() - self.splitter.handleWidth()*(len(values)-1))
+        self.splitter.setSizes([round(room*v/sum(values)) for v in values] + [0]*(len(self.frames)-len(values)))
+
+    def maximize(self, index):
+        if self.solo is None:
+            self.full_sizes = self.heights()
+            self.solo = index
+        else:
+            self.solo = None
+        for i in self.indices:
+            self.frames[i].setVisible(self.solo in (None, i))
+            self.zoom_buttons[i].setText("还原" if self.solo == i else "放大")
+        if self.solo is None:
+            self.resize_plots(self.full_sizes)
+
+    def set_color(self, key, color):
+        if not QColor(color).isValid():
+            return
+        self.colors[key] = color
+        pen = self.curves[key].opts["pen"]
+        pen.setColor(QColor(color))
+        self.curves[key].setPen(pen)
+        self.update_titles()
+
+    def add_signal(self, key):
+        index = next(i for i, lines in enumerate(self.series) if any(x[1] == key for x in lines))
+        if index not in self.indices:
+            for line in self.series[index]:
+                self.channels[line[1]].setChecked(line[1] == key)
+            self.set_preset((*self.indices, index))
+        self.channels[key].setChecked(True)
+
     def set_preset(self, indices):
+        indices = tuple(indices)
+        if self.solo is not None:
+            self.maximize(self.solo)
         self.indices = indices
         for source, target, moved in ((0, 11, (3,)), (1, 12, (1, 3))):
             split = target in indices
@@ -146,24 +201,26 @@ class Charts(QWidget):
                     self.plots[a].removeItem(curve)
                     self.plots[b].addItem(curve)
         for frame in self.frames:
-            self.grid.removeWidget(frame)
             frame.hide()
         for pos, index in enumerate(indices):
             frame = self.frames[index]
-            row, col = divmod(pos, 2) if len(indices) > 2 else (pos, 0)
-            self.grid.addWidget(frame, row, col, 1, 2 if len(indices) <= 2 or index == 4 else 1)
+            self.splitter.insertWidget(pos, frame)
             frame.show()
+            self.zoom_buttons[index].raise_()
+        self.resize_plots([])
         names = {line[1] for index in indices for line in self.series[index]}
         for n in range(self.selection.count()):
             self.selection.view().setRowHidden(n, self.selection.itemData(n) not in names)
         self.selection.blockSignals(True)
         if self.selection.currentData() not in names:
-            self.selection.setCurrentIndex(self.selection.findData(PLOT_PANELS[indices[0]][2][0][1]))
+            self.selection.setCurrentIndex(self.selection.findData(self.series[indices[0]][0][1]))
         self.selection.blockSignals(False)
         self.follow = True
         self.update_titles()
         self.show_rows(self.rows, self.window)
         self.restore()
+        if indices in getattr(self, "presets", {}):
+            self.presets[indices].setChecked(True)
         self.preset_changed.emit(indices)
 
     def update_titles(self):
@@ -176,7 +233,7 @@ class Charts(QWidget):
             if i == 10:
                 title += " · " + getattr(self, "alignment", "对齐未知")
             legend = "&nbsp;&nbsp;".join(
-                f'<span style="color:{"#D87C18" if "参考" in name else color}">{"┄" if "参考" in name else "━"} {name}</span>'
+                f'<span style="color:{self.colors[key]}">{"┄" if "参考" in name else "━"} {name}</span>'
                 for name, key, _, _, color in self.series[i] if self.curves[key].isVisible())
             hint = "　当前无有效 dq 数据" if i in (1, 12) and self.dq_empty else ""
             chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}{hint}', size="10pt", color=AXIS_TEXT)
@@ -190,10 +247,13 @@ class Charts(QWidget):
         menu = QMenu(button)
         presets = QActionGroup(menu)
         adc_presets, channel_actions = {}, {}
+        self.channels = channel_actions
+        self.presets = {}
         for title, indices in (*PRESETS, ("电流监视", (0, 1)), ("母线电流与电压", (5, 6)),
                                ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
             action = menu.addAction(title)
             presets.addAction(action)
+            self.presets[indices] = action
             action.setCheckable(True)
             action.setChecked(indices == self.indices)
             if indices in ((7,), (8,)):
@@ -231,6 +291,7 @@ class Charts(QWidget):
                 action.toggled.connect(self.update_titles)
                 action.toggled.connect(self.update_stats)
         pl = menu.addAction("原 PL 时间 (s)")
+        self.timebase = pl
         pl.setCheckable(True)
         pl.toggled.connect(self.set_timebase)
         stats = menu.addAction("当前视野统计")
@@ -268,6 +329,8 @@ class Charts(QWidget):
         sample = self.rows[nearest][1]
         parts = []
         for i in self.indices:
+            if self.solo not in (None, i):
+                continue
             title, unit, _ = PLOT_PANELS[i]
             for line in self.series[i]:
                 if self.curves[line[1]].isVisible():
