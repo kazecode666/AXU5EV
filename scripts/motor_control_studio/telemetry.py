@@ -122,13 +122,15 @@ def measured(sample, series):
 def display_value(sample, series):
     """A placeholder zero in an inactive loop is not an applied reference."""
     key = series[1]
-    if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
-        if sample.get("reference_permitted") is False:
+    if sample and "_ref_" in key:
+        if sample.get("reference_permitted") is not True:
             return None
-        if "mode" in sample:
-            from scripts.motor_control_client import Mode
-            if sample["mode"] != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
-                return None
+        if key in ("id_ref_a", "iq_ref_a") and sample.get("mode") not in (1, 2, 3, 4):
+            return None
+    if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
+        from scripts.motor_control_client import Mode
+        if sample.get("mode") != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
+            return None
     return measured(sample, series)
 
 
@@ -240,7 +242,7 @@ def flat_adc_values(sample):
 def export_csv(path, info, rows, flat_adc=False):
     fields = ("capture_id", "tick", "sample_id", "groups", "elapsed_s",
               "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES), *AN706_CSV_FIELDS)
-    with path.open("w", encoding="utf-8-sig", newline="") as stream:
+    with path.open("x", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow((*fields, *(ADC_FLAT_COLUMNS if flat_adc else ())))
         for row in rows:
