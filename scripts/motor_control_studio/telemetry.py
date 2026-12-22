@@ -47,6 +47,10 @@ PANELS = (
         ("FOC 使用", "foc_vdc_v", 4, None, CURVE_COLORS[1]),
     )),
 )
+ENCODER_PANELS = (
+    ("累计计数", "count", (("QEP", "qep_count", 0, None, CURVE_COLORS[0]),)),
+    ("编码器电角度", "rad", (("电角度", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
+)
 ADC_VOLTS_PER_COUNT = 10 / 65536
 ADC_LABELS = ("CH1 Ia", "CH2 Ib", "CH3 Ic", "CH4 Idc", "CH5 Vdc")
 ADC_PANELS = tuple(
@@ -94,6 +98,14 @@ def measured(sample, series):
     _, field, group, flag, _ = series
     if field.startswith("adc_ch"):
         return adc_value(sample, field)
+    if field in ("qep_count", "encoder_angle_rad"):
+        if not sample or not (sample.get("qep_buffer_requested") is True
+                              and sample.get("qep_feedback_qualified") is True):
+            return None
+        value = sample.get(field)
+        if flag and sample.get(flag) is not True:
+            return None
+        return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
         return None
     if sample.get("adc_schema") == 2 and field in AN706_CHANNEL_BITS:

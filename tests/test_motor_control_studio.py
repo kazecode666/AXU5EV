@@ -215,7 +215,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(csv_rows(flat)[0]["adc_ch2_input_v [V]"], "0.0")
         self.assertEqual(csv_rows(flat)[1]["adc_ch2_input_v [V]"], "")
         reference = ROOT / "verification/experiment/an706_board_feedback/20261208/raw/corrected"
-        window.tabs.setCurrentWidget(window.records)
+        window.open_tool(window.records)
         window.records.open_record(reference / "AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson")
         chart = window.records.charts
         tool = next(button for button in window.records.findChildren(QToolButton) if button.text() == "通道与预设")
@@ -243,7 +243,7 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(window.grab().save(str(self.screenshots / (name + ".png"))))
 
         diag = window.diagnostics
-        window.tabs.setCurrentWidget(diag)
+        window.go_task(5)
         diag.set_identity({"hardware_profile": 3, "application_id": 0x41585205, "pl_interface_id": 0x41584201})
         words = [0] * 80
         words[0:10] = [0x41374331, 2, 0x8C0, 10000, 100000, 0, 0x8000, 0, 0, 0x7FFFFFEE]
@@ -600,7 +600,7 @@ class StudioTests(unittest.TestCase):
             until(lambda: window.latest.get("speed_valid"))
             self.assertGreater(window.latest["position_mm"], 0)
 
-            window.tabs.setCurrentWidget(window.diagnostics)
+            window.go_task(5)
             until(lambda: window.diagnostics.snapshot is not None)
             self.assertFalse(window.diagnostics.advanced_toggle.isChecked())
             self.assertIn("未标定", window.diagnostics.fields["encoder_angle"].text())
@@ -630,7 +630,7 @@ class StudioTests(unittest.TestCase):
             self.assertIsNone(rows[0][1]["foc_vdc_v"])
             self.assertEqual(csv_rows(path)[-1]["qep_feedback_qualified"], "True")
 
-            window.tabs.setCurrentWidget(window.records)
+            window.open_tool(window.records)
             window.records.start.click()
             until(lambda: window.records.info.get("active"))
             for now in range(100, 112, 2):
@@ -781,11 +781,11 @@ class StudioTests(unittest.TestCase):
                 window.pause_draw.setChecked(False)
                 until(lambda: len(window.charts.curves["ia_a"].xData) > len(drawn))
 
-                window.tabs.setCurrentIndex(2)
+                window.go_task(5)
                 window.diagnostics.read.click()
                 until(lambda: window.diagnostics.raw.rowCount() == 80)
                 self.assertGreaterEqual(len(window.diagnostics.fields), 12)
-                window.tabs.setCurrentIndex(1)
+                window.open_tool(window.records)
                 window.records.start.click()
                 until(lambda: window.records.info.get("active"))
                 for t in range(10, 22, 2):
@@ -888,7 +888,7 @@ class StudioTests(unittest.TestCase):
             cleanup.callback(self.close_window, window)
             window.resize(1080, 570)
             diag = window.diagnostics
-            window.tabs.setCurrentWidget(diag)
+            window.go_task(5)
             fields = {key: widget.text for key, widget in diag.fields.items()}
             scroll = diag.findChild(QScrollArea)
 
@@ -1239,7 +1239,12 @@ class StudioTests(unittest.TestCase):
                       command_revision=0, host_receipt_revision=0)
         with patch("scripts.motor_control_studio.monitor.monotonic", return_value=1.) as clock:
             for tab in range(4):
-                window.tabs.setCurrentIndex(tab)
+                if tab == 2:
+                    window.open_tool(window.records)
+                elif tab == 3:
+                    window.open_tool(window.watch)
+                else:
+                    window.tabs.setCurrentIndex(tab)
                 sample["tick"] += 5000
                 sample["ia_a"] = tab
                 window.on_event("sample", sample.copy())
@@ -1608,7 +1613,7 @@ class StudioTests(unittest.TestCase):
         window = Studio()
         self.addCleanup(self.close_window, window)
         window.show()
-        window.tabs.setCurrentIndex(1)
+        window.open_tool(window.records)
         records = window.records
         path = self.output / "review_trend.csv"
         trend = TrendCsv(path)
@@ -1695,7 +1700,7 @@ class StudioTests(unittest.TestCase):
         self.addCleanup(self.close_window, window)
         window.show()
         records = window.records
-        window.tabs.setCurrentWidget(records)
+        window.open_tool(records)
         records.open_record(path)
         until(lambda: records.csv_job is None)
         self.assertEqual(records.charts.rows[-1][1]["gain_source"], "nominal")

@@ -8,10 +8,10 @@ from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QSettings, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QTabWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QStackedWidget, QSplitter, QSizePolicy,
     QVBoxLayout, QWidget,
 )
 
@@ -19,10 +19,10 @@ from scripts.motor_control_client import Action, Mode
 
 from .an706_panel import An706Panel
 from .gains import GainDialog
-from .monitor import FeedbackStrip
+from .monitor import FeedbackStrip, Watch
 from .charts import Charts
 from .diagnostic_values import fault_summary
-from .diagnostics import Diagnostics, STALE
+from .diagnostics import Diagnostics
 from .panels import Preparation, Records, button, feedback_table, label
 from .style import set_alert
 from .telemetry import PROFILES, Timeline, TrendCsv
@@ -73,7 +73,7 @@ REF_LIMITS = (("position_mm", "x_soft", 110), ("speed_mm_s", "v_limit", 20),
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio 2.2")
+        self.setWindowTitle("AXU5EV Motor Control Studio 3")
         self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
         self.resize(min(1390, area.width() - 24), min(880, area.height() - 56))
@@ -98,26 +98,44 @@ class Studio(QMainWindow):
         self.actions = {}
         self.refs = {}
 
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(15, 10, 15, 8)
-        layout.setSpacing(9)
-        layout.addWidget(self.connection_panel(host, port))
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self.run_panel(), "实时运行")
-        self.records = Records(self.send, self.report)
-        self.tabs.addTab(self.records, "实验记录")
+        self.settings = QSettings("AXU5EV", "MotorControlStudio3")
+        self.tabs = QStackedWidget()
+        self.monitor = FeedbackStrip()
         self.diagnostics = Diagnostics(self.send)
-        self.tabs.addTab(self.diagnostics, "系统诊断")
-        self.tabs.currentChanged.connect(self.read_visible_diagnostics)
-        self.tabs.addTab(Preparation(), "实验准备")
+        self.watch = Watch(self.monitor, self.diagnostics, self.settings)
+        self.records = Records(self.send, self.report)
         self.params = QPlainTextEdit()
         self.params.setReadOnly(True)
-        self.tabs.addTab(self.params, "控制参数")
-        layout.addWidget(self.tabs, 1)
+        self.prepare = Preparation()
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(10, 6, 10, 5)
+        layout.setSpacing(5)
+        layout.addWidget(self.connection_panel(host, port))
+        self.live = self.run_panel()
+        self.device = self.diagnostics
+        self.tabs.addWidget(self.live)
+        self.tabs.addWidget(self.device)
+        self.back_page = self.live
+        self.pages = {}
+        for title, widget in (("连接详情", self.connection), ("历史记录", self.records),
+                              ("控制参数", self.params), ("实验准备", self.prepare),
+                              ("变量监视", self.watch)):
+            self.add_tool(title, widget)
+        self.tabs.currentChanged.connect(self.page_changed)
+        self.nav[0].setChecked(True)
+        self.body = QSplitter()
+        self.body.setChildrenCollapsible(False)
+        self.body.addWidget(self.tabs)
+        self.body.addWidget(self.pages[self.watch])
+        self.body.setStretchFactor(0, 3)
+        self.body.setStretchFactor(1, 2)
+        self.pages[self.watch].hide()
+        layout.addWidget(self.body, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
+        self.notice.setWordWrap(False)
+        self.notice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.notice)
-        self.monitor = FeedbackStrip()
         layout.addWidget(self.monitor)
         self.setCentralWidget(content)
         self.refresh_controls()
@@ -126,50 +144,141 @@ class Studio(QMainWindow):
         self.timer.timeout.connect(self.draw_trend)
         self.timer.start()
 
+    def add_tool(self, title, widget):
+        frame = QFrame(objectName="paper")
+        inner = QVBoxLayout(frame)
+        bar = QHBoxLayout()
+        bar.addWidget(label(title, "sectionTitle"))
+        bar.addStretch()
+        if widget is self.records:
+            bar.addWidget(button("本次事件", lambda: self.open_tool(self.connection)))
+        if widget is self.watch:
+            bar.addWidget(button("关闭", frame.hide))
+        else:
+            bar.addWidget(button("返回工作区", lambda: self.tabs.setCurrentWidget(self.back_page)))
+        inner.addLayout(bar)
+        inner.addWidget(widget, 1)
+        self.pages[widget] = frame
+        if widget is not self.watch:
+            self.tabs.addWidget(frame)
+
+    def open_tool(self, widget):
+        if widget is self.watch:
+            drawer = self.pages[self.watch]
+            drawer.setVisible(drawer.isHidden())
+            self.watch.refresh()
+        else:
+            self.tabs.setCurrentWidget(self.pages[widget])
+
+    def page_changed(self, index):
+        if index < 2:
+            self.back_page = self.tabs.currentWidget()
+        for i, item in enumerate(self.nav):
+            item.setChecked(i == index)
+        if self.connection.isVisible():
+            self.show_log()
+        self.read_visible_diagnostics(index)
+        self.watch.refresh()
+
+    def show_log(self):
+        import json
+        details = dict(identity=self.identity, status=self.control,
+                       last_disconnect=self.last_fault, recent_requests=list(self.requests)[-40:])
+        self.log.setPlainText("\n".join(reversed(self.events)) + "\n\n" +
+                              json.dumps(details, indent=2, ensure_ascii=False))
+
     def connection_panel(self, host, port):
         panel = QFrame(objectName="connection")
-        layout = QGridLayout(panel)
-        layout.setContentsMargins(13, 8, 13, 9)
-        title = label("Motor Control Studio", "title")
-        title.setWordWrap(False)
-        brand = QHBoxLayout()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 4, 12, 4)
+        layout.setSpacing(3)
+        top = QHBoxLayout()
+        layout.addLayout(top)
         mark = QLabel()
-        mark.setPixmap(self.windowIcon().pixmap(28, 28))
-        brand.addWidget(mark)
-        brand.addWidget(title)
-        layout.addLayout(brand, 0, 0)
-        self.live_state = label("运行状态未知", "detail")
+        mark.setPixmap(self.windowIcon().pixmap(29, 29))
+        top.addWidget(mark)
+        top.addWidget(QLabel("Motor Control Studio", objectName="title"))
+        top.addSpacing(12)
+        self.nav = []
+        for i, title in enumerate(("实时控制", "设备调试")):
+            item = button(title, lambda _, n=i: self.tabs.setCurrentIndex(n), "nav")
+            item.setCheckable(True)
+            top.addWidget(item)
+            self.nav.append(item)
+        top.addStretch()
+        if self.demo_port:
+            top.addWidget(QLabel("离线回环 · 模拟 PL", objectName="demo"))
+        self.live_state = label("输出未知 · 无法确认停止", "detail")
+        self.live_state.setMinimumWidth(135)
+        top.addWidget(self.live_state)
+        top.addWidget(button("连接详情", lambda: self.open_tool(self.connection)))
+        stop = self.action_button(Action.STOP)
+        stop.setMinimumSize(120, 38)
+        stop.setToolTip("停止并撤销反馈 · 不代表机械静止或断电")
+        top.addWidget(stop)
+        strip = QHBoxLayout()
+        layout.addLayout(strip)
+        self.profile_badge = QLabel("未连接", objectName="badge")
+        strip.addWidget(QLabel("轴 01", objectName="sectionTitle"))
+        strip.addWidget(self.profile_badge)
+        self.indicators = []
+        for title, task in (("编码器", 1), ("继电器", 2), ("驱动逻辑", 2), ("PWM", 2), ("保护", 2)):
+            item = button(title + "  未知", lambda _, t=task: self.go_task(t), "link")
+            strip.addWidget(item)
+            self.indicators.append((item, title))
+        strip.addStretch()
+        strip.addWidget(button("变量监视", lambda: self.open_tool(self.watch), "link"))
+        strip.addWidget(button("记录", lambda: self.open_tool(self.records), "link"))
+
+        self.connection = QWidget()
+        inner = QVBoxLayout(self.connection)
         bar = QHBoxLayout()
-        bar.addStretch()
         self.host = QLineEdit(host)
         self.host.setMaxLength(253)
-        self.host.setMinimumWidth(155)
-        self.host.setMaximumWidth(220)
         self.host.setAccessibleName("IP 地址")
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(port)
-        self.port.setMaximumWidth(84)
         self.port.setAccessibleName("TCP 端口")
         self.connect_button = button("连接", self.connect_target, "primary")
         self.disconnect_button = button("断开", self.disconnect_target)
-        for widget in (QLabel("IP"), self.host, QLabel("端口"), self.port,
-                       self.connect_button, self.disconnect_button, self.action_button(Action.STOP)):
+        for widget in (QLabel("IP"), self.host, QLabel("端口"), self.port, self.connect_button, self.disconnect_button):
             bar.addWidget(widget)
-        layout.addLayout(bar, 0, 4)
-        self.profile_badge = label("未连接", "badge")
-        badges = QHBoxLayout()
-        if self.demo_port:
-            badges.addWidget(label("离线回环 · 模拟 PL", "demo"))
-        badges.addWidget(self.profile_badge)
-        badges.addWidget(self.live_state, 1)
-        self.identity_line = label("等待读取候选身份")
-        self.identity_line.setWordWrap(False)
-        badges.addWidget(self.identity_line)
-        self.profile_badge.setWordWrap(False)
-        layout.addLayout(badges, 1, 0, 1, 5)
-        layout.setColumnStretch(4, 1)
+        inner.addLayout(bar)
+        self.identity_line = label("等待读取候选身份", "sectionTitle")
+        inner.addWidget(self.identity_line)
+        self.checklist = label("", "warning")
+        inner.addWidget(self.checklist)
+        tools = QHBoxLayout()
+        tools.addWidget(button("实验准备", lambda: self.open_tool(self.prepare)))
+        tools.addWidget(button("控制参数", lambda: self.open_tool(self.params)))
+        tools.addStretch()
+        tools.addWidget(button("刷新本次事件与通信明细", self.show_log))
+        inner.addLayout(tools)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        inner.addWidget(self.log)
         return panel
+
+    def go_task(self, index):
+        self.tabs.setCurrentWidget(self.device)
+
+    def update_shared(self):
+        sample = self.latest if self.monitor.received else {}
+        known = self.status_time and monotonic() - self.status_time < 2 and self.identity
+        bits = self.control.get("drive_status") if known else None
+        feedback = sample.get("qep_buffer_requested")
+        fault = sample.get("fault")
+        states = ["未知"] * 5
+        if feedback is not None:
+            states[0] = ("有效" if sample.get("qep_feedback_qualified") else "等待") if feedback else "未开启"
+        if bits is not None:
+            states[1:4] = ["有效" if bits & mask else "关闭" for mask in (1, 2, 8)]
+        if fault is not None:
+            states[4] = ("禁止" if fault & 4 else "未禁止" if fault & 8 else "不可判定") if self.is_an706() else ("故障" if fault else "正常")
+        for (item, title), state in zip(self.indicators, states):
+            item.setText(title + "  " + state)
+        self.watch.refresh()
 
     def run_panel(self):
         page = QWidget()
@@ -336,6 +445,7 @@ class Studio(QMainWindow):
 
     def report(self, message):
         self.notice.setText(message)
+        self.notice.setToolTip(message)
         self.events.append(f"{datetime.now():%H:%M:%S}  {message}")
 
     def connect_target(self):
@@ -387,8 +497,8 @@ class Studio(QMainWindow):
         self.redraw = True
         self.monitor.reset_session()
         self.profile_badge.setText("已断开")
-        self.live_state.setText("运行状态未知")
-        set_alert(self.live_state, False)
+        self.live_state.setText("输出未知 · 无法确认停止")
+        set_alert(self.live_state, True)
         self.cal_snapshot.setText(feedback_table("会话已断开 · 请重新读取 ADC 数据"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
         self.diagnostics.clear_session()
@@ -408,6 +518,7 @@ class Studio(QMainWindow):
         self.requested.setText("暂无请求")
         self.drive_line.clear()
         self.records.set_connected(False)
+        self.update_shared()
         self.report("输出未知 · 无法确认停止 · " + reason)
         self.refresh_controls()
         if self.closing:
@@ -468,6 +579,13 @@ class Studio(QMainWindow):
             item.setEnabled(enabled)
             item.setToolTip("REAL IO 功率动作受限" if real and action in REAL_DISABLED else "")
         self.actions[Action.STOP].setEnabled(connected)
+        self.checklist.setText(
+            "J15  采样板与接地  →  主板     |     J16  共享缓冲  →  控制输出 / 编码器输入\n"
+            "分别核对接口板安装、驱动器端控制线、控制电源、动力隔离与独立停机条件。"
+            "连接后核对候选、构建与参数，软件无法确认实物状态。\n" +
+            ("REAL R03 校准要求 J16 空置、实际零流及实测增益。" if profile == 2 else
+             "AN706 · 核对 J15 采样与 J16 控制线隔离。反馈与控制输出共用缓冲。" if profile == 3 else
+             "按实验准备中匹配的工程资料核对接线。"))
         self.actions[Action.SELECT].setEnabled(ready and draft != Mode.IDLE)
         selected = bool(self.control.get("selected_revision"))
         for action in (Action.CONFIRM, Action.FINE_PHASE):
@@ -529,7 +647,8 @@ class Studio(QMainWindow):
         return self.identity.get("hardware_profile") == 3
 
     def read_visible_diagnostics(self, _index):
-        self.diagnostics.poll(self.tabs.currentWidget() is self.diagnostics)
+        pinned = any(key.startswith("diag.") for key in self.monitor.keys)
+        self.diagnostics.poll(self.diagnostics.isVisible() or self.watch.isVisible() or pinned)
 
     def send(self, kind, *args):
         if self.worker is not None and self.identity and not self.disconnecting:
@@ -615,6 +734,7 @@ class Studio(QMainWindow):
                                          t11=app_id in (0x41585208, 0x4158520d), mbdl4=app_id == 0x4158520d)
             self.an706_panel.reset("等待反馈")
             self.diagnostics.set_identity(data)
+            self.watch.profile(data)
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
             self.profile_badge.setProperty("online", True)
             self.profile_badge.style().unpolish(self.profile_badge)
@@ -773,6 +893,7 @@ class Studio(QMainWindow):
         if self.is_an706():
             self.an706_panel.tick()
         self.diagnostics.refresh_age()
+        self.update_shared()
 
     def update_status(self, status):
         self.control = status

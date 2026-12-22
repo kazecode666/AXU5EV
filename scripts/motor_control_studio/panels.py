@@ -57,7 +57,7 @@ class Records(QWidget):
         self.downloading = False
         self.info = {}
         layout = QVBoxLayout(self)
-        layout.addWidget(label("固件记录 · 256 条，每至少 2 ms 尝试取最近帧"))
+        layout.addWidget(label("历史回看  /  控制器 Trace · 最多 256 条 · E2 间隔至少 20 IRQ · 底栏始终显示在线反馈"))
         controls = QHBoxLayout()
         self.start = button("开始记录", lambda: send("request", "trace-start", 15))
         self.refresh = button("读取状态", lambda: send("request", "trace-status"))

@@ -12,18 +12,18 @@ CURSOR = "#546d7e"
 CURVE_COLORS = ("#007778", "#a24e16", "#754591", "#2264ad")
 
 STYLES = """
-QWidget { color: #203448; font-size: 13px; }
-QMainWindow, QTabWidget::pane, QScrollArea, QScrollArea > QWidget > QWidget { background: #eff3f6; }
+QWidget { color: #15283b; font-size: 13px; }
+QMainWindow, QTabWidget::pane, QScrollArea, QScrollArea > QWidget > QWidget { background: #f1f4f8; }
 QTabWidget::pane, QScrollArea { border: 0; }
 QFrame#connection { background: #ffffff; border: 1px solid #c6d4de; border-radius: 9px; }
 QFrame#waveform { background: #ffffff; border: 1px solid #c4d3dd; border-radius: 11px; }
 QLabel#demo { color: #795118; background: #fbf1d7; padding: 4px 9px; border-radius: 6px; font-weight: 600; }
-QFrame#feedbackStrip { background: #e1eef0; border: 1px solid #b8d2d5; border-radius: 8px; }
+QFrame#feedbackStrip { background: #ffffff; border: 1px solid #b8d2d5; border-radius: 8px; }
 QLabel#monitorStatus { color: #1e5a64; font-weight: 600; border-right: 1px solid #b1cbd0; padding-right: 9px; }
 QLabel#measureName { color: #355b67; font-size: 12px; }
-QLabel#measureValue { color: #173f4c; font-family: Consolas; font-size: 17px; font-weight: 600; }
+QLabel#measureValue { color: #173f4c; font-family: Consolas; font-size: 20px; font-weight: 600; }
 QLabel#sectionTitle { color: #244e60; font-size: 15px; font-weight: 600; }
-QLabel#title { font-size: 21px; font-weight: 700; }
+QLabel#title { font-size: 18px; font-weight: 700; }
 QLabel#muted, QLabel#detail { color: #486177; }
 QLabel#diagValue { color: #173f4c; font-weight: 600; }
 QLabel#badge { padding: 4px 10px; color: #526275; background: #eaf0f4; border-radius: 5px; }
@@ -57,20 +57,29 @@ QPushButton:disabled, QToolButton:disabled, QComboBox:disabled, QLineEdit:disabl
 QSpinBox:disabled, QDoubleSpinBox:disabled {
     color: #68798b; background: #f0f3f5; border-color: #dce4e9;
 }
-QPushButton#primary { background: #007878; color: #ffffff; font-weight: 700; }
+QPushButton#primary { background: #007b74; color: #ffffff; font-weight: 700; }
 QPushButton#primary:hover:enabled { background: #006363; }
 QPushButton#primary:pressed:enabled { background: #004c50; }
 QPushButton#primary:disabled { background: #e0e9ea; color: #5c7178; }
-QPushButton#stop { background: #ad3648; border: 1px solid #a23142; color: #ffffff; font-weight: 700; }
+QPushButton#stop { background: #c72b3b; border: 1px solid #a23142; color: #ffffff; font-weight: 700; }
 QPushButton#stop:hover:enabled { background: #972d40; }
 QPushButton#stop:pressed:enabled { background: #7e2435; }
 QPushButton#stop:disabled { background: #f5e9ea; color: #91686f; border-color: #e6cbd0; }
+QPushButton#nav { background: white; font-size: 15px; font-weight: 600; padding: 10px 14px; border: 0; border-radius: 0; }
+QPushButton#nav:checked { color: #006b65; border-bottom: 3px solid #007b74; }
+QPushButton#link { color: #225272; border: 0; padding: 4px 7px; background: transparent; }
+QPushButton#link:hover, QPushButton#nav:hover, QPushButton:checked { background: #def4ef; color: #006b65; }
+QFrame#paper { background: white; border: 1px solid #d7e0e9; border-radius: 9px; }
+QLabel#warning { background: #fff2d7; color: #834800; padding: 7px; border-radius: 5px; }
+QLabel#metric { color: #15283b; font-family: Consolas; font-size: 24px; font-weight: 600; }
+QLabel#metricName { font-size: 13px; color: #4a6379; }
+QSplitter::handle { background: #f1f4f8; }
 QTabBar::tab { color: #486177; border-top-left-radius: 7px; border-top-right-radius: 7px; padding: 8px 17px; background: #e6edf1; margin-right: 3px; }
-QTabBar::tab:selected { color: #005f64; background: #ffffff; border-bottom: 2px solid #007878; }
+QTabBar::tab:selected { color: #005f64; background: #ffffff; border-bottom: 2px solid #007b74; }
 QHeaderView::section { background: #eaf1f5; color: #324b60; padding: 5px 8px; border: 0; }
 QTableWidget::item { padding-left: 7px; }
 QTableWidget {
-    color: #203448; background: #ffffff; alternate-background-color: #f5f8fa;
+    color: #15283b; background: #ffffff; alternate-background-color: #f5f8fa;
     gridline-color: #d6e1e7; selection-color: #ffffff; selection-background-color: #1c6775;
 }
 QMenu, QComboBox QAbstractItemView { background: #ffffff; gridline-color: #d6e1e7; }
@@ -99,10 +108,10 @@ def style(app):
         app.setFont(QFont("Microsoft YaHei UI", 10))
     palette = app.style().standardPalette()
     for role, color in {
-        QPalette.ColorRole.Window: "#eff3f6", QPalette.ColorRole.Base: "#ffffff",
-        QPalette.ColorRole.WindowText: "#203448", QPalette.ColorRole.Text: "#203448",
+        QPalette.ColorRole.Window: "#f1f4f8", QPalette.ColorRole.Base: "#ffffff",
+        QPalette.ColorRole.WindowText: "#15283b", QPalette.ColorRole.Text: "#15283b",
         QPalette.ColorRole.Highlight: "#1c6775", QPalette.ColorRole.HighlightedText: "#ffffff",
-        QPalette.ColorRole.ToolTipBase: "#ffffff", QPalette.ColorRole.ToolTipText: "#203448",
+        QPalette.ColorRole.ToolTipBase: "#ffffff", QPalette.ColorRole.ToolTipText: "#15283b",
     }.items():
         palette.setColor(role, QColor(color))
     app.setPalette(palette)
