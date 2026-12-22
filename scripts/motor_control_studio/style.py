@@ -65,6 +65,9 @@ QPushButton#stop { background: #c72b3b; border: 1px solid #a23142; color: #fffff
 QPushButton#stop:hover:enabled { background: #972d40; }
 QPushButton#stop:pressed:enabled { background: #7e2435; }
 QPushButton#stop:disabled { background: #f5e9ea; color: #91686f; border-color: #e6cbd0; }
+QPushButton#task { font-size: 14px; background: white; border: none; text-align: left; font-weight: 500; padding: 5px 13px; }
+QPushButton#task:hover { background: #f1f8fa; }
+QPushButton#task:checked { background: #ddf4ee; color: #006b65; font-weight: 600; border-left: 3px solid #007b74; }
 QPushButton#nav { background: white; font-size: 15px; font-weight: 600; padding: 10px 14px; border: 0; border-radius: 0; }
 QPushButton#nav:checked { color: #006b65; border-bottom: 3px solid #007b74; }
 QPushButton#link { color: #225272; border: 0; padding: 4px 7px; background: transparent; }
@@ -72,6 +75,7 @@ QPushButton#link:hover, QPushButton#nav:hover, QPushButton:checked { background:
 QFrame#paper { background: white; border: 1px solid #d7e0e9; border-radius: 9px; }
 QLabel#warning { background: #fff2d7; color: #834800; padding: 7px; border-radius: 5px; }
 QLabel#metric { color: #15283b; font-family: Consolas; font-size: 24px; font-weight: 600; }
+QLabel#diagValue { background: white; }
 QLabel#metricName { font-size: 13px; color: #4a6379; }
 QSplitter::handle { background: #f1f4f8; }
 QTabBar::tab { color: #486177; border-top-left-radius: 7px; border-top-right-radius: 7px; padding: 8px 17px; background: #e6edf1; margin-right: 3px; }

@@ -7,7 +7,7 @@ from time import monotonic
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QPlainTextEdit,
-    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QScrollArea, QLineEdit, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .diagnostic_values import COUNTERS, OUTPUT_ALERT, counter_deltas, snapshot_fields
@@ -73,7 +73,9 @@ class Diagnostics(QWidget):
         self.fields = {}
         self.counter_cells = {}
         layout = QVBoxLayout(self)
-        controls = QHBoxLayout()
+        self.names = {k: title for k, title, _ in DRIVE_FIELDS + ENCODER_FIELDS + FAULT_FIELDS + PWM_FIELDS + COUNTERS}
+        self.names.update(an706_raw="ADC 原码", an706_adc="采样", frozen_frame="诊断帧", rt_frame="实时帧")
+        self.controls = controls = QHBoxLayout()
         self.send = send
         self.pending = self.automatic = False
         self.next_read = 0
@@ -104,6 +106,11 @@ class Diagnostics(QWidget):
         self.overview = label("连接后读取候选身份", "detail")
         self.overview.setToolTip("PL 逻辑来自上次手动读取。实际引脚和功率状态以现场测量为准。")
         layout.addWidget(self.overview)
+        self.search = QLineEdit(placeholderText="搜索中文名、字段名或位域，例如 过流、ERRI、qep_count、rt_drive_flags")
+        self.matches = QPlainTextEdit()
+        self.matches.setReadOnly(True)
+        self.search.textChanged.connect(self.find_fields)
+        layout.addWidget(self.search)
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
         scroll = QScrollArea()
@@ -184,8 +191,24 @@ class Diagnostics(QWidget):
         contents.addWidget(self.raw_detail, 2)
         detail.addLayout(contents, 1)
         self.stack.addWidget(advanced)
-        self.advanced_toggle.toggled.connect(lambda shown: self.stack.setCurrentIndex(int(shown)))
+        self.stack.addWidget(self.matches)
+        self.advanced_toggle.toggled.connect(self.find_fields)
         self.set_identity({})
+
+    def find_fields(self):
+        query = self.search.text().strip().lower()
+        if not query or self.advanced_toggle.isChecked():
+            self.stack.setCurrentIndex(int(self.advanced_toggle.isChecked()))
+            return
+        self.stack.setCurrentWidget(self.matches)
+        fields = {k: field.text() for k, field in self.fields.items() if not field.isHidden()}
+        fields.update({k: v for k, v in (self.snapshot or {}).items() if k != "words"})
+        results = []
+        for k, v in fields.items():
+            name = f"{self.names.get(k, '')}  {k}    {v}"
+            if query in name.lower():
+                results.append(name)
+        self.matches.setPlainText("\n\n".join(results) or "没有匹配的读数")
 
     def toggle_hold(self):
         self.freeze.setText("继续" if self.freeze.isChecked() else "冻结")
@@ -415,6 +438,7 @@ class Diagnostics(QWidget):
             self.fields[field].setText(value)
 
     def refresh_advanced(self):
+        self.find_fields()
         metadata = {key: value for key, value in (self.snapshot or {}).items() if key != "words"}
         self.raw_detail.setPlainText(self.as_json({
             "identity": self.identity, "snapshot_identity": self.source, "diagnostics": metadata, "last_command_receipt": self.last_reply,
