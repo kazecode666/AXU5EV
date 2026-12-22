@@ -50,6 +50,7 @@ class FeedbackStrip(QScrollArea):
             self.titles[key] = QLabel(title, self.panel, objectName="measureName")
             value = QLabel("—", self.panel, objectName="measureValue")
             value.setAccessibleName(title)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             self.values[key] = value
         self.choose(DEFAULT)
@@ -66,6 +67,7 @@ class FeedbackStrip(QScrollArea):
         for column, key in enumerate(keys, 1):
             self.grid.setColumnStretch(column, 1)
             title, value = self.titles[key], self.values[key]
+            title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             if key in LIVE:
                 title.setText(f"{FIELDS[key]}  /  {LIVE[key][1]}")
             for row, item in enumerate((title, value)):

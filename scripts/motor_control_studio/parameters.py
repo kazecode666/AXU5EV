@@ -34,7 +34,7 @@ GROUPS = (
 def describe(confirmed):
     lines = ["R5 与 PL 参数标识已匹配" if confirmed else "仅本地构建值，未与设备核对",
              "simulation/MotorControl/init_params.m  ·  电流按峰值标示",
-             "增益是名义值，实际通道和零偏请查系统诊断。", CONFIG["fingerprint"]]
+             "增益是名义值，实际通道和零偏请查设备状态。", CONFIG["fingerprint"]]
     values = CONFIG["values"]
     if values.get("protection_source") == "offline-only":
         lines.append("仅限离线模拟，禁止实机使用")

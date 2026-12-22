@@ -1,5 +1,6 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
+import re
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
@@ -19,18 +20,37 @@ PARAMS = {
     "kp_pos": ("位置环 Kp", "1/s"), "v_limit": ("速度上限", "mm/s"),
     "iq_limit": ("Iq 上限", "A"), "x_soft": ("软限位", "mm"),
 }
+EXTRA = {
+    "rs": ("相电阻", "Ω"), "ld": ("d 轴电感", "H"), "lq": ("q 轴电感", "H"),
+    "tau": ("极距", "mm"), "kf": ("推力常数", "N/A"), "psi": ("永磁磁链", "Wb"),
+    "ts_acr": ("电流周期", "s"), "ts_asr": ("速度周期", "s"), "ts_pos": ("位置周期", "s"),
+    "pwm_hz": ("PWM 频率", "Hz"), "udc_min": ("母线下限", "V"), "udc_max": ("母线上限", "V"),
+    "x_hard": ("硬限位", "mm"), "host_ms": ("心跳限时", "ms"),
+}
+PARAMS.update({key: value for key, value in EXTRA.items() if key in CONFIG["values"]})
 NAMES = FIELDS | {k: v[0] for k, v in PARAMS.items()}
 DEFAULTS = [*EDIT, "speed_mm_s", "position_mm", "id_a", "iq_a", "ia_a", "ib_a", "ic_a",
             "qep_count", "encoder_angle_rad", "vdc_v", *PARAMS]
-GROUPS = ("全部分组", "给定与反馈", "采样", "诊断快照", "构建参数", "收藏")
+GROUPS = ("全部分组", "给定参考", "实时反馈", "控制参数", "电机参数", "采样参数", "保护参数", "诊断快照", "收藏")
 
 
 def group(key):
-    if key in PARAMS:
+    if key in ("rs", "ld", "lq", "tau", "kf", "psi"):
         return 4
-    if key.startswith("diag."):
+    if key in ("ts_acr", "ts_asr", "ts_pos", "pwm_hz"):
+        return 5
+    if key in ("x_soft", "x_hard", "udc_min", "udc_max", "host_ms", "v_limit", "iq_limit"):
+        return 6
+    if key in PARAMS:
         return 3
-    return 1 if key in EDIT or key in EDIT.values() else 2
+    if key.startswith("diag."):
+        return 7
+    return 1 if key in EDIT else 2
+
+
+class DraftSpin(QDoubleSpinBox):
+    def wheelEvent(self, event):
+        event.ignore()
 
 
 class Tuning(QFrame):
@@ -45,7 +65,7 @@ class Tuning(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(7, 8, 7, 8)
         header = QHBoxLayout()
-        header.addWidget(QLabel("变量与调参", objectName="sectionTitle"))
+        header.addWidget(QLabel("给定与反馈", objectName="sectionTitle"))
         header.addStretch()
         header.addWidget(button("底栏收藏", lambda: window.open_tool(window.watch), "link"))
         layout.addLayout(header)
@@ -78,7 +98,7 @@ class Tuning(QFrame):
         line.setSpacing(2)
         for title, fn, hint in (("＋", self.add, "添加选中变量"), ("−", self.remove, "从监视表移除"),
                                 ("↑", lambda: self.move(-1), "上移"), ("↓", lambda: self.move(1), "下移"),
-                                ("☆", self.star, "切换收藏"), ("＋波形", self.plot, "加入实时波形")):
+                                ("☆", self.star, "切换收藏"), ("加入波形", self.plot, "加入实时波形")):
             item = button(title, fn)
             item.setToolTip(hint)
             item.setAccessibleName(hint)
@@ -127,11 +147,16 @@ class Tuning(QFrame):
         self.table.setRowCount(0)
         self.rows.clear()
         self.editors.clear()
-        source = self.keys if not query else list(dict.fromkeys([*self.keys, *NAMES]))
+        source = self.keys if not query and not section else list(dict.fromkeys([*self.keys, *NAMES]))
         for key in source:
+            profile = self.w.identity.get("hardware_profile")
+            if profile in (1, 2) and (key.startswith("adc_ch") or key in ("idc_a", "current_sum_a", "vdc_v", "foc_vdc_v")):
+                continue
+            if profile == 3 and not self.w.identity.get("mbdl4_control") and key in EDIT:
+                continue
             if query not in (key + NAMES[key]).casefold():
                 continue
-            if section and not (key in self.favorites if section == 5 else group(key) == section):
+            if section and not (key in self.favorites if section == 8 else group(key) == section):
                 continue
             i = self.table.rowCount()
             self.table.insertRow(i)
@@ -140,12 +165,15 @@ class Tuning(QFrame):
             prefix = "＋" if key not in self.keys else "★ " if key in self.favorites else ""
             for col, text in enumerate((prefix + NAMES[key], "—", "本机构建" if key in PARAMS else "只读", unit)):
                 item = QTableWidgetItem(text)
+                if col == 1:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 item.setData(Qt.ItemDataRole.UserRole, key)
                 item.setToolTip(f"{NAMES[key]}  ·  {key}  ·  {unit}")
                 self.table.setItem(i, col, item)
             if key in EDIT:
                 origin = self.w.refs[EDIT[key]]
-                spin = QDoubleSpinBox()
+                spin = DraftSpin()
+                spin.setAlignment(Qt.AlignmentFlag.AlignRight)
                 spin.setStyleSheet("QDoubleSpinBox {padding: 1px 16px 1px 1px; font-size:12px;}"
                                    "QDoubleSpinBox::up-button,QDoubleSpinBox::down-button {width:14px;}")
                 spin.setDecimals(origin.decimals())
@@ -206,7 +234,7 @@ class Tuning(QFrame):
                 spin.setEnabled(enabled)
                 spin.setToolTip(f"{origin.minimum()} … {origin.maximum()}  ·  仅编辑草稿" if enabled else "当前模式或设备不允许提交此项")
         self.describe()
-        self.progress.setText(self.w.draft_status)
+        self.progress.setText(re.sub(r" #\d+", "", self.w.draft_status))
 
     def add(self, key=None):
         key = key or self.selected()

@@ -6,8 +6,8 @@ from scripts.motor_control_client import Action, Mode
 
 
 MODES = {
-    Mode.IDLE: "IDLE · 停止", Mode.CURRENT: "CURRENT · 电流测试", Mode.SPEED: "SPEED · 速度闭环",
-    Mode.POSITION: "POSITION · 位置闭环", Mode.ALIGNMENT: "ALIGNMENT · 自动对齐",
+    Mode.IDLE: "IDLE · 停止", Mode.CURRENT: "CURRENT · 电流测试", Mode.SPEED: "SPEED · 速度控制",
+    Mode.POSITION: "POSITION · 位置控制", Mode.ALIGNMENT: "ALIGNMENT · 自动对齐",
 }
 REFERENCES = {
     Mode.IDLE: (), Mode.ALIGNMENT: (), Mode.CURRENT: ("id_a", "iq_a"),

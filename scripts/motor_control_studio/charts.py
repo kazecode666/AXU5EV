@@ -3,14 +3,16 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QActionGroup, QFontMetrics, QColor
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
+from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
+from .scope import ScopeTools
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG
 from .telemetry import ADC_PANELS, ENCODER_PANELS, PANELS, TICK_HZ, display_value
 
-MOTION, PHASES, DQ, ENCODER = (3, 2), (0, 11), (1, 12), (9, 10)
-PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER))
+MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
+PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
+           ("速度响应", (3,)), ("位置响应", (2,)), ("位移与速度", (2, 3)))
 # Keep the original combined views for legacy records. Move the actual curves
 # between plots instead of maintaining two copies of each sample stream.
 PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
@@ -42,7 +44,7 @@ class ValueAxis(pg.AxisItem):
         return levels
 
 
-class Charts(QWidget):
+class Charts(ScopeTools, QWidget):
     locked = Signal()
     preset_changed = Signal(tuple)
 
@@ -72,7 +74,9 @@ class Charts(QWidget):
         self.frequency = TICK_HZ
         self.selection = QComboBox()
         self.dq_empty = True
-        self.selection.setMaximumWidth(205)
+        self.selection.setFixedWidth(176)
+        self.selection.setMinimumContentsLength(6)
+        self.selection.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.selection.setAccessibleName("统计通道")
         for index, (title, unit, series) in enumerate(PLOT_PANELS):
             chart = pg.PlotWidget(background=PLOT_BG, axisItems={"left": ValueAxis("left")})
@@ -105,7 +109,8 @@ class Charts(QWidget):
                     color = "#D87C18"
                 self.colors[key] = color
                 self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
-                self.selection.addItem(f"{title.split('（')[0]} · {name} ({unit})", key)
+                caption = (title + name if name in ("参考", "实际", "采集") else name)
+                self.selection.addItem(f"{caption} ({unit})", key)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
             chart.scene().sigMouseClicked.connect(lambda event, i=index: self.inspect_point(i, event))
             marker = pg.InfiniteLine(angle=90, pen=pg.mkPen(CURSOR, style=Qt.PenStyle.DotLine))
@@ -113,12 +118,17 @@ class Charts(QWidget):
             marker.hide()
             self.markers.append(marker)
             self.plots.append(chart)
+        self.panel_units = [unit for _, unit, _ in PLOT_PANELS]
+        self.units = {line[1]: unit for _, unit, lines in PLOT_PANELS for line in lines}
+        self.curves["current_sum_a"].hide()
+        self.setup_scope()
         self.stats_bar = QWidget()
         bar = QHBoxLayout(self.stats_bar)
         bar.setContentsMargins(0, 0, 0, 0)
         self.stats = QLabel()
         self.stats.setWordWrap(True)
         self.stats.setToolTip("RMS 含直流分量。观察噪声与波动时看总体 σ 和峰峰值。")
+        bar.addWidget(self.scope_range)
         bar.addWidget(self.selection)
         bar.addWidget(self.stats, 1)
         self.more = QCheckBox("详细统计")
@@ -190,22 +200,34 @@ class Charts(QWidget):
             self.set_preset((*self.indices, index))
         self.channels[key].setChecked(True)
 
+    def choose(self, indices):
+        self.targets.clear()
+        for i in indices:
+            for _, key, *_ in PLOT_PANELS[i][2]:
+                self.channels[key].setChecked(key != "current_sum_a")
+        self.set_preset(indices)
+
     def set_preset(self, indices):
         indices = tuple(indices)
         if self.solo is not None:
             self.maximize(self.solo)
         self.indices = indices
-        for source, target, moved in ((0, 11, (3,)), (1, 12, (1, 3))):
-            split = target in indices
-            if bool(self.series[target]) != split:
-                lines = PANELS[source][2]
-                self.series[source] = tuple(line for i, line in enumerate(lines) if i not in moved or not split)
-                self.series[target] = tuple(lines[i] for i in moved) if split else ()
-                a, b = (source, target) if split else (target, source)
-                for i in moved:
-                    curve = self.curves[lines[i][1]]
-                    self.plots[a].removeItem(curve)
-                    self.plots[b].addItem(curve)
+        desired = {line[1]: i for i, (_, _, lines) in enumerate(PLOT_PANELS) for line in lines}
+        if 11 in indices:
+            desired["current_sum_a"] = 11
+        if 12 in indices:
+            desired.update(iq_a=12, iq_ref_a=12)
+        routes = self.targets.copy()
+        for key, default in desired.items():
+            self.move_signal(key, routes.get(key, default))
+        self.targets = routes
+        indices = tuple(i for i in indices if self.series[i]) or (next(i for i, x in enumerate(self.series) if x),)
+        self.indices = indices
+        for i, legend in enumerate(self.legends):
+            legend.clear()
+            if i in indices:
+                for title, key, *_ in self.series[i]:
+                    legend.addItem(self.curves[key], title)
         for frame in self.frames:
             frame.hide()
         for pos, index in enumerate(indices):
@@ -230,6 +252,12 @@ class Charts(QWidget):
         self.preset_changed.emit(indices)
 
     def update_titles(self):
+        if hasattr(self, "signal_button"):
+            matched = self.presets.get(self.indices)
+            custom = self.targets or any(self.curves[line[1]].isVisible() == (line[1] == "current_sum_a")
+                                         for i in self.indices for line in self.series[i])
+            title = matched.text() if matched and not custom else "自定义"
+            self.signal_button.setText("信号 · " + title)
         for i, chart in enumerate(self.plots):
             title = PLOT_PANELS[i][0]
             if i == 1 and 12 in self.indices:
@@ -238,19 +266,19 @@ class Charts(QWidget):
                 title = "相对位置 · 本次反馈起点"
             if i == 10:
                 title += " · " + getattr(self, "alignment", "对齐未知")
-            legend = "&nbsp;&nbsp;".join(
-                f'<span style="color:{self.colors[key]}">{"┄" if "参考" in name else "━"} {name}</span>'
-                for name, key, _, _, color in self.series[i] if self.curves[key].isVisible())
-            hint = "　当前无有效 dq 数据" if i in (1, 12) and self.dq_empty else ""
-            chart.setTitle(f'{title}&nbsp;&nbsp;&nbsp;{legend}{hint}', size="10pt", color=AXIS_TEXT)
+            if any(self.targets.get(line[1]) == i for line in self.series[i]):
+                title = "自定义"
+            chart.setTitle(title, size="10pt", color=AXIS_TEXT)
             chart.setLabel("bottom", "PL 时间" if self.absolute else "相对时间", units="s", color=AXIS_TEXT)
 
     def channel_button(self):
         button = QToolButton()
-        button.setText("通道与预设")
-        button.setToolTip("选择波形、通道及相对 / PL 时间；单击曲线区域读取游标")
-        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.signal_button = button
+        button.setToolTip("选择组合与通道，右侧箭头可切换时间基准")
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        button.clicked.connect(lambda: self.picker.setVisible(self.picker.isHidden()))
         menu = QMenu(button)
+        menu.addSection("常用组合")
         presets = QActionGroup(menu)
         adc_presets, channel_actions = {}, {}
         self.channels = channel_actions
@@ -266,7 +294,7 @@ class Charts(QWidget):
                 adc_presets[indices] = action
                 action.triggered.connect(lambda _, selected=indices: adc_view(selected))
             else:
-                action.triggered.connect(lambda _, selected=indices: self.set_preset(selected))
+                action.triggered.connect(lambda _, selected=indices: self.choose(selected))
 
         def adc_view(indices, solo=None):
             adc_presets[indices].setChecked(True)
@@ -283,15 +311,24 @@ class Charts(QWidget):
             for name, key, *_ in PLOT_PANELS[indices[0]][2]:
                 action = units_menu.addAction(name)
                 action.triggered.connect(lambda _, selected=indices, field=key: adc_view(selected, field))
-        channels = menu.addMenu("显示通道")
+        channels = menu.addMenu("自选通道")
+        target = menu.addMenu("添加至目标子图")
+        target.aboutToShow.connect(lambda: self.target_menu(target))
         for title, _, series in PLOT_PANELS:
             if not series:
                 continue
             group = channels.addMenu(title)
             for name, key, *_ in series:
-                action = group.addAction(name)
+                # Stored visibility can be true for a channel outside the current layout.
+                item = group.addAction(name)
+                item.setCheckable(True)
+                item.triggered.connect(lambda checked, k=key: self.pick_channel(k, checked))
+                group.aboutToShow.connect(lambda a=item, k=key: a.setChecked(
+                    self.curves[k].isVisible() and any(k == line[1] for i in self.indices for line in self.series[i])))
+                action = QAction(name, self)
                 action.setCheckable(True)
-                action.setChecked(True)
+                action.setChecked(self.curves[key].isVisible())
+                action.triggered.connect(lambda checked, k=key: self.toggle_channel(k, checked))
                 channel_actions[key] = action
                 action.toggled.connect(self.curves[key].setVisible)
                 action.toggled.connect(self.update_titles)
@@ -308,7 +345,79 @@ class Charts(QWidget):
         stats.toggled.connect(self.update_stats)
         menu.addAction("恢复视野", self.restore)
         button.setMenu(menu)
+        self.picker = QFrame(objectName="paper")
+        self.layout().insertWidget(0, self.picker)
+        self.picker.hide()
+        grid = QGridLayout(self.picker)
+        grid.setHorizontalSpacing(7)
+        choices = QComboBox()
+        choices.addItem("切换常用组合…")
+        for indices, action in self.presets.items():
+            choices.addItem(action.text(), indices)
+        choices.activated.connect(lambda n: self.choose(choices.itemData(n)) if n else None)
+        grid.addWidget(QLabel("信号选择", objectName="sectionTitle"), 0, 0)
+        grid.addWidget(choices, 0, 1)
+        close = QPushButton("完成")
+        close.clicked.connect(self.picker.hide)
+        grid.addWidget(close, 0, 3)
+        fields, targets = QComboBox(), QComboBox()
+        fields.setMinimumContentsLength(8)
+        fields.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        for n in range(self.selection.count()):
+            fields.addItem(self.selection.itemText(n), self.selection.itemData(n))
+        def destinations():
+            targets.clear()
+            targets.addItem("自动分图")
+            for pos, idx in enumerate(self.indices):
+                if self.panel_units[idx] == self.units[fields.currentData()]:
+                    targets.addItem(f"图 {pos+1}  /  {PLOT_PANELS[idx][0]}", idx)
+        fields.currentIndexChanged.connect(destinations)
+        self.preset_changed.connect(destinations)
+        def select_current(seq):
+            choices.setCurrentIndex(next((n for n, key in enumerate(self.presets, 1) if key == seq), 0))
+        self.preset_changed.connect(select_current)
+        select_current(self.indices)
+        destinations()
+        add = QPushButton("加入波形", objectName="primary")
+        add.clicked.connect(lambda: self.add_signal(fields.currentData()) if not targets.currentIndex()
+                            else self.route(fields.currentData(), targets.currentData()))
+        grid.addWidget(QLabel("自选通道"), 1, 0)
+        grid.addWidget(fields, 1, 1)
+        grid.addWidget(targets, 1, 2)
+        grid.addWidget(add, 1, 3)
+        self.toggles = QGridLayout()
+        self.toggles.setSpacing(12)
+        grid.addLayout(self.toggles, 2, 0, 1, 4)
+        self.preset_changed.connect(self.rebuild_toggles)
+        self.rebuild_toggles()
+        self.update_titles()
         return button
+
+    def rebuild_toggles(self):
+        while self.toggles.count():
+            old = self.toggles.takeAt(0).widget()
+            if old:
+                old.deleteLater()
+        for i in self.indices:
+            for title, key, *_ in self.series[i]:
+                item = QCheckBox((PLOT_PANELS[i][0] if title in ("实际", "参考") else "") + title)
+                item.setChecked(self.channels[key].isChecked())
+                item.clicked.connect(self.channels[key].trigger)
+                self.channels[key].toggled.connect(item.setChecked)
+                pos = self.toggles.count()
+                self.toggles.addWidget(item, pos // 4, pos % 4)
+
+    def pick_channel(self, key, checked):
+        self.channels[key].setChecked(checked)
+        self.toggle_channel(key, checked)
+
+    def toggle_channel(self, key, checked):
+        if checked:
+            self.add_signal(key)
+        remaining = tuple(i for i in self.indices if any(self.curves[x[1]].isVisible() for x in self.series[i]))
+        if remaining and remaining != self.indices:
+            self.set_preset(remaining)
+        self.update_titles()
 
     def set_timebase(self, absolute):
         self.absolute = absolute
@@ -318,9 +427,12 @@ class Charts(QWidget):
         self.show_rows(self.rows, self.window)
 
     def clear_cursor(self):
+        self.positions.clear()
+        if self.scope_range.currentIndex() == 1:
+            self.stats.setText("单击两处有效采样时刻以选定区间")
         self.cursor.clear()
         self.cursor.hide()
-        for marker in self.markers:
+        for marker in self.markers + self.second:
             marker.hide()
 
     def inspect_point(self, index, event):
@@ -331,26 +443,11 @@ class Charts(QWidget):
         if target < self.x.min() or target > self.x.max():
             self.clear_cursor()
             return
-        nearest = int(np.abs(self.x - target).argmin())
-        sample = self.rows[nearest][1]
-        parts = []
-        for i in self.indices:
-            if self.solo not in (None, i):
-                continue
-            title, unit, _ = PLOT_PANELS[i]
-            for line in self.series[i]:
-                if self.curves[line[1]].isVisible():
-                    value = display_value(sample, line)
-                    name = (title if line[0] in ("实际", "参考") else "") + line[0]
-                    parts.append(f"{name} {value:.5g} {unit}" if value is not None else f"{name} —")
-        self.locked.emit()
-        for marker in self.markers:
-            marker.setPos(self.x[nearest])
-            marker.show()
-        self.cursor.setText(f"游标　{self.x[nearest]:.6f} s　" + "　".join(parts))
-        self.cursor.show()
+        self.place(target)
 
     def show_rows(self, rows, window=None):
+        if self.positions and self.rows != tuple(rows):
+            self.clear_cursor()
         self.rows = tuple(rows)
         self.window = window
         self.x = np.array([time for time, _ in self.rows], dtype=float)
@@ -367,7 +464,11 @@ class Charts(QWidget):
                            for _, sample in self.rows)
         for line in (line for i in self.indices for line in self.series[i]):
             data = np.array([display_value(sample, line) for _, sample in self.rows], dtype=float)
-            self.curves[line[1]].setData(self.x, data, connect="finite")
+            curve = self.curves[line[1]]
+            single = np.count_nonzero(np.isfinite(data)) == 1
+            curve.setData(self.x, data, connect="finite", symbol="o" if single else None,
+                          symbolSize=5, symbolBrush=self.colors[line[1]], symbolPen=None)
+        self.update_hints()
         if self.dq_empty != dq_empty:
             self.dq_empty = dq_empty
             for i in (1, 12):
@@ -378,6 +479,16 @@ class Charts(QWidget):
         self.update_stats()
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
+
+    def update_hints(self):
+        for i in self.indices:
+            has_data = any(self.curves[k].isVisible() and self.curves[k].yData is not None and
+                           np.isfinite(self.curves[k].yData).any() for _, k, *_ in self.series[i])
+            hint = self.hints[i]
+            hint.setVisible(not has_data)
+            if not has_data:
+                hint.setText(self.hint(i) if self.hint else "等待有效数据")
+                self.center(i)
 
     def restore(self):
         self.follow = True
@@ -406,9 +517,15 @@ class Charts(QWidget):
         self.restore()
 
     def update_stats(self):
+        self.read_cursors()
         if self.stats_bar.isHidden():
             return
         left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
+        if self.scope_range.currentIndex():
+            if len(self.positions) != 2:
+                self.stats.setText("单击两处有效采样时刻以选定区间")
+                return
+            left, right = sorted(self.x[self.positions])
         field = self.selection.currentData()
         curve = self.curves[field]
         data = curve.yData if curve.isVisible() else None
@@ -420,4 +537,11 @@ class Charts(QWidget):
                 result += f"　峰峰 {np.ptp(values):.4g}　总体 σ {values.std():.6g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
         if len(values) and self.more.isChecked() and field.startswith("adc_ch"):
             result += "　RMS 含直流"
+        if len(values):
+            if self.more.isChecked():
+                result += f"　中位数 {np.median(values):.6g}"
+            if len(values) == 1:
+                result += "　单个样本，无法评估波动"
+        else:
+            result += "　通道隐藏或区间内无有效样本"
         self.stats.setText(result)

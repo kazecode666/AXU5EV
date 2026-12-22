@@ -12,13 +12,15 @@ CURSOR = "#546d7e"
 CURVE_COLORS = ("#007778", "#a24e16", "#754591", "#2264ad")
 
 STYLES = """
-QWidget { color: #15283b; font-size: 13px; }
+QWidget { color: #15283b; font-size: 14px; font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei"; }
+QToolButton#fold { background: transparent; padding: 3px 2px; border: 0; font-weight: 600; color: #19555f; }
+QMenu::item { padding: 5px 25px; }
 QMainWindow, QTabWidget::pane, QScrollArea, QScrollArea > QWidget > QWidget { background: #f1f4f8; }
 QTabWidget::pane, QScrollArea { border: 0; }
-QFrame#connection { background: #ffffff; border: 1px solid #c6d4de; border-radius: 9px; }
-QFrame#waveform { background: #ffffff; border: 1px solid #c4d3dd; border-radius: 11px; }
+QFrame#connection { background: #ffffff; border: 1px solid #c6d4de; border-radius: 6px; }
+QFrame#waveform { background: #ffffff; border: 1px solid #c4d3dd; border-radius: 5px; }
 QLabel#demo { color: #795118; background: #fbf1d7; padding: 4px 9px; border-radius: 6px; font-weight: 600; }
-QFrame#feedbackStrip { background: #ffffff; border: 1px solid #b8d2d5; border-radius: 8px; }
+QFrame#feedbackStrip { background: #ffffff; border: 1px solid #b8d2d5; border-radius: 5px; }
 QLabel#monitorStatus { color: #1e5a64; font-weight: 600; border-right: 1px solid #b1cbd0; padding-right: 9px; }
 QLabel#measureName { color: #355b67; font-size: 12px; }
 QLabel#measureValue { color: #173f4c; font-family: Consolas; font-size: 20px; font-weight: 600; }
@@ -30,11 +32,11 @@ QLabel#badge { padding: 4px 10px; color: #526275; background: #eaf0f4; border-ra
 QLabel#badge[online="true"] { color: #00695d; background: #ddf4ec; }
 QLabel#response { color: #116450; padding: 6px 0; }
 QLabel#response[alert="true"], QLabel#detail[alert="true"] { color: #9a2d3f; font-weight: 600; }
-QGroupBox { background: #ffffff; border: 1px solid #d6e1e7; border-radius: 9px;
+QGroupBox { background: #ffffff; border: 1px solid #d6e1e7; border-radius: 6px;
             margin-top: 9px; padding: 8px 8px 6px 8px; font-weight: 600; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 6px; color: #176565; }
 QPushButton, QToolButton, QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {
-    background: #f8fafc; border: 1px solid #b9c9d5; border-radius: 8px; padding: 5px 9px;
+    background: #f8fafc; border: 1px solid #b9c9d5; border-radius: 5px; padding: 5px 9px;
 }
 QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus { border-color: #007a83; }
 QComboBox, QSpinBox, QDoubleSpinBox { padding-right: 22px; }
@@ -77,8 +79,9 @@ QPushButton#nav { background: white; font-size: 15px; font-weight: 600; padding:
 QPushButton#nav:checked { color: #006b65; border-bottom: 3px solid #007b74; }
 QPushButton#link { color: #225272; border: 0; padding: 4px 7px; background: transparent; }
 QPushButton#link:hover, QPushButton#nav:hover, QPushButton:checked { background: #def4ef; color: #006b65; }
-QFrame#paper { background: white; border: 1px solid #d7e0e9; border-radius: 9px; }
+QFrame#paper { background: white; border: 1px solid #d7e0e9; border-radius: 6px; }
 QLabel#warning { background: #fff2d7; color: #834800; padding: 7px; border-radius: 5px; }
+QLabel#analysisValue { color: #006d69; font: bold 17px "Consolas"; padding-bottom: 1px; }
 QLabel#metric { color: #15283b; font-family: Consolas; font-size: 24px; font-weight: 600; }
 QLabel#diagValue { background: white; }
 QLabel#metricName { font-size: 13px; color: #4a6379; }

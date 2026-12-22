@@ -75,6 +75,7 @@ class StudioTests(unittest.TestCase):
 
     def setUp(self):
         local = QSettings(str(self.output / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
+        local.setValue("experimentRoot", str(self.output / self._testMethodName))
         settings = patch("scripts.motor_control_studio.window.QSettings", return_value=local)
         settings.start()
         self.addCleanup(settings.stop)
@@ -241,7 +242,7 @@ class StudioTests(unittest.TestCase):
         window.open_tool(window.records)
         window.records.open_record(reference / "AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson")
         chart = window.records.charts
-        tool = next(button for button in window.records.findChildren(QToolButton) if button.text() == "通道与预设")
+        tool = next(button for button in window.records.findChildren(QToolButton) if button.text().startswith("信号 · "))
         menu = {action.text(): action for action in tool.menu().actions()}
         menu["AN706 ADC 名义输入电压"].trigger()
         chart.stats_action.setChecked(True)
@@ -793,13 +794,13 @@ class StudioTests(unittest.TestCase):
                       and len(window.charts.curves["ia_a"].xData) > 1)
                 self.assertTrue(window.grab().save(str(self.output / "studio_selftest.png")))
 
+                window.start_trend_button.click()
+                until(lambda: window.trend_file is not None)
+                trend_path = window.trend_file.path
                 drawn = window.charts.curves["ia_a"].xData.copy()
                 before = window.timeline.last_id
-                trend_path = self.output / "motor_control_SELFTEST_trend.csv"
-                with patch("scripts.motor_control_studio.window.QFileDialog.getSaveFileName",
-                           return_value=(str(trend_path), "CSV (*.csv)")) as dialog:
-                    window.start_trend_button.click()
-                    self.assertIn("motor_control_SELFTEST_trend_", dialog.call_args.args[2])
+                self.assertEqual(trend_path.name, "trend.csv")
+                self.assertEqual(trend_path.parents[2], self.output / self._testMethodName)
                 self.assertTrue(window.stop_trend_button.isEnabled())
                 window.pause_draw.setChecked(True)
                 board.advance(20, 8)
@@ -843,6 +844,7 @@ class StudioTests(unittest.TestCase):
                 window.tabs.setCurrentIndex(0)
                 window.stop_trend_button.click()
                 self.assertIsNone(window.trend_file)
+                until(lambda: str(trend_path.absolute()) in window.experiments.index)
                 trend_rows = csv_rows(trend_path)
                 self.assertTrue(any(
                     int(row["pl_tick [50 MHz ticks]"]) == paused_sample["tick"]
@@ -1462,7 +1464,7 @@ class StudioTests(unittest.TestCase):
         window.show()
         QApplication.processEvents()
         ws = window.workspace
-        self.assertEqual([item.text() for item in window.nav], ["实时控制", "系统诊断", "实验记录"])
+        self.assertEqual([item.text() for item in window.nav], ["实时控制", "设备状态", "实验记录"])
         sizes = window.columns.sizes()
         for width, pct in zip(sizes, (18, 62, 20)):
             self.assertAlmostEqual(width/sum(sizes), pct/100, delta=.001)
@@ -1551,6 +1553,197 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(csv_rows(path)), 10)
         self.assertIsNone(fresh.worker)
 
+    def test_scope_measurements(self):
+        window = Studio()
+        self.addCleanup(self.close_window, window)
+        window.show()
+        QApplication.processEvents()
+        c = window.charts
+        self.assertEqual(c.indices, (0,))
+        self.assertFalse(c.curves["current_sum_a"].isVisible())
+        with patch.object(window, "send") as sent:
+            c.choose((3,))
+            c.add_signal("position_mm")
+            self.assertEqual(c.indices, (3, 2))
+            timeline = Timeline()
+            for n, v in enumerate((0, -1, None, 1, 2)):
+                sample = dict(tick=n*5000000, sample_id=n*500000, speed_valid=True, groups=1,
+                              speed_mm_s=v, speed_ref_mm_s=0, mode=2, reference_permitted=True)
+                timeline.append(sample)
+                timeline.append(sample)
+            c.show_rows(timeline.rows)
+            c.more.setChecked(True)
+            c.update_stats()
+            self.assertIn("有效 4", c.stats.text())
+            self.assertIn("中位数 0.5", c.stats.text())
+            c.place(.1)
+            c.place(.3)
+            c.scope_range.setCurrentIndex(1)
+            self.assertIn("有效 2", c.stats.text())
+            for value in ("Δy  +2 mm/s", "Δt  0.2 s", "5 Hz"):
+                self.assertIn(value, c.cursor.text())
+            for i in c.indices:
+                self.assertAlmostEqual(c.markers[i].value(), .1)
+                self.assertAlmostEqual(c.second[i].value(), .3)
+            c.place(0)
+            c.place(0)
+            self.assertIn("不可用", c.cursor.text())
+            c.drag_mode("框选放大")
+            view = c.plots[3].getViewBox()
+            self.assertEqual(view.state["mouseMode"], view.RectMode)
+            view.setRange(xRange=(.1, .3), yRange=(-2, 3), padding=0)
+            c.manual_view(3, [True, True])
+            self.assertEqual(c.plots[2].viewRange()[0], [.1, .3])
+            for mode, expected in (("仅横轴", [True, False]), ("仅纵轴", [False, True]), ("平移", [True, True])):
+                c.drag_mode(mode)
+                self.assertEqual(view.state["mouseEnabled"], expected)
+            c.curves["speed_mm_s"].hide()
+            self.assertFalse(c.channels["speed_mm_s"].isChecked())
+            c.channels["speed_mm_s"].trigger()
+            c.configure("speed_mm_s", 3, 2.5)
+            window.return_live()
+            self.assertTrue(c.follow)
+            self.assertFalse(window.pause_draw.isChecked())
+            sent.assert_not_called()
+
+    def test_portable_experiments(self):
+        import shutil
+        import math
+        from scripts.motor_control_studio.archive import discover, reserve, write_manifest
+        from test_studio_performance import speed_sample
+
+        window = Studio("127.0.0.1", 5555, demo_port=5555)
+        self.addCleanup(self.close_window, window)
+        window.resize(1920, 1080)
+        window.show()
+        lib = window.library
+        until(lambda: not lib.jobs.pending)
+        self.assertFalse(lib.root.exists())
+        group = "06_速度环实验"
+        # Deterministic device-shaped CSV, independent of the network fixture.
+        for num, name in enumerate(("速度阶跃", "反向阶跃", "算法对照")):
+            if num == 2:
+                group = "08_控制算法对比"
+            path, data = reserve(lib.root, group, name, "PC 趋势",
+                                 dict(time=f"2026-12-23 14:3{num}:00", events=["14:30:00  参考切换"],
+                                      snapshot={"设备回读": {"模式": "速度控制", "参考 (mm/s)": 2},
+                                                "本机构建": {"速度环 Kp": "只读"}}))
+            csv = TrendCsv(path)
+            sign = -1 if num == 1 else 1
+            for i in range(240):
+                t = max(0, i-40)*.1
+                y = 2 - 2*math.exp(-.65*t)*(math.cos(1.1*t)+.59*math.sin(1.1*t))
+                csv.append(speed_sample(i, sign*2 if i >= 40 else 0, sign*y))
+            csv.close()
+            data.update(state="已保存", sampling="离线示例 · 240 帧")
+            write_manifest(path.parent, data)
+        lib.scan(lib.root)
+        e = window.experiments
+        until(lambda: e.list.count() == 3)
+        window.open_tool(window.records)
+        e.list.setCurrentRow(2)
+        e.note.setText("离线模拟 · 单次阶跃")
+        e.save()
+        e.open_entry()
+        until(lambda: window.records.csv_job is None)
+        panel = e.analysis
+        panel.region.setRegion((1, 22))
+        panel.run.click()
+        until(lambda: not lib.jobs.pending)
+        self.assertNotEqual(panel.values["Tr"].text(), "—", panel.message.text())
+        self.assertTrue(panel.step.isVisible())
+        window.records.png.click()
+        until(lambda: not window.records.png_timer.isActive() and not lib.jobs.pending)
+        window.records.export.click()
+        until(lambda: not lib.jobs.pending)
+        panel.region.setRegion((2, 23))
+        panel.run.click()
+        until(lambda: not lib.jobs.pending)
+        self.assertEqual(panel.saved.count(), 2)
+        if self.screenshots:
+            for width, height in ((1920, 1080), (1366, 768)):
+                window.resize(width, height)
+                QApplication.processEvents()
+                QApplication.processEvents()
+                self.assertTrue(window.grab().save(str(self.screenshots / f"analysis-{width}.png")))
+        copy = self.output / "portable"
+        shutil.copytree(lib.root, copy)
+        entries, errors = discover(copy)
+        self.assertFalse(errors)
+        self.assertEqual(len(entries), 3)
+        local = QSettings(str(self.output / "fresh-library.ini"), QSettings.Format.IniFormat)
+        local.setValue("experimentRoot", str(copy))
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=local):
+            fresh = Studio()
+        self.addCleanup(self.close_window, fresh)
+        fresh.show()
+        fresh.open_tool(fresh.records)
+        e = fresh.experiments
+        until(lambda: e.list.count() == 3)
+        e.query.setText("离线模拟")
+        e.list.setCurrentRow(2)
+        entry = e.index[e.selected()]
+        self.assertIn("参考切换", e.timeline.toPlainText())
+        self.assertEqual(entry["snapshot"]["设备回读"]["参考 (mm/s)"], 2)
+        self.assertEqual(len(entry["exports"]), 2)
+        for file in entry["exports"]:
+            self.assertTrue((Path(e.selected()).parent / file).exists())
+        e.open_entry()
+        until(lambda: fresh.records.csv_job is None)
+        self.assertEqual(e.analysis.saved.count(), 2)
+        self.assertTrue(e.analysis.step.isVisible())
+        e.query.clear()
+        for i in (1, 2):
+            e.list.item(i).setCheckState(Qt.CheckState.Checked)
+        e.start_compare()
+        until(lambda: e.compare.isEnabled())
+        self.assertEqual(len(e.overlay.lines), 2)
+
+    def test_record_categories(self):
+        with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)) as board:
+            board.c.fixture_e2_stream(1)
+            w = self.setup_window(board)
+            lib = w.library
+            root = lib.root
+            self.assertFalse(root.exists())
+            for n, group in enumerate((5, 5, 6)):
+                lib.category.setCurrentIndex(group)
+                w.start_trend_button.click()
+                until(lambda: w.trend_file is not None)
+                path = w.trend_file.path
+                self.assertTrue(path.parents[1].name.startswith(f"{group+1:02}_"))
+                self.assertTrue(path.parent.name.endswith("_002" if n == 1 else "_001"))
+                w.pause_draw.setChecked(True)
+                w.go_task(1)
+                until(lambda: w.trend_file.count > 1)
+                w.stop_trend()
+                until(lambda: not lib.jobs.pending)
+                self.assertTrue(path.is_file())
+                self.assertEqual(json.loads((path.parent / "experiment.json").read_text(encoding="utf8"))["state"], "已保存")
+                w.tabs.setCurrentIndex(0)
+            lib.root = path
+            w.start_trend_button.click()
+            until(lambda: not lib.busy)
+            self.assertIsNone(w.trend_file)
+            self.assertIn("记录失败", w.trend_status.text())
+            lib.root = root
+            w.trace_buttons["开始 Trace"].click()
+            until(lambda: w.records.info.get("active"))
+            cap = w.experiments.trace
+            lib.category.setCurrentIndex(0)
+            lib.root = root / "changed"
+            until(lambda: cap.count >= 3)
+            w.trace_buttons["结束"].click()
+            until(w.records.download.isEnabled)
+            self.assertEqual(cap.record["state"], "待下载")
+            until(lambda: w.download_now.isVisible() and w.download_now.isEnabled())
+            w.download_now.click()
+            until(lambda: cap.path.exists() and not w.records.downloading and not lib.jobs.pending)
+            self.assertEqual(cap.record["state"], "已保存")
+            self.assertTrue(cap.path.parent.parent.name.startswith("07_"))
+            self.assertEqual(cap.path.parents[2], root)
+            self.close_window(w)
+
     def test_e2_start_selection_and_recording(self):
         from scripts.motor_control_studio.experiments import snapshot
 
@@ -1582,7 +1775,7 @@ class StudioTests(unittest.TestCase):
             first = confirm()
             editor.setValue(-2)
             used, draft = start_prompt().split("草稿 · 未提交")
-            self.assertIn(f"速度闭环  ·  已确认版本 #{first}", used)
+            self.assertIn(f"速度控制  ·  已确认版本 #{first}", used)
             self.assertIn("+2 mm/s", used)
             self.assertIn("-2 mm/s", draft)
             self.assertNotIn("-2 mm/s", used)

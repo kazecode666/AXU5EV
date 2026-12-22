@@ -14,7 +14,7 @@ from .diagnostic_values import stop_reason
 from .parameters import CONFIG, matched
 from .panels import button, label
 
-TASKS = ("采样与校准", "编码器反馈", "驱动与保护", "行程与对齐", "复位工具", "高级诊断")
+TASKS = ("采样与校准", "编码器反馈", "母线与驱动保护", "行程与对齐", "复位工具", "高级诊断")
 
 
 def result(value, yes="有效", no="关闭"):
@@ -71,13 +71,16 @@ class Device(QSplitter):
         nav.setMinimumWidth(190)
         nav.setMaximumWidth(280)
         left = QVBoxLayout(nav)
-        left.addWidget(QLabel("诊断项目", objectName="sectionTitle"))
+        left.addWidget(QLabel("设备状态", objectName="sectionTitle"))
         for i, title in enumerate(TASKS):
             item = button(title, lambda _, n=i: self.select(n), "task")
             item.setCheckable(True)
             item.setMinimumHeight(52)
             self.buttons.append(item)
             left.addWidget(item)
+        self.peek = button("显示诊断快照  ›", self.arrange, "link")
+        self.peek.setCheckable(True)
+        left.addWidget(self.peek)
         left.addStretch()
         left.addWidget(button("系统概览与通信", lambda: w.open_tool(w.connection)))
         left.addWidget(button("变量与收藏", lambda: w.open_tool(w.watch)))
@@ -153,7 +156,9 @@ class Device(QSplitter):
         if not hasattr(self, "side"):
             return
         full = self.stack.currentWidget() is self.diag
-        self.side.setVisible(not full and self.width() >= 1170)
+        self.peek.setVisible(not full and self.width() >= 1000)
+        self.peek.setText("收起诊断快照  ‹" if self.peek.isChecked() else "显示诊断快照  ›")
+        self.side.setVisible(not full and self.width() >= 1000 and self.peek.isChecked())
         compact = self.height() < 510
         for item in self.buttons:
             item.setMinimumHeight(44 if compact else 55)
@@ -203,15 +208,18 @@ class Device(QSplitter):
 
     def encoder(self):
         page = self.pages[1]
+        self.direction = label("", "sectionTitle")
+        page.addWidget(self.direction)
         self.feedback = self.w.an706_panel.feedback
         page.addWidget(self.feedback)
         self.metrics = []
         line = QHBoxLayout()
         for title in ("相对位置 / mm", "实际速度 / mm/s", "累计计数 / count"):
             block = QVBoxLayout()
-            block.addWidget(QLabel(title, objectName="metricName"))
+            block.addWidget(QLabel(title, objectName="metricName"), alignment=Qt.AlignmentFlag.AlignRight)
             value = QLabel("—", objectName="metric")
             value.setMinimumWidth(106)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             block.addWidget(value)
             self.metrics.append(value)
             line.addLayout(block)
@@ -366,6 +374,9 @@ class Device(QSplitter):
         if op is not None and op.verb == "stop":
             position = None
             qualified = False
+        speed = sample.get("speed_mm_s") if qualified and requested and sample.get("speed_valid") else None
+        direction = "未知" if speed is None else "正向" if speed > 0 else "反向" if speed < 0 else "零速"
+        self.direction.setText(f"实时反馈   /   {enc}       速度方向   {direction}")
         self.mark_button.setEnabled(position is not None)
         epoch = sample.get("qep_feedback_epoch")
         count = sample.get("qep_count") if qualified and requested else None

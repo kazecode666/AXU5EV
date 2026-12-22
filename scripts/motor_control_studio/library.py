@@ -1,0 +1,207 @@
+"""Category choices and fixed recording destinations for the live and history pages."""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+                               QLineEdit, QMenu, QPushButton, QWidget)
+
+from .archive import CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, discover, reserve, safe, unused_file, write_manifest
+
+
+class Library(QWidget):
+    def __init__(self, experiments):
+        super().__init__()
+        self.e = experiments
+        self.w = w = experiments.w
+        self.jobs = Jobs(self, w.report)
+        self.root = Path(w.settings.value("experimentRoot", DEFAULT_ROOT))
+        self.categories = json.loads(w.settings.value("categories", json.dumps(CATEGORIES)))
+        self.category = QComboBox()
+        self.category.setMinimumContentsLength(6)
+        self.category.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.category.addItems(self.categories)
+        self.category.setCurrentText(w.settings.value("lastCategory", self.categories[0]))
+        self.category.currentTextChanged.connect(lambda s: w.settings.setValue("lastCategory", s))
+        self.name = QLineEdit(placeholderText="实验名 · 默认用分类名")
+        self.name.setMaxLength(50)
+        self.busy = False
+        self.pending_trace = None
+        self.category.setToolTip(str(self.root))
+        manage = QPushButton("管理")
+        menu = QMenu(manage)
+        menu.addAction("新增分类", lambda: self.edit(False))
+        menu.addAction("重命名当前分类", lambda: self.edit(True))
+        menu.addAction("设置实验根目录…", self.choose_root)
+        menu.addAction("导入目录 / 重建索引…", self.import_folder)
+        menu.addAction("打开所在目录", self.reveal)
+        manage.setMenu(menu)
+        form = QFormLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        row.addWidget(self.category, 1)
+        row.addWidget(manage)
+        form.addRow("分类", row)
+        form.addRow("新实验", self.name)
+        self.scan(self.root)
+
+    def scan(self, root):
+        def done(result):
+            records, errors = result
+            for key, data in sorted(records.items(), key=lambda x: x[1]["time"]):
+                if key not in self.e.index:
+                    self.e.index[key] = data
+                    self.e.insert(key)
+            self.e.filter(self.e.query.text())
+            if self.e.list.currentRow() < 0:
+                self.e.list.setCurrentRow(0)
+            if errors:
+                self.w.report(f"{len(errors)} 份实验清单读取失败 · {errors[0]}")
+        self.jobs.submit(lambda: discover(root), done)
+
+    def choose_root(self):
+        folder = QFileDialog.getExistingDirectory(self, "选择实验根目录", str(self.root))
+        if folder:
+            self.root = Path(folder)
+            self.w.settings.setValue("experimentRoot", folder)
+            self.category.setToolTip(folder)
+            self.scan(self.root)
+            self.w.report(f"新实验目录 · {folder}")
+
+    def import_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "选择实验、分类或根目录", str(self.root))
+        if folder:
+            self.scan(Path(folder))
+
+    def reveal(self):
+        key = self.e.selected()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(key).parent if key else self.root)))
+
+    def edit(self, rename):
+        text, ok = QInputDialog.getText(self, "重命名分类" if rename else "新增分类", "新记录使用此名称，已有目录保持原位",
+                                        text=self.category.currentText() if rename else "")
+        if not ok:
+            return
+        try:
+            text = safe(text)
+        except ValueError as error:
+            self.w.report(str(error))
+            return
+        if text in self.categories:
+            self.w.report("已有同名分类")
+            return
+        if rename:
+            n = self.category.currentIndex()
+            previous = self.categories[n]
+            self.categories[n] = text
+            self.category.setItemText(n, text)
+            for i in range(self.e.list.count()):
+                item = self.e.list.item(i)
+                key = item.data(self.e.path_role)
+                entry = self.e.index[key]
+                if entry.get("category") == previous:
+                    entry["category"] = text
+                    self.e.title(item, entry)
+                    self.save(key, entry)
+        else:
+            self.categories.append(text)
+            self.category.addItem(text)
+        self.category.setCurrentText(text)
+        self.w.settings.setValue("categories", json.dumps(self.categories, ensure_ascii=False))
+
+    def save(self, path, data):
+        if data.get("raw"):
+            record = deepcopy(data)
+            self.jobs.submit(lambda: write_manifest(Path(path).parent, record))
+
+    def fail(self, message):
+        self.busy = False
+        self.w.trend_status.setText("记录失败 · 请检查实验目录")
+        self.w.report(message)
+        self.w.refresh_controls()
+
+    def begin(self, source):
+        w = self.w
+        trace = source == "Trace"
+        if self.busy or not w.identity or w.disconnecting or (not trace and w.trend_file):
+            return
+        if trace and (not w.records.start.isEnabled() or self.pending_trace):
+            return
+        if trace and self.e.trace and getattr(self.e.trace, "record", {}).get("state") in ("待下载", "下载失败 · 待重试"):
+            w.report("请先下载当前 Trace，保存后再开始高速记录。")
+            return
+        from .experiments import Capture
+        worker, cap, root = w.worker, Capture(w), self.root
+        n = self.category.currentIndex()
+        category = f"{n+1:02}_{self.categories[n]}"
+        name = self.name.text().strip() or self.categories[n]
+        self.busy = True
+        w.trend_status.setText("正在创建实验…")
+        flat = w.is_an706() and w.trend_flat_adc.isChecked()
+
+        identity = dict(w.identity)
+
+        def prepare():
+            record = dict(time=cap.time, snapshot=cap.params, events=[], sampling="", device=identity)
+            path, data = reserve(root, category, name, source, record)
+            return path, data, None if trace else TrendWriter(path, flat)
+
+        def ready(result):
+            self.busy = False
+            cap = Capture(w)
+            cap.path, cap.record, writer = result
+            cap.record.update(time=cap.time, snapshot=cap.params)
+            if (w.worker is not worker or not w.identity or w.disconnecting or w.closing or
+                    (trace and not w.records.start.isEnabled()) or (not trace and w.trend_file)):
+                if writer:
+                    self.jobs.submit(writer.close)
+                self.checkpoint(cap, "未开始 · 设备状态已变化")
+                self.fail("设备状态已变化，未开始记录")
+                return
+            cap.record["category"] = category.split("_", 1)[1]
+            if trace:
+                self.pending_trace = cap
+                w.trend_status.setText("等待 Trace 启动回执")
+                w.send("request", "trace-start", 15)
+            else:
+                w.begin_trend(cap.path, writer, cap)
+                self.checkpoint(cap, "记录中")
+
+        self.jobs.submit(prepare, ready, self.fail)
+
+    def checkpoint(self, cap, state):
+        if cap and hasattr(cap, "record"):
+            cap.record.update(state=state, events=cap.events, snapshot=cap.params,
+                              sampling=f"{state} · {cap.elapsed():.2f} s", capture_id=cap.capture_id)
+            self.save(cap.path, cap.record)
+
+    def download(self):
+        cap = self.e.trace
+        r = self.w.records
+        if cap and hasattr(cap, "record") and cap.capture_id == r.info.get("capture_id"):
+            if cap.record["state"] == "已保存":
+                self.w.report(f"已下载 · {cap.path}")
+                return
+            if cap.path.exists() or cap.path.with_name(cap.path.name + ".partial").exists():
+                cap.path = unused_file(cap.path.parent, "trace", ".ndjson")
+                cap.record["raw"] = cap.path.name
+            r.begin_download(cap.path)
+        else:
+            r.choose_download()
+
+    def finish_pc(self, recording, cap):
+        def failed(message):
+            self.checkpoint(cap, "写入中止 · 保留已有数据")
+            self.fail(message)
+
+        def done(stat):
+            self.e.register(recording.path, cap, stat=stat)
+            if not self.e.pc:
+                state = "采集中断 · 已保存" if cap.record.get("interrupted") else "已保存"
+                self.w.trend_status.setText(f"{state} · {cap.count} 新帧")
+            self.w.report(f"趋势已保存 · {recording.path.name}")
+
+        self.jobs.submit(recording.close, done, failed)

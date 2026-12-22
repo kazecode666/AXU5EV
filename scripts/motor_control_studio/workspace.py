@@ -79,8 +79,7 @@ class Workspace(QWidget):
             item.setCheckable(True)
             bar.addWidget(item)
             self.folds[side] = item
-        self.zoom = button("最大化波形", self.maximize)
-        bar.addWidget(self.zoom)
+        self.zoom = w.full_plot
         outer.addWidget(self.band)
 
         self.editor = QWidget()
@@ -120,7 +119,7 @@ class Workspace(QWidget):
             self.short = False
         if self.auto_expand:
             self.w.sections[1].setChecked(self.height() >= 750)
-            self.w.sections[2].setChecked(self.height() >= 1020)
+            self.w.sections[2].setChecked(False)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -149,16 +148,15 @@ class Workspace(QWidget):
     def adapt_columns(self):
         sizes = self.columns.sizes()
         self.columns.widget(0).set_wide(sizes[0] >= 514)
-        compact = sizes[1] < 620
+        compact = sizes[1] < 744
         if compact != self.compact:
             self.compact = compact
-            self.w.channel_menu.setText("通道" if compact else "通道与预设")
-            self.w.fit.setText("恢复" if compact else "恢复视野")
-            self.w.sample_line.setVisible(not compact)
-            self.w.presets.setMinimumWidth(108 if compact else 123)
-            self.w.trend_window.setFixedWidth(88 if compact else 94)
-            self.w.presets.setStyleSheet("padding-left:3px;" if compact else "")
+            self.w.fit.setText("缩放" if compact else "自动缩放")
+            self.w.pause_draw.setText("绘图已暂停" if self.w.pause_draw.isChecked() else "暂停绘图")
+            self.w.trend_window.setFixedWidth(76 if compact else 94)
             self.w.fit.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
+            self.w.plot_config.setText("更多" if compact else "布局")
+            self.w.full_plot.setVisible(not compact)
 
     def dragged(self, *_):
         sizes = self.columns.sizes()
@@ -208,11 +206,12 @@ class Workspace(QWidget):
         c, t = self.charts, self.tuning
         return dict(height=self.height(), widths=list(self.weights), previous=list(self.previous), zoom=self.before_zoom,
                     indices=list(c.indices), heights=c.heights(), colors=dict(c.colors), solo=c.solo,
+                    styles=c.styles.copy(), targets=c.targets.copy(),
                     visible=[key for key, a in c.channels.items() if a.isChecked()],
                     seconds=self.w.trend_window.currentData(), absolute=c.absolute,
                     stats=c.stats_action.isChecked(), more=c.more.isChecked(), stat=c.selection.currentData(),
                     keys=list(t.keys), favorites=sorted(t.favorites), manual=t.order_manual,
-                    group=t.filter.currentIndex(), sections=[x.isChecked() for x in self.w.sections],
+                    group=t.filter.currentIndex(), group_name=t.filter.currentText(), sections=[x.isChecked() for x in self.w.sections],
                     pins=list(self.w.monitor.keys), name=self.layouts.currentText())
 
     def restore(self, data):
@@ -226,6 +225,9 @@ class Workspace(QWidget):
                 c.set_color(key, color)
         for key, action in c.channels.items():
             action.setChecked(key in data["visible"])
+        c.targets = data.get("targets", {}).copy()
+        for key, style in data.get("styles", {}).items():
+            c.configure(key, *style)
         c.set_preset(data["indices"])
         c.resize_plots(data["heights"])
         c.timebase.setChecked(data["absolute"])
@@ -238,7 +240,10 @@ class Workspace(QWidget):
         t.keys = [k for k in data["keys"] if k in NAMES]
         t.favorites = set(data["favorites"]) & NAMES.keys()
         t.order_manual = data["manual"]
-        t.filter.setCurrentIndex(data["group"])
+        if "group_name" in data:
+            t.filter.setCurrentText(data["group_name"])
+        else:
+            t.filter.setCurrentIndex((0, 0, 2, 7, 3, 8)[data["group"]])
         t.query.clear()
         t.by_mode()
         for i, (button_widget, checked) in enumerate(zip(self.w.sections, data["sections"])):
@@ -301,6 +306,8 @@ class Workspace(QWidget):
         from .charts import PLOT_PANELS
         menu, c = self.plot_menu, self.charts
         menu.clear()
+        menu.addAction("最大化波形 / 还原", self.maximize)
+        menu.addAction(c.stats_action)
         for pos, i in enumerate(c.indices):
             sub = menu.addMenu(f"图 {pos+1} · {PLOT_PANELS[i][0]}")
             sub.addAction("最大化 / 还原", lambda checked=False, n=i: c.maximize(n))
