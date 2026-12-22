@@ -71,6 +71,7 @@ class MotorControlClient:
             deadline = time.monotonic() + self.timeout
             self._socket.settimeout(self.timeout)
             self._socket.sendall(line.encode("ascii"))
+            self.sent_at = time.monotonic()
             data = bytearray()
             while len(data) < 4129 and b"\n" not in data:
                 remaining = deadline - time.monotonic()
@@ -81,8 +82,11 @@ class MotorControlClient:
                 if not chunk:
                     break
                 data.extend(chunk)
-            if time.monotonic() > deadline:
+            self.received_at = time.monotonic()
+            if self.received_at > deadline:
                 raise TimeoutError("motor-control response deadline")
+            if not data:
+                raise ConnectionError("对端已关闭连接")
             if not data.endswith(b"\n"):
                 raise ConnectionError("incomplete motor-control response")
             response = json.loads(data)

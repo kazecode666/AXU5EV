@@ -1,56 +1,53 @@
 """Windows operator interface for the existing no-power GEM3 candidates."""
 
+from collections import deque
 from datetime import datetime
+from time import monotonic
 from .parameters import CONFIG, matched, describe
 from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QSettings, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QTabWidget,
-    QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QStackedWidget, QSplitter, QSizePolicy,
+    QVBoxLayout, QWidget, QToolButton,
 )
 
 from scripts.motor_control_client import Action, Mode
 
 from .an706_panel import An706Panel
+from .device import Device
 from .gains import GainDialog
-from .monitor import FeedbackStrip
-from .charts import Charts
-from .diagnostic_values import fault_summary
-from .diagnostics import Diagnostics, STALE
+from .monitor import FeedbackStrip, Watch
+from .charts import Charts, PRESETS, DQ, MOTION, ENCODER, PHASES
+from .diagnostic_values import fault_summary, pwm_permission
+from .diagnostics import Diagnostics
 from .panels import Preparation, Records, button, feedback_table, label
 from .style import set_alert
 from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
+from .workspace import Columns, Workspace
+from .experiments import Capture, Experiments
+from .selection import MODES, REFERENCES, REFERENCE_LABELS, Selection, format_values
 
-MODES = {
-    Mode.IDLE: "IDLE · 停止", Mode.CURRENT: "CURRENT · 电流测试", Mode.SPEED: "SPEED · 速度闭环",
-    Mode.POSITION: "POSITION · 位置闭环", Mode.ALIGNMENT: "ALIGNMENT · 自动对齐",
-}
-REFERENCES = {
-    Mode.IDLE: (), Mode.ALIGNMENT: (), Mode.CURRENT: ("id_a", "iq_a"),
-    Mode.SPEED: ("speed_mm_s", "id_a"), Mode.POSITION: ("position_mm", "id_a"),
-}
-REFERENCE_LABELS = {"position_mm": "位置 (mm)", "speed_mm_s": "速度 (mm/s)",
-                    "id_a": "Id (A)", "iq_a": "Iq (A)", "fine_phase_rad": "微调角 (rad)"}
+WAITING_FOR_REPLY = "给定已提交 · 等待回执"
 DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请先停机", "操作条件未满足",
              "实机模式禁止此操作", "处理中", "PL 拒绝操作")
 REAL_DISABLED = {Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
                  Action.ALIGN_RESET, Action.DRIVER_RESET}
 ACTION_NAMES = {
-    Action.REFERENCE: "确认行程零点", Action.PAUSE: "停驱动并保留反馈",
-    Action.STOP: "STOP 停止", Action.SELECT: "选择模式", Action.CONFIRM: "确认选择",
-    Action.CLEAR: "清除故障", Action.ARM: "ARM 内部许可", Action.START: "START 启动",
-    Action.SETPOINT: "提交给定", Action.ALIGN_START: "开始对齐", Action.ALIGN_RESET: "对齐复位",
+    Action.REFERENCE: "确认行程零点", Action.PAUSE: "暂停驱动并保留反馈",
+    Action.STOP: "STOP 停止", Action.SELECT: "提交模式", Action.CONFIRM: "确认模式",
+    Action.CLEAR: "清除故障", Action.ARM: "ARM 内部许可", Action.START: "启动",
+    Action.SETPOINT: "更新给定", Action.ALIGN_START: "开始对齐", Action.ALIGN_RESET: "对齐复位",
     Action.PI_RESET: "PI 复位", Action.DRIVER_RESET: "驱动复位", Action.CALIBRATE: "零偏校准",
     Action.FINE_PHASE: "提交角度微调",
     Action.RELAY: "继电器预演", Action.ENABLE: "使能预演",
 }
 DRIVE_ACTIONS = {
-    Action.ARM: "准备实机控制", Action.ARM_MBDL4: "准备实机控制",
+    Action.ARM: "申请运行许可", Action.ARM_MBDL4: "申请运行许可",
     Action.RELAY: "请求继电器吸合", Action.ENABLE: "请求驱动使能",
 }
 DRIVE_CHECKS = {
@@ -71,12 +68,18 @@ REF_LIMITS = (("position_mm", "x_soft", 110), ("speed_mm_s", "v_limit", 20),
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio 2.2")
+        self.setWindowTitle("AXU5EV Motor Control Studio 3")
         self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
-        self.resize(min(1390, area.width() - 24), min(880, area.height() - 56))
-        self.setMinimumSize(900, 570)
+        self.resize(area.width() - 24, area.height() - 56)
+        self.setMinimumSize(990, 570)
         self.demo_port = demo_port
+        self.requests = deque(maxlen=240)
+        self.events = deque(maxlen=100)
+        self.last_fault = ()
+        self.status_time = self.sample_time = self.diag_time = None
+        self.timer_due = monotonic() + .1
+        self.timer_lag = 0
         self.worker = None
         self.closing = False
         self.disconnecting = False
@@ -90,107 +93,288 @@ class Studio(QMainWindow):
         self.actions = {}
         self.refs = {}
 
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(15, 10, 15, 8)
-        layout.setSpacing(9)
-        layout.addWidget(self.connection_panel(host, port))
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self.run_panel(), "实时运行")
-        self.records = Records(self.send, self.report)
-        self.tabs.addTab(self.records, "实验记录")
+        self.drafts = {}
+        self.results = {}
+        self.sections = []
+        self.shortcuts = []
+        self.draft_status = "给定草稿 · 未提交"
+        self.draft_revision = None
+        self.accepted_selection = None
+        self.settings = QSettings("AXU5EV", "MotorControlStudio3")
+        self.tabs = QStackedWidget()
+        self.monitor = FeedbackStrip()
         self.diagnostics = Diagnostics(self.send)
-        self.tabs.addTab(self.diagnostics, "系统诊断")
-        self.tabs.currentChanged.connect(self.read_visible_diagnostics)
-        self.tabs.addTab(Preparation(), "实验准备")
+        self.watch = Watch(self.monitor, self.diagnostics, self.settings)
+        self.records = Records(self.send, self.report)
         self.params = QPlainTextEdit()
         self.params.setReadOnly(True)
-        self.tabs.addTab(self.params, "控制参数")
-        layout.addWidget(self.tabs, 1)
+        self.prepare = Preparation()
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(10, 6, 10, 5)
+        layout.setSpacing(5)
+        layout.addWidget(self.connection_panel(host, port))
+        self.columns = self.run_panel()
+        self.device = Device(self)
+        self.live = self.workspace = Workspace(self, self.columns)
+        self.watch.layout().addWidget(button("收藏到实时控制", self.favorite))
+        self.watch.layout().addWidget(button("加入实时波形", lambda: self.favorite(plot=True)))
+        self.tabs.addWidget(self.live)
+        self.tabs.addWidget(self.device)
+        self.experiments = Experiments(self)
+        self.tabs.addWidget(self.experiments)
+        self.back_page = self.live
+        self.pages = {}
+        for title, widget in (("连接详情", self.connection),
+                              ("控制参数", self.params), ("实验准备", self.prepare),
+                              ("变量监视", self.watch)):
+            self.add_tool(title, widget)
+        self.tabs.currentChanged.connect(self.page_changed)
+        self.nav[0].setChecked(True)
+        self.body = QSplitter()
+        self.body.setChildrenCollapsible(False)
+        self.tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.tabs.setMinimumWidth(680)
+        self.body.addWidget(self.tabs)
+        self.body.addWidget(self.pages[self.watch])
+        self.body.setStretchFactor(0, 3)
+        self.body.setStretchFactor(1, 2)
+        self.pages[self.watch].hide()
+        layout.addWidget(self.body, 1)
         self.notice = label("等待连接。实验目标由固件报告。", "detail")
+        self.notice.setWordWrap(False)
+        self.notice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.notice)
-        self.monitor = FeedbackStrip()
         layout.addWidget(self.monitor)
         self.setCentralWidget(content)
         self.refresh_controls()
+        self.update_shared()
         self.timer = QTimer(self, interval=100)
         self.timer.timeout.connect(self.refresh_feedback)
         self.timer.timeout.connect(self.draw_trend)
         self.timer.start()
 
+    def add_tool(self, title, widget):
+        frame = QFrame(objectName="paper")
+        inner = QVBoxLayout(frame)
+        bar = QHBoxLayout()
+        bar.addWidget(label(title, "sectionTitle"))
+        bar.addStretch()
+        if widget is self.watch:
+            bar.addWidget(button("关闭", frame.hide))
+        else:
+            bar.addWidget(button("返回工作区", lambda: self.tabs.setCurrentWidget(self.back_page)))
+        inner.addLayout(bar)
+        inner.addWidget(widget, 1)
+        self.pages[widget] = frame
+        if widget is not self.watch:
+            self.tabs.addWidget(frame)
+
+    def favorite(self, *, plot=False):
+        row = self.watch.table.currentRow()
+        if row < 0 or self.watch.table.isRowHidden(row):
+            self.report("请先选择一个变量。")
+            return
+        key = self.watch.table.item(row, 2).text()
+        tuning = self.workspace.tuning
+        tuning.favorites.add(key)
+        tuning.add(key)
+        self.pages[self.watch].hide()
+        self.tabs.setCurrentIndex(0)
+        if not self.workspace.weights[2]:
+            self.workspace.fold(2)
+        if plot:
+            tuning.plot()
+
+    def open_tool(self, widget):
+        if widget is self.records:
+            self.pages[self.watch].hide()
+            self.tabs.setCurrentIndex(2)
+            return
+        if widget is self.watch:
+            drawer = self.pages[self.watch]
+            drawer.setVisible(drawer.isHidden())
+            if drawer.isVisible():
+                width = min(655, max(305, self.width() - 980))
+                self.body.setSizes([self.width()-width, width])
+            self.watch.refresh()
+        else:
+            self.tabs.setCurrentWidget(self.pages[widget])
+
+    def page_changed(self, index):
+        if index < 3:
+            self.back_page = self.tabs.currentWidget()
+        for i, item in enumerate(self.nav):
+            item.setChecked(i == index)
+        if self.connection.isVisible():
+            self.show_log()
+        self.read_visible_diagnostics(index)
+        self.update_shared()
+
+    def show_log(self):
+        import json
+        details = dict(identity=self.identity, status=self.control,
+                       last_disconnect=self.last_fault, recent_requests=list(self.requests)[-40:])
+        self.log.setPlainText("\n".join(reversed(self.events)) + "\n\n" +
+                              json.dumps(details, indent=2, ensure_ascii=False))
+
     def connection_panel(self, host, port):
         panel = QFrame(objectName="connection")
-        layout = QGridLayout(panel)
-        layout.setContentsMargins(13, 8, 13, 9)
-        title = label("Motor Control Studio", "title")
-        title.setWordWrap(False)
-        brand = QHBoxLayout()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 4, 12, 4)
+        layout.setSpacing(3)
+        top = QHBoxLayout()
+        layout.addLayout(top)
         mark = QLabel()
-        mark.setPixmap(self.windowIcon().pixmap(28, 28))
-        brand.addWidget(mark)
-        brand.addWidget(title)
-        layout.addLayout(brand, 0, 0)
-        self.live_state = label("运行状态未知", "detail")
+        mark.setPixmap(self.windowIcon().pixmap(29, 29))
+        top.addWidget(mark)
+        top.addWidget(QLabel("Motor Control Studio", objectName="title"))
+        top.addSpacing(12)
+        self.nav = []
+        for i, title in enumerate(("实时控制", "系统诊断", "实验记录")):
+            item = button(title, lambda _, n=i: self.tabs.setCurrentIndex(n), "nav")
+            item.setCheckable(True)
+            top.addWidget(item)
+            self.nav.append(item)
+        top.addStretch()
+        if self.demo_port:
+            top.addWidget(QLabel("离线回环 · 模拟 PL", objectName="demo"))
+        self.live_state = label("输出未知 · 无法确认停止", "detail")
+        self.live_state.setMinimumWidth(177)
+        self.live_state.setMaximumWidth(255)
+        top.addWidget(self.live_state)
+        top.addWidget(button("连接详情", lambda: self.open_tool(self.connection)))
+        stop = self.action_button(Action.STOP)
+        stop.setMinimumSize(120, 38)
+        stop.setToolTip("停止并撤销反馈 · 不代表机械静止或断电")
+        top.addWidget(stop)
+        strip = QHBoxLayout()
+        layout.addLayout(strip)
+        self.profile_badge = QLabel("未连接", objectName="badge")
+        strip.addWidget(QLabel("轴 01", objectName="sectionTitle"))
+        strip.addWidget(self.profile_badge)
+        self.global_state = QLabel("模式未知 · 许可未知", objectName="badge")
+        strip.addWidget(self.global_state)
+        self.indicators = []
+        for title, task in (("编码器", 1), ("继电器请求", 2), ("驱动使能", 2), ("PWM许可", 2), ("驱动保护", 2)):
+            item = button(title + "  未知", lambda _, t=task: self.go_task(t), "link")
+            strip.addWidget(item)
+            self.indicators.append((item, title))
+        strip.addStretch()
+        strip.addWidget(button("变量监视", lambda: self.open_tool(self.watch), "link"))
+
+
+        self.connection = QWidget()
+        inner = QVBoxLayout(self.connection)
         bar = QHBoxLayout()
-        bar.addStretch()
         self.host = QLineEdit(host)
         self.host.setMaxLength(253)
-        self.host.setMinimumWidth(155)
-        self.host.setMaximumWidth(220)
         self.host.setAccessibleName("IP 地址")
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(port)
-        self.port.setMaximumWidth(84)
         self.port.setAccessibleName("TCP 端口")
         self.connect_button = button("连接", self.connect_target, "primary")
         self.disconnect_button = button("断开", self.disconnect_target)
-        for widget in (QLabel("IP"), self.host, QLabel("端口"), self.port,
-                       self.connect_button, self.disconnect_button, self.action_button(Action.STOP)):
+        for widget in (QLabel("IP"), self.host, QLabel("端口"), self.port, self.connect_button, self.disconnect_button):
             bar.addWidget(widget)
-        layout.addLayout(bar, 0, 4)
-        self.profile_badge = label("未连接", "badge")
-        badges = QHBoxLayout()
-        if self.demo_port:
-            badges.addWidget(label("离线回环 · 模拟 PL", "demo"))
-        badges.addWidget(self.profile_badge)
-        badges.addWidget(self.live_state, 1)
-        self.identity_line = label("等待读取候选身份")
-        self.identity_line.setWordWrap(False)
-        badges.addWidget(self.identity_line)
-        self.profile_badge.setWordWrap(False)
-        layout.addLayout(badges, 1, 0, 1, 5)
-        layout.setColumnStretch(4, 1)
+        inner.addLayout(bar)
+        self.identity_line = label("等待读取候选身份", "sectionTitle")
+        inner.addWidget(self.identity_line)
+        self.checklist = label("", "warning")
+        inner.addWidget(self.checklist)
+        tools = QHBoxLayout()
+        tools.addWidget(button("实验准备", lambda: self.open_tool(self.prepare)))
+        tools.addWidget(button("控制参数", lambda: self.open_tool(self.params)))
+        tools.addStretch()
+        tools.addWidget(button("刷新本次事件与通信明细", self.show_log))
+        inner.addLayout(tools)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        inner.addWidget(self.log)
         return panel
 
-    def run_panel(self):
-        page = QWidget()
-        layout = QHBoxLayout(page)
-        left = QWidget()
-        controls = QVBoxLayout(left)
-        controls.setContentsMargins(0, 0, 3, 0)
-        controls.setSpacing(7)
+    def go_task(self, index):
+        self.device.select(index)
+        self.tabs.setCurrentWidget(self.device)
 
-        state = QGroupBox("控制状态")
-        state_layout = QVBoxLayout(state)
-        self.running = label("等待控制状态")
-        self.frame_receipt = label("等待读取控制状态")
-        state_layout.addWidget(self.running)
-        details = QCheckBox("给定传递详情")
-        state_layout.addWidget(details)
-        state_layout.addWidget(self.frame_receipt)
-        self.frame_receipt.hide()
-        details.toggled.connect(self.frame_receipt.setVisible)
-        self.legacy_state = state
-        controls.addWidget(state)
-        commands = QGroupBox("模式与给定")
+    def show_wave(self, task):
+        self.charts.set_preset((PHASES, ENCODER, (5, 6), MOTION, DQ)[task])
+        self.tabs.setCurrentWidget(self.live)
+
+    def fresh_status(self):
+        if not self.identity or self.disconnecting or not self.status_time or monotonic() - self.status_time >= 2:
+            return {}
+        return self.control
+
+    def update_shared(self):
+        sample = self.latest if self.monitor.received else {}
+        bits = self.fresh_status().get("drive_status")
+        feedback = sample.get("qep_buffer_requested")
+        fault = sample.get("fault")
+        states = ["未知"] * 5
+        if feedback is not None:
+            states[0] = ("有效" if sample.get("qep_feedback_qualified") else "等待") if feedback else "未开启"
+        if bits is not None:
+            states[2] = "逻辑开" if bits & 2 else "逻辑关"
+        d = self.diagnostics
+        if (d.snapshot and not d.historical and d.received and monotonic()-d.received < 5
+                and not d.freeze.isChecked() and self.fresh_status()):
+            snap = d.snapshot
+            if snap["status"] & 64:
+                states[1] = "是*" if snap["rt_drive_flags"] & 16 else "否*"
+            permission = pwm_permission(snap.get("pwm_use_permission"), snap.get("pwm_period", 0))
+            if permission != "未知":
+                states[3] = permission.split("（")[0] + "*"
+        for i in (1, 3):
+            self.indicators[i][0].setToolTip("* 诊断快照，非实测 · " + d.stamp.text())
+        if fault is not None:
+            states[4] = ("禁止" if fault & 4 else "未禁止" if fault & 8 else "不可判定") if self.is_an706() else ("故障" if fault else "正常")
+        for (item, title), state in zip(self.indicators, states):
+            item.setText(title + "  " + state)
+        self.watch.refresh()
+        self.update_run()
+        self.experiments.refresh()
+        self.workspace.refresh()
+        if self.device.isVisible():
+            self.device.refresh()
+
+    def run_panel(self):
+        page = Columns()
+        page.setChildrenCollapsible(False)
+        left = QWidget()
+        controls = QGridLayout(left)
+        controls.setContentsMargins(0, 0, 2, 0)
+        controls.setSpacing(6)
+        commands = QFrame(objectName="paper")
         command_layout = QVBoxLayout(commands)
+        command_layout.setSpacing(4)
+        title = QHBoxLayout()
+        self.show_mode = QCheckBox("实验控制")
+        self.show_mode.setChecked(True)
+        self.sections.append(self.show_mode)
+        title.addWidget(self.show_mode)
+        title.addStretch()
+        self.actual = QLabel("未连接", objectName="badge")
+        title.addWidget(self.actual)
+        command_layout.addLayout(title)
+        self.link = button("选择设备并连接", lambda: self.open_tool(self.connection), "primary")
+        command_layout.addWidget(self.link)
+        self.applied = label("", "diagValue")
+        command_layout.addWidget(self.applied)
+        mode_box = QWidget()
+        mode_layout = QVBoxLayout(mode_box)
+        mode_layout.setContentsMargins(0, 0, 0, 0)
+        mode_layout.setSpacing(4)
+        self.show_mode.toggled.connect(mode_box.setVisible)
+        command_layout.addWidget(mode_box)
         self.mode = QComboBox()
+        self.mode.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.mode.setAccessibleName("拟选择模式")
         for mode, text in MODES.items():
             self.mode.addItem(text, mode)
-        command_layout.addWidget(label("拟选择模式"))
-        command_layout.addWidget(self.mode)
+        self.mode.setToolTip("拟选模式 · 修改草稿不会提交")
+        mode_layout.addWidget(self.mode)
         self.form = QFormLayout()
         for field, _, limit in REF_LIMITS:
             spin = QDoubleSpinBox()
@@ -200,22 +384,63 @@ class Studio(QMainWindow):
             spin.setSingleStep(.01 if limit < 1 else 1)
             self.refs[field] = spin
             self.form.addRow(REFERENCE_LABELS[field], spin)
-        command_layout.addLayout(self.form)
-        main_actions = (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
-                        Action.START, Action.SETPOINT, Action.ALIGN_START)
-        command_layout.addLayout(self.action_grid(main_actions))
-        command_layout.addLayout(self.action_grid((Action.REFERENCE, Action.PAUSE)))
-        command_layout.addLayout(self.action_grid((Action.RELAY, Action.ENABLE)))
+        mode_layout.addLayout(self.form)
+        for action in (Action.CLEAR, Action.ALIGN_START, Action.REFERENCE, Action.RELAY, Action.ENABLE,
+                       Action.ALIGN_RESET, Action.PI_RESET, Action.DRIVER_RESET, Action.FINE_PHASE):
+            self.action_button(action)
+        mode_layout.addLayout(self.action_grid((Action.SELECT, Action.CONFIRM)))
+        self.stage = label()
+        command_layout.addWidget(self.stage)
+        self.sent_values = label("", "detail")
+        command_layout.addWidget(self.sent_values)
+        self.sent_values.hide()
+        self.legacy_commands = commands
+
+        conditions = QFrame(objectName="paper")
+        checks = QVBoxLayout(conditions)
+        checks.setSpacing(3)
+        heading = QHBoxLayout()
+        expand = QCheckBox("条件详情")
+        heading.addWidget(expand)
+        self.sections.append(expand)
+        heading.addStretch()
+        details = QCheckBox("给定详情")
+        heading.addWidget(details)
+        checks.addLayout(heading)
+        self.sections.append(details)
+        self.conditions = []
+        for i in range(4):
+            item = button("", lambda _, n=i: self.go_task(n), "check")
+            self.conditions.append(item)
+            checks.addWidget(item)
+            item.hide()
+            expand.toggled.connect(item.setVisible)
+        self.reason = label("", "warning")
+        checks.addWidget(self.reason)
+        act_grid = QGridLayout()
+        checks.addLayout(act_grid)
+        for n, action in enumerate((Action.ARM, Action.START, Action.SETPOINT, Action.PAUSE)):
+            item = self.action_button(action)
+            if action != Action.PAUSE:
+                item.setObjectName("primary")
+            if n < 2:
+                act_grid.addWidget(item, 0, n)
+            else:
+                act_grid.addWidget(item, n-1, 0, 1, 2)
+
+        self.legacy_state = QFrame(objectName="paper")
+        state_layout = QVBoxLayout(self.legacy_state)
+        self.running = label("等待控制状态")
+        self.frame_receipt = label("等待读取控制状态")
         self.requested = label("尚未提交请求")
         self.receipt = label("等待控制器响应", "response")
-        command_layout.addWidget(self.requested)
-        self.drive_line = label("", "response")
-        command_layout.addWidget(self.drive_line)
-        command_layout.addWidget(self.receipt)
-        self.legacy_commands = commands
-        controls.addWidget(commands)
+        self.drive_line = label("", "detail")
+        for widget in (self.requested, self.receipt, self.running, self.frame_receipt):
+            state_layout.addWidget(widget)
+        self.legacy_state.hide()
+        details.toggled.connect(self.legacy_state.setVisible)
 
-        setup = QGroupBox("标定与复位")
+        setup = QGroupBox("双通道校准")
         setup_layout = QVBoxLayout(setup)
         self.legacy_calibration = QWidget()
         legacy_layout = QVBoxLayout(self.legacy_calibration)
@@ -234,42 +459,83 @@ class Studio(QMainWindow):
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
         legacy_layout.addWidget(self.gain_status)
         setup_layout.addWidget(self.legacy_calibration)
-        self.cal_read = button("读取 ADC 数据", lambda: self.send("request", "diagnostics"))
+        self.cal_read = button("读取 ADC 数据", lambda: self.diagnostics.request_once())
         cal_tools = QHBoxLayout()
         cal_tools.addWidget(self.cal_read)
         cal_tools.addWidget(self.gain_preview_button)
         setup_layout.addLayout(cal_tools)
         self.cal_snapshot = label(feedback_table("等待手动读取"))
         setup_layout.addWidget(self.cal_snapshot)
-        setup_layout.addLayout(self.action_grid((Action.CALIBRATE, Action.ALIGN_RESET, Action.PI_RESET,
-                                                 Action.DRIVER_RESET)))
-        phase = QHBoxLayout()
+        setup_layout.addWidget(self.action_button(Action.CALIBRATE))
         self.fine = QDoubleSpinBox()
         self.fine.setDecimals(6)
         self.fine.setRange(-3.141592, 3.141592)
         self.fine.setSingleStep(.01)
         self.fine.setSuffix(" rad")
-        phase.addWidget(self.fine)
-        phase.addWidget(self.action_button(Action.FINE_PHASE))
-        setup_layout.addLayout(phase)
         self.legacy_setup = setup
-        controls.addWidget(setup)
         self.an706_panel = An706Panel(self.send)
-        controls.addWidget(self.an706_panel)
-        self.an706_panel.hide()
-        controls.addStretch()
+        prep = QFrame(objectName="paper")
+        prepare = QVBoxLayout(prep)
+        prepare.setSpacing(3)
+        self.prep_summary = QCheckBox("实验准备")
+        self.prep_summary.setChecked(True)
+        self.sections.append(self.prep_summary)
+        prepare.addWidget(self.prep_summary)
+        block = QWidget()
+        quick = QGridLayout(block)
+        quick.setContentsMargins(0, 0, 0, 0)
+        quick.setSpacing(3)
+        self.quick_prep = {}
+        for n, (name, original) in enumerate((
+                ("开启编码器反馈", self.an706_panel.qep), ("应用采样参数", self.an706_panel.apply),
+                ("三相零点校准", self.an706_panel.zero), ("确认行程零点", self.actions[Action.REFERENCE]))):
+            proxy = button(name, original.click)
+            self.shortcuts.append((proxy, original))
+            self.quick_prep[name] = proxy
+            quick.addWidget(proxy, n//2, n%2)
+        self.prep_result = label()
+        quick.addWidget(self.prep_result, 2, 0, 1, 2)
+        prepare.addWidget(block)
+        self.prep_summary.toggled.connect(block.setVisible)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(left)
-        scroll.setMinimumWidth(320)
-        scroll.setMaximumWidth(360)
-        layout.addWidget(scroll)
-
+        scroll.setMinimumWidth(254)
+        scroll.setMaximumWidth(900)
+        def set_wide(wide):
+            if scroll.property("wide") == wide:
+                return
+            scroll.setProperty("wide", wide)
+            for n, box in enumerate((commands, conditions, prep, self.legacy_state)):
+                row, col = (n//2, n%2) if wide else (n, 0)
+                controls.addWidget(box, row, col, Qt.AlignmentFlag.AlignTop)
+            controls.setColumnStretch(0, 1)
+            controls.setColumnStretch(1, int(wide))
+            controls.setRowStretch(4, 1)
+        def set_compact(compact):
+            if scroll.property("compact") == compact:
+                return
+            scroll.setProperty("compact", compact)
+            for group in (command_layout, checks, prepare):
+                y = 4 if compact else 9
+                group.setContentsMargins(8, y, 8, y)
+                group.setSpacing(2 if compact else 4)
+            controls.setSpacing(3 if compact else 6)
+            self.form.setVerticalSpacing(2 if compact else 5)
+            left.setStyleSheet("""
+                QPushButton, QDoubleSpinBox, QComboBox {padding-top:2px; padding-bottom:2px;}
+                QLabel#warning, QLabel#badge {padding:2px;}
+            """ if compact else "")
+        scroll.set_compact = set_compact
+        scroll.set_wide = set_wide
+        set_wide(False)
+        page.addWidget(scroll)
         trend = QWidget()
         trend_layout = QVBoxLayout(trend)
         trend_layout.setContentsMargins(4, 0, 0, 0)
         trend_bar = QHBoxLayout()
         self.sample_line = label("实时趋势 · 约 10 Hz")
+        self.sample_line.setWordWrap(False)
         self.trend_window = QComboBox()
         self.trend_window.setAccessibleName("实时趋势时间窗")
         for seconds in TREND_WINDOWS:
@@ -279,27 +545,39 @@ class Studio(QMainWindow):
         self.pause_draw.toggled.connect(self.resume_drawing)
         self.charts = Charts()
         self.trend_window.currentIndexChanged.connect(self.change_trend_window)
-        trend_bar.addWidget(QLabel("波形监视", objectName="sectionTitle"), 1)
-        trend_bar.addWidget(QLabel("时间窗"))
+        self.presets = QComboBox()
+        for title, indices in PRESETS:
+            self.presets.addItem(title)
+        self.presets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.presets.setMinimumContentsLength(4)
+        self.presets.setAccessibleName("观测通道 · 不改变控制模式")
+        self.presets.setCurrentIndex(1)
+        self.presets.setMinimumWidth(112)
+        self.presets.setPlaceholderText("更多通道")
+        self.presets.activated.connect(lambda i: self.charts.set_preset(PRESETS[i][1]))
+        self.charts.preset_changed.connect(self.sync_preset)
+        self.charts.locked.connect(lambda: self.pause_draw.setChecked(True))
+        trend_bar.addWidget(self.presets)
+        self.channel_menu = self.charts.channel_button()
+        trend_bar.addWidget(self.channel_menu)
+        self.plot_config = QToolButton()
+        self.plot_config.setText("子图")
+        self.plot_config.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        trend_bar.addWidget(self.plot_config)
+        trend_bar.addStretch()
         trend_bar.addWidget(self.trend_window)
         trend_bar.addWidget(self.pause_draw)
-        restore = button("恢复视野", self.charts.restore)
+        self.fit = restore = button("恢复视野", self.return_live)
         restore.setIcon(QIcon("studioicons:fit.svg"))
-        restore.setToolTip("跟随当前时间窗并自动调整纵轴")
+        restore.setToolTip("继续绘图，跟随当前时间窗并自动调整纵轴")
         trend_bar.addWidget(restore)
-        stats = QCheckBox("统计")
-        trend_bar.addWidget(stats)
-        trend_bar.addWidget(self.charts.channel_button())
-        stats.toggled.connect(self.charts.stats_action.setChecked)
-        self.charts.stats_action.toggled.connect(stats.setChecked)
         trend_layout.addLayout(trend_bar)
         recording_bar = QHBoxLayout()
-        self.start_trend_button = button("开始保存趋势", self.choose_trend_file)
-        self.stop_trend_button = button("停止保存趋势", self.stop_trend)
+        self.start_trend_button = button("记录趋势", self.choose_trend_file)
+        self.stop_trend_button = button("结束趋势", self.stop_trend)
         self.trend_status = label("PC 趋势 CSV · 未保存")
-        locate = button("反馈标定", lambda: scroll.ensureWidgetVisible(
-            self.an706_panel if self.is_an706() else setup))
-        recording_bar.addWidget(locate)
+        self.trend_status.setWordWrap(False)
+        self.trend_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         recording_bar.addWidget(self.start_trend_button)
         recording_bar.addWidget(self.stop_trend_button)
         self.trend_flat_adc = QCheckBox("展开 ADC 列")
@@ -308,10 +586,35 @@ class Studio(QMainWindow):
         recording_bar.addWidget(self.trend_status, 1)
         recording_bar.addWidget(self.sample_line)
         trend_layout.addLayout(recording_bar)
+        trace = QHBoxLayout()
+        self.trace_buttons = {}
+        for text, source in (("开始 Trace", self.records.start), ("结束", self.records.freeze),
+                             ("读取", self.records.refresh), ("下载", self.records.download)):
+            item = button(text, source.click)
+            self.shortcuts.append((item, source))
+            self.trace_buttons[text] = item
+            trace.addWidget(item)
+        self.trace_state = label("控制器 · 等待读取")
+        trace.addWidget(self.trace_state, 1)
+        trend_layout.addLayout(trace)
         trend_layout.addWidget(self.charts, 1)
-        layout.addWidget(trend, 1)
+        trend.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        trend.setMinimumWidth(450)
+        page.addWidget(trend)
+        page.setStretchFactor(1, 1)
+        for spin in self.refs.values():
+            spin.valueChanged.connect(self.edit_draft)
+        self.mode.currentIndexChanged.connect(self.edit_draft)
         self.mode.currentIndexChanged.connect(self.refresh_controls)
         return page
+
+    def actions_enabled(self):
+        return bool(self.fresh_status() and not self.identity.get("read_only") and (
+            not self.is_an706() or self.identity.get("mbdl4_control") or self.identity.get("t11_preview")))
+
+    def edit_draft(self):
+        self.draft_revision = None
+        self.draft_status = "给定草稿 · 未提交"
 
     def action_grid(self, actions):
         layout = QGridLayout()
@@ -328,6 +631,10 @@ class Studio(QMainWindow):
 
     def report(self, message):
         self.notice.setText(message)
+        if self.connection.isVisible():
+            self.log.appendPlainText(f"{datetime.now():%H:%M:%S}  {message}")
+        self.notice.setToolTip(message)
+        self.events.append(f"{datetime.now():%H:%M:%S}  {message}")
 
     def connect_target(self):
         host = self.host.text().strip()
@@ -339,8 +646,10 @@ class Studio(QMainWindow):
         if self.demo_port and (host != "127.0.0.1" or self.port.value() != self.demo_port):
             self.report("演示仅连接本地回环。")
             return
+        self.status_time = self.sample_time = self.diag_time = None
         self.control, self.latest = {}, {}
         self.timeline = Timeline(window=max(TREND_WINDOWS))
+        self.pause_draw.setChecked(False)
         self.charts.follow = True
         self.charts.show_rows((), self.trend_window.currentData())
         self.requested.setText("尚未提交请求")
@@ -366,18 +675,34 @@ class Studio(QMainWindow):
         self.worker = None
         if worker is not None:
             worker.deleteLater()
+        reason = "主动断开" if self.disconnecting else self.notice.text()
+        if not self.disconnecting:
+            self.last_fault = tuple(self.requests)[-20:]
         self.disconnecting = False
+        if self.is_an706():
+            self.drafts[self.identity["application_id"]] = [
+                (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
+        self.experiments.log("断开连接 · " + reason)
+        self.experiments.trace = None
+        self.experiments.trace_pending = False
         self.an706_panel.reset("连接已断开，待处理结果无法确认。")
+        self.device.origin = self.device.mark = None
+        self.sent_values.hide()
+        self.results.clear()
+        self.accepted_selection = None
+        self.edit_draft()
         self.identity, self.control, self.latest = {}, {}, {}
         self.stop_trend()
         self.timeline.interrupt()
         self.redraw = True
         self.monitor.reset_session()
         self.profile_badge.setText("已断开")
-        self.live_state.setText("运行状态未知")
-        set_alert(self.live_state, False)
+        self.live_state.setText("输出未知 · 无法确认停止")
+        set_alert(self.live_state, True)
         self.cal_snapshot.setText(feedback_table("会话已断开 · 请重新读取 ADC 数据"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
+        if self.diagnostics.pending:
+            self.diagnostics.complete("通信断开")
         self.diagnostics.clear_session()
         self.profile_badge.setProperty("online", False)
         self.profile_badge.style().unpolish(self.profile_badge)
@@ -395,6 +720,10 @@ class Studio(QMainWindow):
         self.requested.setText("暂无请求")
         self.drive_line.clear()
         self.records.set_connected(False)
+        self.update_shared()
+        if self.diagnostics.failure:
+            self.diagnostics.refresh_age()
+        self.report("输出未知 · 无法确认停止 · " + reason)
         self.refresh_controls()
         if self.closing:
             self.close()
@@ -405,12 +734,16 @@ class Studio(QMainWindow):
             self.disconnect_target()
             event.ignore()
         else:
+            self.timer.stop()
+            if self.workspace.ready:
+                self.workspace.persist()
             self.stop_trend()
             super().closeEvent(event)
 
     def refresh_controls(self):
         connected = bool(self.identity) and not self.disconnecting
-        ready = connected and bool(self.control)
+        ready = connected and bool(self.fresh_status())
+        self.status_fresh = ready
         profile = self.identity.get("hardware_profile")
         preview = self.identity.get("application_id") == 0x41585208 and self.identity.get("t11_preview") is True
         drive = self.identity.get("mbdl4_control") is True
@@ -426,15 +759,23 @@ class Studio(QMainWindow):
         for field, key, legacy in REF_LIMITS:
             limit = CONFIG["values"][key] if drive else legacy
             self.refs[field].setRange(-limit, limit)
-        self.drive_line.setVisible(drive)
+        self.drive_line.setVisible(drive and self.device.raw_logic.isChecked())
         for action in (Action.REFERENCE, Action.PAUSE):
             self.actions[action].setVisible(drive)
         for action in (Action.ARM, Action.RELAY, Action.ENABLE):
             self.actions[action].setText((DRIVE_ACTIONS if drive else ACTION_NAMES)[action])
         self.an706_panel.setVisible(connected and profile == 3)
+        self.quick_prep["确认行程零点"].setVisible(drive)
+        self.quick_prep["开启编码器反馈"].setVisible(self.an706_panel.unified)
         self.an706_panel.setEnabled(ready)
-        for widget in (self.legacy_state, self.legacy_commands, self.legacy_setup):
-            widget.setVisible(profile != 3 or preview or drive)
+        self.legacy_setup.setVisible(profile in (1, 2))
+        self.legacy_calibration.setVisible(profile == 2)
+        self.an706_panel.qep.setVisible(profile == 3)
+        self.an706_panel.writable = ready and profile == 3 and not self.identity.get("read_only")
+        self.an706_panel.update_controls()
+        self.link.setVisible(not connected)
+        self.start_trend_button.setVisible(self.trend_file is None)
+        self.stop_trend_button.setVisible(self.trend_file is not None)
         self.connect_button.setEnabled(self.worker is None)
         self.disconnect_button.setEnabled(self.worker is not None and not self.disconnecting)
         self.host.setEnabled(self.worker is None)
@@ -454,10 +795,21 @@ class Studio(QMainWindow):
             item.setEnabled(enabled)
             item.setToolTip("REAL IO 功率动作受限" if real and action in REAL_DISABLED else "")
         self.actions[Action.STOP].setEnabled(connected)
+        self.actions[Action.CALIBRATE].setVisible(profile in (1, 2))
+        self.checklist.setText(
+            "J15  采样板与接地  →  主板     |     J16  共享缓冲  →  控制输出 / 编码器输入\n"
+            "分别核对接口板安装、驱动器端控制线、控制电源、动力隔离与独立停机条件。"
+            "连接后核对候选、构建与参数，软件无法确认实物状态。\n" +
+            ("REAL R03 校准要求 J16 空置、实际零流及实测增益。" if profile == 2 else
+             "AN706 · 核对 J15 采样与 J16 控制线隔离。反馈与控制输出共用缓冲。" if profile == 3 else
+             "按实验准备中匹配的工程资料核对接线。"))
         self.actions[Action.SELECT].setEnabled(ready and draft != Mode.IDLE)
         selected = bool(self.control.get("selected_revision"))
         for action in (Action.CONFIRM, Action.FINE_PHASE):
             self.actions[action].setEnabled(ready and selected)
+        if drive:
+            self.actions[Action.CONFIRM].setEnabled(ready and selected and draft == board_mode and not self.control.get("armed"))
+            self.actions[Action.SELECT].setEnabled(ready and draft != Mode.IDLE and not self.control.get("armed"))
         self.actions[Action.START].setEnabled(ready and not real and selected and board_mode != Mode.ALIGNMENT)
         self.actions[Action.ALIGN_START].setEnabled(ready and not real and selected and board_mode == Mode.ALIGNMENT)
         self.actions[Action.SETPOINT].setEnabled(ready and not real and selected and board_mode == draft
@@ -470,6 +822,8 @@ class Studio(QMainWindow):
         if profile == 3:
             self.actions[Action.CALIBRATE].setEnabled(False)
             self.actions[Action.DRIVER_RESET].setEnabled(False)
+        for widget in (self.fine, self.actions[Action.FINE_PHASE], self.actions[Action.DRIVER_RESET]):
+            widget.setVisible(connected and not drive and not real)
         self.fine.setEnabled(not drive)
         if drive:
             self.fine.setValue(0)
@@ -482,7 +836,7 @@ class Studio(QMainWindow):
             setpoint.setEnabled(setpoint.isEnabled() and armed and stage == 63)
             flags = self.control.get("position_flags", 0)
             self.actions[Action.REFERENCE].setEnabled(ready and not armed and flags == 0)
-            self.actions[Action.PAUSE].setEnabled(armed and stage == 63 and flags == 3)
+            self.actions[Action.PAUSE].setEnabled(ready and armed and stage == 63 and flags == 3)
             self.actions[Action.DRIVER_RESET].setToolTip("驱动复位脉宽待确认，暂不可用")
             self.actions[Action.ARM].setEnabled(ready and CONFIG["values"]["trip_ready"] and not armed and stage == 32
                                                and flags == (1 if board_mode == Mode.ALIGNMENT else 3)
@@ -490,7 +844,7 @@ class Studio(QMainWindow):
                                                and self.control.get("selection_confirmed", False))
             for action, expected in ((Action.RELAY, 48), (Action.ENABLE, 49),
                                      (Action.START, 51), (Action.ALIGN_START, 51)):
-                enabled = armed and stage == expected
+                enabled = ready and armed and stage == expected
                 if expected == 51:
                     enabled = enabled and self.actions[action].isEnabled()
                 self.actions[action].setEnabled(enabled)
@@ -511,15 +865,152 @@ class Studio(QMainWindow):
             for action, button_widget in self.actions.items():
                 button_widget.setEnabled(action == Action.STOP and connected)
 
+        self.update_run()
+
+    def sync_preset(self, indices):
+        self.presets.setCurrentIndex(next((i for i, (_, v) in enumerate(PRESETS) if v == indices), -1))
+
+    def return_live(self):
+        self.pause_draw.setChecked(False)
+        self.charts.restore()
+
+    def update_run(self):
+        drive = self.identity.get("mbdl4_control")
+        readonly = self.identity.get("read_only")
+        state = self.fresh_status()
+        sample = self.latest if self.monitor.received is not None else {}
+        bits, flags = state.get("drive_status"), state.get("position_flags")
+        running = state.get("armed") and (not drive or bits is not None and bits & 127 == 63)
+        actual = sample.get("mode") if sample.get("groups", 0) & 1 else None
+        actual_name = "空闲" if actual == Mode.IDLE else MODES.get(actual, "模式未知").split(" · ")[-1]
+        self.actual.setText(actual_name if self.identity else "未连接")
+        self.actual.setToolTip("最新有效帧中的运行模式")
+        permission = "未知" if not state else "已授予" if state["armed"] else "未授予"
+        self.global_state.setText(f"{actual_name} · 许可{permission}")
+        mode = self.mode.currentData()
+        target = state.get("selected_mode")
+        confirmed = state.get("selection_confirmed")
+        selected = state.get("selected_revision")
+        progress = "未提交"
+        if selected:
+            progress = "已确认" if confirmed else "待确认"
+            dispatched = state.get("dispatched_revision")
+            if dispatched and confirmed:
+                progress = ("已生效" if dispatched == sample.get("command_revision") and actual == target
+                            and sample.get("reference_permitted") else "等待回读")
+        self.stage.setText(f"设备选择  {MODES.get(target, '未知').split(' · ')[-1]} · {progress}")
+        self.stage.setVisible(bool(self.identity))
+        if not state:
+            self.sent_values.hide()
+        self.mode.setVisible(bool(self.identity) and not readonly)
+        for field, widget in self.refs.items():
+            self.form.setRowVisible(widget, bool(self.identity) and not readonly and field in REFERENCES[mode])
+        key = {Mode.SPEED: "speed_ref_mm_s", Mode.POSITION: "position_ref_mm", Mode.CURRENT: "iq_ref_a"}.get(actual)
+        value = self.monitor.values[key].text() if key and sample.get("reference_permitted") else "—"
+        unit = {Mode.SPEED: "mm/s", Mode.POSITION: "mm", Mode.CURRENT: "A"}.get(actual, "")
+        self.applied.setText(f"设备参考    {value} {unit}     ·     许可" + ("未知" if not state else "已授予" if state["armed"] else "未授予"))
+        self.applied.setVisible(bool(self.identity) and self.workspace.height() >= 490)
+        writable = bool(self.identity) and not readonly and (not self.is_an706() or drive or self.identity.get("t11_preview"))
+        for action in (Action.SELECT, Action.CONFIRM):
+            self.actions[action].setVisible(bool(writable and not (drive and running)))
+        for action in (Action.ARM, Action.START, Action.SETPOINT, Action.PAUSE):
+            item = self.actions[action]
+            item.setVisible(bool(writable and (item.isEnabled() or
+                                 drive and action in (Action.ARM, Action.START) and not running or
+                                 drive and running and action in (Action.SETPOINT, Action.PAUSE))))
+        required = bool(drive) and mode in (Mode.SPEED, Mode.POSITION, Mode.ALIGNMENT)
+        calibrated = bits is not None and bits & 32
+        enc = sample.get("qep_feedback_qualified")
+        trip = drive and not CONFIG["values"]["trip_ready"]
+        alarm = sample.get("fault")
+        protection = ("阈值未配置" if trip else "未知" if alarm is None else
+                      "聚合禁止" if alarm & 4 else "不可判定" if not alarm & 8 else "未禁止")
+        alignment = ("未知" if flags is None else "待确认零点" if not flags & 1 else
+                     "待对齐" if mode in (Mode.POSITION, Mode.SPEED) and flags != 3 else "已满足")
+        checks = (("电流校准", "未知" if bits is None else "已完成" if calibrated else "待校准"),
+                  ("编码器反馈", "有效" if enc else "等待反馈" if sample.get("qep_buffer_requested") else "未开启" if sample else "未知"),
+                  ("保护条件", protection), ("行程与对齐", alignment))
+        for item, (title, text) in zip(self.conditions, checks):
+            if not self.identity:
+                text = "未连接"
+            elif readonly or not drive:
+                text = "不适用"
+            item.setText(f"{title}        {text}    ›")
+        if not self.identity:
+            reason = "先连接并核对设备身份。"
+        elif self.an706_panel.operation and self.an706_panel.operation.verb == "stop":
+            reason = self.an706_panel.summary.text()
+        elif readonly:
+            reason = "只读配置 · 可查看反馈和请求 STOP。"
+        elif not writable:
+            reason = "此工程仅用于反馈测试，外部输出禁止。"
+        elif not state:
+            reason = "等待控制器最新状态。"
+        elif running:
+            reason = "正在运行 · 切换观测通道不改变模式。"
+        elif trip:
+            reason = "实测电流、速度保护未配置，禁止启动。"
+        elif not selected or target != mode:
+            reason = "请选择并提交拟用模式。"
+        elif not confirmed:
+            reason = "请核对设备选择与给定，再确认模式。"
+        elif required and not calibrated:
+            reason = "请核对电流零点校准。"
+        elif required and not enc:
+            reason = "请核对编码器反馈。"
+        elif required and alignment != "已满足":
+            reason = "行程与对齐 · " + alignment
+        elif self.actions[Action.ARM].isEnabled():
+            reason = "可申请运行许可。启动须另行确认。"
+        elif self.actions[Action.RELAY].isEnabled() or self.actions[Action.ENABLE].isEnabled():
+            reason = "请核对驱动与保护后使用上方独立操作。"
+        elif self.actions[Action.ALIGN_START].isEnabled():
+            reason = "请核对行程与对齐，独立确认开始对齐。"
+        elif self.actions[Action.START].isEnabled():
+            reason = "请核对给定和现场条件，再独立启动。"
+        else:
+            reason = "请检查驱动保护、清故障回执和运行许可。"
+        self.reason.setText(reason)
+        self.prep_summary.parentWidget().setVisible(self.is_an706() and not readonly)
+        adc_status = ("待采样" if not sample else "已校准" if calibrated else
+                      "已启用" if sample.get("active_enable", 0) & 7 == 7 else "待配置")
+        enc_status = "未知" if not sample else "有效" if enc else "等待" if sample.get("qep_buffer_requested") else "未开启"
+        self.prep_summary.setText(f"三相{adc_status}  |  编码器{enc_status}")
+        self.prep_result.setText(self.an706_panel.summary.text())
+        if self.workspace.height() < 490 and confirmed:
+            self.sent_values.hide()
+        self.prep_result.setToolTip(self.an706_panel.active.text())
+        if (self.draft_revision and progress == "已生效" and
+                state.get("dispatched_revision") == self.draft_revision):
+            self.draft_status = f"给定 #{self.draft_revision} · 已生效"
+        elif "已生效" in self.draft_status:
+            self.draft_status = f"给定 #{self.draft_revision} · 当前生效未知"
+        angle = "对齐未知" if flags is None else "已对齐" if flags & 2 else "未对齐"
+        if getattr(self.charts, "alignment", None) != angle:
+            self.charts.alignment = angle
+            self.charts.update_titles()
+
     def is_an706(self):
         return self.identity.get("hardware_profile") == 3
 
     def read_visible_diagnostics(self, _index):
-        if self.is_an706() and self.tabs.currentWidget() is self.diagnostics:
-            self.send("request", "diagnostics")
+        pinned = any(key.startswith("diag.") for key in self.monitor.keys)
+        # Relay request and PWM permission in the global strip come from a
+        # diagnostic snapshot, independently of drive_status output bits.
+        visible = (self.diagnostics.isVisible() or self.device.side.isVisible() or self.watch.isVisible()
+                   or self.identity.get("mbdl4_control") and self.isVisible())
+        self.diagnostics.poll((visible and not self.isMinimized()) or pinned)
 
     def send(self, kind, *args):
         if self.worker is not None and self.identity and not self.disconnecting:
+            if kind == "command":
+                action, mode, revision, values, *_ = args
+                detail = " · " + format_values(values) if values else ""
+                self.experiments.log(f"本机提交 · {self.action_name(action)} · {MODES.get(mode)} · 请求所用版本 #{revision}{detail}")
+            elif kind == "an706-operation":
+                self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}")
+            elif kind == "request" and args[0] == "calibration-gains":
+                self.experiments.log(f"本机提交 · Q24 {args[1:]}")
             self.worker.submit(kind, *args)
 
     def action_name(self, action):
@@ -527,13 +1018,19 @@ class Studio(QMainWindow):
             return DRIVE_ACTIONS[action]
         return ACTION_NAMES[action]
 
+    def confirmed_selection(self):
+        return Selection.confirmed(self.fresh_status(), self.accepted_selection)
+
+    def draft_values(self, mode):
+        return {key: self.refs[key].value() for key in REFERENCES[mode]}
+
     def send_action(self, action):
         mode = Mode(self.control.get("selected_mode", Mode.IDLE))
         revision = self.control.get("selected_revision", 0)
         values = {}
         if action in (Action.SELECT, Action.SETPOINT):
             mode = Mode(self.mode.currentData())
-            values = {key: self.refs[key].value() for key in REFERENCES[mode]}
+            values = self.draft_values(mode)
         elif action == Action.FINE_PHASE:
             values = {"fine_phase_rad": self.fine.value()}
         if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START, Action.RELAY, Action.ENABLE):
@@ -541,18 +1038,39 @@ class Studio(QMainWindow):
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
         if self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
             worker = self.worker
-            if not self.an706_panel.confirmation("MBDL4 实机控制", DRIVE_CHECKS[action]):
+            prompt = DRIVE_CHECKS[action]
+            starting = action in (Action.START, Action.ALIGN_START)
+            if starting:
+                selection = self.confirmed_selection()
+                if not selection:
+                    self.report("未取得当前已确认版本，请重新核对模式与给定。")
+                    return
+                draft_mode = Mode(self.mode.currentData())
+                prompt = selection.prompt(draft_mode, self.draft_values(draft_mode)) + "\n\n" + prompt
+            if not self.an706_panel.confirmation("MBDL4 实机控制", prompt):
                 return
-            if worker is not self.worker or not self.actions[action].isEnabled():
+            if (worker is not self.worker or not self.actions[action].isEnabled()
+                    or not self.fresh_status() or mode != self.control.get("selected_mode")
+                    or (starting and self.confirmed_selection() != selection)
+                    or (action != Action.REFERENCE and revision != self.control.get("confirmed_revision"))):
+                self.report("设备状态已变化，请重新核对操作条件。")
                 return
             if action == Action.ARM:
                 action = Action.ARM_MBDL4
+        if action in (Action.SELECT, Action.SETPOINT):
+            self.draft_status = WAITING_FOR_REPLY
+            self.draft_revision = None
+        if action == Action.STOP:
+            self.results.clear()
+            self.accepted_selection = None
+            self.edit_draft()
         heading = self.action_name(action)
         if action in (Action.SELECT, Action.SETPOINT, Action.FINE_PHASE):
             heading += f" · {MODES[mode]}"
         self.requested.setText(f"已请求{heading}" + (f"\n{detail}" if detail else ""))
         if action == Action.STOP:
-            self.report("正在提交停机命令。")
+            self.report("已请求 STOP · 等待控制器回执。")
+            self.experiments.trace_pending = False
             if self.is_an706():
                 ticket = self.an706_panel.start_stop()
                 self.monitor.values["encoder_angle_rad"].setText("—")
@@ -577,7 +1095,17 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
-        if topic == "waiting":
+        if topic == "traffic":
+            data.update(visible=self.isVisible() and not self.isMinimized(),
+                        timer_lag=self.timer_lag, ui_lag=round(monotonic() - data["finished"], 4))
+            self.requests.append(data)
+            if data["verb"] == "sample":
+                self.sample_time = data["advanced"]
+            elif data["verb"] == "diagnostics":
+                self.diag_time = data["received"]
+            elif data["verb"] in ("status", "drive-heartbeat", "command") and not data["error"]:
+                self.status_time = data["received"]
+        elif topic == "waiting":
             self.profile_badge.setText("A53_0 · E2" if data == "mbdl4-e2-1" else "A53_0 · 只读")
             self.identity_line.setText("等待 R5F_0 帧推进")
         elif topic == "invalid":
@@ -585,13 +1113,31 @@ class Studio(QMainWindow):
         elif topic == "frame":
             self.profile_badge.setText(f"只读 · 帧 {data}")
         elif topic == "connected":
+            self.accepted_selection = None
             self.identity = data
             app_id = data.get("application_id")
             self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
                                          unified=app_id in (0x41585207, 0x41585208, 0x4158520d),
                                          t11=app_id in (0x41585208, 0x4158520d), mbdl4=app_id == 0x4158520d)
             self.an706_panel.reset("等待反馈")
+            if app_id in self.drafts:
+                self.an706_panel.load_biases = False
+                for (use, bias, gain), values in zip(self.an706_panel.columns, self.drafts[app_id]):
+                    use.setChecked(values[0])
+                    bias.setText(values[1])
+                    gain.setText(values[2])
+                    gain.setCursorPosition(0)
+                self.an706_panel.summary.setText("已保留零偏 · 增益为本地草稿，请核对活动配置")
             self.diagnostics.set_identity(data)
+            self.watch.profile(data)
+            # A named layout explicitly opts into its own display pins.
+            current = self.workspace.layouts.currentText()
+            if current in self.workspace.custom:
+                self.workspace.restore_pins(self.workspace.custom[current])
+            if self.tabs.currentWidget() is self.pages[self.connection]:
+                self.show_log()
+            self.charts.relative = self.is_an706()
+            self.charts.update_titles()
             self.profile_badge.setText(PROFILES.get(data["hardware_profile"], "未知候选"))
             self.profile_badge.setProperty("online", True)
             self.profile_badge.style().unpolish(self.profile_badge)
@@ -632,7 +1178,7 @@ class Studio(QMainWindow):
             if self.is_an706():
                 self.an706_panel.update_status(data)
         elif topic == "reply":
-            action, reply = data
+            action, reply, mode, revision, sent = data
             self.diagnostics.set_reply(action, reply)
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
@@ -641,12 +1187,45 @@ class Studio(QMainWindow):
                 decision += "，驱动仍可能输出，请重试暂停或 STOP"
             if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
                 decision = "等待 PL 采用上一步，请核对输出后重试"
+            self.experiments.log(f"{self.action_name(action)} · {decision} · 给定 #{reply['accepted_revision']}")
+            self.results[action] = (monotonic(), decision)
+            if action in (Action.SELECT, Action.FINE_PHASE) and not index:
+                known = Selection.from_reply(action, reply, mode, revision, sent, self.accepted_selection)
+                self.accepted_selection = known
+                if known and known.values:
+                    self.sent_values.setText(f"本机提交 #{known.revision}  {format_values(known.values)}")
+                self.sent_values.setVisible(bool(known and known.values))
+            elif action in (Action.STOP, Action.PAUSE, Action.START, Action.ALIGN_START, Action.REFERENCE) and not index:
+                if action in (Action.STOP, Action.REFERENCE):
+                    self.accepted_selection = None
+                self.sent_values.hide()
+            # SELECT stages a choice. START dispatches a separate revision
+            # even when the values have not changed since that choice.
+            if (action in (Action.START, Action.ALIGN_START) and not index and self.draft_revision
+                    and self.draft_revision == reply.get("confirmed_revision")):
+                self.draft_revision = reply["accepted_revision"]
+                self.draft_status = f"给定 #{self.draft_revision} · 已下发 · 等待回读"
+            if action == Action.PAUSE and not index:
+                self.edit_draft()
+            if action in (Action.SELECT, Action.SETPOINT):
+                if mode == self.mode.currentData() and sent == self.draft_values(mode):
+                    self.draft_revision = reply["accepted_revision"] if index == 0 else None
+                    self.draft_status = ("拒绝 · " + decision if index else
+                                         f"给定 #{self.draft_revision} · " +
+                                         ("待确认" if action == Action.SELECT else "已提交 · 等待回读"))
+            elif action == Action.CONFIRM and self.draft_revision:
+                self.draft_status = ("确认失败 · " + decision if index else
+                                     f"给定 #{self.draft_revision} · 已确认 · 等待回读")
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
                                  f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
             if "ipc_request_id" in reply:
                 self.receipt.setToolTip(f"PC #{reply['id']} · 核间 #{reply['ipc_request_id']}")
             else:
                 self.receipt.setToolTip("")
+            if action != Action.STOP:
+                self.report(self.receipt.text().replace("\n", " · "))
+            if action == Action.STOP:
+                self.events.append(f"{datetime.now():%H:%M:%S}  {self.receipt.text()}")
             self.update_status(reply)
             if action == Action.STOP:
                 self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
@@ -659,7 +1238,16 @@ class Studio(QMainWindow):
                 # Logging received packets is independent of eligibility for live display.
                 return
             self.latest = data
+            self.experiments.sample(data)
             if restarted:
+                self.edit_draft()
+                self.sent_values.hide()
+                self.accepted_selection = None
+                self.results.clear()
+                self.control = {}
+                self.status_time = None
+                self.device.origin = self.device.mark = None
+                self.refresh_controls()
                 if self.is_an706():
                     self.an706_panel.reset("设备采样已重启，待处理结果无法确认。")
                 self.diagnostics.clear_epoch("采样计时重新开始，请重新读取诊断数据")
@@ -667,14 +1255,24 @@ class Studio(QMainWindow):
                 # Invalidate the previous epoch even while drawing is paused.
                 self.charts.show_rows((), self.trend_window.currentData())
                 self.charts.restore()
+            if self.sample_time is not None and monotonic() - self.sample_time >= self.monitor.stale_seconds:
+                self.monitor.clear_values("积压帧已过期", "过期")
+                self.invalidate_live_feedback("实时反馈已过期", "在线状态已过期", "控制读数已过期")
+                return
             stop = self.an706_panel.operation if self.is_an706() else None
             stopping = stop is not None and stop.verb == "stop"
-            self.monitor.update_sample(dict(data, position_valid=False, speed_valid=False,
+            self.monitor.update_sample(dict(data, qep_feedback_qualified=False, position_valid=False, speed_valid=False,
                                             encoder_angle_valid=False) if stopping else data)
+            if self.sample_time is not None:
+                self.monitor.received = self.sample_time
             self.diagnostics.update_live(self.monitor, data)
             self.redraw = True
             if self.is_an706():
                 self.an706_panel.update_sample(data)
+                if self.sample_time:
+                    self.an706_panel.received = self.sample_time
+                if stop and self.an706_panel.operation is None:
+                    self.experiments.log(f"{stop.verb} #{stop.ticket} · {self.an706_panel.summary.text()}")
                 if stopping and self.an706_panel.operation is None:
                     self.report(self.an706_panel.summary.text())
                 self.sample_line.setText("实时反馈")
@@ -683,15 +1281,24 @@ class Studio(QMainWindow):
                 self.sample_line.setText(f"采样 #{data['sample_id']}")
                 self.sample_line.setToolTip(f"趋势轮询约 10 Hz · PL tick {data['tick']}（50 MHz） · 有效组 0x{data['groups']:X}")
             self.update_frame(data)
+            # Update all visible live values before Qt paints this frame. The
+            # timer also refreshes ages and expiry when no new frames arrive.
+            self.update_shared()
         elif topic == "sample_gap":
             self.diagnostics.previous = None
             self.monitor.clear_values("暂无有效采样")
             self.invalidate_live_feedback("暂无可用样本", "运行状态未知", "暂无有效采样")
         elif topic == "diagnostics":
-            self.cal_snapshot.setText(self.diagnostics.update_snapshot(data))
-            self.report(("诊断已更新。" if self.is_an706() else f"已读取诊断数据 #{data['sequence']}。")
-                        if self.diagnostics.snapshot else STALE)
+            result = self.diagnostics.update_snapshot(data, self.diag_time)
+            if result:
+                self.cal_snapshot.setText(result)
+        elif topic == "diagnostic_error":
+            self.diagnostics.complete(str(data))
+        elif topic == "trace-started":
+            self.experiments.trace = Capture(self)
+            self.experiments.trace.capture_id = data
         elif topic == "trace":
+            self.experiments.trace_response(data)
             self.records.update_trace(data)
         elif topic == "progress":
             self.records.update_progress(*data)
@@ -703,24 +1310,33 @@ class Studio(QMainWindow):
             self.report(f"记录传输未完成：{data}")
         elif topic == "calibration-gains":
             a, b = data
+            self.experiments.log(f"Q24 {a} / {b} 已暂存 · 无应用值回读")
             self.gain_status.setText(
                 f"已暂存 A / B：{a} / {b} Q24（{a/2**24:.6g} / {b/2**24:.6g} A/count）"
                 " · 来源未验证 · 已应用值无回读")
             self.report("已暂存 Q24 增益（来源未验证）。正式 R03 校准须使用实测带符号增益，并确认真实零流及物理隔离。")
         elif topic == "an706-operation-reply":
             ticket, verb, response = data
-            self.diagnostics.set_feedback_reply(verb, response)
+            self.events.append(f"{datetime.now():%H:%M:%S}  {verb} #{ticket}  {response.get('error', '已收到回执')}")
+            if verb != "stop":
+                self.diagnostics.set_feedback_reply(verb, response)
             self.an706_panel.receipt(ticket, verb, response)
+            self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}")
         elif topic == "error":
+            if self.draft_status == WAITING_FOR_REPLY:
+                self.draft_revision = None
+                self.draft_status = f"提交结果未知 · {data}"
+            self.experiments.trace_pending = False
+            self.experiments.next_poll = monotonic() + 1
+            self.experiments.log(f"请求失败 · {data}")
             self.report(f"通信或请求失败：{data}")
             if data == "NO_DIAGNOSTICS":
-                self.diagnostics.clear_snapshot(STALE)
-                self.diagnostics.update_live(self.monitor, self.latest)
-                self.cal_snapshot.setText(feedback_table(STALE))
+                self.diagnostics.complete(str(data))
 
     def invalidate_live_feedback(self, sample_status, live_status, receipt_status):
         self.timeline.interrupt()
         self.latest = {}
+        self.device.origin = self.device.mark = None
         self.redraw = True
         if self.is_an706():
             self.an706_panel.invalidate_sample()
@@ -736,13 +1352,27 @@ class Studio(QMainWindow):
             self.invalidate_live_feedback("实时反馈已过期", "在线状态已过期", "控制读数已过期")
 
     def refresh_feedback(self):
+        now = monotonic()
+        self.timer_lag = round(max(0, now - self.timer_due), 4)
+        self.timer_due = now + .1
+        if self.status_fresh and not self.fresh_status():
+            self.refresh_controls()
+            self.running.setText("状态已过期，许可和输出未知")
+        self.read_visible_diagnostics(None)
         self.expire_live_feedback()
         if self.is_an706():
             self.an706_panel.tick()
         self.diagnostics.refresh_age()
+        self.update_shared()
 
     def update_status(self, status):
+        known = self.accepted_selection
+        if known and (known.mode != status.get("selected_mode") or known.revision != status.get("selected_revision")):
+            self.accepted_selection = None
+            self.sent_values.hide()
         self.control = status
+        if not self.status_time:
+            self.status_time = monotonic()
         self.records.drive_armed = bool(self.identity.get("mbdl4_control") and status["armed"])
         self.records.update_buttons()
         mode = MODES.get(status["selected_mode"], "未知")
@@ -776,15 +1406,16 @@ class Studio(QMainWindow):
             else:
                 message = "反馈已开启"
             self.live_state.setText(message)
-            return
         if not sample["groups"] & 1:
-            self.live_state.setText("运行状态未知")
-            set_alert(self.live_state, False)
+            if profile != 3:
+                self.live_state.setText("运行状态未知")
+                set_alert(self.live_state, False)
             self.frame_receipt.setText("控制状态与反馈采样时刻未对齐")
             return
-        set_alert(self.live_state, bool(sample["fault"]))
-        mode = MODES.get(sample["mode"], "未知模式")
-        self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'], profile)}")
+        if profile != 3:
+            set_alert(self.live_state, bool(sample["fault"]))
+            mode = MODES.get(sample["mode"], "未知模式")
+            self.live_state.setText(f"{mode}　·　{fault_summary(sample['fault'], profile)}")
         adopted = f"#{sample['p0_version']} · 采样 #{sample['p0_target']}" if sample["p0_valid"] else "—"
         committed = (f"#{sample['accepted_version']} · 目标采样 #{sample['accepted_target']}" if sample["commit_accepted"]
                      else f"未确认（结果 {sample['commit_result']}）")
@@ -795,7 +1426,9 @@ class Studio(QMainWindow):
         self.frame_receipt.setToolTip("PL 接收依据 COMMIT 应答。当前使用依据 P0 生效记录。")
 
     def resume_drawing(self, paused):
+        self.pause_draw.setText("继续绘图" if paused else "暂停绘图")
         if not paused:
+            self.charts.clear_cursor()
             self.redraw = True
 
     def draw_trend(self):
@@ -823,7 +1456,9 @@ class Studio(QMainWindow):
         except OSError as error:
             self.report(f"无法开始保存趋势：{error}")
             return
-        self.trend_status.setText(f"正在保存 {path.name} ｜ 0 条")
+        self.experiments.pc = Capture(self)
+        self.trend_status.setToolTip(str(path))
+        self.trend_status.setText("PC 记录中 · 0.0 s · 0 新帧")
         self.refresh_controls()
 
     def save_trend_sample(self, sample):
@@ -836,17 +1471,18 @@ class Studio(QMainWindow):
             self.stop_trend()
             self.trend_status.setText(f"写入中止 ｜ {recording.path.name}")
             self.report(f"趋势 CSV 写入失败：{error}")
-        else:
-            self.trend_status.setText(f"正在保存 {recording.path.name} ｜ {recording.count} 条")
 
     def stop_trend(self):
         recording = self.trend_file
         if recording is None:
             return
         self.trend_file = None
+        cap, self.experiments.pc = self.experiments.pc, None
+        cap.finish()
         try:
             recording.close()
-            self.trend_status.setText(f"已保存 {recording.path.name} ｜ {recording.count} 条")
+            self.trend_status.setText(f"已保存 · {cap.elapsed():.1f} s · {cap.count} 新帧")
+            self.experiments.register(recording.path, cap)
         except OSError as error:
             self.trend_status.setText(f"关闭失败 ｜ {recording.path.name}")
             self.report(f"趋势 CSV 关闭失败：{error}")

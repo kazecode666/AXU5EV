@@ -46,7 +46,8 @@ class Operation:
 
 class An706Panel(QGroupBox):
     def __init__(self, send):
-        super().__init__("反馈与标定")
+        super().__init__("采样参数草稿")
+        self.writable = False
         self.send = send
         self.t11 = False
         self.mbdl4 = False
@@ -73,7 +74,7 @@ class An706Panel(QGroupBox):
             bias.setPlaceholderText("count")
             gain.setPlaceholderText("V/count" if row == 5 else "A/count")
             for field in (bias, gain):
-                field.setMaximumWidth(112)
+                field.setMaximumWidth(212)
                 field.setMinimumWidth(60)
                 field.setMaxLength(24)
                 field.textChanged.connect(self.preview)
@@ -85,24 +86,25 @@ class An706Panel(QGroupBox):
             grid.addWidget(bias, row, 2)
             grid.addWidget(gain, row, 3)
             self.columns.append((use, bias, gain))
+        grid.setColumnStretch(3, 2)
+        grid.setColumnStretch(2, 1)
         self.preview_text = label("填写需要启用的通道。增益使用实测值。")
         grid.addWidget(self.preview_text, 6, 0, 1, 4)
         self.apply = button("应用参数", self.configure, "primary")
-        self.zero = button("三相零偏标定", self.start_zero)
+        self.zero = button("电流零点校准", self.start_zero)
         self.abort = button("取消标定", self.cancel)
         self.qep = button("开启编码器反馈", self.enable_qep)
         self.clear = button("清除标定", self.clear_calibration)
-        for index, widget in enumerate((self.apply, self.zero, self.abort, self.qep, self.clear)):
+        for index, widget in enumerate((self.apply, self.zero, self.abort, self.clear)):
             grid.addWidget(widget, 7 + index // 2, (index % 2) * 2, 1, 2)
         self.summary = label("等待反馈")
         self.feedback = label("编码器反馈未开启")
         self.progress = QProgressBar()
         self.progress.setRange(0, 1024)
-        self.progress.setFormat("%p%")
+        self.progress.setFormat("%v / 1024")
         self.progress.hide()
         grid.addWidget(self.summary, 10, 0, 1, 4)
         grid.addWidget(self.progress, 11, 0, 1, 4)
-        grid.addWidget(self.feedback, 12, 0, 1, 4)
         self.active = label("生效零偏 · 等待反馈")
         grid.addWidget(self.active, 13, 0, 1, 4)
         self.sync_bias = button("同步生效零偏", self.sync_phase_biases)
@@ -131,6 +133,7 @@ class An706Panel(QGroupBox):
                     c = CONFIG["values"]
                     scale = c["phase_sign"][index] * c["i_gain"] if phase else c["dc_gain" if index == 3 else "u_gain"]
                     gain.setText(str(scale))
+                gain.setCursorPosition(0)
 
     def confirmation(self, title, text):
         return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -172,7 +175,9 @@ class An706Panel(QGroupBox):
         self.sync_bias.setVisible(self.bias_sync_required)
         self.sync_bias.setEnabled(available and not pending and not busy)
         self.abort.setEnabled(zero_pending or abort_waiting or busy and not pending)
-        self.qep.setEnabled(self.qep.isEnabled() and (not self.nominal or self.unified))
+        self.qep.setEnabled(self.writable and self.qep.isEnabled() and (not self.nominal or self.unified)
+                            and not self.sample.get("qep_buffer_requested"))
+        self.qep.setToolTip("控制输出与反馈输入共用缓冲，需独立确认隔离和现场条件。")
         for index, (use, _, _) in enumerate(self.columns):
             use.setEnabled(not pending and (not self.nominal or (self.t11 and index >= 3)))
         self.preview()

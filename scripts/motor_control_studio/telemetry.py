@@ -47,6 +47,10 @@ PANELS = (
         ("FOC 使用", "foc_vdc_v", 4, None, CURVE_COLORS[1]),
     )),
 )
+ENCODER_PANELS = (
+    ("累计计数", "count", (("QEP", "qep_count", 0, None, CURVE_COLORS[0]),)),
+    ("编码器电角度", "rad", (("电角度", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
+)
 ADC_VOLTS_PER_COUNT = 10 / 65536
 ADC_LABELS = ("CH1 Ia", "CH2 Ib", "CH3 Ic", "CH4 Idc", "CH5 Vdc")
 ADC_PANELS = tuple(
@@ -94,6 +98,14 @@ def measured(sample, series):
     _, field, group, flag, _ = series
     if field.startswith("adc_ch"):
         return adc_value(sample, field)
+    if field in ("qep_count", "encoder_angle_rad"):
+        if not sample or not (sample.get("qep_buffer_requested") is True
+                              and sample.get("qep_feedback_qualified") is True):
+            return None
+        value = sample.get(field)
+        if flag and sample.get(flag) is not True:
+            return None
+        return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
         return None
     if sample.get("adc_schema") == 2 and field in AN706_CHANNEL_BITS:
@@ -107,6 +119,19 @@ def measured(sample, series):
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
+def display_value(sample, series):
+    """A placeholder zero in an inactive loop is not an applied reference."""
+    key = series[1]
+    if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
+        if sample.get("reference_permitted") is False:
+            return None
+        if "mode" in sample:
+            from scripts.motor_control_client import Mode
+            if sample["mode"] != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
+                return None
+    return measured(sample, series)
+
+
 class TrendCsv:
     """Persist each received sample independently of drawing and firmware Trace."""
 
@@ -118,7 +143,7 @@ class TrendCsv:
         self.writer = csv.writer(self.stream)
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
-                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS,
+                                  *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS, "mode", "reference_permitted",
                                   *(ADC_FLAT_COLUMNS if flat_adc else ())))
         except OSError:
             self.stream.close()
@@ -129,6 +154,7 @@ class TrendCsv:
         self.writer.writerow((sample["tick"], sample["sample_id"], sample["groups"],
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
                               *(int(value is not None) for value in values), *values, *an706_csv(sample),
+                              sample.get("mode"), sample.get("reference_permitted"),
                               *(flat_adc_values(sample) if self.flat_adc else ())))
         self.count += 1
 

@@ -54,6 +54,10 @@ def read_page(path, start, limit=400):
                 return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
                                                        timeline.last_id, start.segment)
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
+            if row.get("mode"):
+                sample["mode"] = int(row["mode"])
+            if row.get("reference_permitted") in ("True", "False"):
+                sample["reference_permitted"] = row["reference_permitted"] == "True"
             for flag in flags:
                 if row[flag] not in ("0", "1"):
                     raise ValueError(f"趋势 CSV 的 {flag} 必须为 0 或 1")

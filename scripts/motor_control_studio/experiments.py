@@ -1,0 +1,432 @@
+"""Local experiment index, recording evidence and read-only signal comparisons."""
+
+import csv
+from datetime import datetime
+import json
+from pathlib import Path
+from time import monotonic
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from .monitor import LIVE
+from .panels import FILE_IO, button, label
+from .parameters import CONFIG, matched
+from .selection import Selection
+from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
+from .telemetry import Timeline, display_value, load_record
+from .trend_reader import PageStart, read_page
+from .tuning import PARAMS
+
+
+def stamp():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
+
+def snapshot(w):
+    status = w.fresh_status()
+    sample = w.latest if w.monitor.received else {}
+    device = {k: w.identity.get(k) for k in ("application_id", "build_id", "pl_interface_id", "boot", "net_boot")}
+    device.update({k: status.get(k) for k in ("selected_mode", "selected_revision", "confirmed_revision",
+                                              "dispatched_revision", "armed")})
+    device.update({k: sample.get(k) for k in ("tick", "mode", "command_revision", "reference_permitted",
+                                              "qep_feedback_epoch", "gain_source", "adc_lanes")})
+    for key, (_, unit, line) in LIVE.items():
+        if "_ref_" in key:
+            device[f"{key} [{unit}]"] = display_value(sample, line)
+    local = {f"{k} [{unit}]": CONFIG["values"][k] for k, (_, unit) in PARAMS.items()}
+    match = "标识匹配" if matched(w.identity) else "未核对"
+    selection = Selection.confirmed(status, w.accepted_selection)
+    return {"开始时已确认的给定": selection.snapshot() if selection else "未知 · 无有效确认",
+            "设备回读 · null 表示未知": device, "本机构建 · " + match: local}
+
+
+class Capture:
+    """Lifetime of a PC file or a specific controller capture, never an input to control."""
+
+    def __init__(self, w):
+        self.time = stamp()
+        self.start = monotonic()
+        self.params = snapshot(w)
+        self.events = []
+        self.count = 0
+        self.duration = None
+        self.capture_id = None
+        self.last_tick = None
+        self.applied = None
+
+    def observe(self, sample):
+        if self.duration is not None or sample["tick"] == self.last_tick:
+            return
+        self.last_tick = sample["tick"]
+        self.count += 1
+        key = (sample.get("mode"), sample.get("command_revision"), sample.get("reference_permitted"))
+        if sample["groups"] & 1 and self.applied != key:
+            self.applied = key
+            state = "已生效" if key[2] is True else "未许可" if key[2] is False else "许可未知"
+            readings = []
+            if key[2] is True:
+                for field, (name, unit, line) in LIVE.items():
+                    if "_ref_" in field:
+                        value = display_value(sample, line)
+                        if value is not None:
+                            readings.append(f"{name} {value:+.8g} {unit}")
+            self.log(" · ".join([f"采样回读 · 模式 {key[0]} · 给定 #{key[1]} · {state}", *readings]))
+
+    def log(self, message):
+        if self.duration is None:
+            self.events.append(f"{stamp()[11:]}  {message}")
+
+    def elapsed(self):
+        return self.duration if self.duration is not None else monotonic()-self.start
+
+    def finish(self):
+        self.duration = self.elapsed()
+
+
+def read_series(path, key):
+    """Use the same validation and gap policy as playback. Split restarted clocks."""
+    line = LIVE[key][2]
+    if path.suffix.lower() == ".csv":
+        def pages():
+            start = PageStart()
+            while start:
+                rows, following = read_page(path, start)
+                yield start.segment, rows
+                start = following
+    else:
+        def pages():
+            info, rows = load_record(path)
+            t = Timeline(frequency=info["pl_ticks_hz"], gap=.03)
+            for row in rows:
+                t.append(row)
+            yield 1, t.rows
+    segments = {}
+    for segment, rows in pages():
+        xs, ys = segments.setdefault(segment, ([], []))
+        for x, sample in rows:
+            value = display_value(sample, line)
+            xs.append(x)
+            ys.append(np.nan if value is None else value)
+    return [(np.array(xs), np.array(ys)) for xs, ys in segments.values()]
+
+
+def compare_files(files, key):
+    lines = []
+    for i, (name, path) in enumerate(files, 1):
+        segments = read_series(path, key)
+        for n, (x, y) in enumerate(segments, 1):
+            suffix = f" · 段 {n}" if len(segments) > 1 else ""
+            lines.append((f"{i}  {name}{suffix}", x, y))
+    return lines
+
+
+class Comparison(QWidget):
+    def __init__(self, report):
+        super().__init__()
+        self.report = report
+        self.lines = []
+        self.key = None
+        box = QVBoxLayout(self)
+        self.heading = label("", "sectionTitle")
+        box.addWidget(self.heading)
+        self.plot = pg.PlotWidget(background=PLOT_BG)
+        self.plot.addLegend(brush=pg.mkBrush(255, 255, 255, 180), labelTextColor=AXIS_TEXT)
+        self.plot.setLabel("bottom", "各记录段首帧起算", units="s", color=AXIS_TEXT)
+        self.plot.showGrid(x=True, y=True, alpha=.18)
+        for axis in ("left", "bottom"):
+            self.plot.getAxis(axis).setTextPen(AXIS_TEXT)
+            self.plot.getAxis(axis).enableAutoSIPrefix(False)
+        box.addWidget(self.plot, 1)
+        self.stats = QPlainTextEdit(readOnly=True)
+        self.stats.setMaximumHeight(145)
+        box.addWidget(self.stats)
+        self.marker = pg.InfiniteLine(angle=90, pen=pg.mkPen(AXIS_TEXT, style=Qt.PenStyle.DotLine))
+        self.plot.scene().sigMouseClicked.connect(self.inspect)
+        self.plot.getViewBox().sigXRangeChanged.connect(self.summarize)
+        box.addWidget(button("导出对比 CSV", self.choose_export))
+
+    def draw(self, key, lines):
+        from html import escape
+        self.plot.clear()
+        self.key, self.lines = key, lines
+        title, unit, _ = LIVE[key]
+        self.heading.setText(f"历史叠加   /   {title}  ·  {unit}    各自原始零点，未平移幅值")
+        self.plot.setLabel("left", title, units=unit, color=AXIS_TEXT)
+        for i, (name, x, y) in enumerate(lines):
+            pen = pg.mkPen(CURVE_COLORS[i % len(CURVE_COLORS)], width=1.8)
+            self.plot.plot(x, y, connect="finite", name=escape(name), pen=pen,
+                           symbol="o" if len(x) < 50 else None, symbolSize=4, symbolBrush=pen.color())
+        self.plot.addItem(self.marker, ignoreBounds=True)
+        self.marker.hide()
+        self.plot.autoRange()
+        self.summarize()
+
+    def inspect(self, event):
+        view = self.plot.getViewBox()
+        if view.sceneBoundingRect().contains(event.scenePos()):
+            self.marker.setValue(view.mapSceneToView(event.scenePos()).x())
+            self.marker.show()
+            self.summarize()
+
+    def summarize(self):
+        if not self.lines:
+            return
+        lo, hi = self.plot.getViewBox().viewRange()[0]
+        at = self.marker.value() if self.marker.isVisible() else None
+        info = ["视野统计  ·  " + ("单击图内查看最近样本" if at is None else f"游标 {at:.6g} s · 最近样本")]
+        for name, x, y in self.lines:
+            part = y[np.searchsorted(x, lo):np.searchsorted(x, hi, side="right")]
+            values = part[np.isfinite(part)]
+            summary = (f"{values.size} 点   最小 {values.min():.6g}   最大 {values.max():.6g}   "
+                       f"均值 {values.mean():.6g}   σ {values.std():.6g}" if values.size else "无有效样本")
+            if at is not None and len(x) and x[0] <= at <= x[-1]:
+                j = int(np.argmin(np.abs(x-at)))
+                summary += f"    {x[j]:.6g} s · " + (f"{y[j]:.6g}" if np.isfinite(y[j]) else "无效")
+            info.append(f"{name}   {summary}")
+        self.stats.setPlainText("\n".join(info))
+
+    def choose_export(self):
+        path, _ = QFileDialog.getSaveFileName(self, "导出历史叠加", "compare.csv", "CSV (*.csv)")
+        if path:
+            self.export(Path(path))
+
+    def export(self, path):
+        try:
+            with path.open("x", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(("experiment", "elapsed_s", f"{self.key} [{LIVE[self.key][1]}]"))
+                for name, x, y in self.lines:
+                    writer.writerows((name, a, b if np.isfinite(b) else "") for a, b in zip(x, y))
+        except OSError as error:
+            self.report(f"对比导出失败 · {error}")
+        else:
+            self.report(f"已导出 {path}")
+
+
+class Experiments(QSplitter):
+    """Index metadata locally, without changing any CSV or Trace file."""
+
+    def __init__(self, w):
+        super().__init__()
+        self.w = w
+        self.pc = self.trace = None
+        self.trace_pending = False
+        self.next_poll = 0
+        self.index = json.loads(w.settings.value("experiments", "{}"))
+        self.setChildrenCollapsible(False)
+        sidebar = QFrame(objectName="paper")
+        sidebar.setMinimumWidth(266)
+        sidebar.setMaximumWidth(565)
+        self.addWidget(sidebar)
+        left = QVBoxLayout(sidebar)
+        left.addWidget(QLabel("实验列表   /   本机", objectName="sectionTitle"))
+        self.query = QLineEdit(placeholderText="搜索名称、日期、来源或备注")
+        self.query.textChanged.connect(self.filter)
+        left.addWidget(self.query)
+        self.list = QListWidget()
+        self.list.setAlternatingRowColors(True)
+        self.list.currentItemChanged.connect(self.show_entry)
+        self.list.itemDoubleClicked.connect(self.open_entry)
+        left.addWidget(self.list, 2)
+        self.name = QLineEdit(placeholderText="实验名称")
+        self.note = QLineEdit(placeholderText="备注")
+        left.addWidget(self.name)
+        left.addWidget(self.note)
+        row = QHBoxLayout()
+        row.addWidget(button("保存信息", self.save))
+        row.addWidget(button("回看选中", self.open_entry, "primary"))
+        left.addLayout(row)
+        self.details = QPlainTextEdit(readOnly=True)
+        self.details.setPlaceholderText("打开历史文件，或在实时控制页记录趋势、下载 Trace。")
+        left.addWidget(self.details, 3)
+        right = QFrame(objectName="paper")
+        body = QVBoxLayout(right)
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("历史回看", objectName="sectionTitle"))
+        bar.addWidget(button("单次回看", lambda: self.stack.setCurrentIndex(0)))
+        self.channel = QComboBox()
+        self.channel.setToolTip("选择通道后点击叠加。原始时基与幅值保存在各自文件中。")
+        for key, (name, unit, _) in LIVE.items():
+            self.channel.addItem(f"{name}  /  {unit}", key)
+        self.channel.setCurrentIndex(self.channel.findData("speed_mm_s"))
+        bar.addWidget(self.channel)
+        self.compare = button("叠加勾选实验", self.start_compare, "primary")
+        bar.addWidget(self.compare)
+        bar.addStretch()
+        body.addLayout(bar)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(w.records)
+        self.overlay = Comparison(w.report)
+        self.stack.addWidget(self.overlay)
+        body.addWidget(self.stack, 1)
+        self.addWidget(right)
+        self.setSizes([345, 1050])
+        self.setStretchFactor(1, 1)
+        self.timer = QTimer(self, interval=40)
+        self.timer.timeout.connect(self.finish_compare)
+        w.records.opened.connect(self.loaded)
+        for path in self.index:
+            self.insert(path)
+        self.list.setCurrentRow(0)
+
+    def insert(self, path):
+        item = QListWidgetItem()
+        item.setData(Qt.ItemDataRole.UserRole, path)
+        item.setCheckState(Qt.CheckState.Unchecked)
+        self.list.insertItem(0, item)
+        self.title(item, self.index[path])
+        return item
+
+    def title(self, item, data):
+        item.setText(f"{data['name']}\n{data['time'][:19]}   ·   {data['source']}")
+        item.setToolTip(item.data(Qt.ItemDataRole.UserRole) + "\n" + data["note"])
+
+    def filter(self, query):
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            item.setHidden(query.casefold() not in (item.text()+item.toolTip()).casefold())
+
+    def selected(self):
+        item = self.list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item and not item.isHidden() else None
+
+    def show_entry(self):
+        data = self.index.get(self.selected())
+        if data:
+            self.name.setText(data["name"])
+            self.note.setText(data["note"])
+            self.details.setPlainText("\n".join([data["sampling"], self.selected(), "", "变更与回执",
+                *(data["events"] or ["无关联事件"]), "", "开始时参数快照",
+                json.dumps(data["snapshot"], ensure_ascii=False, indent=2) if data["snapshot"] else "未知"]))
+
+    def save(self):
+        path = self.selected()
+        if path and self.name.text().strip():
+            data = self.index[path]
+            data.update(name=self.name.text().strip(), note=self.note.text().strip())
+            self.title(self.list.currentItem(), data)
+            self.persist()
+
+    def persist(self):
+        self.w.settings.setValue("experiments", json.dumps(self.index, ensure_ascii=False))
+        self.w.settings.sync()
+        if self.w.settings.status() != self.w.settings.Status.NoError:
+            self.w.report("实验索引未能写入本机设置，请检查权限和可用空间。")
+
+    def register(self, path, cap=None, info=None):
+        path = path.absolute()
+        try:
+            stat = path.stat()
+        except OSError as error:
+            self.w.report(str(error))
+            return
+        key = str(path)
+        identity = [stat.st_size, stat.st_mtime_ns]
+        if self.index.get(key, {}).get("file") == identity:
+            self.query.clear()
+            for i in range(self.list.count()):
+                item = self.list.item(i)
+                if item.data(Qt.ItemDataRole.UserRole) == key:
+                    self.list.setCurrentItem(item)
+                    break
+            return
+        source = "Trace" if info else "PC 趋势"
+        sampling = (f"#{info['capture_id']} · {info['count']} 帧 · PL {info['pl_ticks_hz']} Hz"
+                    if info else "PC 轮询 · PL 50 MHz")
+        if cap:
+            sampling += f" · PC 计时 {cap.elapsed():.2f} s"
+            if not info:
+                sampling += f" · {cap.count} 新帧"
+        self.index[key] = dict(name=path.stem, note="", file=identity, source=source,
+                               time=cap.time if cap else datetime.fromtimestamp(stat.st_mtime).isoformat(" "),
+                               sampling=sampling, events=cap.events if cap else [],
+                               snapshot=cap.params if cap else None)
+        self.persist()
+        self.query.clear()
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.ItemDataRole.UserRole) == key:
+                self.list.takeItem(i)
+                break
+        self.list.setCurrentItem(self.insert(key))
+
+    def loaded(self, path, info):
+        cap = None
+        if (info and self.trace and self.w.records.completing_download
+                and self.trace.capture_id == info["capture_id"]):
+            cap = self.trace
+        self.register(path, cap, info)
+        self.stack.setCurrentIndex(0)
+
+    def open_entry(self):
+        path = self.selected()
+        if path:
+            self.w.records.open_record(Path(path))
+
+    def start_compare(self):
+        files = []
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if item.checkState() == Qt.CheckState.Checked and not item.isHidden():
+                path = item.data(Qt.ItemDataRole.UserRole)
+                files.append((self.index[path]["name"], Path(path)))
+        if len(files) < 2:
+            self.w.report("请勾选至少两次实验。")
+            return
+        self.channel.setEnabled(False)
+        self.compare.setEnabled(False)
+        self.pending_key = self.channel.currentData()
+        self.job = FILE_IO.submit(compare_files, files, self.pending_key)
+        self.timer.start()
+
+    def finish_compare(self):
+        if not self.job.done():
+            return
+        self.timer.stop()
+        self.channel.setEnabled(True)
+        self.compare.setEnabled(True)
+        try:
+            lines = self.job.result()
+        except (ValueError, TypeError, csv.Error, OSError, KeyError) as error:
+            self.w.report(f"对比读取失败 · {error}")
+        else:
+            self.stack.setCurrentIndex(1)
+            self.overlay.draw(self.pending_key, lines)
+
+    def log(self, message):
+        for cap in (self.pc, self.trace):
+            if cap:
+                cap.log(message)
+
+    def sample(self, sample):
+        for cap in (self.pc, self.trace):
+            if cap:
+                cap.observe(sample)
+
+    def trace_response(self, info):
+        self.trace_pending = False
+        self.next_poll = monotonic() + 1
+        if self.trace and self.trace.capture_id == info.get("capture_id") and not info.get("active"):
+            self.trace.finish()
+
+    def refresh(self):
+        r = self.w.records
+        if self.pc:
+            self.w.trend_status.setText(f"PC 记录中 · {self.pc.elapsed():.1f} s · {self.pc.count} 新帧")
+        if r.info.get("active") and r.connected and not self.trace_pending and monotonic() >= self.next_poll:
+            self.trace_pending = True
+            self.w.send("request", "trace-status")
+        if r.info.get("schema"):
+            state = "下载中" if r.downloading else "采集中" if r.info.get("active") else "已满" if r.info.get("full") else "已结束"
+            elapsed = (f"PC {self.trace.elapsed():.1f} s" if self.trace and
+                       self.trace.capture_id == r.info["capture_id"] else "时长未知")
+            text = f"{state} · {elapsed} · {r.info['count']} 帧"
+        else:
+            text = "控制器 · 等待读取"
+        self.w.trace_state.setText(text)
+        self.w.trace_state.setToolTip(r.state.text())
