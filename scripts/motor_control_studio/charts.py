@@ -199,6 +199,10 @@ class Charts(ScopeTools, QWidget):
                 self.channels[line[1]].setChecked(line[1] == key)
             self.set_preset((*self.indices, index))
         self.channels[key].setChecked(True)
+        if key == "current_sum_a":
+            legend = self.legends[index]
+            if not legend.getLabel(self.curves[key]):
+                legend.addItem(self.curves[key], next(line[0] for line in self.series[index] if line[1] == key))
 
     def choose(self, indices):
         self.targets.clear()
@@ -227,7 +231,8 @@ class Charts(ScopeTools, QWidget):
             legend.clear()
             if i in indices:
                 for title, key, *_ in self.series[i]:
-                    legend.addItem(self.curves[key], title)
+                    if key != "current_sum_a" or self.curves[key].isVisible():
+                        legend.addItem(self.curves[key], title)
         for frame in self.frames:
             frame.hide()
         for pos, index in enumerate(indices):
@@ -436,6 +441,10 @@ class Charts(ScopeTools, QWidget):
             marker.hide()
 
     def inspect_point(self, index, event):
+        # pyqtgraph emits sigMouseClicked even after an ItemSample handled the click.
+        legend = self.legends[index]
+        if event.isAccepted() or (legend.isVisible() and legend.sceneBoundingRect().contains(event.scenePos())):
+            return
         view = self.plots[index].getViewBox()
         if event.button() != Qt.MouseButton.LeftButton or not view.sceneBoundingRect().contains(event.scenePos()) or not self.rows:
             return

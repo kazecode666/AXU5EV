@@ -1553,6 +1553,145 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(csv_rows(path)), 10)
         self.assertIsNone(fresh.worker)
 
+    def test_legend_clicks(self):
+        from test_studio_performance import speed_sample
+        w = Studio()
+        self.addCleanup(self.close_window, w)
+        w.resize(1366, 768)
+        w.show()
+        w.draw_trend()
+        rows = [(i/10, speed_sample(i, 2, i/10)) for i in range(100)]
+        for case in ("follow", "paused", "cursors", "replay"):
+            with self.subTest(case=case):
+                if case == "replay":
+                    w.open_tool(w.records)
+                c = w.records.charts if case == "replay" else w.charts
+                c.choose((3,))
+                c.show_rows(rows)
+                w.pause_draw.setChecked(case != "follow")
+                c.mode_button.setChecked(case == "cursors")
+                c.stats_action.setChecked(True)
+                c.selection.setCurrentIndex(c.selection.findData("speed_mm_s"))
+                plot = c.plots[3]
+                QTest.qWait(90)
+                def snapshot():
+                    return (c.follow, w.pause_draw.isChecked(), tuple(c.positions), plot.viewRange()[0],
+                            c.mode_button.isChecked(), w.trend_file, c.window, w.trend_status.text())
+                before = snapshot()
+                self.assertEqual(len(c.positions), 2 if case == "cursors" else 0)
+                for visible in (False, True):
+                    sample = c.legends[3].items[0][0]
+                    pos = plot.mapFromScene(sample.mapToScene(sample.boundingRect().center()))
+                    QTest.mouseClick(plot.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+                    QApplication.processEvents()
+                    self.assertEqual(c.curves["speed_mm_s"].isVisible(), visible)
+                    self.assertEqual(c.channels["speed_mm_s"].isChecked(), visible)
+                    self.assertEqual(snapshot(), before)
+                    self.assertEqual("均值" in c.stats.text(), visible)
+
+    def test_analysis_selection(self):
+        from test_studio_performance import speed_sample
+        w = Studio()
+        self.addCleanup(self.close_window, w)
+        w.show()
+        r, panel = w.records, w.experiments.analysis
+        w.open_tool(r)
+        def record(name, mode, valid=True, count=50):
+            path = self.output / (name + ".csv")
+            writer = TrendCsv(path)
+            for i in range(count):
+                writer.append(dict(speed_sample(i, 1, .7), mode=mode, reference_permitted=valid,
+                                   position_valid=True, position_ref_mm=1., position_mm=.7,
+                                   groups=13, iq_ref_a=1, iq_a=.7, id_ref_a=.5, id_a=.2))
+            writer.close()
+            return path
+        speed = record("speed", 2)
+        position = record("position", 3)
+        current = record("current", 1, count=410)
+        missing = record("invalid", 3, False)
+        def check(path, pair, index):
+            r.open_record(path)
+            until(lambda: r.csv_job is None)
+            self.assertEqual(panel.pair.currentData(), pair)
+            self.assertIs(panel.plot, r.charts.plots[index])
+            self.assertIn(index, r.charts.indices)
+            self.assertIn(panel.region, panel.plot.getPlotItem().items)
+            self.assertFalse(panel.step.isVisible())
+        for first, index, name in ((position, 2, "位置"), (current, 1, "Id")):
+            with self.subTest(first=name):
+                panel.path = None
+                panel.pair.setCurrentIndex(0)
+                check(first, name, index)
+        check(speed, "速度", 3)
+        check(position, "位置", 2)
+        panel.run.click()
+        until(lambda: not w.library.jobs.pending)
+        self.assertEqual(panel.values["RMSE"].text(), "0.3 mm", panel.message.text())
+        self.assertIn("50 点", panel.message.text())
+        check(current, "Id", 1)
+        panel.pair.setCurrentIndex(panel.pair.findData("Iq"))
+        panel.region.setRegion((1., 3.))
+        r.next_page.click()
+        until(lambda: r.csv_job is None)
+        self.assertEqual(panel.pair.currentData(), "Iq")
+        self.assertEqual(panel.region.getRegion(), (1., 3.))
+        panel.run.click()
+        until(lambda: not w.library.jobs.pending)
+        check(speed, "速度", 3)
+        check(current, "Iq", 12)
+        self.assertEqual(panel.values["RMSE"].text(), "0.3 A")
+        self.assertEqual(panel.region.getRegion(), (1., 3.))
+        check(missing, "位置", 2)
+        panel.run.click()
+        until(lambda: not w.library.jobs.pending)
+        self.assertIn("有效参考", panel.message.text())
+        self.assertNotIn("文件操作失败", panel.message.text())
+        self.assertTrue(panel.grid.isHidden())
+
+    def test_restore_standard(self):
+        from PySide6.QtWidgets import QPushButton
+        def reopen():
+            window = Studio()
+            window.resize(1920, 1080)
+            window.show()
+            QApplication.processEvents()
+            self.addCleanup(self.close_window, window)
+            return window
+        w = reopen()
+        ws, c = w.workspace, w.charts
+        self.assertEqual(c.indices, (0,))
+        c.channels["current_sum_a"].setChecked(True)
+        c.set_preset((0, 11))
+        ws.tuning.favorites.add("ia_a")
+        ws.name.setText("旧双图")
+        ws.save_as()
+        ws.activate("波形优先")
+        ws.activate("标准布局")
+        self.assertEqual(c.indices, (0, 11))
+        w.close()
+        w = reopen()
+        ws, c = w.workspace, w.charts
+        self.assertEqual(c.indices, (0, 11))
+        with patch.object(w, "send") as sent:
+            ws.maximize()
+            ws.manage.click()
+            next(b for b in ws.editor.findChildren(QPushButton) if b.text() == "恢复标准").click()
+            self.assertEqual(c.indices, (0,))
+            self.assertFalse(c.channels["current_sum_a"].isChecked())
+            self.assertEqual(c.signal_button.text(), "信号 · 三相电流")
+            self.assertEqual(ws.weights, [18, 62, 20])
+            self.assertEqual({k for k, a in c.channels.items() if a.isChecked()}, {"ia_a", "ib_a", "ic_a"})
+            self.assertEqual(len(c.legends[0].items), 3)
+            self.assertIsNone(c.solo)
+            sent.assert_not_called()
+        w.close()
+        w = reopen()
+        self.assertEqual(w.charts.indices, (0,))
+        self.assertIn("ia_a", w.workspace.tuning.favorites)
+        w.workspace.activate("旧双图")
+        self.assertEqual(w.charts.indices, (0, 11))
+        self.assertTrue(w.charts.channels["current_sum_a"].isChecked())
+
     def test_scope_measurements(self):
         window = Studio()
         self.addCleanup(self.close_window, window)

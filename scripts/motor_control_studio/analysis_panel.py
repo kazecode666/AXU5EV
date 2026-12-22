@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFormLayout, QGridLayo
                                QLabel, QMenu, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from .panels import FILE_IO, button, label
-from .performance import PAIRS, analyze
+from .performance import PAIRS, analyze, pair_problem, suggested_pair
 
 
 def number(value, suffix, limit=1e10):
@@ -27,6 +27,8 @@ class Analysis(QWidget):
         self.r = experiments.w.records
         self.c = self.r.charts
         self.path = None
+        self.request = None
+        self.file_id = None
         self.segment = 1
         self.plot = None
         self.region = pg.LinearRegionItem(brush=(0, 127, 120, 21), pen="#007b74", swapMode="sort")
@@ -92,25 +94,33 @@ class Analysis(QWidget):
 
     def reset(self):
         self.grid.hide()
+        self.saved.clear()
         self.saved.hide()
         self.step.hide()
-        self.message.setText("拖动绿色区间或输入起止时间，可跨页。仅使用已保存的设备有效参考与反馈。")
+        self.message.clear()
+        self.message.setToolTip("拖动绿色区间或输入起止时间，可跨页。仅使用设备有效参考与反馈。")
 
     def open_page(self, path, segment):
-        changed = self.path != path or self.segment != segment
-        self.path, self.segment = path, segment
+        file_id = self.e.index.get(str(path.absolute()), {}).get("file")
+        changed = (path, segment, file_id) != (self.path, self.segment, self.file_id)
+        self.path, self.segment, self.file_id = path, segment, file_id
         self.show()
         if self.c.absolute:
             self.c.timebase.setChecked(False)
         if changed:
             self.reset()
-        if changed and len(self.c.x):
-            if any(row and row.get("mode") == 2 for _, row in self.c.rows):
-                self.pair.setCurrentIndex(0)
-                self.select_pair()
-            self.region.setRegion((float(self.c.x[0]), float(self.c.x[-1])))
-            self.adjust()
             self.history()
+            if self.saved.count():
+                return
+            pair = suggested_pair(self.c.rows)
+            with QSignalBlocker(self.pair):
+                self.pair.setCurrentIndex(self.pair.findData(pair) if pair else 0)
+            self.region.setRegion((0, 0) if not self.c.x.size else (float(self.c.x[0]), float(self.c.x[-1])))
+            self.adjust()
+            if pair:
+                self.select_pair()
+            else:
+                self.message.setText("当前页缺少有效控制模式或参考，请选取有效区间。")
         self.relocate()
 
     def relative(self):
@@ -124,7 +134,11 @@ class Analysis(QWidget):
         self.saved.clear()
         entry = self.e.index.get(str(self.path.absolute()), {})
         for n, result in enumerate(entry.get("analyses", []), 1):
-            if result["segment"] == self.segment:
+            pair = result.get("pair")
+            if (result.get("segment") == self.segment and pair in PAIRS
+                    and (result.get("reference"), result.get("feedback"), result.get("unit")) == PAIRS[pair][:3]
+                    and len(result.get("interval", [])) == 2 and len(result.get("thresholds", [])) == 3
+                    and result.get("samples") and "span" in result and "warnings" in result):
                 lo, hi = result["interval"]
                 self.saved.addItem(f"已保存分析 {n}    /    {result['pair']}    {lo:g} – {hi:g} s", result)
         if self.saved.count():
@@ -137,7 +151,8 @@ class Analysis(QWidget):
         if data:
             if self.c.absolute:
                 self.c.timebase.setChecked(False)
-            self.pair.setCurrentIndex(self.pair.findData(data["pair"]))
+            with QSignalBlocker(self.pair):
+                self.pair.setCurrentIndex(self.pair.findData(data["pair"]))
             for box, val in zip((self.low, self.high, self.band), data["thresholds"]):
                 box.setValue(val)
             self.region.setRegion(data["interval"])
@@ -148,6 +163,12 @@ class Analysis(QWidget):
     def select_pair(self):
         self.grid.hide()
         self.step.hide()
+        self.message.clear()
+        self.message.setToolTip("")
+        pair = self.pair.currentData()
+        issues = {pair_problem(row, pair) for _, row in self.c.rows if row}
+        if issues and "" not in issues:
+            self.message.setText("当前页 · " + "、".join(sorted(issues)))
         self.c.choose({"速度": (3,), "位置": (2,), "Id": (1, 12), "Iq": (1, 12)}[self.pair.currentData()])
         self.relocate()
 
@@ -169,6 +190,9 @@ class Analysis(QWidget):
         for editor, value in zip((self.start, self.stop), self.region.getRegion()):
             with QSignalBlocker(editor):
                 editor.setValue(value)
+        if not self.grid.isHidden():
+            self.message.clear()
+            self.message.setToolTip("")
         self.grid.hide()
         self.step.hide()
 
@@ -193,28 +217,43 @@ class Analysis(QWidget):
         lo, hi = self.region.getRegion()
         self.message.setText("正在读取完整区间…")
         self.run.setEnabled(False)
+        token = self.request = object()
+
+        def current():
+            return (token is self.request and (path, segment) == (self.path, self.segment)
+                    and self.e.index.get(key) is entry
+                    and self.pair.currentData() == pair and self.region.getRegion() == (lo, hi))
 
         def work():
             stat = path.stat()
             if [stat.st_size, stat.st_mtime_ns] != entry["file"]:
                 raise ValueError("文件已改变，请重新打开")
-            return analyze(path, pair, lo, hi, segment, *args, zero=zero)
+            try:
+                return analyze(path, pair, lo, hi, segment, *args, zero=zero)
+            except ValueError as error:
+                return str(error)
 
         def finish(data):
             self.run.setEnabled(not self.c.absolute)
+            if isinstance(data, str):
+                failed(data)
+                return
+            if self.e.index.get(key) is not entry:
+                return
             entry.setdefault("analyses", []).append(data)
             if entry.get("raw"):
                 self.e.library.save(key, entry)
             else:
                 self.e.persist()
-            if (path, segment) == (self.path, self.segment):
+            if current():
                 self.history()
                 self.e.w.report(f"分析已完成 · {entry['name']} · {len(entry['analyses'])} 个区间")
 
         def failed(message):
             self.run.setEnabled(not self.c.absolute)
-            self.message.setText(message)
-            self.e.w.report(message)
+            if current():
+                self.message.setText(message)
+                self.e.w.report(message)
 
         self.e.library.jobs.submit(work, finish, failed, FILE_IO)
 

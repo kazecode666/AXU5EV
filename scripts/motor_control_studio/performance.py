@@ -1,5 +1,7 @@
 """Measurements on recorded device samples, independent of plot decimation and GUI state."""
 
+from collections import Counter
+
 import numpy as np
 
 from scripts.motor_control_client import Mode
@@ -14,6 +16,32 @@ PAIRS = {
     "Iq": ("iq_ref_a", "iq_a", "A", (Mode.CURRENT, Mode.SPEED, Mode.POSITION)),
 }
 LINES = {s[1]: s for s in SERIES}
+
+
+def pair_problem(sample, pair):
+    reference, feedback, _, modes = PAIRS[pair]
+    if pair in ("速度", "位置") and sample.get("adc_schema") == 2 and (
+            not sample.get("qep_feedback_qualified") or not sample.get("qep_buffer_requested")):
+        return "编码器反馈未开启或未取得有效资格"
+    if sample.get("mode") not in modes or sample.get("reference_permitted") is not True:
+        return "缺少有效参考，检查控制模式和参考许可"
+    if display_value(sample, LINES[reference]) is None:
+        return "缺少有效参考"
+    if display_value(sample, LINES[feedback]) is None:
+        return "缺少有效反馈"
+    return ""
+
+
+def suggested_pair(rows):
+    """Prefer a valid outer loop over its inner currents. Keep manual selection available."""
+    samples = [s for _, s in rows if s]
+    preferred = {Mode.SPEED: "速度", Mode.POSITION: "位置", Mode.CURRENT: "Id"}
+    modes = Counter(preferred[s["mode"]] for s in samples if s.get("mode") in preferred)
+    valid = {p: sum(not pair_problem(s, p) for s in samples) for p in PAIRS}
+    if any(valid.values()):
+        return max(PAIRS, key=lambda p: (bool(valid[p]), modes[p] if p in ("位置", "速度") else 0,
+                                         valid[p]))
+    return modes.most_common(1)[0][0] if modes else None
 
 
 def segments(path):
@@ -38,7 +66,7 @@ def segments(path):
 def analyze(path, pair, start, stop, segment=1, low=10, high=90, band=2, zero=None):
     if not 0 <= start < stop or not 0 < low < high < 100 or not 0 < band < 100:
         raise ValueError("请核对区间、上升阈值和误差带")
-    reference, feedback, unit, modes = PAIRS[pair]
+    reference, feedback, unit, _ = PAIRS[pair]
     points = []
     epochs = set()
     interrupted = False
@@ -54,20 +82,12 @@ def analyze(path, pair, start, stop, segment=1, low=10, high=90, band=2, zero=No
             if not sample:
                 interrupted = True
                 continue
-            if pair in ("速度", "位置") and sample.get("adc_schema") == 2 and (
-                    not sample.get("qep_feedback_qualified") or not sample.get("qep_buffer_requested")):
-                missing.add("编码器反馈未开启或未取得有效资格")
-                interrupted = True
-                continue
-            if sample.get("mode") not in modes or sample.get("reference_permitted") is not True:
-                missing.add("缺少有效参考，检查控制模式和参考许可")
+            problem = pair_problem(sample, pair)
+            if problem:
+                missing.add(problem)
                 interrupted = True
                 continue
             r, y = (display_value(sample, LINES[k]) for k in (reference, feedback))
-            if r is None or y is None:
-                missing.add("参考或反馈无效")
-                interrupted = True
-                continue
             epochs.add(sample.get("qep_feedback_epoch"))
             points.append((t, r, y, interrupted))
             interrupted = False

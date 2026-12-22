@@ -89,7 +89,7 @@ class Workspace(QWidget):
         self.name.setMaxLength(42)
         line.addWidget(self.name)
         for title, fn in (("另存", self.save_as), ("更新", self.replace), ("重命名", self.rename),
-                          ("删除此布局", self.remove), ("恢复标准", lambda: self.activate("标准布局"))):
+                          ("删除此布局", self.remove), ("恢复标准", self.reset_standard)):
             line.addWidget(button(title, fn))
         outer.addWidget(self.editor)
         self.editor.hide()
@@ -201,6 +201,14 @@ class Workspace(QWidget):
             self.apply_sizes()
         elif name in self.custom:
             self.restore(self.custom[name])
+
+    def reset_standard(self):
+        self.activate("标准布局")
+        c = self.charts
+        for key, action in c.channels.items():
+            action.setChecked(key in ("ia_a", "ib_a", "ic_a"))
+        c.choose((0,))
+        self.persist()
 
     def snapshot(self):
         c, t = self.charts, self.tuning
