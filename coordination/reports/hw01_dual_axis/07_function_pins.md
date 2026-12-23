@@ -1,8 +1,8 @@
-# S07 · R7 功能引脚与逐针电路表
+# S07 · R8 功能引脚与逐针电路表
 
 ## EDA 端口与实际接线边界
 
-[01 核心座](HW01_R7.pdf#page=1) · [02 电源与风扇](HW01_R7.pdf#page=2) · [03 启动调试](HW01_R7.pdf#page=3) · [04 GEM3](HW01_R7.pdf#page=4) · [05 双轴](HW01_R7.pdf#page=5) · [06 采样](HW01_R7.pdf#page=6) · [H1 板外](HW01_R7_H1.pdf) · [R7 复核](25_R7_review.md) · [默认装配](26_R7_assembly.md)
+[01 核心座](HW01_R8.pdf#page=1) · [02 电源与风扇](HW01_R8.pdf#page=2) · [03 启动调试](HW01_R8.pdf#page=3) · [04 GEM3](HW01_R8.pdf#page=4) · [05 双轴](HW01_R8.pdf#page=5) · [06 采样](HW01_R8.pdf#page=6) · [H1 板外](HW01_R8_H1.pdf) · [R8 复核](32_R8_review.md) · [默认装配](33_R8_assembly.md)
 
 核心同号配合，端口名转大写，下标用下划线，例如 adc_db_i[0] → ADC_DB_I_0。A/B_F_Reset 分别为 A_F_RESET、B_F_RESET。驱动口 5 V 侧后缀 _5，输入转换器 A 侧串阻前缀网以 _BUF 结尾。电源对应 +12V=V12、+5V=V5、+3V3=V3V3、+1V8=V1V8、VCCO_65=VCCO65_1V2。VCCO_66 直接是 V1V8。USB_3V3 与 V3V3 分网。桥片及转换器 B 侧取 USB_3V3。V5 不与 VBUS 连接。
 
@@ -10,19 +10,19 @@
 |---|---|---|
 | X1…4 | 元件面 Pin 1 右下、左下、右上、左上，奇数排方向依次 ↑ → ← ↓ | 核心 J29…32 翻转配合。封装坐标另见安装面标记 |
 | JIN | PJ-102AH .1 正，.2 套筒、.3 开关均接 DGND | 12 V 中心正，核实插头尺寸及电流 |
-| JFAN | .1 红 V12，.2 黑 FAN_RET，黑线禁止另接地 | 2.50 mm XH 候选。须核实锁边、铭牌及极性 |
+| JFAN | .1 红 V12，.2 黑 FAN_RET，黑线禁止另接地 | 原厂 AXU5EVB-E J18 对应新板 JFAN。2.50 mm XH，拟锁槽朝右。须核实锁边、铭牌及极性 |
 | JT | 插合面左上 1=TCK，右上 2=地，4/6=VTref | 同号调试线，键向待确认 |
 | JUSB、JTF | Type-C A4/B9 与 B4/A9 取 VBUS，microSD .1 DAT2 | 调试线及 TF 卡，座壳视图须随选型确认 |
 | JNET | 器件端 P1 为中心抽头 | 网线端 8P8C 与器件端编号不同，按 HR911130A 候选 |
 | JA、JB | 底板插合视图左上 1=UH，红边对 1、缺口向左，奇数左列，25/26 控制地 | 各到本轴 PWM 1–26，同号线束，反面镜像。无电机功率线 |
-| JAD | 候选 2×20 直公排针，俯视元件面方盘 1 左上，2 右上 | 向下的 J9 母座与 JAD 同号相接，保持首排在上仰视插孔时 1 右上。型号、针长和叠高待核 |
+| JAD | Samtec TSW-120-07-G-D 直公排针，俯视元件面方盘 1 左上，2 右上 | 向下的 J9 母座与 JAD 同号相接，保持首排在上仰视插孔时 1 右上。装配转 180°，方盘 1 右下，2 左下，J10 朝左。实物插深和叠高待核 |
 | WA、WB、J10 | 外部接线页，WA/WB 为驱动 ADC 端，方焊盘 1=IA，模块 J10.1=ADIN1 | 线端看入与对插面镜像，按轴别和针号标识，不能把线束当作底板铜箔 |
 
-### R7 · 接口对应
+### R8 · 接口对应
 
-05 的 JA/JB 为竖排插合视图，首脚左上、缺口向左。[拟装配俯视图](18_R7_fit.md)中两座横放，首脚在左下，缺口朝 −Y。06 的 JAD 按标准视图标首脚左上，装配图为容纳 AN706 转 180°，首脚在右下。实际装配须用两端首脚和电源极性复核。
+05 的 JA/JB 为竖排插合视图，首脚左上、缺口向左。[拟装配俯视图](31_R8_fit.md)中两座横放，首脚在左下，缺口朝 −Y。06 的 JAD 按标准视图标首脚左上，装配图为容纳 AN706 转 180°，首脚在右下。实际装配须用两端首脚和电源极性复核。
 
-[装配方向、壳脚及 03/04 脚序](10_R2_review.md) · [原生端点变化](11_R2_checks.md)。R7 的 JUSB 两对地脚、S1–4 和 JTF.10–14 为 DGND。JTF.10 是卡检公共端。JT 按无键直针评审，线端仍需核向。JNET.14 接 LED1_SEL0，.12 经 R50 接 LED2_SEL1。JNET.10 为内部终端电容引出，.15/16 为屏蔽焊脚，三者均接 DGND。原图 17/18 为机械定位柱，R5 以无编号非金属化孔表示。
+[装配方向、壳脚及 03/04 脚序](10_R2_review.md) · [原生端点变化](11_R2_checks.md)。R8 的 JUSB 两对地脚、S1–4 和 JTF.10–14 为 DGND。JTF.10 是卡检公共端。JT 按无键直针评审，线端仍需核向。JNET.14 接 LED1_SEL0，.12 经 R50 接 LED2_SEL1。JNET.10 为内部终端电容引出，.15/16 为屏蔽焊脚，三者均接 DGND。原图 17/18 为机械定位柱，R5 以无编号非金属化孔表示。
 
 01 页按核心原图 K19 将 X3.32/34 与 X4.7/9/31/39/49/93/97/98 标为 NC。X3.79/81/82/85/86/87/88 仍为 TBD。核心座 121/122 为定位孔，无网络。
 
@@ -65,11 +65,11 @@ A 轴核对本地 J16 V0.3 原生 J2 与转接图 PWM.1…26。B 轴为同定义
 [A-I、A-V 名义来源与 B 路缺项](03_sampling_protection.md)。WA.4、WB.4 均不用。每路零偏独立。MBDL4 的 ADC 与 PWM 25/26 虽同标 GND，U16 的 GND、U19 的 DGND、P2.1 的 24V−、P3.1 的 MOT_GND 名称和路径不同。图中 U16/U19/U23 涉及不同电源返回，驱动板的 R82/R83 引入 MOT_GND 到电压调理输入，不构成可短接证明。不能据此认定已隔离或可共地。
 
 
-[目录](README.md) · [S01 逐针追溯](01_connector_map.md)。每行是一条电气路径，从左到右列核心、转换、底板、外设，入向信号反向读。箭头以 SoC 为准。X1～4 对应 J29～32 同号触点。PS_MIO、Bxx 为核心别名，功能列为底板网名。供电与 154 个地脚分别按 S02 和 S01。新板位号由本稿定义，选型未定的端点按参考脚序。
+[目录](README.md) · [S01 逐针追溯](01_connector_map.md)。每行是一条电气路径，从左到右列核心、转换、底板、外设，入向信号反向读。箭头以 SoC 为准。X1～4 对应 J29～32 同号触点。PS_MIO、Bxx 为核心别名，功能列为底板网名。供电见 S02。154 个回流地及 X3.73 的备电端接地见 S01。新板位号由本稿定义，选型未定的端点按参考脚序。
 
 ## 05 · A 轴沿用 J16 的端子定义
 
-两轴 PWM_EN 独立控制本轴 U1，低时输出级高阻。CTRL_EN 低时本轴 U2/U3 高阻，ERR、QEP 回读无效，F_RESET 的驱动端有上拉。PWM 的 5 V 侧按 1–6 针各接 10 kΩ ±1% 下拉至 DGND，A 用 R84–89，B 用 R90–95。两轴使能信号由 X2 侧 1 kΩ 下拉，A 用 R62/65，B 用 R77/80。各经 10 kΩ（R61/64、R76/79）到 NPN 基极。PWM 端与 ADC 端均为 26P，禁止互插。
+电源与复位共用 DRV_READY，控制和 PWM 分轴记忆。故障恢复后须先给 CTRL_EN 新沿再给 PWM_EN 新沿。撤 PWM_EN 仅禁本轴 UA1 或 UB1，撤 CTRL_EN 时本轴三片均高阻，ERR、QEP 回读无效，F_RESET 的驱动端有上拉。PWM 的 5 V 侧按 1–6 针各接 10 kΩ ±1% 下拉至 DGND，A 用 R84–89，B 用 R90–95。两轴使能信号由 X2 侧 1 kΩ 下拉，A 用 R62/65，B 用 R77/80。各经 10 kΩ（R61/64、R76/79）到 NPN 基极。PWM 端与 ADC 端均为 26P，禁止互插。
 
 功能网 | 核心针 / 新座针 | 核心网 · Bank | 方向 · 电平 V | 连接或转换脚 | 新板端点 → 外设端子
 ---|---|---|---|---|---
@@ -87,8 +87,8 @@ A_QEPB | J30.56 / X2.56 | B46_L6_N · 46 | 入 · 3.3 ← 5 | R57 33 Ω ← UA3.
 A_QEPZ | J30.58 / X2.58 | B46_L6_P · 46 | 入 · 3.3 ← 5 | R58 33 Ω ← UA3.5 ← UA3.19 | JA.23 / PWM.23 QEPZ
 A_ERRI | J30.62 / X2.62 | B46_L3_N · 46 | 入 · 3.3 ← 5 | R59 33 Ω ← UA3.6 ← UA3.18 | JA.19 / PWM.19 ERRI
 A_ERRU | J30.64 / X2.64 | B46_L3_P · 46 | 入 · 3.3 ← 5 | R60 33 Ω ← UA3.7 ← UA3.17 | JA.20 / PWM.20 ERRU
-A_PWM_EN | J30.68 / X2.68 | B46_L2_N · 46 | 出 · 3.3 | QA1.B → C 反相 | UA1.22 / 板内 OE
-A_CTRL_EN | J30.70 / X2.70 | B46_L2_P · 46 | 出 · 3.3 | QA2.B → C 反相 | UA2.22、UA3.22 / 板内 OE
+A_PWM_EN | J30.68 / X2.68 | B46_L2_N · 46 | 出 · 3.3 | QA1.3 → UINV、UFA 与 UOE.6 | UA1.22 / 板内 OE
+A_CTRL_EN | J30.70 / X2.70 | B46_L2_P · 46 | 出 · 3.3 | QA2.3 → UINV、UFA 与 UOE.3 | UA2.22、UA3.22 / 板内 OE
 
 ## 05 · B 轴拟接
 
@@ -108,8 +108,8 @@ B_QEPB | J30.61 / X2.61 | B46_L7_N · 46 | 入 · 3.3 ← 5 | R72 33 Ω ← UB3.
 B_QEPZ | J30.63 / X2.63 | B46_L7_P · 46 | 入 · 3.3 ← 5 | R73 33 Ω ← UB3.5 ← UB3.19 | JB.23 / PWM.23 QEPZ
 B_ERRI | J30.67 / X2.67 | B46_L9_N · 46 | 入 · 3.3 ← 5 | R74 33 Ω ← UB3.6 ← UB3.18 | JB.19 / PWM.19 ERRI
 B_ERRU | J30.69 / X2.69 | B46_L9_P · 46 | 入 · 3.3 ← 5 | R75 33 Ω ← UB3.7 ← UB3.17 | JB.20 / PWM.20 ERRU
-B_PWM_EN | J30.73 / X2.73 | B46_L5_N · 46 | 出 · 3.3 | QB1.B → C 反相 | UB1.22 / 板内 OE
-B_CTRL_EN | J30.75 / X2.75 | B46_L5_P · 46 | 出 · 3.3 | QB2.B → C 反相 | UB2.22、UB3.22 / 板内 OE
+B_PWM_EN | J30.73 / X2.73 | B46_L5_N · 46 | 出 · 3.3 | QB1.3 → UINV、UFB 与 UOE.11 | UB1.22 / 板内 OE
+B_CTRL_EN | J30.75 / X2.75 | B46_L5_P · 46 | 出 · 3.3 | QB2.3 → UINV、UFB 与 UOE.8 | UB2.22、UB3.22 / 板内 OE
 
 ## 06 · JAD 同号接 AN706 J9
 
@@ -152,16 +152,18 @@ adc_db_i[15] | J31.22 / X3.22 | B43_L8_P · 43 | 入 · 3.3 | 直连 | JAD.30 / 
 
 ## 02 · 风扇、复位分配与固定接地
 
-沿用 R6 的 90 条非备电映射，新增 FAN_PWM，共 91 条。原表中的 VBAT_IN 退出，X3.73 作为固定接地单列，详见 [480 针主表](01_connector_map.md)。X3.73 直达核心 K2 U3.Y18 的 VCC_PSBATT，底板直接接 DGND。X3.75 是独立的 MR，不能直接与该地脚短接。
+对照 [R7 原表](https://github.com/kazecode666/AXU5EV/blob/e76b74546ed0236f0e1d064611cf9a25c7bddda3/coordination/reports/hw01_dual_axis/07_function_pins.md) 保持全部 91 条核心功能映射。按 AXU5EVB-E 原厂 J18 核新板 JFAN，低、高阻或硬复位时预期运行，不保证调速。X3.73 作为固定接地单列，详见 [480 针主表](01_connector_map.md)。X3.73 直达核心 K2 U3.Y18 的 VCC_PSBATT，底板直接接 DGND。X3.75 是独立的 MR，不能直接与该地脚短接。
 
 功能网 | 核心针 / 新座针 | 核心网 · Bank | 方向 · 电平 V | 连接或转换脚 | 新板端点 → 外设端子
 ---|---|---|---|---|---
 FAN_PWM | J31.38 / X3.38 | B43_L9_P · 43 AA11 | 出 · 3.3 | UBF.3→4 → UAND.1，与 .2 同高才停 | UAND.4 → R122 → QN → QF → JFAN.2
-PS_POR_B | J31.80 / X3.80 | PS_POR_B · 503 | 出 · 核心上拉 3.3 | U87.27 → UBF.1→6，R120 下拉输入 | POR_BUF → UAND.2、R137.1、USPHY.3
+PS_POR_B | J31.80 / X3.80 | PS_POR_B · 503 | 出 · 核心上拉 3.3 | U87.27 → UBF.1→6，R120 下拉输入 | POR_BUF → UAND.2、UIO.2
 
 ## 03 · 启动、调试与卡座
 
-MR 由 R25 10 kΩ 上拉、R139 95.3 kΩ 下拉，按下 KEY 经 R140 100 Ω 到地。PS_POR_B 由核心输出。JUSB 的 A6/B6 同接 DP → UBR.4，A7/B7 同接 DM → UBR.5。A5/B5 经 R130/131 各 5.1 kΩ 到地，A8/B8 不接。UUSB.1 取 VBUS，.5 输出 USB_3V3 到 UBR.6/.7 及 UTX.7，UBR.8 取 R132/R133 分压。UTX.6 由 R137、R138 分压使能。见 [Type-C 引脚及供电状态](21_R7_usb.md)。
+[USD 单卡 20 球方案](28_R8_tf.md)的 A2、B3 分别为 V1V8、V3V3，C2/C3 地，E3 接 TF_EN。VCCO_OK 到 USTF.3，USTF.5 检测 V1V8，.1 经 UBTF 驱动 E3。R27/R164 分别下拉两侧时钟，R30/R31 为卡端 DAT3、CMD 上拉。
+
+MR 由 R25 10 kΩ 上拉、R139 95.3 kΩ 下拉，按下 KEY 经 R140 100 Ω 到地。PS_POR_B 由核心输出。JUSB 的 A6/B6 同接 DP → UBR.4，A7/B7 同接 DM → UBR.5。A5/B5 经 R130/131 各 5.1 kΩ 到地，A8/B8 不接。UUSB.1 取 VBUS，.5 输出 USB_3V3 到 UBR.6/.7 及 UTX.7，UBR.8 取 R132/R133 分压。UTX.6 改由 IO_RUN 经 R137、R138 分压使能。MODE、JT 和 VTref 与核心 503 分源，详见[反灌检查](27_R8_interlock.md)。见 [Type-C 引脚及供电状态](21_R7_usb.md)。
 
 功能网 | 核心针 / 新座针 | 核心网 · Bank | 方向 · 电平 V | 连接或转换脚 | 新板端点 → 外设端子
 ---|---|---|---|---|---
@@ -176,17 +178,17 @@ PS_MODE3 | J32.21 / X4.21 | PS_MODE3 · 503 | 入 · 3.3 | 独立上拉 | SW1.1�
 MR | J31.75 / X3.75 | MR · PMIC | 入 · 3.3 | U87.13 | KEY.3/4 / 按键，.1/2 经 R140 接地
 PS_UART0_TX | J32.86 / X4.86 | PS_MIO43 · 501 | 出 · 1.8 → 3.3 | UTX.5 → 8 | UBR.25 / Type-C 数据桥 RX
 PS_UART0_RX | J32.92 / X4.92 | PS_MIO42 · 501 | 入 · 1.8 ← 3.3 | R136 330 Ω ← UTX.4 ← 1 | UBR.26 / Type-C 数据桥 TX
-SD_D0 | J32.73 / X4.73 | PS_MIO46 · 501 | 双向 · 1.8 ↔ 3.3 | USD.6↔18 | JTF.7 / 卡座 D0
-SD_D1 | J32.61 / X4.61 | PS_MIO47 · 501 | 双向 · 1.8 ↔ 3.3 | USD.7↔16 | JTF.8 / 卡座 D1
-SD_D2 | J32.63 / X4.63 | PS_MIO48 · 501 | 双向 · 1.8 ↔ 3.3 | USD.1↔23 | JTF.1 / 卡座 D2
-SD_D3 | J32.79 / X4.79 | PS_MIO49 · 501 | 双向 · 1.8 ↔ 3.3 | USD.3↔22 | JTF.2 / 卡座 D3
-SD_CMD | J32.75 / X4.75 | PS_MIO50 · 501 | 双向 · 1.8 ↔ 3.3 | USD.4↔20 | JTF.3 / 卡座 CMD
-SD_CLK | J32.88 / X4.88 | PS_MIO51 · 501 | 出 · 1.8 → 3.3 | USD.9→19 | JTF.5 / 卡座 CLK
+SD_D0 | J32.73 / X4.73 | PS_MIO46 · 501 | 双向 · 1.8 ↔ 3.3 | USD.D1↔D4 | JTF.7 / 卡座 D0
+SD_D1 | J32.61 / X4.61 | PS_MIO47 · 501 | 双向 · 1.8 ↔ 3.3 | USD.E1↔E4 | JTF.8 / 卡座 D1
+SD_D2 | J32.63 / X4.63 | PS_MIO48 · 501 | 双向 · 1.8 ↔ 3.3 | USD.A1↔A4 | JTF.1 / 卡座 D2
+SD_D3 | J32.79 / X4.79 | PS_MIO49 · 501 | 双向 · 1.8 ↔ 3.3 | USD.B1↔B4 | JTF.2 / 卡座 D3
+SD_CMD | J32.75 / X4.75 | PS_MIO50 · 501 | 双向 · 1.8 ↔ 3.3 | USD.C1↔C4 | JTF.3 / 卡座 CMD
+SD_CLK | J32.88 / X4.88 | PS_MIO51 · 501 | 出 · 1.8 → 3.3 | USD.D2→D3 | JTF.5 / 卡座 CLK
 SD_CD | J32.57 / X4.57 | PS_MIO45 · 501 | 入 · 1.8 | R28 330Ω、R29 10k 上拉 | JTF.9 / 卡座 CD
 
 ## 04 · MAC 到板载 PHY
 
-USPHY.3 取 POR_BUF，.5 监视 PHY_IO18，.1 经 R46 4.7 kΩ 上拉并直接驱动 UETH.12。详见[复位、绑带及时序](22_R7_interfaces.md)。
+USPHY.3 取 IO_RUN，.5 监视 PHY_IO18，.1 由 R46 14.7 kΩ 上拉至 V3V3，经 R180/R181 分压，UFRST.2→4 同域推挽驱动 UETH.12。详见[复位、绑带及时序](29_R8_phy.md)。
 
 功能网 | 核心针 / 新座针 | 核心网 · Bank | 方向 · 电平 V | 连接或转换脚 | 新板端点 → 外设端子
 ---|---|---|---|---|---
@@ -196,11 +198,11 @@ PHY1_TXD2 | J32.56 / X4.56 | PS_MIO67 · 502 | 出 · 1.8 | 直连 | UETH.16 / P
 PHY1_TXD3 | J32.58 / X4.58 | PS_MIO68 · 502 | 出 · 1.8 | 直连 | UETH.15 / PHY TXD3
 PHY1_TXCK | J32.62 / X4.62 | PS_MIO64 · 502 | 出 · 1.8 | 直连 | UETH.20 / PHY TXCK
 PHY1_TXCTL | J32.64 / X4.64 | PS_MIO69 · 502 | 出 · 1.8 | 直连 | UETH.19 / PHY TXCTL
-PHY1_RXD0 | J32.76 / X4.76 | PS_MIO71 · 502 | 入 · 1.8 | 串阻 | UETH.25 / PHY RXD0
+PHY1_RXD0 | J32.76 / X4.76 | PS_MIO71 · 502 | 入 · 1.8 | R35 串联 | UETH.25 / PHY RXD0
 PHY1_RXD1 | J32.74 / X4.74 | PS_MIO72 · 502 | 入 · 1.8 | R34 串联至 RX1_TXDLY | UETH.24 / PHY RXD1
-PHY1_RXD2 | J32.70 / X4.70 | PS_MIO73 · 502 | 入 · 1.8 | 串阻 | UETH.23 / PHY RXD2
-PHY1_RXD3 | J32.68 / X4.68 | PS_MIO74 · 502 | 入 · 1.8 | 串阻 | UETH.22 / PHY RXD3
-PHY1_RXCK | J32.82 / X4.82 | PS_MIO70 · 502 | 入 · 1.8 | 串阻 | UETH.27 / PHY RXCK
-PHY1_RXCTL | J32.80 / X4.80 | PS_MIO75 · 502 | 入 · 1.8 | 串阻 | UETH.26 / PHY RXCTL
+PHY1_RXD2 | J32.70 / X4.70 | PS_MIO73 · 502 | 入 · 1.8 | R33 串联 | UETH.23 / PHY RXD2
+PHY1_RXD3 | J32.68 / X4.68 | PS_MIO74 · 502 | 入 · 1.8 | R32 串联 | UETH.22 / PHY RXD3
+PHY1_RXCK | J32.82 / X4.82 | PS_MIO70 · 502 | 入 · 1.8 | R37 串联 | UETH.27 / PHY RXCK
+PHY1_RXCTL | J32.80 / X4.80 | PS_MIO75 · 502 | 入 · 1.8 | R36 串联 | UETH.26 / PHY RXCTL
 PHY1_MDC | J32.37 / X4.37 | PS_MIO76 · 502 | 出 · 1.8 | 直连 | UETH.13 / PHY MDC
 PHY1_MDIO | J32.33 / X4.33 | PS_MIO77 · 502 | 双向 · 1.8 | R44 上拉至 PHY_IO18 | UETH.14 / PHY MDIO

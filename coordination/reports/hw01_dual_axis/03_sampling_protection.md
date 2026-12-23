@@ -1,28 +1,28 @@
-# S03 · R7 两轴控制与共用采样
+# S03 · R8 两轴控制与共用采样
 
-[底板 05 页](HW01_R7.pdf#page=5) · [底板 06 页](HW01_R7.pdf#page=6) · [H1 板外核线图](HW01_R7_H1.pdf) · [S07 逐针表](07_function_pins.md) · [负载与电平依据](22_R7_interfaces.md)
+[底板 05 页](HW01_R8.pdf#page=5) · [底板 06 页](HW01_R8.pdf#page=6) · [H1 板外核线图](HW01_R8_H1.pdf) · [S07 逐针表](07_function_pins.md) · [负载与电平依据](34_R8_load.md)
 
-**PWM 口与 ADC 口同为 26 针，禁止混插。** JA、JB 是底板控制口，板端插合面缺口向左、1 脚在左上，红边对 1。WA、WB 指板外两块 MBDL4 的 ADC 口。A 轴沿用 J16 V0.3 的针序，B 轴拟接。板外返回待核，禁止据此制束。
+**PWM 口与 ADC 口同为 26 针，禁止混插。** JA、JB 是底板控制口，05 的插合视图缺口向左、1 脚在左上，装配俯视逆时针转 90° 后缺口向南、1 脚在左下，红边对 1。WA、WB 指板外两块 MBDL4 的 ADC 口。A 轴沿用 J16 V0.3 的针序，B 轴拟接。板外返回待核，禁止据此制束。
 
 ## 05 · 每轴三片转换器
 
-下表 x 取 A 或 B。采用 [SN74LXC8T245PW](https://www.ti.com/lit/ds/symlink/sn74lxc8t245.pdf) 的 TSSOP24 脚序，.1 接 V3V3，.23/.24 接 V5，.11–13 接 DGND。Ux1、Ux2 的 DIR 为高，Ux3 为低。两个轴的许可和使能网分别独立。
+下表 x 取 A 或 B。采用 [SN74LXC8T245PW](https://www.ti.com/lit/ds/symlink/sn74lxc8t245.pdf) 的 TSSOP24 脚序，.1 接 V3V3，.23/.24 接 V5，.11–13 接 DGND。Ux1、Ux2 的 DIR 为高，Ux3 为低。两轴共用电源与复位许可，各自独立记录使能沿。
 
 | 板端 Jx | 方向与转换路径 | 条件 |
 |---|---|---|
-| 1–6 | X2 → Ux1.3–8 → .21–16 → UH、UL、VH、VL、WH、WL | PWM_EN 控制 Ux1。每路 5 V 端下拉 10 kΩ，A 用 R84–89，B 用 R90–95 |
-| 7–9 | X2 → Ux2.3–5 → .21–19 → RELCON、ENCON、F_RESET | CTRL_EN 同时控制 Ux2、Ux3。REL 和 EN 两侧均有下拉，F_RESET 依靠驱动端上拉 |
+| 1–6 | X2 → Ux1.3–8 → .21–16 → UH、UL、VH、VL、WH、WL | 控制已开放且 PWM 获得授权才开 Ux1。每路 5 V 端下拉 10 kΩ，A 用 R84–89，B 用 R90–95 |
+| 7–9 | X2 → Ux2.3–5 → .21–19 → RELCON、ENCON、F_RESET | 控制组授权后同时开放 Ux2、Ux3。REL 和 EN 两侧均有下拉，F_RESET 依靠驱动端上拉 |
 | 19、20 | ERRI、ERRU → Ux3.18、17 → .6、7 → 各经 33 Ω 至 X2 | 低有效，反馈禁用或掉电时判未知 |
 | 21–23 | QEP A、B、Z → Ux3.21–19 → .3–5 → 各经 33 Ω 至 X2 | 与故障输入共用反馈使能 |
 | 25、26 | 板端均接 DGND | 仅作控制参考。10–18 和 24 不接 |
 
-PWM_EN 和 CTRL_EN 分别在 **X2 侧**由 1 kΩ 下拉，再经 10 kΩ 串阻驱动 NPN 基极。A 的下拉为 R62/R65，B 为 R77/R80。发射极接地，各集电极经 4.7 kΩ 上拉至 V3V3。控制脚高阻时，默认抬高对应低有效 OE。首次开放控制组前要求供电稳定、PWM 和 REL/EN 预置低、F_RESET 高，避免释放复位时误清故障。CTRL_EN 低时不能从 ERR 或 QEP 推断设备状态。
+PWM_EN 和 CTRL_EN 分别在 **X2 侧**由 1 kΩ 下拉，再经 10 kΩ 串阻驱动 NPN 基极。A 的下拉为 R62/R65，B 为 R77/R80。发射极接地，各集电极经 4.7 kΩ 上拉至 V3V3。集电极改作低有效请求。UINV 整形、UFA/UFB 记录授权，UOE 直接驱动六片 .22。欠压或 POR 撤销 DRV_READY，先关闭控制，再清 PWM。恢复时先给本轴 CTRL_EN 新沿，确认反馈，再给 PWM_EN 新沿。详见[联锁](27_R8_interlock.md)。首次开放控制组前要求供电稳定、PWM 和 REL/EN 预置低、F_RESET 高，避免释放复位时误清故障。CTRL_EN 低时不能从 ERR 或 QEP 推断设备状态。
 
-[驱动电流核算](22_R7_interfaces.md)计入了 MBDL4 的共用 Q7/CATH、300 Ω 串阻、1 kΩ 并联分流与底板下拉。R6 的示例约 6.60 mA，低于 [CA-IS3211 推荐范围](https://e.chipanalog.com/Public/Uploads/uploadfile/files/20250123/CAIS3211datasheetVersion1.09en20250122.pdf#page=6) 7–16 mA。J16 的空载结果不能证明多路同时驱动裕量。须核实际线损、VOH、脉宽和延迟，**本版不放行功率 PWM**。
+[驱动电流核算](34_R8_load.md)计入了 MBDL4 的共用 Q7/CATH、300 Ω 串阻、1 kΩ 并联分流与底板下拉。三路同时高的假设算例约 6.74 mA，低于 [CA-IS3211 推荐范围](https://e.chipanalog.com/Public/Uploads/uploadfile/files/20250123/CAIS3211datasheetVersion1.09en20250122.pdf#page=6) 7–16 mA。J16 的空载结果不能证明多路同时驱动裕量。须核实际线损、VOH、脉宽和延迟，**本版不放行功率 PWM**。
 
 ## 06 · 单片 AN706 的数字口
 
-JAD 与 J9 同号配合。JAD.2 供 V5，.1/37/38 为 DGND。X3 经 .3–8、.10 送 7 路控制，经 .9、.12、.15–30 读 18 路状态与数据。DB0–15 由八通道共用。其余 .11/13/14/31–36 不接，.39/40 同接 D3V3_MOD。**R82 保持 DNP**，须核目标模块的 1117、J14、VDRIVE、J9.39/40 和单边掉电反灌。参见[模块资料](../../../hardware/axu5ev/an706/README.md)、[原 J15 映射](../../../hardware/axu5ev/an706/J15_MAP.csv)及[插深和支撑约束](18_R7_fit.md)。
+JAD 选 Samtec TSW-120-07-G-D。与 J9 同号配合，06 标准针序转 180° 后 1 在右下，J10 朝左。JAD.2 供 V5，.1/37/38 为 DGND。X3 经 .3–8、.10 送 7 路控制，经 .9、.12、.15–30 读 18 路状态与数据。DB0–15 由八通道共用。其余 .11/13/14/31–36 不接，.39/40 同接 D3V3_MOD。**R82 保持 DNP**，须核目标模块的 1117、J14、VDRIVE、J9.39/40 和单边掉电反灌。参见[模块资料](../../../hardware/axu5ev/an706/README.md)、[原 J15 映射](../../../hardware/axu5ev/an706/J15_MAP.csv)及[插深和支撑约束](31_R8_fit.md)。
 
 ## H1 · 八路模拟反馈
 
@@ -39,8 +39,8 @@ JAD 与 J9 同号配合。JAD.2 供 V5，.1/37/38 为 DGND。X3 经 .3–8、.10
 
 ## 保护验收边界
 
-以下是后续控制验收条件，R7 仅提供硬件接口，功能实现和实测均未在本轮开展。
+以下是后续控制验收条件，R8 已加入电源联锁及两级授权，其余保护功能实现和实测均未在本轮开展。
 
 - 共用采样出现 BUSY 超时、首字错位、八字不全或帧过期时，两轴均应撤销运行许可并锁存。需验证采样逻辑停滞时仍有独立关断能力。
-- 单独撤销 PWM_EN 可保留 Ux3 回读，但 CTRL_EN 高也会开放 Ux2。需同时保证 REL/EN 无效和 F_RESET 空闲高。禁用 PWM 不能保证机械停止。
+- 单独撤销 PWM_EN 可保留 Ux3 回读，但 CTRL 组授权有效也会开放 Ux2。需同时保证 REL/EN 无效和 F_RESET 空闲高。禁用 PWM 不能保证机械停止。
 - 本地故障至少撤销本轴许可，是否联停另轴待定。清锁存、驱动复位和重新启动须分离，采样恢复或旧启动命令不能自行出波。
