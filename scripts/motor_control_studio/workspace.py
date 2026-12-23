@@ -216,6 +216,10 @@ class Workspace(QWidget):
         for key, action in c.channels.items():
             action.setChecked(key in ("ia_a", "ib_a", "ic_a"))
         c.choose((0,))
+        self.w.show_mode.setChecked(True)
+        c.scope_range.setCurrentIndex(0)
+        c.select_stat("ia_a")
+        c.update_stats()
         self.persist()
 
     def snapshot(self):
@@ -250,7 +254,7 @@ class Workspace(QWidget):
         self.w.trend_window.setCurrentIndex(self.w.trend_window.findData(data["seconds"]))
         c.stats_action.setChecked(data["stats"])
         c.more.setChecked(data["more"])
-        c.selection.setCurrentIndex(c.selection.findData(data["stat"]))
+        c.select_stat(data["stat"])
         if data.get("solo") in c.indices:
             c.maximize(data["solo"])
         t.keys = [k for k in data["keys"] if k in NAMES]

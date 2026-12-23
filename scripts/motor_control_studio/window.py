@@ -348,7 +348,7 @@ class Studio(QMainWindow):
         self.tabs.setCurrentWidget(self.device)
 
     def show_wave(self, task):
-        self.charts.set_preset((PHASES, ENCODER, (5, 6), MOTION, DQ)[task])
+        self.charts.choose((PHASES, ENCODER, (5, 6), MOTION, DQ)[task])
         self.tabs.setCurrentWidget(self.live)
 
     def fresh_status(self):

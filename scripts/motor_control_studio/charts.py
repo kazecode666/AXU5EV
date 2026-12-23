@@ -2,7 +2,7 @@
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
@@ -173,11 +173,9 @@ class Charts(ScopeTools, QWidget):
             self.full_sizes = self.heights()
             self.solo = index
             self.previous_stat = self.selection.currentData()
-            if self.previous_stat not in (line[1] for line in self.series[index]):
-                self.selection.setCurrentIndex(self.selection.findData(self.series[index][0][1]))
         else:
             self.solo = None
-            self.selection.setCurrentIndex(self.selection.findData(self.previous_stat))
+        self.select_stat(self.previous_stat)
         for i in self.indices:
             self.frames[i].setVisible(self.solo in (None, i))
             self.zoom_buttons[i].setToolTip("还原" if self.solo == i else "最大化此图")
@@ -245,13 +243,9 @@ class Charts(ScopeTools, QWidget):
             frame.show()
             self.zoom_buttons[index].raise_()
         self.resize_plots([])
-        names = {line[1] for index in indices for line in self.series[index]}
-        for n in range(self.selection.count()):
-            self.selection.view().setRowHidden(n, self.selection.itemData(n) not in names)
-        self.selection.blockSignals(True)
-        if self.selection.currentData() not in names:
-            self.selection.setCurrentIndex(self.selection.findData(self.series[indices[0]][0][1]))
-        self.selection.blockSignals(False)
+        # Newly routed curves receive their current data in show_rows below.
+        with QSignalBlocker(self.selection):
+            self.select_stat(self.selection.currentData())
         self.follow = True
         self.update_titles()
         self.show_rows(self.rows, self.window)
@@ -259,6 +253,16 @@ class Charts(ScopeTools, QWidget):
         if indices in getattr(self, "presets", {}):
             self.presets[indices].setChecked(True)
         self.preset_changed.emit(indices)
+
+    def select_stat(self, preferred):
+        panels = self.indices if self.solo is None else (self.solo,)
+        keys = [line[1] for i in panels for line in self.series[i]]
+        for n in range(self.selection.count()):
+            self.selection.view().setRowHidden(n, self.selection.itemData(n) not in keys)
+        visible = [key for key in keys if self.curves[key].isVisible()]
+        # Keep a valid field even with all curves off. Its reading will be a dash.
+        field = preferred if preferred in visible else (visible or keys)[0]
+        self.selection.setCurrentIndex(self.selection.findData(field))
 
     def update_titles(self):
         if hasattr(self, "signal_button"):

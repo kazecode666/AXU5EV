@@ -1730,6 +1730,126 @@ class StudioTests(unittest.TestCase):
         self.assertFalse(panel.grid.isHidden())
         self.assertEqual(panel.values["RMSE"].text(), "0.3 mm")
 
+    def sample_workspace(self):
+        w = Studio()
+        self.addCleanup(self.close_window, w)
+        w.resize(1920, 1080)
+        w.show()
+        QApplication.processEvents()
+        w.draw_trend()
+        rows = [(n / 10, dict(groups=15, mode=Mode.SPEED, reference_permitted=True,
+                              tick=n * 5_000_000, sample_id=n * 500_000,
+                              current_valid=True, speed_valid=True, position_valid=True,
+                              ia_a=n % 5 - 2, ib_a=1., ic_a=1 - n % 5, current_sum_a=0.,
+                              id_a=-.1, iq_a=.2, id_ref_a=0., iq_ref_a=.25,
+                              speed_ref_mm_s=-2., speed_mm_s=-1.9, position_mm=-n / 10,
+                              idc_a=.5, vdc_v=24., foc_vdc_v=23.9,
+                              qep_buffer_requested=True, qep_feedback_qualified=True, qep_count=-n,
+                              encoder_angle_rad=n / 20, encoder_angle_valid=True)) for n in range(100)]
+        w.charts.show_rows(rows, 20)
+        return w
+
+    def click_wave(self, w, task):
+        from PySide6.QtWidgets import QPushButton
+        for btn in (w.nav[1], w.device.buttons[task]):
+            QTest.mouseClick(btn, Qt.MouseButton.LeftButton)
+            QApplication.processEvents()
+        panel = w.device.pages[task].parentWidget()
+        wave = next(b for b in panel.findChildren(QPushButton) if "查看波形" in b.text())
+        self.assertTrue(wave.isVisible())
+        QTest.mouseClick(wave, Qt.MouseButton.LeftButton)
+        QApplication.processEvents()
+        self.assertIs(w.tabs.currentWidget(), w.live)
+
+    def test_device_waveforms(self):
+        import numpy as np
+        targets = [((0,), {"ia_a": "A", "ib_a": "A", "ic_a": "A"}),
+                   ((9, 10), {"qep_count": "count", "encoder_angle_rad": "rad"}),
+                   ((5, 6), {"idc_a": "A", "vdc_v": "V", "foc_vdc_v": "V"}),
+                   ((3, 2), {"speed_mm_s": "mm/s", "speed_ref_mm_s": "mm/s",
+                             "position_mm": "mm", "position_ref_mm": "mm"}),
+                   ((1, 12), {"id_a": "A", "iq_a": "A", "id_ref_a": "A", "iq_ref_a": "A"})]
+        w = self.sample_workspace()
+        for restart in (False, True):
+            for task, (indices, fields) in enumerate(targets):
+                with self.subTest(restart=restart, task=task):
+                    w.workspace.reset_standard()
+                    if restart:
+                        w.close()
+                        w = self.sample_workspace()
+                    c = w.charts
+                    rows = c.rows
+                    with patch.object(w, "send") as sent:
+                        self.click_wave(w, task)
+                        sent.assert_not_called()
+                    self.assertEqual(c.indices, indices)
+                    for key, unit in fields.items():
+                        curve = c.curves[key]
+                        self.assertTrue(c.channels[key].isChecked(), key)
+                        self.assertTrue(curve.isVisible(), key)
+                        self.assertTrue(any(c.legends[i].getLabel(curve) is not None for i in indices))
+                        self.assertEqual(c.units[key], unit)
+                        self.assertEqual(len(curve.yData), 100)
+                        if key == "position_ref_mm":
+                            self.assertTrue(np.isnan(curve.yData).all())
+                        else:
+                            np.testing.assert_array_equal(curve.yData, [row[key] for _, row in rows])
+                    self.assertEqual(c.signal_button.text(), "信号 · " + c.presets[indices].text())
+
+    def test_standard_statistics(self):
+        w = self.sample_workspace()
+        c = w.charts
+        self.assertTrue(w.show_mode.isChecked())
+        w.show_mode.setChecked(False)
+        c.add_signal("current_sum_a")
+        c.selection.setCurrentIndex(c.selection.findData("current_sum_a"))
+        self.assertIn("有效 100", c.stats.text())
+        self.assertIn("均值 0", c.stats.text())
+        c.channels["ib_a"].setChecked(False)
+        w.workspace.name.setText("收藏视图")
+        w.workspace.save_as()
+        w.workspace.activate("标准布局")
+        self.assertEqual(c.selection.currentData(), "current_sum_a")
+        self.assertIn("有效 100", c.stats.text())
+        w.close()
+        w = self.sample_workspace()
+        self.assertFalse(w.show_mode.isChecked())
+        self.assertEqual(w.charts.selection.currentData(), "current_sum_a")
+        w.workspace.reset_standard()
+        for restart in (False, True):
+            if restart:
+                w.close()
+                w = self.sample_workspace()
+            c = w.charts
+            self.assertEqual(c.selection.currentData(), "ia_a")
+            self.assertTrue(w.show_mode.isChecked())
+            for metric in ("有效 100", "最小 -2", "最大 2", "均值 0"):
+                self.assertIn(metric, c.stats.text())
+        stale = w.workspace.snapshot()
+        stale["stat"] = "current_sum_a"
+        w.workspace.restore(stale)
+        self.assertEqual(c.selection.currentData(), "ia_a")
+        w.workspace.activate("收藏视图")
+        self.assertFalse(w.show_mode.isChecked())
+        self.assertFalse(c.channels["ib_a"].isChecked())
+        self.assertEqual(c.selection.currentData(), "current_sum_a")
+        c.choose((0,))
+        self.assertEqual(c.selection.currentData(), "ia_a")
+        c.channels["ia_a"].setChecked(False)
+        c.set_preset((0, 3))
+        self.assertEqual(c.selection.currentData(), "ib_a")
+        c.maximize(3)
+        self.assertEqual(c.selection.currentData(), "speed_mm_s")
+        c.maximize(3)
+        self.assertEqual(c.selection.currentData(), "ib_a")
+        for key in ("ib_a", "ic_a"):
+            c.channels[key].setChecked(False)
+        c.set_preset((0,))
+        self.assertEqual(c.stats.text(), "—")
+        c.choose((0,))
+        c.show_rows([])
+        self.assertEqual(c.stats.text(), "—")
+
     def test_restore_standard(self):
         from PySide6.QtWidgets import QPushButton
         def reopen():
@@ -2109,8 +2229,14 @@ class StudioTests(unittest.TestCase):
                 self.assertIs(diag.snapshot, frozen)
                 diag.read.click()
                 until(lambda: diag.snapshot is not frozen)
-                window.show_wave(1)
-                self.assertEqual(window.charts.indices, (9, 10))
+                count = recording.count
+                self.click_wave(window, 1)
+                self.assertEqual(c.indices, (9, 10))
+                for key in ("qep_count", "encoder_angle_rad"):
+                    self.assertTrue(c.channels[key].isChecked())
+                    self.assertTrue(c.curves[key].isVisible())
+                until(lambda: recording.count > count)
+                self.assertIs(window.trend_file, recording)
                 self.assertEqual(window.mode.currentData(), Mode.SPEED)
                 self.assertEqual(window.refs["speed_mm_s"].value(), -2)
                 self.assertIs(window.worker, worker)
