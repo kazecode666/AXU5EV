@@ -1,58 +1,43 @@
-# HW-01 · ACU5EV 双轴控制底板 R6
+# HW-01 · ACU5EV 双轴控制底板 R7
 
-[七页彩色原理图](HW01_R6.pdf) · [S07 逐针表](07_function_pins.md) · [电气与图面复核](15_R6_review.md) · [默认装配核对](16_R6_assembly.md) · [05 双轴样例](R6_05.png)
+[底板原理图 01–06](HW01_R7.pdf) · [板外核线图 H1](HW01_R7_H1.pdf) · [装配规划](18_R7_fit.md) · [480 针主表](01_connector_map.md) · [S07 逐针表](07_function_pins.md) · [原生复核](25_R7_review.md) · [默认装配](26_R7_assembly.md)
 
-**Draft，仅供原理图评审。** 底板 229 件器件的针号和网络与 R5 一致。原生 ERC 未通过，9 件缺封装，X3 仍有 7 个待定脚。默认装配清单 227 个位号，BAT、R82 不贴。B 轴拟接，H1 不作制束依据。
+**Draft，仅供设计评审。** 原生复读为 277 个电气位号、226 个网络。R6 的九处封装缺项已逐件处理，仍有七个 X3 未定义脚开路告警。270 个默认装配位中 JAD 订货号待定。先核风扇插头与端压、两组 IO 电源时序、调试反灌、带载 PWM 电流和模拟返回。不得据本版制束、投板或功率联调。
 
-本地工作区为 `D:\Project\PCB\ACU5EV-DualAxis`。在嘉立创 EDA 专业版打开 `Carrier_R6/ACU5EV_HW01.eprj3`，保留同级 `sch/`。完整可移植副本为 `ACU5EV_HW01_R6.zip`，解压后按上述路径打开。R5 目录、原 ZIP 和接手时的 R6 草稿快照均保存在本地。
+## 设计与装配
 
-## 06 和 H1 同尺度对照
+先查 [原厂整板、原始走线与裁剪影响](17_R7_board.md)，再看[带尺寸的拟装配图](R7_fit.png)。规划外形 228 × 140 mm，给 AN706 留支撑和插拔空间，尚未定板框或开展布局。实物版本、装配高度和厂商正式装配资料的缺口见[机械记录](18_R7_fit.md)。
 
-点击预览查看整页。四张图均按 144 dpi 直接渲染，尺寸为 2397 × 1701 像素。
-
-|页|R5 改前|R6 改后|
+|页面|本版重点|论证和待核项|
 |---|---|---|
-|06 数字接口|[![R5 JAD 按功能分列](R6_06_before.png)](R6_06_before.png)|[![R6 JAD 按 1 至 40 针排列](R6_06_after.png)](R6_06_after.png)|
-|H1 板外模拟接口|[![R5 长线连接](R6_H1_before.png)](R6_H1_before.png)|[![R6 板端针序及十二个外部返回端](R6_H1_after.png)](R6_H1_after.png)|
+|[01 核心板接口](HW01_R7.pdf#page=1)|X1–4 与 J29–32 同号配合。X3.38 恢复 FAN_PWM，.73 直连 DGND。|[四座方向](04_connector_zones.md) · [保留与裁剪](08_decisions.md)|
+|[02 入口、供电与散热](HW01_R7.pdf#page=2)|中心正极直流口 → F1 → PMOS → V12。双监控器控制 VCCO。风扇仅在 POR 释放且 AA11 高时受命令停转。|[电源树](02_power_tree.md) · [负载、热与时序](19_R7_power.md) · [J42/J18 极性及控制](20_R7_fan.md)|
+|[03 启动与调试](HW01_R7.pdf#page=3)|保留 JTAG、MR、拨码和 SD1。调试口改 USB 2.0 Type-C，UART0 维持 1.8 V，USB 不供主板。|[启动与电源域](05_boot_debug.md) · [USB 选型](21_R7_usb.md) · [卡座检测](23_R7_card.md)|
+|[04 PS GEM3](HW01_R7.pdf#page=4)|单口 JL2121-N040I 与 HR911130A，独立 25 MHz 晶体，POR_BUF 与 PHY_IO18 共同约束复位。|[以太网接线](06_ps_gem3.md) · [PHY、晶体和电感](24_R7_phy.md)|
+|[05 驱动与反馈](HW01_R7.pdf#page=5)|A 轴沿用 J16 映射，B 轴拟接，C–F 仅留资源。JA/JB 为 PWM 口，排线红边对 1。禁与 ADC 口互插。|[保护矩阵](03_sampling_protection.md) · [驱动、电平与复位](22_R7_interfaces.md)|
+|[06 数字采样](HW01_R7.pdf#page=6)|25 条数字信号到 JAD，一块 AN706 共用数据总线。JAD.2 取 V5，.39/.40 与 V3V3 之间的 R82 默认不装。|[模块电源与返回](22_R7_interfaces.md)|
+|[H1 板外核线](HW01_R7_H1.pdf)|按 IU、IV、IW、Vdc 排列。A 为 CH1/2/3/5，B 为 CH6/7/8/4。不采 Idc。|[逐端核对](07_function_pins.md)。J10 的 8 个偶数端及 WA/WB 各 25、26 脚返回待核。|
 
-06 可从 JAD.1 / 2 顺序查到 39 / 40，箭头指向信号接收端。右下按轴列出 CH1–8 和 J10 信号脚。H1 两端采用相同线标。例如 `B_VDC_CH4` 从 WB.5 到 J10.7，邻脚 J10.8 的空心圆表示外部返回待核。
+## 图面对照
 
-## 全册索引
+点击缩略图查看原尺寸。01 取 X3 同一裁框，120 dpi。其余为整页 100 dpi，均从各版原生 PDF 直接渲染。02 从 A3 扩到 A2，表中缩略图等宽，下载后可按原尺度比较。
 
-```mermaid
-flowchart TD
- P["02 入口与供电"] --> X["01 核心座"]
- X <-->|X2、X3、X4| D["03 启动与调试"]
- X <-->|X4 RGMII| E["04 PS GEM3"]
- X <-->|X2 / J30| M["05 双轴驱动与反馈"]
- X <-->|X3 / J31| A["06 AN706 数字侧"]
- H["H1 板外 ADC 口"] -.->|模块 J10| A
-```
-
-02 供电至 01 及 03–06。MR 由按键到 X3.75，PS_POR_B 独立从 X3.80 到 04。05 的 B 轴为拟接，H1 是板外接线核对图。
-
-|页码|图幅|沿信号路径读图|
+|范围|R6 改前|R7 改后|
 |---|---|---|
-|[01 核心座](HW01_R6.pdf#page=1)|A2|X1–4 对应 J29–32。奇左偶右，标题下另标安装面首脚和奇数排方向。网标外侧数字为去向页。|
-|[02 供电](HW01_R6.pdf#page=2)|A3|JIN.3 经 D1、F1 至 V12。P5.5 → L1 → V5 → C7–10，反馈由 R3/R4 中点回 P5.1。TP1–5 依次测 V12、V5、V3V3、V1V8、VCCO65，TP11/12 为地。|
-|[03 启动调试](HW01_R6.pdf#page=3)|A2|上半页由 X2 追四路钳位至 JT，右侧为 MODE、MR 与 BAT。下半页为 USB、UART0 和 TF。C74/C75 接 UBR.7/8，C30/C31 接 UBR.6。|
-|[04 GEM3](HW01_R6.pdf#page=4)|A3|UETH.1/2、4/5、6/7、9/10 直达 JNET.2/3、4/7、5/6、8/9。JNET.10 为内部终端电容引出，15/16 是屏蔽焊脚。R44 上拉 MDIO，R34 串在 RXD1。|
-|[05 双轴](R6_05.png)|A2|左 A 右 B。从 X2 追 PWM、控制至 JA/JB，再从 21/22/23/19/20 反追 QEP、ERR。各轴 Q2 共控 U2、U3，CTRL_EN 低时回读无效。|
-|[06 采样](HW01_R6.pdf#page=6)|A3|X3 的 25 条数字信号至 JAD。JAD.2 取 V5，.39/40 至 V3V3 的 R82 保持不装。|
-|[H1 板外](HW01_R6.pdf#page=7)|A3|IU/IV/IW/Vdc 分别对应 A 的 CH1/2/3/5、B 的 CH6/7/8/4。ADC.4、ADC.6 均不接，无 Idc。空心圆表示返回待核，不据此制束。|
+|01 X3 核心座|[![R6 01 X3 核心座](R7_01_before.png)](R7_01_before.png)|[![R7 01 X3 核心座](R7_01_after.png)](R7_01_after.png)|
+|02 供电与散热|[![R6 02 供电与散热](R7_02_before.png)](R7_02_before.png)|[![R7 02 供电与散热](R7_02_after.png)](R7_02_after.png)|
+|03 启动与调试|[![R6 03 启动与调试](R7_03_before.png)](R7_03_before.png)|[![R7 03 启动与调试](R7_03_after.png)](R7_03_after.png)|
+|04 PS GEM3|[![R6 04 PS GEM3](R7_04_before.png)](R7_04_before.png)|[![R7 04 PS GEM3](R7_04_after.png)](R7_04_after.png)|
+|05 双轴|[![R6 05 双轴](R7_05_before.png)](R7_05_before.png)|[![R7 05 双轴](R7_05_after.png)](R7_05_after.png)|
+|06 AN706|[![R6 06 AN706](R7_06_before.png)](R7_06_before.png)|[![R7 06 AN706](R7_06_after.png)](R7_06_after.png)|
+|H1 板外核线|[![R6 H1 板外核线](R7_H1_before.png)](R7_H1_before.png)|[![R7 H1 板外核线](R7_H1_after.png)](R7_H1_after.png)|
 
-## 历史版本
+## 本地工程与追溯
 
-[R5 原图](HW01_R5.pdf) · [R5 复核](14_R5_review.md) · [R5 完整目录与旧 S07](https://github.com/kazecode666/AXU5EV/tree/d6c674fb083bb827438c5ec4677e8289217e9573/coordination/reports/hw01_dual_axis) · [R4 原图](HW01_R4.pdf)
+以本机工作区 `D:\Project\PCB\ACU5EV-DualAxis` 为根目录，以下路径相对该目录。源工程、原厂资料、J16 原件、原始导出及压缩包均留在本机。
 
-## 03 JTAG 同尺度对照
+- 在嘉立创 EDA 专业版打开 `Carrier_R7/ACU5EV_HW01.eprj3`。同级 `sch/HW01/` 含七页和配套配置。对外阅读时 H1 分册，工程内保留为第七页。
+- 完整可移植副本为 `ACU5EV_HW01_R7.zip`。解压后按同一路径打开，已在独立目录复读。R6 目录 `Carrier_R6/` 和原包 `ACU5EV_HW01_R6.zip` 保留。
+- [改图前研究提交](https://github.com/kazecode666/AXU5EV/commit/6aa0dad93c0fcab79b9ee0cfb10f355c56267f61) · [R6 完整目录及原版 S07](https://github.com/kazecode666/AXU5EV/tree/9bf806b19ad231a9f0193ccd258768747a1d3fa2/coordination/reports/hw01_dual_axis) · [R6 七页图](HW01_R6.pdf) · [R6 复核](15_R6_review.md) · [R6 装配](16_R6_assembly.md) · [各版历史](09_eda_review.md)
 
-R4 中 D2、D4、D6 下方的地符号压在下一行的 V3V3 横线上。改前分别高亮两网，确认无短接。R5 将四个下钳位支路向左错开，各自仍在原信号与 DGND 之间。两图从各自原生 PDF 按同一裁框、192 dpi 渲染。
-
-|[R4 改前](R5_03_JTAG_before.png)|[R5 改后](R5_03_JTAG_after.png)|
-|---|---|
-|![R4 三处下钳位地符号与下行电源线重叠](R5_03_JTAG_before.png)|![R5 下钳位支路左移后两网分开](R5_03_JTAG_after.png)|
-
-[画法参考](13_R4_references.md) · [R3 复核](12_R3_review.md) · [R2 电气依据](10_R2_review.md) · [R2 封装与 ERC](11_R2_checks.md)
-
-本次未做实机试验、制束、PCB 布局布线或投板，未改固件、XDC、单轴工程或 #99。
+实物接线、上电、下载和控制试验均为 NOT_RUN。未改驱动板、固件、XDC、单轴工程或 #99。

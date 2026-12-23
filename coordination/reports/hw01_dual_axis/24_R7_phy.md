@@ -12,7 +12,9 @@
 
 ## Y1
 
-ALINX U5.36/.37 分别到 Y1.1/.3，2 和 4 接地，原 3225 铜盘 55 × 47 mil。DS009 p14–15、32–33 要求 25 MHz，推荐并联负载 20 pF。选 [YXC YSX321SL 原厂图](https://file.idcicp.net/mall/yangxin/3/20250508/YXC-YSX321SL-680225.pdf) 的基频无源晶体，按 [XL2ED8K5SI-111YXC-25M](https://www.digikey.com/en/products/detail/yxc/XL2ED8K5SI-111YXC-25M/24769622) 询价。要求书面确认 −40 至 +85°C、初差 ≤±10 ppm、温漂 ≤±20 ppm、25 MHz ESR ≤50 Ω、驱动功率 ≤200 µW 和老化规格，分销条目不能证明该订货号覆盖所有要求。系列资料在 25°C 给出年老化 ±3 ppm，五年按 15 ppm 作预算，叠加初差和温漂约 45 ppm。按 ±50 ppm 总账预估，拉偏和工差余量只有约 5 ppm，须实测并核实五年保证。[25M20P2/XT324-10/10](https://www.digikey.com/en/products/detail/yic/25M20P2-XT324-10-10/13980911) 虽同为 20 pF，但温档仅 −20 至 +70°C，本次不取。
+ALINX U5.36/.37 分别到 Y1.1/.3，2 和 4 接地，原 3225 铜盘 55 × 47 mil。DS009 p14–15、32–33 要求 25 MHz，推荐并联负载 20 pF。主选 [Aker C3E-25.000-20-1015-X-R](https://www.digikey.com/en/products/detail/aker-technology-corp/C3E-25-000-20-1015-X-R/14548518) 基频无源晶体，20 pF，−40 至 +85°C，初差 ±10 ppm，温漂 ±15 ppm。按 [Aker C3E 原厂规格 p1–2](https://aker-usa.com/files/content/products/crystals/C3E-General-Specification.pdf)，25 MHz ESR 上限 40 Ω，驱动功率上限 100 µW，年老化 ±3 ppm。五年线性预留 15 ppm 后，初差、温漂、老化合计 40 ppm，按 ±50 ppm 目标约留 10 ppm 给负载拉偏及其它误差。须确认订货批次的五年保证，并在样板上核实驱动功率和频差。
+
+备选 [YXC YSX321SL](https://file.idcicp.net/mall/yangxin/3/20250508/YXC-YSX321SL-680225.pdf) 系列 [XL2ED8K5SI-111YXC-25M](https://www.digikey.com/en/products/detail/yxc/XL2ED8K5SI-111YXC-25M/24769622)，同为 20 pF，系列驱动上限 200 µW、25 MHz ESR 上限 50 Ω。按初差 ±10 ppm、温漂 ±20 ppm 和相同老化预算计算，只余约 5 ppm。该具体订货号的温区、温漂和老化仍待书面核实。[25M20P2/XT324-10/10](https://www.digikey.com/en/products/detail/yic/25M20P2-XT324-10-10/13980911) 温档仅 −20 至 +70°C，本次不取。
 
 顶视 1 左下、3 右上，焊盘 1.40 × 1.20，中心 (±1.10, ±0.85) mm，与原板相符。按 CL ≈ C39 × C40 / (C39 + C40) + C杂散，假设等效杂散 3.5 pF，原 18 pF 对应约 12.5 pF。改用两只 [GRM1885C1H330FA01D](https://www.mouser.com/en/ProductDetail/Murata-Electronics/GRM1885C1H330FA01D?qs=ECEo0ueu72kvzV2E3JDz6g%3D%3D) 33 pF、±1%、C0G、50 V、0603 作试算初值。实装后需测杂散、冷启与负阻裕量、驱动功率、频差及抖动，必要时配调。若改有源时钟须改成驱动 XI、XO 悬空，并另核幅度和上电时序。
 
