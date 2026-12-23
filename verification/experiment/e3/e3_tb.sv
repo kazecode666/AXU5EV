@@ -124,6 +124,20 @@ module e3_tb #(parameter integer PROFILE=2);
         release d.adc.ax04b_frame_o;
         recovered(4);
         if (PROFILE==2) begin
+            // Neither raw error line is asserted. Invalid diagnostics alone,
+            // then a corrupt slot identity, must each revoke a live request.
+            start();
+            force d.adc.fault_diag_ready=0;
+            feedback(0);
+            verify(!d.fast_fault && !d.e3_pulse,"lost feedback validity");
+            release d.adc.fault_diag_ready;
+            recovered(4);
+            start();
+            force d.frame[31:0]=32'hffffffff;
+            feedback(8);
+            verify(!d.fast_fault && !d.e3_pulse,"wrong feedback slot");
+            release d.frame[31:0];
+            recovered(4);
             start();
             repeat(997) feedback(8);
             d.put(1,'h94,sid);
