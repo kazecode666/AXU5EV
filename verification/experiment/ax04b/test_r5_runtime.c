@@ -85,6 +85,9 @@ static void assert_no_control_advance(const ModelProgress *before)
 
 #ifdef MBDL4_CONTROL
 static uint32_t simulated_drive, simulated_zero;
+#ifdef E3_PROFILE
+static uint32_t e3_left, e3_writes, wrong_pl;
+#endif
 static uint32_t packets[43000][11], packet_count;
 static void capture_packet(void)
 {
@@ -148,7 +151,11 @@ uint32_t Xil_In32(UINTPTR address)
     case 0x64u: return MC_IQ_Q24;
     case 0x68u: return MC_ID_Q24;
 #endif
+#ifdef E3_PROFILE
+    case AX04B_IDENT: return wrong_pl ? wrong_pl : AX04B_INTERFACE_ID;
+#else
     case AX04B_IDENT: return AX04B_INTERFACE_ID;
+#endif
     case AX04B_MODE: return AX04B_BUILD_MODE;
     case AX04B_SCALE: return AX04B_NM_PER_COUNT;
     case AX04B_STATUS: return pl.status;
@@ -214,6 +221,16 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         pl.status &= ~(uint32_t)AX04B_PENDING;
         ++pl.acknowledgments;
         return;
+#ifdef E3_PROFILE
+    case E3_REQUEST:
+        ++e3_writes;
+        if (simulated_drive == 96 && pl.io_enable && pl.feedback.fault == 8 &&
+            pl.feedback.id - value < 500u * AX04B_ID_STEP) {
+            simulated_drive |= 128u | E3_PROFILE;
+            e3_left = 998;
+        }
+        return;
+#endif
     case AX04B_CONTROL: {
         const bool may_clear = (pl.status & (AX04B_FRAME_SEEN | AX04B_LIVE_INVALID)) ==
             AX04B_FRAME_SEEN &&
@@ -228,7 +245,13 @@ void Xil_Out32(UINTPTR address, uint32_t value)
             pl.status &= ~(uint32_t)(AX04B_ARMED | AX04B_REF_QUEUED | AX04B_ACTIVE_VALID);
             pl.status |= AX04B_INHIBIT_LATCHED;
 #ifdef MBDL4_CONTROL
+#ifdef E3_PROFILE
+            if (e3_left) simulated_drive |= 0x100u;
+            e3_left = 0;
+            simulated_drive &= 0xf80u;
+#else
             simulated_drive &= 0xa0u;
+#endif
 #endif
             if (value == AX04B_STOP) pl.io_enable = 0u;
             pl.mask = 0u;
@@ -254,6 +277,9 @@ void Xil_Out32(UINTPTR address, uint32_t value)
 #endif
     case AX04B_IO_CONTROL:
         pl.io_enable = value;
+#ifdef E3_PROFILE
+        simulated_drive = (simulated_drive & 128u) | (value ? 32u : 0u);
+#endif
         return;
     case AX04B_TARGET:
         assert((pl.status & AX04B_PENDING) && pl.mask == 0u);

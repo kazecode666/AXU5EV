@@ -1327,6 +1327,56 @@ uint32_t mbdl4_status(void)
     return read_rt(AX04B_DRIVE_STATUS);
 }
 
+#ifdef E3_PROFILE
+#include "link_ro.h"
+_Static_assert(AX04B_APPLICATION_ID == E3_APP_ID, "E3 BSP mismatch");
+
+/* Foreground only. Check the actual IRQ sample and PL grant again at the
+ * write, never enable the normal drive or invent ADC/position qualification. */
+uint32_t e3_request(const Call *call, Result *result)
+{
+    const uint32_t cpsr = irq_lock();
+    const uint32_t status = read_rt(AX04B_STATUS);
+    const uint32_t live = mbdl4_status();
+    const uint32_t fault = last_feedback.fault & 15u;
+    const uint64_t tick = ((uint64_t)call->ticket.hi << 32) | call->ticket.lo;
+    const uint64_t elapsed = last_feedback.tick - tick;
+    result->tick = last_feedback.tick;
+    result->revision = fault;
+    result->firmware_id = live;
+    uint32_t decision;
+    if (!have_feedback || elapsed >= 500u * AX04B_TICK_STEP ||
+        elapsed % AX04B_TICK_STEP != 0 ||
+        last_feedback.id - call->ticket.sample != (elapsed / AX04B_TICK_STEP) * AX04B_ID_STEP)
+        decision = E3_STALE;
+    else if (safety.armed || safety.stop_pending ||
+             command_slots[active_command].online_mode != AX05A_IDLE ||
+             (status & (AX04B_INHIBIT_LATCHED | AX04B_ARMED)) != AX04B_INHIBIT_LATCHED)
+        decision = E3_NOT_IDLE;
+    else if (call->op == E3_OPEN) {
+        // Opening the shared transceivers is independent of the one-shot.
+        if ((live & 63u) || read_rt(AX04B_IO_CONTROL)) decision = E3_BUFFER;
+        else {
+            write_rt(AX04B_IO_CONTROL, 1u);
+            completion_barrier();
+            decision = read_rt(AX04B_IO_CONTROL) == 1u ? E3_ACCEPT : E3_BUFFER;
+        }
+    } else if (live & 128u) decision = E3_SPENT;
+    else if (!(live & 32u) || read_rt(AX04B_IO_CONTROL) != 1u) decision = E3_BUFFER;
+    else if (!(fault & AX04B_AN706_FAULT_KNOWN)) decision = E3_INVALID;
+    else if (fault & 3u) decision = E3_ERRI + (fault & 3u) - 1u;
+    else if (fault & AX04B_AN706_FAULT) decision = E3_AGGREGATE;
+    else if (call->op != E3_ONCE || live != 96u) decision = E3_UNQUALIFIED;
+    else {
+        write_rt(E3_REQUEST, call->ticket.sample);
+        completion_barrier();
+        decision = (mbdl4_status() & 159u) == (128u | E3_PROFILE) ? E3_ACCEPT : E3_VETO;
+    }
+    irq_unlock(cpsr);
+    return decision;
+}
+#endif
+
 /* Bit 7 is the reset receipt. Require calibrated, ready, no reset, no PWM
  * and the preceding stage actually adopted by PL. */
 static bool drive_at(uint32_t stage)

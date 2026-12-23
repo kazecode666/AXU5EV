@@ -731,7 +731,11 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #endif
 #ifdef MBDL4_CONTROL
         append(response, ",\"params\":\"%s\",\"pl_hash\":%u", MC_FINGERPRINT, MC_PL_HASH);
+#ifdef E3_PROFILE
+        append(response, ",\"mbdl4_control\":false,\"external_outputs\":true,\"single_action\":\"" E3_ACTION "\"");
+#else
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
+#endif
 #elif defined(T11_PREVIEW)
         append(response, ",\"t11_preview\":true,\"external_outputs\":false");
 #endif
@@ -791,6 +795,9 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E2_DUAL
 static bool is_stop(const char *verb, const char *args)
 {
+#ifdef E3_PROFILE
+    if (!strcmp(verb, "e3-revoke") && !*args) return true;
+#endif
     Ax05aRequest r;
     return !strcmp(verb, "command") && motor_control_parse_request(args, &r) &&
            r.action == AX05A_STOP;
@@ -804,7 +811,11 @@ bool e2_stop_line(const uint8_t *bytes, size_t length)
     line[length] = 0;
     const char *p = line;
     uint32_t id;
-    return uint_arg(&p, &id) && id && !strncmp(p, "command", 7) &&
+    if (!uint_arg(&p, &id) || !id) return false;
+#ifdef E3_PROFILE
+    if (!strncmp(p, "e3-revoke", 9) && !*skip_space(p + 9)) return true;
+#endif
+    return !strncmp(p, "command", 7) &&
            isspace((unsigned char)p[7]) && is_stop("command", p + 7);
 }
 
@@ -812,11 +823,23 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 {
     const bool version = !strcmp(verb, "version") && !*args;
     const bool stop = is_stop(verb, args);
+#ifdef E3_PROFILE
+    // Only the immediately preceding sample on this TCP session can be
+    // offered once. Polls, retries, STOP and a new handshake consume it.
+    static Call issued;
+    const Call previous = issued;
+    issued = (Call){0};
+#endif
     transport_error = NULL;
     if (!e2_ordered(pc_id) && !stop) return "STALE_REQUEST";
     if (!stop) {
         bool valid = ro_read(&view, version);
-        if (valid && (view.app != 0x4158520dU || view.profile != AX04B_AN706 ||
+#ifdef E3_PROFILE
+        const uint32_t expected_app = E3_APP_ID;
+#else
+        const uint32_t expected_app = 0x4158520dU;
+#endif
+        if (valid && (view.app != expected_app || view.profile != AX04B_AN706 ||
             view.pl != AX04B_INTERFACE_ID || view.hash != MC_PL_HASH ||
             memcmp(view.params, MC_FINGERPRINT, sizeof(view.params)) ||
             view.sample.schema != AX05A_SCHEMA || view.sample.dq_extension_id != AX05A_DQ_IDENT ||
@@ -836,7 +859,41 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
             return "R5_INVALID";
         }
     }
+#ifdef E3_PROFILE
+    const char *error = NULL;
+    if (stop) {
+        // Both manual cancellation and STOP use the priority cancellation slot.
+        error = dispatch_control(response, "command", "4 0 0 0 0 0 0 0");
+    } else if (!strcmp(verb, "e3-open") || !strcmp(verb, E3_ACTION)) {
+        Call call = {.op = !strcmp(verb, "e3-open") ? E3_OPEN : E3_ONCE};
+        if (!uint_arg(&args, &call.ticket.boot) || !uint_arg(&args, &call.ticket.peer) ||
+            !uint_arg(&args, &call.ticket.stop) || !uint_arg(&args, &call.ticket.sample) ||
+            !uint_arg(&args, &call.ticket.lo) || !uint_arg(&args, &call.ticket.hi) || *args)
+            return "BAD_REQUEST";
+        if (!previous.pc || memcmp(&previous.ticket, &call.ticket, sizeof(call.ticket)) ||
+            (call.op == E3_ONCE && previous.op != E3_ONCE)) return "E3_TICKET";
+        if (!send_call(call)) return transport_error ? transport_error : "E3_REJECTED";
+        append(response, ",\"decision\":%" PRIu32 ",\"receipt_tick\":%" PRIu64
+            ",\"input_fault\":%" PRIu32 ",\"before\":%" PRIu32,
+            view.result.decision, view.result.tick, view.result.revision, view.result.firmware_id);
+    } else if (version || !strcmp(verb, "status") || !strcmp(verb, "sample") ||
+               !strcmp(verb, "diagnostics") || !strncmp(verb, "trace-", 6)) {
+        error = dispatch_control(response, verb, args);
+        if (!error && !strcmp(verb, "sample")) {
+            append(response, ",\"irq_sample\":%" PRIu32 ",\"irq_tick\":%" PRIu64
+                ",\"irq_fault\":%" PRIu32 ",\"irq_buffer\":%" PRIu32,
+                view.diag.rt_sample_id, view.diag.rt_tick, view.diag.rt_fault, view.diag.rt_ctrl_enable);
+            issued = (Call){.pc = pc_id,
+                .op = (view.drive & 32u) ? E3_ONCE : E3_OPEN,
+                .ticket = {view.boot, view.peer, view.ack, view.sample.sample_id,
+                    (uint32_t)view.sample.tick, (uint32_t)(view.sample.tick >> 32)}};
+        }
+    } else return "E3_INHIBITED";
+    append(response, ",\"e3_status\":%" PRIu32 ",\"e3_reason\":%" PRIu32
+        ",\"stop_epoch\":%" PRIu32, view.drive & 255u, view.drive >> 8, view.ack);
+#else
     const char *error = dispatch_control(response, verb, args);
+#endif
     if (transport_error) return transport_error;
     if (error) return error;
     append(response, ",\"boot\":%" PRIu32 ",\"net_boot\":%" PRIu32 ",\"r5_frame\":%" PRIu32,

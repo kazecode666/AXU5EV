@@ -32,10 +32,17 @@ class Feedback:
             requested = s["qep_buffer_requested"]
             if type(requested) is not bool or requested != bool(live & 32):
                 return "INVALID"
-            if uint(s, "groups") & 3 != 3:
+            if requested and uint(s, "groups") & 3 != 3:
                 return "INVALID"
             ps = uint(s, "fault") & 15
             pl = uint(s, "measurement_fault", 4)
+            lag = uint(reply, "irq_tick", 64) - tick
+            if lag not in (0, 5000) or (uint(reply, "irq_sample") - sid) & 0xffffffff != lag // 10:
+                return "STALE"
+            if uint(reply, "irq_buffer", 1) != int(requested):
+                return "INVALID"
+            if requested and uint(reply, "irq_fault", 4) != pl:
+                return "INVALID"
             self.previous = (boot, frame, sid, tick)
             old_boot, self.boot = self.boot, boot
             if old_boot and old_boot != boot:
@@ -70,4 +77,6 @@ if __name__ == "__main__":
             row = json.loads(line)
         except ValueError:
             row = {}
+        if isinstance(row, dict) and row.get("event", "sample") != "sample":
+            continue
         print(n, check.check(row))
