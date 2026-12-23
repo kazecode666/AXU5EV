@@ -1,5 +1,6 @@
 """Studio palette and native widget styling."""
 
+import os
 from pathlib import Path
 
 from PySide6.QtCore import QDir, QSize, Qt
@@ -13,6 +14,7 @@ CURSOR = "#546d7e"
 CURVE_COLORS = ("#008782", "#DF8228", "#7359C2", "#286DC1")
 
 STYLES = """
+QFrame#comparison { background: #fbfcfd; border: 1px solid #dfe9ed; border-radius: 12px; }
 QFrame#instrument { background: #F3F8F9; border: 0; border-radius: 12px; }
 QFrame#connection, QFrame#feedbackStrip, QFrame#paper, QFrame#waveform {
     background: white; border: 1px solid #E3EBEF; border-radius: 13px;
@@ -23,7 +25,7 @@ QMenu::item { padding: 5px 25px; }
 QMainWindow, QTabWidget::pane, QScrollArea, QScrollArea > QWidget > QWidget { background: #F3F6F8; }
 QTabWidget::pane, QScrollArea { border: 0; }
 QLabel#demo { color: #795118; background: #fbf1d7; padding: 4px 9px; border-radius: 12px; font-weight: 600; }
-QLabel#measureName { color: #597080; font-size: 13px; }
+QLabel#measureName { color: #4a6379; font-size: 14px; }
 QLabel#measureValue { color: #173f4c; font-family: "Consolas", "DejaVu Sans Mono", monospace; font-size: 20px; font-weight: 600; }
 QLabel#sectionTitle { color: #244e60; font-size: 15px; font-weight: 600; }
 QLabel#title { font-size: 18px; font-weight: 700; }
@@ -81,11 +83,11 @@ QPushButton#nav { background: white; font-size: 15px; font-weight: 600; padding:
 QPushButton#link { color: #225272; border: 0; padding: 4px 7px; background: transparent; }
 QPushButton#link:hover, QPushButton#nav:hover, QPushButton:checked { background: #def4ef; color: #006b65; }
 QLabel#warning { background: #fff2d7; color: #834800; padding: 7px; border-radius: 8px; }
-QLabel#readings { color: #345368; font-family: "Consolas", "Microsoft YaHei UI", "Microsoft YaHei"; font-size: 13px; }
+QLabel#readings { color: #29495f; font-family: "Consolas", "Microsoft YaHei UI", "Microsoft YaHei"; font-size: 14px; }
 QLabel#analysisValue { color: #006d69; font: bold 17px "Consolas"; padding-bottom: 1px; }
 QLabel#metric { color: #15283b; font-family: "Consolas", "DejaVu Sans Mono", monospace; font-size: 24px; font-weight: 600; }
 QLabel#diagValue { background: transparent; }
-QLabel#metricName { font-size: 13px; color: #4a6379; }
+QLabel#metricName { font-size: 14px; color: #4a6379; }
 QSplitter::handle { background: #F3F6F8; }
 QTabBar::tab { color: #486177; border-top-left-radius: 7px; border-top-right-radius: 7px; padding: 8px 17px; background: #e6edf1; margin-right: 3px; }
 QTabBar::tab:selected { color: #005f64; background: #ffffff; border-bottom: 2px solid #007b74; }
@@ -112,7 +114,7 @@ QLabel#refValue { color: #A45814; }
 QLabel#actualValue { color: #007B74; }
 QLabel#symbol { color: #19394B; font: bold 15px "Consolas"; }
 QDoubleSpinBox { font-family: "Consolas", "DejaVu Sans Mono", monospace; font-size: 15px; }
-QDoubleSpinBox#cellSpin { padding: 1px 3px; font-size: 13px; border-radius: 8px; }
+QDoubleSpinBox#cellSpin { padding: 1px 3px; font-size: 14px; border-radius: 8px; }
 QDoubleSpinBox#cellSpin::up-button, QDoubleSpinBox#cellSpin::down-button { width: 1px; height: 0; }
 QDoubleSpinBox#cellSpin::up-arrow, QDoubleSpinBox#cellSpin::down-arrow { image: none; }
 QDoubleSpinBox[entry="pending"] { background: #EAF4FD; border: 1px solid #93BCD9; }
@@ -122,6 +124,21 @@ QPushButton#tool:hover { background: #E6F5F3; }
 QPushButton#link { border-radius: 8px; }
 QToolButton:checked, QPushButton#nav:checked { background: #E3F6F2; color: #00766F; border-radius: 9px; border: none; }
 QComboBox, QToolButton { padding-top: 6px; padding-bottom: 6px; }
+QFrame#divider { background: #dce6eb; border: none; }
+QToolButton[dropdown="true"], QComboBox[dropdown="true"] {
+    padding: 5px 25px 5px 8px; min-height: 22px;
+}
+QToolButton[dropdown="true"]::menu-indicator, QToolButton[dropdown="true"]::menu-arrow {
+    subcontrol-origin: border; subcontrol-position: right center; right: 5px;
+    width: 13px; height: 13px; image: url(studioicons:down.svg);
+}
+QToolButton[dropdown="true"]::menu-button {
+    subcontrol-origin: border; subcontrol-position: right center; width: 22px;
+    border: none; border-left: 1px solid #d2e0e6;
+}
+QToolButton[dropdown="true"]::menu-button:hover { background: #d6efea; }
+QComboBox[dropdown="true"] { padding-right: 15px; }
+QComboBox[dropdown="true"]::down-arrow { width: 13px; height: 13px; }
 QToolTip { background: white; color: #213B4C; border: 1px solid #D8E4E9; padding: 5px; }
 QProgressBar { border: 1px solid #b9c8d2; border-radius: 4px; background: #ffffff; text-align: center; }
 QProgressBar::chunk { background: #19817f; }
@@ -157,6 +174,25 @@ def set_alert(label, active):
         label.setProperty("alert", active)
         label.style().unpolish(label)
         label.style().polish(label)
+
+
+UI_SCALES = (100, 90, 110, 125)
+
+
+def saved_scale(settings):
+    value = settings.value("uiScale", "100")
+    return next((n for n in UI_SCALES if str(n) == str(value)), 100)
+
+
+def configure_scale(settings):
+    # Run once before QApplication. Qt already accounts for per-monitor DPI.
+    percent = saved_scale(settings)
+    if percent != 100:
+        try:
+            base = float(os.environ.get("QT_SCALE_FACTOR", "1"))
+        except ValueError:
+            base = 1
+        os.environ["QT_SCALE_FACTOR"] = str(base * percent / 100)
 
 
 def style(app):

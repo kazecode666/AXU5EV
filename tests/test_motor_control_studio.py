@@ -1761,6 +1761,73 @@ class StudioTests(unittest.TestCase):
         QApplication.processEvents()
         self.assertIs(w.tabs.currentWidget(), w.live)
 
+    def test_display_scale(self):
+        from scripts.motor_control_studio.style import configure_scale, saved_scale
+        w = Studio()
+        self.addCleanup(self.close_window, w)
+        w.open_tool(w.connection)
+        with patch.dict(os.environ, {"QT_SCALE_FACTOR": "1.25"}):
+            self.assertEqual(w.ui_scale.currentText(), "跟随系统")
+            configure_scale(w.settings)
+            self.assertEqual(os.environ["QT_SCALE_FACTOR"], "1.25")
+            w.ui_scale.setCurrentIndex(w.ui_scale.findData(110))
+            self.assertEqual(os.environ["QT_SCALE_FACTOR"], "1.25")
+            w.close()
+            reopened = Studio()
+            self.addCleanup(self.close_window, reopened)
+            self.assertEqual(reopened.ui_scale.currentData(), 110)
+            configure_scale(reopened.settings)
+            self.assertAlmostEqual(float(os.environ["QT_SCALE_FACTOR"]), 1.375)
+            reopened.scale_reset.click()
+            self.assertEqual(saved_scale(reopened.settings), 100)
+            reopened.settings.setValue("uiScale", "invalid")
+            self.assertEqual(saved_scale(reopened.settings), 100)
+
+    def test_scope_readability(self):
+        w = self.sample_workspace()
+        t = w.workspace.tuning
+        from scripts.motor_control_studio.telemetry import REFERENCE_FIELDS
+        for ref, key in REFERENCE_FIELDS.items():
+            self.assertEqual(t.rows[ref]+1, t.rows[key])
+        self.assertEqual(t.table.item(t.rows["iq_limit"], 0).text(), "iq 上限")
+        for key in ("kp_acr", "v_limit", "rs"):
+            self.assertTrue(t.table.item(t.rows[key], 0).data(Qt.ItemDataRole.UserRole + 1))
+        c = w.charts
+        c.choose((3, 2))
+        c.more.setChecked(True)
+        c.place(1)
+        c.place(4)
+        c.scope_range.setCurrentIndex(1)
+        for width, height in ((2560, 1440), (1920, 1080), (1536, 864), (1366, 768)):
+            w.resize(width, height)
+            QTest.qWait(80)
+            buttons = (w.channel_menu, w.plot_config, w.trend_window, w.record_button)
+            self.assertEqual(len({(b.y(), b.height()) for b in buttons}), 1)
+            for label in (c.stats, c.cursor):
+                for group in label.groups:
+                    for field in group:
+                        self.assertIn(field, label.text())
+                for line in label.text().splitlines():
+                    self.assertLessEqual(label.fontMetrics().horizontalAdvance(line), label.width())
+                self.assertGreaterEqual(label.height(), label.sizeHint().height())
+            self.assertIn("均值 -1.9", c.stats.text())
+            self.assertIn("Δy  +0 mm/s", c.cursor.text())
+            self.assertTrue(w.mode.isVisible())
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+        c.choose((9, 10))
+        QApplication.processEvents()
+        for combo in (c.selection, c.scope_range, w.trend_window):
+            option = QStyleOptionComboBox()
+            combo.initStyleOption(option)
+            box = combo.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                               QStyle.SubControl.SC_ComboBoxEditField, combo)
+            self.assertGreaterEqual(box.width(), combo.fontMetrics().horizontalAdvance(combo.currentText()))
+        w.go_task(1)
+        QApplication.processEvents()
+        for button in (w.device.mark_button, w.device.monitor_button):
+            self.assertGreaterEqual(button.width(), button.sizeHint().width())
+            self.assertLessEqual(button.width(), 200)
+
     def test_device_waveforms(self):
         import numpy as np
         targets = [((0,), {"ia_a": "A", "ib_a": "A", "ic_a": "A"}),
@@ -1815,7 +1882,11 @@ class StudioTests(unittest.TestCase):
         w = self.sample_workspace()
         self.assertFalse(w.show_mode.isChecked())
         self.assertEqual(w.charts.selection.currentData(), "current_sum_a")
+        w.charts.stats_action.setChecked(False)
+        w.charts.scope_range.setCurrentIndex(1)
         w.workspace.reset_standard()
+        self.assertTrue(w.charts.stats_bar.isVisible())
+        self.assertEqual(w.charts.scope_range.currentIndex(), 0)
         for restart in (False, True):
             if restart:
                 w.close()

@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtCore import QTimer, QSettings, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
+    QBoxLayout, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QStackedWidget, QSplitter, QSizePolicy,
     QVBoxLayout, QWidget, QToolButton, QMenu, QWidgetAction,
 )
@@ -25,7 +25,7 @@ from .charts import Charts, DQ, MOTION, ENCODER, PHASES
 from .diagnostic_values import fault_summary, pwm_permission
 from .diagnostics import Diagnostics
 from .panels import Preparation, Records, button, feedback_table, label
-from .style import set_alert, icon_button, shadow
+from .style import UI_SCALES, saved_scale, set_alert, icon_button, shadow
 from .telemetry import PROFILES, Timeline, TrendCsv
 from .worker import Connection
 from .tuning import DraftSpin
@@ -64,6 +64,10 @@ TREND_WINDOWS = (10, 20, 60)
 # Legacy no-power profiles keep their original command ranges.
 REF_LIMITS = (("position_mm", "x_soft", 110), ("speed_mm_s", "v_limit", 20),
               ("id_a", "id_limit", .5), ("iq_a", "iq_limit", .3))
+
+
+def studio_settings():
+    return QSettings("AXU5EV", "MotorControlStudio3")
 
 
 def fold_button(title):
@@ -111,7 +115,7 @@ class Studio(QMainWindow):
         self.shortcuts = []
         self.edits = Edits()
         self.accepted_selection = None
-        self.settings = QSettings("AXU5EV", "MotorControlStudio3")
+        self.settings = studio_settings()
         self.tabs = QStackedWidget()
         self.monitor = FeedbackStrip()
         self.diagnostics = Diagnostics(self.send)
@@ -291,7 +295,10 @@ class Studio(QMainWindow):
         self.device_strip = QWidget()
         strip = QHBoxLayout(self.device_strip)
         strip.setContentsMargins(0, 1, 0, 0)
-        layout.addWidget(self.device_strip)
+        self.header_tools = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        self.header_tools.setSpacing(5)
+        self.header_tools.addWidget(self.device_strip)
+        layout.addLayout(self.header_tools)
         self.profile_badge = QLabel(objectName="badge")
         strip.addWidget(QLabel("轴 01", objectName="sectionTitle"))
         strip.addWidget(self.profile_badge)
@@ -322,6 +329,21 @@ class Studio(QMainWindow):
         for widget in (QLabel("IP"), self.host, QLabel("端口"), self.port):
             bar.addWidget(widget)
         inner.addLayout(bar)
+        display = QHBoxLayout()
+        display.addWidget(QLabel("界面缩放"))
+        self.ui_scale = QComboBox()
+        self.ui_scale.setAccessibleName("界面缩放")
+        for percent in UI_SCALES:
+            self.ui_scale.addItem("跟随系统" if percent == 100 else f"{percent}%", percent)
+        self.ui_scale.setCurrentIndex(self.ui_scale.findData(saved_scale(self.settings)))
+        self.ui_scale.currentIndexChanged.connect(
+            lambda: self.settings.setValue("uiScale", self.ui_scale.currentData()))
+        display.addWidget(self.ui_scale)
+        self.scale_reset = button("恢复默认", lambda: self.ui_scale.setCurrentIndex(0))
+        display.addWidget(self.scale_reset)
+        display.addWidget(QLabel("相对于系统缩放，下次启动生效", objectName="muted"))
+        display.addStretch()
+        inner.addLayout(display)
         self.identity_line = label("等待读取候选身份", "sectionTitle")
         inner.addWidget(self.identity_line)
         self.checklist = label("", "warning")
@@ -379,8 +401,10 @@ class Studio(QMainWindow):
             self.indicators[i][0].setToolTip("* 诊断快照，非实测 · " + d.stamp.text())
         if fault is not None:
             states[4] = ("禁止" if fault & 4 else "未禁止" if fault & 8 else "不可判定") if self.is_an706() else ("故障" if fault else "正常")
-        for (item, title), state in zip(self.indicators, states):
+        for i, ((item, title), state) in enumerate(zip(self.indicators, states)):
             item.setText(title + "  " + state)
+            # On the live page relay and enable readbacks sit beside their requests.
+            item.setVisible(i not in (1, 2) or self.tabs.currentWidget() is not self.live)
         operation = self.an706_panel.operation
         stopping = bool((operation and operation.verb == "stop") or self.fresh_status().get("stop_pending"))
         urgent = stopping or self.an706_panel.summary.property("alert")
@@ -393,9 +417,24 @@ class Studio(QMainWindow):
         self.watch.refresh()
         self.update_run()
         self.experiments.refresh()
-        self.workspace.refresh()
+        self.workspace.refresh(states[1])
+        self.workspace.band.setVisible(self.tabs.currentWidget() is self.live)
+        self.arrange_header()
         if self.device.isVisible():
             self.device.refresh()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange_header()
+
+    def arrange_header(self):
+        if not hasattr(self, "workspace"):
+            return
+        # Reserve room for both action results and safety indicators. Use a
+        # second line on compact displays instead of squeezing the STOP row.
+        needed = self.device_strip.minimumSizeHint().width() + self.workspace.band.minimumSizeHint().width()
+        inline = self.width() >= max(1820, needed + 84)
+        self.header_tools.setDirection(QBoxLayout.Direction.LeftToRight if inline else QBoxLayout.Direction.TopToBottom)
 
     def run_panel(self):
         page = Columns()
@@ -688,6 +727,13 @@ class Studio(QMainWindow):
         icon_button(self.full_plot, "expand", "最大化波形 / 还原三栏")
         icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
         icon_button(self.plot_config, "layout", self.plot_config.toolTip())
+        icon_button(self.channel_menu, "wave", self.channel_menu.toolTip())
+        for control in (self.channel_menu, self.plot_config, self.trend_window, self.record_button):
+            control.setProperty("dropdown", True)
+            control.setFixedHeight(36)
+        for i in range(self.trend_window.count()):
+            self.trend_window.setItemIcon(i, QIcon("studioicons:time.svg"))
+        self.trend_window.setToolTip("实时趋势时间窗")
         trend_bar.setSpacing(5)
         trend_bar.addWidget(self.full_plot)
         trend_layout.addLayout(trend_bar)

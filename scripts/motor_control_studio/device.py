@@ -21,10 +21,12 @@ def result(value, yes="有效", no="关闭"):
     return "未知" if value is None else yes if value else no
 
 
-def row(layout, *items):
+def row(layout, *items, compact=False):
     line = QHBoxLayout()
     for item in items:
         line.addWidget(item)
+    if compact:
+        line.addStretch()
     layout.addLayout(line)
 
 
@@ -210,12 +212,17 @@ class Device(QSplitter):
     def encoder(self):
         page = self.pages[1]
         self.direction = label("", "sectionTitle")
-        page.addWidget(self.direction)
+        status = QHBoxLayout()
+        status.addWidget(self.direction)
+        self.monitor_button = button("调整监视栏", lambda: self.w.open_tool(self.w.watch))
+        status.addWidget(self.monitor_button)
+        status.addStretch()
+        page.addLayout(status)
         self.feedback = self.w.an706_panel.feedback
         page.addWidget(self.feedback)
         self.metrics = []
         line = QHBoxLayout()
-        for title in ("x_rel / mm", "v / mm/s", "QEP / count"):
+        for title in ("x_rel / mm", "v / mm/s", "QEP / count", "θe / rad"):
             card = QFrame(objectName="instrument")
             block = QVBoxLayout(card)
             block.setContentsMargins(15, 10, 15, 10)
@@ -225,21 +232,40 @@ class Device(QSplitter):
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             block.addWidget(value)
             self.metrics.append(value)
-            line.addWidget(card)
+            line.addWidget(card, 1)
         page.addLayout(line)
         self.delta = label("", "sectionTitle")
         self.ruler = Ruler()
-        page.addWidget(self.delta)
-        page.addWidget(self.ruler)
         self.mark_button = button("标记当前位置", self.mark_here)
-        row(page, label("仅作本机对照，不改变机械零点。"), self.mark_button)
-        self.signal = label()
+        comparison = QFrame(objectName="comparison")
+        compare = QVBoxLayout(comparison)
+        compare.setContentsMargins(15, 10, 15, 10)
+        row(compare, self.delta, self.mark_button, compact=True)
+        compare.addWidget(self.ruler)
+        compare.addWidget(label("相对位移 / mm　·　标尺自动缩放，标记仅作本机对照，不改变机械零点。"))
+        page.addWidget(comparison)
         self.observation = label("", "warning")
-        self.feedback_result = label()
-        page.addWidget(self.signal)
         page.addWidget(self.observation)
-        page.addWidget(self.feedback_result)
-        row(page, self.w.an706_panel.qep, button("调整监视栏", lambda: self.w.open_tool(self.w.watch)))
+
+        self.signal = QWidget()
+        diagnostics = QGridLayout(self.signal)
+        diagnostics.setContentsMargins(0, 8, 0, 8)
+        diagnostics.setHorizontalSpacing(20)
+        diagnostics.setVerticalSpacing(10)
+        self.signal_values = []
+        for i, title in enumerate(("共享缓冲请求", "接收器", "Z 标记", "电角度基准", "计数比例", "非法跳变（快照）")):
+            r, col = divmod(i, 3)
+            diagnostics.addWidget(QLabel(title, objectName="metricName"), 2*r, col)
+            value = QLabel("—", objectName="diagValue")
+            diagnostics.addWidget(value, 2*r+1, col)
+            diagnostics.setColumnStretch(col, 1)
+            self.signal_values.append(value)
+        self.signal_stamp = label()
+        diagnostics.addWidget(self.signal_stamp, 4, 0, 1, 3)
+        page.addWidget(self.signal)
+        self.feedback_result = label()
+        self.w.an706_panel.qep.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        row(page, self.w.an706_panel.qep, self.feedback_result)
 
     def mark_here(self):
         if self.w.monitor.received and monotonic() - self.w.monitor.received < .75:
@@ -274,7 +300,7 @@ class Device(QSplitter):
         page.addWidget(self.raw_logic)
         page.addWidget(w.drive_line)
         self.raw_logic.toggled.connect(self.refresh)
-        row(page, actions[Action.CLEAR], actions[Action.RELAY], actions[Action.ENABLE])
+        row(page, actions[Action.CLEAR], actions[Action.RELAY], actions[Action.ENABLE], compact=True)
         self.drive_reason = label()
         page.addWidget(self.drive_reason)
         travel = self.pages[3]
@@ -282,15 +308,15 @@ class Device(QSplitter):
         self.travel = label("", "sectionTitle")
         travel.addWidget(self.travel)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
-        row(travel, actions[Action.REFERENCE], actions[Action.ALIGN_START])
-        travel.addWidget(button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)))
+        row(travel, actions[Action.REFERENCE], actions[Action.ALIGN_START], compact=True)
+        row(travel, button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)), compact=True)
         reset = self.pages[4]
         reset.addWidget(label("电流环 PI 复位只请求重置积分状态。对齐复位单独重置对齐流程，需重新核对电角度基准。两者均不代替停止或清除故障。"))
-        row(reset, actions[Action.PI_RESET], actions[Action.ALIGN_RESET])
-        reset.addWidget(button("前往驱动与保护清除故障  ›", lambda: self.select(2), "link"))
+        row(reset, actions[Action.PI_RESET], actions[Action.ALIGN_RESET], compact=True)
+        row(reset, button("前往驱动与保护清除故障  ›", lambda: self.select(2), "link"), compact=True)
         self.capabilities = label()
         reset.addWidget(self.capabilities)
-        row(reset, actions[Action.DRIVER_RESET], w.fine, actions[Action.FINE_PHASE])
+        row(reset, actions[Action.DRIVER_RESET], w.fine, actions[Action.FINE_PHASE], compact=True)
 
     def refresh(self):
         w, d = self.w, self.diag
@@ -370,7 +396,7 @@ class Device(QSplitter):
 
     def update_encoder(self, sample, requested, qualified, enc, align):
         w, d = self.w, self.diag
-        for metric, key in zip(self.metrics, ("position_mm", "speed_mm_s", "qep_count")):
+        for metric, key in zip(self.metrics, ("position_mm", "speed_mm_s", "qep_count", "encoder_angle_rad")):
             metric.setText(w.monitor.values[key].text())
         position = sample.get("position_mm") if sample.get("position_valid") and qualified and requested else None
         op = w.an706_panel.operation
@@ -398,9 +424,9 @@ class Device(QSplitter):
         illegal = d.fields["illegal"].text()
         scale = f"{CONFIG['values']['nm_count']} nm/count" if matched(w.identity) else "比例待核对"
         self.signal.setVisible(bool(w.identity))
-        self.signal.setText(f"共享缓冲请求  {result(requested)}     接收器  {receiver}     {enc}\n"
-                            f"Z 标记  {z}     θe  {w.monitor.values['encoder_angle_rad'].text()} rad · {align}     {scale}\n"
-                            f"非法跳变  {illegal}    ·    {d.stamp.text()}")
+        for cell, value in zip(self.signal_values, (result(requested), receiver, z, align, scale, illegal)):
+            cell.setText(value)
+        self.signal_stamp.setText(d.stamp.text())
         if self.origin:
             delta = count - self.origin[1]
             direction = "正向" if delta > 0 else "反向" if delta < 0 else "无净变化"

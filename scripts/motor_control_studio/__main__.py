@@ -26,9 +26,10 @@ def main():
         parser.error("--output is used with --prepare")
 
     from PySide6.QtWidgets import QApplication
-    from .style import style
-    from .window import Studio
+    from .style import configure_scale, style
+    from .window import Studio, studio_settings
 
+    configure_scale(studio_settings())
     app = QApplication([])
     style(app)
     window = Studio()

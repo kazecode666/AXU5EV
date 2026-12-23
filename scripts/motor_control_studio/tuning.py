@@ -1,10 +1,10 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QLabel, QLineEdit, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 from scripts.motor_control_client import Mode
 from .monitor import LIVE, FIELDS, matches
@@ -20,7 +20,7 @@ PARAMS = {
     "kp_acr": ("电流环 Kp", "V/A"), "ki_acr": ("电流环 Ki", "V/(A·s)"),
     "kp_asr": ("速度环 Kp", "A·s/mm"), "ki_asr": ("速度环 Ki", "A/mm"),
     "kp_pos": ("位置环 Kp", "1/s"), "v_limit": ("速度上限", "mm/s"),
-    "iq_limit": ("Iq 上限", "A"), "x_soft": ("软限位", "mm"),
+    "iq_limit": ("iq 上限", "A"), "x_soft": ("软限位", "mm"),
 }
 EXTRA = {
     "rs": ("相电阻", "Ω"), "ld": ("d 轴电感", "H"), "lq": ("q 轴电感", "H"),
@@ -48,6 +48,18 @@ def group(key):
     if key.startswith("diag."):
         return 7
     return 1 if key in EDIT else 2
+
+
+class GroupDivider(QStyledItemDelegate):
+    """Draw section boundaries without inserting selectable rows."""
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.data(Qt.ItemDataRole.UserRole + 1):
+            painter.save()
+            painter.setPen(QColor("#cbdde2"))
+            painter.drawLine(option.rect.topLeft(), option.rect.topRight())
+            painter.restore()
 
 
 class DraftSpin(QDoubleSpinBox):
@@ -120,8 +132,9 @@ class Tuning(QFrame):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(False)
         self.table.setShowGrid(False)
+        self.table.setItemDelegate(GroupDivider(self.table))
         self.table.setWordWrap(False)
-        self.table.setStyleSheet("QTableWidget {font-size:13px;} QTableWidget::item {padding:0 3px;}"
+        self.table.setStyleSheet("QTableWidget {font-size:14px;} QTableWidget::item {padding:0 3px;}"
                                 "QHeaderView::section {padding:5px 2px;}")
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(34)
@@ -158,7 +171,7 @@ class Tuning(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         wide = self.width() > 400
-        for i, width in enumerate((98 if wide else 84, 120 if wide else 108, 68 if wide else 60), 1):
+        for i, width in enumerate((98 if wide else 84, 120 if wide else 118, 68 if wide else 60), 1):
             self.table.setColumnWidth(i, width)
 
     def by_mode(self):
@@ -166,7 +179,9 @@ class Tuning(QFrame):
             first = {Mode.POSITION: "position_ref_mm", Mode.CURRENT: "iq_ref_a"}.get(
                 self.w.mode.currentData(), "speed_ref_mm_s")
             ordered = [key for ref in (first, *EDIT) for key in (ref, EDIT[ref])]
-            self.keys = list(dict.fromkeys(k for k in (*ordered, *self.keys) if k in self.keys))
+            order = (1, 2, 3, 6, 4, 5, 7)
+            rest = sorted(self.keys, key=lambda k: order.index(group(k)))
+            self.keys = list(dict.fromkeys(k for k in (*ordered, *rest) if k in self.keys))
         self.rebuild()
 
     def selected(self):
@@ -183,6 +198,7 @@ class Tuning(QFrame):
         self.rows.clear()
         self.editors.clear()
         source = self.keys if not query and not section else list(dict.fromkeys([*self.keys, *NAMES]))
+        prior_section = None
         for key in source:
             profile = self.w.identity.get("hardware_profile")
             if profile in (1, 2) and (key.startswith("adc_ch") or key in ("idc_a", "current_sum_a", "vdc_v", "foc_vdc_v")):
@@ -198,6 +214,9 @@ class Tuning(QFrame):
             self.rows[key] = i
             unit = PARAMS[key][1] if key in PARAMS else LIVE[key][1] if key in LIVE else "快照"
             prefix = "＋" if key not in self.keys else "★ " if key in self.favorites else ""
+            section_id = max(2, group(key))  # references and feedback share one section
+            boundary = prior_section is not None and prior_section != section_id
+            prior_section = section_id
             for col, text in enumerate((prefix + NAMES[key], "—", "", unit)):
                 item = QTableWidgetItem(text)
                 if col == 1:
@@ -205,6 +224,8 @@ class Tuning(QFrame):
                 elif col == 3:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 item.setData(Qt.ItemDataRole.UserRole, key)
+                if boundary:
+                    item.setData(Qt.ItemDataRole.UserRole + 1, True)
                 item.setToolTip(meaning(key, NAMES[key]) + "  /  " + unit)
                 if col == 1:
                     font = item.font()

@@ -4,7 +4,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
-from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from .scope import ScopeTools
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
@@ -44,6 +44,42 @@ class ValueAxis(pg.AxisItem):
         return levels
 
 
+class Readings(QLabel):
+    """Wrap measurements only between fields, never inside a value or unit."""
+
+    def __init__(self):
+        super().__init__(objectName="readings")
+        self.groups = ()
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+
+    def set_groups(self, *groups):
+        if groups != self.groups:
+            self.groups = groups
+            self.reflow()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.reflow()
+
+    def reflow(self):
+        metrics = self.fontMetrics()
+        lines = []
+        for group in self.groups:
+            if not group:
+                continue
+            # Keep related fields together if the group fits on a fresh line.
+            joined = "   ".join(group)
+            parts = [joined] if metrics.horizontalAdvance(joined) <= self.width() else group
+            for part in parts:
+                if lines and metrics.horizontalAdvance(lines[-1] + "   " + part) <= self.width():
+                    lines[-1] += "   " + part
+                else:
+                    lines.append(part)
+        self.setText("\n".join(lines))
+
+
 class Charts(ScopeTools, QWidget):
     locked = Signal()
     preset_changed = Signal(tuple)
@@ -74,7 +110,7 @@ class Charts(ScopeTools, QWidget):
         self.frequency = TICK_HZ
         self.selection = QComboBox()
         self.dq_empty = True
-        self.selection.setFixedWidth(128)
+        self.selection.setFixedWidth(134)
         self.selection.setMinimumContentsLength(6)
         self.selection.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.selection.setAccessibleName("统计通道")
@@ -126,8 +162,7 @@ class Charts(ScopeTools, QWidget):
         self.stats_bar = QWidget()
         bar = QHBoxLayout(self.stats_bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        self.stats = QLabel(objectName="readings")
-        self.stats.setWordWrap(True)
+        self.stats = Readings()
         self.stats.setToolTip("RMS 含直流分量。观察噪声与波动时看总体 σ 和峰峰值。")
         bar.addWidget(self.scope_range)
         bar.addWidget(self.selection)
@@ -137,13 +172,16 @@ class Charts(ScopeTools, QWidget):
         bar.addWidget(self.more)
         outer.addWidget(self.stats_bar)
         self.selection.currentIndexChanged.connect(self.update_stats)
-        self.cursor = QLabel(objectName="readings")
-        self.cursor.setWordWrap(True)
+        self.selection.currentTextChanged.connect(self.fit_selection)
+        self.cursor = Readings()
         outer.addWidget(self.cursor)
         self.clear_cursor()
         self.set_preset(PHASES)
         for i in (1, 12):
             self.plots[i].getAxis("left").setStyle(showValues=False)
+
+    def fit_selection(self, text):
+        self.selection.setFixedWidth(max(134, self.selection.fontMetrics().horizontalAdvance(text) + 68))
 
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
@@ -257,12 +295,15 @@ class Charts(ScopeTools, QWidget):
     def select_stat(self, preferred):
         panels = self.indices if self.solo is None else (self.solo,)
         keys = [line[1] for i in panels for line in self.series[i]]
+        if not keys:  # Moving the last signal can temporarily empty the original panel.
+            return
         for n in range(self.selection.count()):
             self.selection.view().setRowHidden(n, self.selection.itemData(n) not in keys)
         visible = [key for key in keys if self.curves[key].isVisible()]
         # Keep a valid field even with all curves off. Its reading will be a dash.
         field = preferred if preferred in visible else (visible or keys)[0]
         self.selection.setCurrentIndex(self.selection.findData(field))
+        self.fit_selection(self.selection.currentText())
 
     def update_titles(self):
         if hasattr(self, "signal_button"):
@@ -446,8 +487,8 @@ class Charts(ScopeTools, QWidget):
     def clear_cursor(self):
         self.positions.clear()
         if self.scope_range.currentIndex() == 1:
-            self.stats.setText("—")
-        self.cursor.clear()
+            self.stats.set_groups(("—",))
+        self.cursor.set_groups()
         self.cursor.hide()
         for marker in self.markers + self.second:
             marker.hide()
@@ -544,25 +585,23 @@ class Charts(ScopeTools, QWidget):
         left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
         if self.scope_range.currentIndex():
             if len(self.positions) != 2:
-                self.stats.setText("—")
+                self.stats.set_groups(("—",))
                 return
             left, right = sorted(self.x[self.positions])
         field = self.selection.currentData()
         curve = self.curves[field]
         data = curve.yData if curve.isVisible() else None
         values = data[(self.x >= left) & (self.x <= right) & np.isfinite(data)] if data is not None else []
-        result = f"{left:.4g} 至 {right:.4g} s　有效 {len(values)}"
-        if len(values):
-            result += f"　最小 {values.min():.7g}　最大 {values.max():.7g}　均值 {values.mean():.7g}"
-            if self.more.isChecked():
-                result += f"　峰峰 {np.ptp(values):.4g}　总体 σ {values.std():.6g}　RMS {np.sqrt(np.mean(values**2)):.4g}"
-        if len(values) and self.more.isChecked() and field.startswith("adc_ch"):
-            result += "　RMS 含直流"
-        if len(values):
-            if self.more.isChecked():
-                result += f"　中位数 {np.median(values):.6g}"
-            if len(values) == 1:
-                result += "　单个样本，无法评估波动"
-        else:
-            result = "—"
-        self.stats.setText(result.replace("　", "  "))
+        if not len(values):
+            self.stats.set_groups(("—",))
+            return
+        fields = [f"{left:.4g} 至 {right:.4g} s", f"有效 {len(values)}",
+                  f"最小 {values.min():.7g}", f"最大 {values.max():.7g}", f"均值 {values.mean():.7g}"]
+        if self.more.isChecked():
+            fields.extend((f"峰峰 {np.ptp(values):.4g}", f"总体 σ {values.std():.6g}",
+                           f"RMS {np.sqrt(np.mean(values**2)):.4g}", f"中位数 {np.median(values):.6g}"))
+            if field.startswith("adc_ch"):
+                fields.append("RMS 含直流")
+        if len(values) == 1:
+            fields.append("单个样本，无法评估波动")
+        self.stats.set_groups(fields[:2], fields[2:5], fields[5:])

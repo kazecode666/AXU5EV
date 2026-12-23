@@ -99,19 +99,20 @@ class ScopeTools:
             text += [f"B  {at[1]:.6f} s", f"Δt  {dt:.6g} s", f"1/Δt  {hz}"]
         else:
             text.append("再次单击设置 B")
+        readings = []
         key = self.selection.currentData()
         if key in self.curves and self.curves[key].isVisible():
             y = self.curves[key].yData
             if y is not None and len(y) == len(self.x):
                 unit = self.units[key]
-                text.append(self.selection.currentText().split("  /  ")[0])
+                channel = self.selection.currentText().split("  /  ")[0]
                 vals = [y[i] for i in points]
                 for name, val in zip(("A", "B"), vals):
-                    text.append(f"{name}  {val:.6g} {unit}" if np.isfinite(val) else f"{name}  —")
+                    readings.append(f"{channel} · {name}  {val:.6g} {unit}" if np.isfinite(val) else f"{channel} · {name}  —")
                 if len(vals) == 2:
                     delta = vals[1]-vals[0]
-                    text.append(f"Δy  {delta:+.6g} {unit}" if np.isfinite(delta) else "Δy  —")
-        self.cursor.setText("     ".join(text))
+                    readings.append(f"Δy  {delta:+.6g} {unit}" if np.isfinite(delta) else "Δy  —")
+        self.cursor.set_groups(text, readings)
         self.cursor.show()
 
     def drag_mode(self, mode):

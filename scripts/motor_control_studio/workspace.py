@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit
                                 QSplitterHandle, QToolButton, QVBoxLayout, QWidget)
 from scripts.motor_control_client import Action
 from .panels import button
-from .style import shadow
 from .monitor import FIELDS
 from .tuning import NAMES, Tuning
 
@@ -36,7 +35,7 @@ class Workspace(QWidget):
         self.columns = columns
         self.charts = w.charts
         self.tuning = Tuning(w)
-        self.tuning.setMinimumWidth(354)
+        self.tuning.setMinimumWidth(372)
         self.tuning.setMaximumWidth(1000)
         columns.addWidget(self.tuning)
         columns.home = self.home
@@ -48,26 +47,29 @@ class Workspace(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(8)
-        self.band = QFrame(objectName="paper")
-        shadow(self.band)
+        self.band = QWidget()
+        self.band.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         bar = QHBoxLayout(self.band)
-        bar.setContentsMargins(10, 5, 10, 5)
+        bar.setContentsMargins(0, 1, 0, 0)
         bar.setSpacing(8)
         self.quick = {}
         for op, text in ((Action.CLEAR, "清除故障"), (Action.RELAY, "请求继电器吸合"),
                          (Action.ENABLE, "请求驱动使能"), (Action.ALIGN_START, "开始对齐")):
+            if self.quick:
+                divider = QFrame(objectName="divider")
+                divider.setFixedSize(1, 21)
+                bar.addWidget(divider)
             block = QHBoxLayout()
-            block.setSpacing(6)
+            block.setSpacing(8)
             btn = button(text, w.actions[op].click)
             result = QLabel("", objectName="metricName")
-            result.setMaximumWidth(108)
             result.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             result.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.quick[op] = (btn, result)
             block.addWidget(btn)
             block.addWidget(result)
             bar.addLayout(block)
-            bar.addSpacing(6)
+            bar.addSpacing(3)
         bar.addStretch()
         self.layouts = QComboBox()
         self.layouts.setMinimumWidth(127)
@@ -87,7 +89,7 @@ class Workspace(QWidget):
             bar.addWidget(item)
             self.folds[side] = item
         self.zoom = w.full_plot
-        outer.addWidget(self.band)
+        w.header_tools.addWidget(self.band, 1)
 
         self.editor = QWidget()
         line = QHBoxLayout(self.editor)
@@ -160,10 +162,10 @@ class Workspace(QWidget):
             self.compact = compact
             self.w.fit.setText("缩放" if compact else "自动缩放")
             self.w.pause_draw.setText("绘图已暂停" if self.w.pause_draw.isChecked() else "暂停绘图")
-            self.w.trend_window.setFixedWidth(94)
-            for item in (self.w.fit, self.w.charts.mode_button, self.w.pause_draw, self.w.plot_config, self.w.record_button):
+            self.w.trend_window.setFixedWidth(92 if compact else 108)
+            for item in (self.w.fit, self.w.charts.mode_button, self.w.pause_draw, self.w.plot_config,
+                         self.w.record_button, self.w.trend_window, self.w.channel_menu):
                 item.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
-            self.w.plot_config.setText("更多" if compact else "布局")
             self.w.full_plot.setVisible(not compact)
 
     def dragged(self, *_):
@@ -217,6 +219,7 @@ class Workspace(QWidget):
             action.setChecked(key in ("ia_a", "ib_a", "ic_a"))
         c.choose((0,))
         self.w.show_mode.setChecked(True)
+        c.stats_action.setChecked(True)
         c.scope_range.setCurrentIndex(0)
         c.select_stat("ia_a")
         c.update_stats()
@@ -347,7 +350,7 @@ class Workspace(QWidget):
         order[pos], order[pos-1] = order[pos-1], order[pos]
         self.charts.set_preset(order)
 
-    def refresh(self):
+    def refresh(self, relay_request):
         w = self.w
         state = w.fresh_status()
         for op, (btn, result) in self.quick.items():
@@ -378,9 +381,22 @@ class Workspace(QWidget):
                 reason = "无运行许可"
             else:
                 reason = "等待逻辑读回"
+            tooltip = source.toolTip() or reason
+            if op in (Action.RELAY, Action.ENABLE) and w.identity:
+                mask = 1 if op == Action.RELAY else 2
+                bits = state.get("drive_status")
+                logic = "逻辑未知" if bits is None else "逻辑开" if bits & mask else "逻辑关"
+                if op == Action.RELAY:
+                    request = {"是*": "已请求*", "否*": "未请求*"}.get(relay_request, "请求未知")
+                    logic = f"{request} · {logic}"
+                    tooltip = w.indicators[1][0].toolTip() + "\n" + tooltip
+                tooltip = f"{logic} · 物理状态未测\n{tooltip}"
+                if reason not in ("逻辑已开启", "等待逻辑读回", "等待状态"):
+                    logic += " · " + reason
+                reason = logic
             result.setVisible(bool(reason))
             result.setText(reason)
-            result.setToolTip(source.toolTip() or reason)
+            result.setToolTip(tooltip)
         for proxy, source in w.shortcuts:
             proxy.setEnabled(source.isEnabled() and not source.isHidden())
             proxy.setToolTip(source.toolTip())
