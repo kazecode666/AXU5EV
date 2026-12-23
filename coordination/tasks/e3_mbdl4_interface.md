@@ -1,25 +1,22 @@
-# E3 · 无母线接口联调任务书
+# E3 · 驱动板 ENCON 使能响应验证
 
-承接 [E2](https://github.com/kazecode666/AXU5EV/pull/103)，按仓库[已有的无母线联调方案](../../firmware/r5/motor_control/FIRST_BOARD_AN706_UNIFIED_ZH.md)分项实施。先完成离线开发和验证，现场另行安排。
+本轮直接验证 MBDL4 对 `ENCON` 请求和撤销的响应。以 [PR #106 最新正文](https://github.com/kazecode666/AXU5EV/pull/106) 为准。原有 RELCON 单项工程可保留，继电器试验不作为 ENCON 的前置任务。Fault_I 指示灯的成因、维修和消灯不在本轮范围内。
 
-## 提交顺序
+## 实施清单
 
-- [ ] 准备反馈检查工具与记录表。区分有效、故障、无效和过期，核对停止前后的状态。
-- [ ] 提交独立的 RELCON 单项测试工程。只接受一次明确请求，保留联锁和本地限时撤销，其余动作保持禁止。
-- [ ] 分别准备驱动允许、PWM、故障锁存与复位的独立测试。列出每项的前提、测量方法、预期结果和停止条件。
-- [ ] 验证 STOP、通信中断、超时、复位、故障及反馈失效后均撤销。连接恢复后必须保持禁止，不能重放请求。
-- [ ] 提交构建与回归入口、结果摘要、分项操作卡及回退说明。在同一 PR 中交付，保留现有工程和默认保护。
+- [ ] 本地 Codex 在本分支离线实现、构建和测试独立 ENCON 工程。保留 [E2](https://github.com/kazecode666/AXU5EV/pull/103) 和正式保护配置，给出可识别的启动项、操作入口、回归结果与回退说明。
+- [ ] 首张现场操作卡采用使能线已接入的接法。按 [V0.3 接口表](https://github.com/kazecode666/J16-MBDL4-Module/blob/22e5c67c94de88c4c7b50a6e7286e6700a51fe8e/hardware/v0.1/pin_connections.csv)，ENCON 从 J16.10 经转接板到 J2.8，连接驱动板数字口第 8 脚。保留必要反馈与控制地。默认低，接线、启动、开启共享缓冲均不得自动使能。
+- [ ] 仅允许明确的单次 ENCON 请求，保留故障联锁和本地限时撤销。RELCON、PWM_EN 和六路 PWM 硬禁止，F_Reset 保持空闲。现场不接入其他动作线。
+- [ ] 验证 STOP、超时、失联、复位、故障和反馈失效均撤销。恢复后保持禁止，不重放旧请求。
+- [ ] 提交中文操作卡，分别记录请求结果、接口电平和驱动板允许状态。联锁阻止动作时记录原因，保留未验证项，不屏蔽或伪造 ERRI、ERRU。
 
 ## 验收记录
 
-每项分别填写离线结果、接口测量和驱动侧证据。请求回执仅证明请求处理情况。未运行写 `NOT_RUN`，缺少实测依据时标出缺项。
-
-| 项目 | 离线验证 | 接口测量 | 驱动侧证据 |
+| 项目 | 离线验证 | 接口实测 | 驱动板响应 |
 |---|---|---|---|
-| 默认禁止与反馈 | NOT_RUN | NOT_RUN | NOT_RUN |
-| RELCON | NOT_RUN | NOT_RUN | NOT_RUN |
-| ENCON | NOT_RUN | NOT_RUN | NOT_RUN |
-| PWM 与禁止 | NOT_RUN | NOT_RUN | NOT_RUN |
-| 故障、复位与撤销 | NOT_RUN | NOT_RUN | NOT_RUN |
+| 初始禁止及共享缓冲切换 | NOT_RUN | NOT_RUN | NOT_RUN |
+| ENCON 请求与正常撤销 | NOT_RUN | NOT_RUN | NOT_RUN |
+| STOP、超时及异常撤销 | NOT_RUN | NOT_RUN | NOT_RUN |
+| 恢复后不自动使能 | NOT_RUN | NOT_RUN | NOT_RUN |
 
-本次只做离线准备，不连接板卡、不下载、不上电、不执行硬件动作。保留 Draft，待复审。
+现场另行安排，母线物理隔离、确认储能释放、电机动力断开。无驱动侧独立证据时仅记录接口结果。Codex 本次不连板、不下载、不上电、不发实机命令，提交后保留 Draft 待复审。
