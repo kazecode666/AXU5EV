@@ -13,27 +13,44 @@ TICK_MASK = (1 << 64) - 1
 PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 设计为功率禁止",
             3: "AN706 · 仅反馈测试，电机不可运行"}
 
+# Stable protocol keys also identify the role of a trace, independent of UI translations.
+REFERENCE_FIELDS = {"speed_ref_mm_s": "speed_mm_s", "position_ref_mm": "position_mm",
+                    "id_ref_a": "id_a", "iq_ref_a": "iq_a"}
+MEANINGS = {
+    "speed_ref_mm_s": "速度参考", "speed_mm_s": "实际速度",
+    "position_ref_mm": "位置参考", "position_mm": "相对位置",
+    "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相和",
+    "id_ref_a": "d 轴电流参考", "id_a": "d 轴电流", "iq_ref_a": "q 轴电流参考", "iq_a": "q 轴电流",
+    "vdc_v": "母线采集电压", "foc_vdc_v": "母线电压 · FOC 使用值", "idc_a": "母线电流",
+    "qep_count": "累计计数", "encoder_angle_rad": "编码器电角度",
+}
+
+
+def meaning(key, name):
+    return f"{MEANINGS.get(key, name)}  ·  {key}"
+
+
 # label, field, validity group, optional quality flag, color
 PANELS = (
     ("三相电流", "A", (
-        ("Ia", "ia_a", 2, "current_valid", CURVE_COLORS[0]),
-        ("Ib", "ib_a", 2, "current_valid", CURVE_COLORS[1]),
-        ("Ic", "ic_a", 2, "current_valid", CURVE_COLORS[2]),
-        ("I_sum", "current_sum_a", 2, None, CURVE_COLORS[3]),
+        ("ia", "ia_a", 2, "current_valid", CURVE_COLORS[0]),
+        ("ib", "ib_a", 2, "current_valid", CURVE_COLORS[1]),
+        ("ic", "ic_a", 2, "current_valid", CURVE_COLORS[2]),
+        ("i_sum", "current_sum_a", 2, None, CURVE_COLORS[3]),
     )),
     ("dq 电流", "A", (
-        ("Id", "id_a", 8, None, CURVE_COLORS[0]),
-        ("Iq", "iq_a", 8, None, CURVE_COLORS[3]),
-        ("Id 参考", "id_ref_a", 4, None, CURVE_COLORS[1]),
-        ("Iq 参考", "iq_ref_a", 4, None, CURVE_COLORS[2]),
+        ("id", "id_a", 8, None, CURVE_COLORS[0]),
+        ("iq", "iq_a", 8, None, CURVE_COLORS[3]),
+        ("id_ref", "id_ref_a", 4, None, CURVE_COLORS[1]),
+        ("iq_ref", "iq_ref_a", 4, None, CURVE_COLORS[2]),
     )),
     ("位置", "mm", (
-        ("实际", "position_mm", 1, "position_valid", CURVE_COLORS[0]),
-        ("参考", "position_ref_mm", 1, "position_valid", CURVE_COLORS[1]),
+        ("x_rel", "position_mm", 1, "position_valid", CURVE_COLORS[0]),
+        ("x_ref", "position_ref_mm", 1, "position_valid", CURVE_COLORS[1]),
     )),
     ("速度", "mm/s", (
-        ("实际", "speed_mm_s", 1, "speed_valid", CURVE_COLORS[0]),
-        ("参考", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
+        ("v", "speed_mm_s", 1, "speed_valid", CURVE_COLORS[0]),
+        ("v_ref", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
     )),
     ("控制器计算电压（非端电压）", "V", (
         ("Ud 限幅前", "ud_raw_v", 8, None, CURVE_COLORS[1]),
@@ -41,18 +58,18 @@ PANELS = (
         ("Ud 限幅后", "ud_v", 8, None, CURVE_COLORS[0]),
         ("Uq 限幅后", "uq_v", 8, None, CURVE_COLORS[3]),
     )),
-    ("母线电流", "A", (("Idc", "idc_a", 2, None, CURVE_COLORS[0]),)),
+    ("母线电流", "A", (("idc", "idc_a", 2, None, CURVE_COLORS[0]),)),
     ("母线电压", "V", (
-        ("采集", "vdc_v", 2, None, CURVE_COLORS[0]),
-        ("FOC 使用", "foc_vdc_v", 4, None, CURVE_COLORS[1]),
+        ("Udc", "vdc_v", 2, None, CURVE_COLORS[0]),
+        ("Udc (FOC)", "foc_vdc_v", 4, None, CURVE_COLORS[1]),
     )),
 )
 ENCODER_PANELS = (
     ("累计计数", "count", (("QEP", "qep_count", 0, None, CURVE_COLORS[0]),)),
-    ("编码器电角度", "rad", (("电角度", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
+    ("编码器电角度", "rad", (("θe", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
 )
 ADC_VOLTS_PER_COUNT = 10 / 65536
-ADC_LABELS = ("CH1 Ia", "CH2 Ib", "CH3 Ic", "CH4 Idc", "CH5 Vdc")
+ADC_LABELS = ("CH1 ia", "CH2 ib", "CH3 ic", "CH4 idc", "CH5 Udc")
 ADC_PANELS = tuple(
     (title, unit, tuple((label, f"adc_ch{index}_{suffix}", 0, None, color)
                         for index, (label, color) in enumerate(zip(ADC_LABELS, (*CURVE_COLORS[:4], "#8055A6")), 1)))
@@ -122,13 +139,15 @@ def measured(sample, series):
 def display_value(sample, series):
     """A placeholder zero in an inactive loop is not an applied reference."""
     key = series[1]
-    if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
-        if sample.get("reference_permitted") is False:
+    if sample and key in REFERENCE_FIELDS:
+        if sample.get("reference_permitted") is not True:
             return None
-        if "mode" in sample:
-            from scripts.motor_control_client import Mode
-            if sample["mode"] != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
-                return None
+        if key in ("id_ref_a", "iq_ref_a") and sample.get("mode") not in (1, 2, 3, 4):
+            return None
+    if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
+        from scripts.motor_control_client import Mode
+        if sample.get("mode") != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
+            return None
     return measured(sample, series)
 
 
@@ -240,7 +259,7 @@ def flat_adc_values(sample):
 def export_csv(path, info, rows, flat_adc=False):
     fields = ("capture_id", "tick", "sample_id", "groups", "elapsed_s",
               "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES), *AN706_CSV_FIELDS)
-    with path.open("w", encoding="utf-8-sig", newline="") as stream:
+    with path.open("x", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow((*fields, *(ADC_FLAT_COLUMNS if flat_adc else ())))
         for row in rows:

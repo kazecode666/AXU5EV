@@ -14,17 +14,19 @@ from .diagnostic_values import stop_reason
 from .parameters import CONFIG, matched
 from .panels import button, label
 
-TASKS = ("采样与校准", "编码器反馈", "驱动与保护", "行程与对齐", "复位工具", "高级诊断")
+TASKS = ("采样与校准", "编码器反馈", "母线与驱动保护", "行程与对齐", "复位工具", "高级诊断")
 
 
 def result(value, yes="有效", no="关闭"):
     return "未知" if value is None else yes if value else no
 
 
-def row(layout, *items):
+def row(layout, *items, compact=False):
     line = QHBoxLayout()
     for item in items:
         line.addWidget(item)
+    if compact:
+        line.addStretch()
     layout.addLayout(line)
 
 
@@ -71,13 +73,16 @@ class Device(QSplitter):
         nav.setMinimumWidth(190)
         nav.setMaximumWidth(280)
         left = QVBoxLayout(nav)
-        left.addWidget(QLabel("诊断项目", objectName="sectionTitle"))
+        left.addWidget(QLabel("设备状态", objectName="sectionTitle"))
         for i, title in enumerate(TASKS):
             item = button(title, lambda _, n=i: self.select(n), "task")
             item.setCheckable(True)
             item.setMinimumHeight(52)
             self.buttons.append(item)
             left.addWidget(item)
+        self.peek = button("显示诊断快照  ›", self.arrange, "link")
+        self.peek.setCheckable(True)
+        left.addWidget(self.peek)
         left.addStretch()
         left.addWidget(button("系统概览与通信", lambda: w.open_tool(w.connection)))
         left.addWidget(button("变量与收藏", lambda: w.open_tool(w.watch)))
@@ -94,7 +99,8 @@ class Device(QSplitter):
             scroll.setWidgetResizable(True)
             body = QFrame(objectName="paper")
             area = QVBoxLayout(body)
-            area.setSpacing(10)
+            area.setContentsMargins(20, 16, 20, 14)
+            area.setSpacing(14)
             header = QHBoxLayout()
             header.addWidget(QLabel(title, objectName="title"))
             header.addStretch()
@@ -153,7 +159,9 @@ class Device(QSplitter):
         if not hasattr(self, "side"):
             return
         full = self.stack.currentWidget() is self.diag
-        self.side.setVisible(not full and self.width() >= 1170)
+        self.peek.setVisible(not full and self.width() >= 1000)
+        self.peek.setText("收起诊断快照  ‹" if self.peek.isChecked() else "显示诊断快照  ›")
+        self.side.setVisible(not full and self.width() >= 1000 and self.peek.isChecked())
         compact = self.height() < 510
         for item in self.buttons:
             item.setMinimumHeight(44 if compact else 55)
@@ -176,7 +184,7 @@ class Device(QSplitter):
         for i, text in enumerate(("通道", "原码", "活动零偏 / count", "换算值", "状态")):
             grid.addWidget(QLabel(text, objectName="metricName"), 0, i)
         self.cells = []
-        for i, name in enumerate(("CH1  Ia", "CH2  Ib", "CH3  Ic", "CH4  Idc", "CH5  Vdc"), 1):
+        for i, name in enumerate(("CH1  ia", "CH2  ib", "CH3  ic", "CH4  idc", "CH5  Udc"), 1):
             cells = [QLabel(text, objectName="diagValue") for text in (name, "—", "—", "—", "—")]
             for j, cell in enumerate(cells):
                 grid.addWidget(cell, i, j)
@@ -203,32 +211,61 @@ class Device(QSplitter):
 
     def encoder(self):
         page = self.pages[1]
+        self.direction = label("", "sectionTitle")
+        status = QHBoxLayout()
+        status.addWidget(self.direction)
+        self.monitor_button = button("调整监视栏", lambda: self.w.open_tool(self.w.watch))
+        status.addWidget(self.monitor_button)
+        status.addStretch()
+        page.addLayout(status)
         self.feedback = self.w.an706_panel.feedback
         page.addWidget(self.feedback)
         self.metrics = []
         line = QHBoxLayout()
-        for title in ("相对位置 / mm", "实际速度 / mm/s", "累计计数 / count"):
-            block = QVBoxLayout()
-            block.addWidget(QLabel(title, objectName="metricName"))
+        for title in ("x_rel / mm", "v / mm/s", "QEP / count", "θe / rad"):
+            card = QFrame(objectName="instrument")
+            block = QVBoxLayout(card)
+            block.setContentsMargins(15, 10, 15, 10)
+            block.addWidget(QLabel(title, objectName="metricName"), alignment=Qt.AlignmentFlag.AlignRight)
             value = QLabel("—", objectName="metric")
             value.setMinimumWidth(106)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             block.addWidget(value)
             self.metrics.append(value)
-            line.addLayout(block)
+            line.addWidget(card, 1)
         page.addLayout(line)
         self.delta = label("", "sectionTitle")
         self.ruler = Ruler()
-        page.addWidget(self.delta)
-        page.addWidget(self.ruler)
         self.mark_button = button("标记当前位置", self.mark_here)
-        row(page, label("仅作本机对照，不改变机械零点。"), self.mark_button)
-        self.signal = label()
+        comparison = QFrame(objectName="comparison")
+        compare = QVBoxLayout(comparison)
+        compare.setContentsMargins(15, 10, 15, 10)
+        row(compare, self.delta, self.mark_button, compact=True)
+        compare.addWidget(self.ruler)
+        compare.addWidget(label("相对位移 / mm　·　标尺自动缩放，标记仅作本机对照，不改变机械零点。"))
+        page.addWidget(comparison)
         self.observation = label("", "warning")
-        self.feedback_result = label()
-        page.addWidget(self.signal)
         page.addWidget(self.observation)
-        page.addWidget(self.feedback_result)
-        row(page, self.w.an706_panel.qep, button("调整监视栏", lambda: self.w.open_tool(self.w.watch)))
+
+        self.signal = QWidget()
+        diagnostics = QGridLayout(self.signal)
+        diagnostics.setContentsMargins(0, 8, 0, 8)
+        diagnostics.setHorizontalSpacing(20)
+        diagnostics.setVerticalSpacing(10)
+        self.signal_values = []
+        for i, title in enumerate(("共享缓冲请求", "接收器", "Z 标记", "电角度基准", "计数比例", "非法跳变（快照）")):
+            r, col = divmod(i, 3)
+            diagnostics.addWidget(QLabel(title, objectName="metricName"), 2*r, col)
+            value = QLabel("—", objectName="diagValue")
+            diagnostics.addWidget(value, 2*r+1, col)
+            diagnostics.setColumnStretch(col, 1)
+            self.signal_values.append(value)
+        self.signal_stamp = label()
+        diagnostics.addWidget(self.signal_stamp, 4, 0, 1, 3)
+        page.addWidget(self.signal)
+        self.feedback_result = label()
+        self.w.an706_panel.qep.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        row(page, self.w.an706_panel.qep, self.feedback_result)
 
     def mark_here(self):
         if self.w.monitor.received and monotonic() - self.w.monitor.received < .75:
@@ -263,7 +300,7 @@ class Device(QSplitter):
         page.addWidget(self.raw_logic)
         page.addWidget(w.drive_line)
         self.raw_logic.toggled.connect(self.refresh)
-        row(page, actions[Action.CLEAR], actions[Action.RELAY], actions[Action.ENABLE])
+        row(page, actions[Action.CLEAR], actions[Action.RELAY], actions[Action.ENABLE], compact=True)
         self.drive_reason = label()
         page.addWidget(self.drive_reason)
         travel = self.pages[3]
@@ -271,15 +308,15 @@ class Device(QSplitter):
         self.travel = label("", "sectionTitle")
         travel.addWidget(self.travel)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
-        row(travel, actions[Action.REFERENCE], actions[Action.ALIGN_START])
-        travel.addWidget(button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)))
+        row(travel, actions[Action.REFERENCE], actions[Action.ALIGN_START], compact=True)
+        row(travel, button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)), compact=True)
         reset = self.pages[4]
         reset.addWidget(label("电流环 PI 复位只请求重置积分状态。对齐复位单独重置对齐流程，需重新核对电角度基准。两者均不代替停止或清除故障。"))
-        row(reset, actions[Action.PI_RESET], actions[Action.ALIGN_RESET])
-        reset.addWidget(button("前往驱动与保护清除故障  ›", lambda: self.select(2), "link"))
+        row(reset, actions[Action.PI_RESET], actions[Action.ALIGN_RESET], compact=True)
+        row(reset, button("前往驱动与保护清除故障  ›", lambda: self.select(2), "link"), compact=True)
         self.capabilities = label()
         reset.addWidget(self.capabilities)
-        row(reset, actions[Action.DRIVER_RESET], w.fine, actions[Action.FINE_PHASE])
+        row(reset, actions[Action.DRIVER_RESET], w.fine, actions[Action.FINE_PHASE], compact=True)
 
     def refresh(self):
         w, d = self.w, self.diag
@@ -301,7 +338,7 @@ class Device(QSplitter):
                   align, "仅查看" if readonly else "按需操作",
                   "历史" if d.historical else "已冻结" if d.freeze.isChecked() else "查看详情")
         for item, name, status in zip(self.buttons, TASKS, labels):
-            item.setText(f"{name}\n{status}")
+            item.setText(f"{name}\n{status}" if w.identity or d.historical else name)
         self.copy.setEnabled(bool(d.snapshot))
         self.age.setText(d.stamp.text())
         details = []
@@ -322,7 +359,7 @@ class Device(QSplitter):
         self.source.setVisible(w.is_an706() and self.bus.isChecked())
         self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
-                                   if w.is_an706() else "请连接设备并核对采样配置。" if not w.identity else "双通道采样与校准")
+                                   if w.is_an706() else "—" if not w.identity else "双通道采样与校准")
         for index, (cells, key) in enumerate(zip(self.cells, ("ia_a", "ib_a", "ic_a", "idc_a", "vdc_v"))):
             lanes = sample.get("adc_lanes", ())
             lane = lanes[index] if index < len(lanes) else {}
@@ -359,13 +396,17 @@ class Device(QSplitter):
 
     def update_encoder(self, sample, requested, qualified, enc, align):
         w, d = self.w, self.diag
-        for metric, key in zip(self.metrics, ("position_mm", "speed_mm_s", "qep_count")):
+        for metric, key in zip(self.metrics, ("position_mm", "speed_mm_s", "qep_count", "encoder_angle_rad")):
             metric.setText(w.monitor.values[key].text())
         position = sample.get("position_mm") if sample.get("position_valid") and qualified and requested else None
         op = w.an706_panel.operation
         if op is not None and op.verb == "stop":
             position = None
             qualified = False
+        speed = sample.get("speed_mm_s") if qualified and requested and sample.get("speed_valid") else None
+        direction = "未知" if speed is None else "正向" if speed > 0 else "反向" if speed < 0 else "零速"
+        self.direction.setVisible(bool(w.identity))
+        self.direction.setText(f"实时反馈   /   {enc}       速度方向   {direction}")
         self.mark_button.setEnabled(position is not None)
         epoch = sample.get("qep_feedback_epoch")
         count = sample.get("qep_count") if qualified and requested else None
@@ -382,9 +423,10 @@ class Device(QSplitter):
         z = result(sample.get("z_seen") if qualified else None, "已见", "未见")
         illegal = d.fields["illegal"].text()
         scale = f"{CONFIG['values']['nm_count']} nm/count" if matched(w.identity) else "比例待核对"
-        self.signal.setText(f"共享缓冲请求  {result(requested)}     接收器  {receiver}     {enc}\n"
-                            f"Z 标记  {z}     电角度  {w.monitor.values['encoder_angle_rad'].text()} rad · {align}     {scale}\n"
-                            f"非法跳变  {illegal}    ·    {d.stamp.text()}")
+        self.signal.setVisible(bool(w.identity))
+        for cell, value in zip(self.signal_values, (result(requested), receiver, z, align, scale, illegal)):
+            cell.setText(value)
+        self.signal_stamp.setText(d.stamp.text())
         if self.origin:
             delta = count - self.origin[1]
             direction = "正向" if delta > 0 else "反向" if delta < 0 else "无净变化"
@@ -393,8 +435,11 @@ class Device(QSplitter):
         else:
             note = "开启反馈会同时请求控制输出和反馈输入共享缓冲，须核对当前隔离条件。"
         self.observation.setText(note)
+        self.observation.setVisible(bool(w.identity))
         last = d.last_feedback_reply
         receipt = f"最近反馈回执  {last['time'][11:]}  {last['request']}" if last else "本次暂无反馈回执"
         if w.identity.get("read_only"):
             receipt = "只读配置 · 不可主动开启共享缓冲"
-        self.feedback_result.setText(f"{receipt}    ·    {w.an706_panel.summary.text()}")
+        self.feedback_result.setToolTip(receipt)
+        self.feedback_result.setText(w.an706_panel.summary.text())
+        self.feedback_result.setVisible(bool(w.identity and w.an706_panel.summary.text()))

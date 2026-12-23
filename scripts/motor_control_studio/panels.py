@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from .charts import Charts
+from .style import icon_button
 from .prepare import Candidate, tcl_path
 from .trend_reader import PageStart, read_page
 from .telemetry import TICK_HZ, PROFILES, Timeline, export_csv, load_record
@@ -48,11 +49,13 @@ FILE_IO = ThreadPoolExecutor(max_workers=1, thread_name_prefix="StudioCSV")
 
 class Records(QWidget):
     opened = Signal(object, object)
+    page_ready = Signal(object, int)
+    exported = Signal(object, object)
 
     def __init__(self, send, report):
         super().__init__()
         self.send, self.report = send, report
-        self.saved_file = None
+        self.saved_file = self.archive_folder = self.raw_path = None
         self.completing_download = False
         self.loaded = None
         self.drive_armed = False
@@ -60,8 +63,9 @@ class Records(QWidget):
         self.downloading = False
         self.info = {}
         layout = QVBoxLayout(self)
-        layout.addWidget(label("控制器 Trace · 最多 256 条 · E2 间隔至少 20 IRQ · 底栏始终显示在线反馈"))
-        controls = QHBoxLayout()
+        self.controls = QWidget()
+        controls = QHBoxLayout(self.controls)
+        controls.setContentsMargins(0, 0, 0, 0)
         self.start = button("开始记录", lambda: send("request", "trace-start", 15))
         self.refresh = button("读取状态", lambda: send("request", "trace-status"))
         self.freeze = button("结束记录", lambda: send("request", "trace-stop"))
@@ -69,9 +73,11 @@ class Records(QWidget):
         for widget in (self.start, self.refresh, self.freeze, self.download):
             controls.addWidget(widget)
         controls.addStretch()
-        layout.addLayout(controls)
+        layout.addWidget(self.controls)
+        self.controls.hide()
         self.state = label("固件记录状态等待读取")
         layout.addWidget(self.state)
+        self.state.hide()
         self.progress = QProgressBar()
         self.progress.hide()
         layout.addWidget(self.progress)
@@ -92,19 +98,24 @@ class Records(QWidget):
             item.hide()
         self.export = button("导出 CSV", self.choose_export)
         self.export.setEnabled(False)
-        files.addWidget(self.export)
         self.flat_adc = QCheckBox("展开 ADC 列")
         self.flat_adc.setToolTip("Trace CSV 追加 CH1–5 原码和名义输入电压")
         self.flat_adc.hide()
-        files.addWidget(self.flat_adc)
         self.charts = Charts()
         files.addWidget(self.charts.channel_button())
+        icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
+        files.addWidget(self.charts.mode_button)
+        files.addWidget(button("恢复视图", self.charts.restore))
         self.png = button("导出 PNG", self.choose_png)
         self.png.setEnabled(False)
-        files.addWidget(self.png)
         files.addStretch()
+        files.addWidget(self.flat_adc)
+        files.addWidget(self.export)
+        files.addWidget(self.png)
+        self.file_bar = files
         layout.addLayout(files)
-        self.file_state = label("本地回看 · 支持固件 Trace NDJSON、PC 趋势 CSV")
+        self.file_state = label()
+        self.open_file.setToolTip("打开 PC 趋势 CSV 或控制器 Trace NDJSON")
         layout.addWidget(self.file_state)
         layout.addWidget(self.charts, 1)
         self.set_connected(False)
@@ -161,6 +172,10 @@ class Records(QWidget):
         self.update_buttons()
 
     def choose_png(self):
+        if self.archive_folder:
+            from .archive import unused_file
+            self.save_png(unused_file(self.archive_folder, "waveform", ".png"), background=True)
+            return
         path, _ = QFileDialog.getSaveFileName(self, "导出当前记录视野", "waveform.png", "PNG (*.png)")
         if path:
             self.save_png(Path(path), background=True)
@@ -177,6 +192,7 @@ class Records(QWidget):
         if background:
             self.png.setEnabled(False)
             self.png_path = path
+            self.png_raw = self.raw_path
             self.png_job = FILE_IO.submit(image.save, str(path), "PNG")
             self.png_timer.start()
         else:
@@ -187,7 +203,11 @@ class Records(QWidget):
             return
         self.png_timer.stop()
         self.png.setEnabled(True)
-        self.report(f"波形已保存：{self.png_path}" if self.png_job.result() else "保存 PNG 失败")
+        if self.png_job.result():
+            self.exported.emit(self.png_raw, self.png_path)
+            self.report(f"波形已保存 · {self.png_path}")
+        else:
+            self.report("保存 PNG 失败")
 
     def request_page(self, index):
         path = self.csv_path
@@ -220,15 +240,17 @@ class Records(QWidget):
             self.csv_index = index
             self.csv_next = following
             self.loaded = None
-            self.export.setEnabled(False)
+            self.export.setEnabled(True)
             self.flat_adc.hide()
             self.charts.frequency = TICK_HZ
             self.charts.show_rows(rows_in_page)
             self.charts.restore()
+            self.page_ready.emit(path, start.segment)
             self.png.setEnabled(bool(rows_in_page))
             self.file_state.setText(f"{self.csv_path.name}　·　PC 趋势　·　时间段 {start.segment}　·　第 {index+1} 页")
-        self.prev_page.setVisible(bool(self.csv_pages))
-        self.next_page.setVisible(bool(self.csv_pages))
+        paged = len(self.csv_pages) > 1 or self.csv_next is not None
+        self.prev_page.setVisible(paged)
+        self.next_page.setVisible(paged)
         self.prev_page.setEnabled(bool(self.csv_pages) and self.csv_index > 0)
         self.next_page.setEnabled(self.csv_next is not None)
         self.csv_job = None
@@ -266,15 +288,37 @@ class Records(QWidget):
         self.charts.follow = True
         self.charts.show_rows(timeline.rows)
         self.charts.restore()
+        self.page_ready.emit(path, 1)
         profile = PROFILES.get(info.get("hardware_profile"), "未知候选")
         self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
         self.export.setEnabled(True)
         self.flat_adc.setVisible(info.get("hardware_profile") == 3)
 
     def choose_export(self):
-        path, _ = QFileDialog.getSaveFileName(self, "导出记录", "motor_control_record.csv", "CSV (*.csv)")
-        if path:
-            self.export_record(Path(path))
+        from .archive import unused_file
+        import shutil
+        if self.archive_folder:
+            path = unused_file(self.archive_folder, "export", ".csv")
+        else:
+            name, _ = QFileDialog.getSaveFileName(self, "导出记录", "motor_control_record.csv", "CSV (*.csv)")
+            if not name:
+                return
+            path = Path(name)
+        loaded, source, flat = self.loaded, self.raw_path, self.flat_adc.isChecked()
+
+        def work():
+            if loaded:
+                export_csv(path, *loaded, flat_adc=flat and loaded[0].get("hardware_profile") == 3)
+            else:
+                with source.open("rb") as src, path.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+            return path
+
+        def done(saved):
+            self.exported.emit(source, saved)
+            self.report(f"已导出 · {saved}")
+
+        self.jobs.submit(work, done, executor=FILE_IO)
 
     def export_record(self, path):
         try:

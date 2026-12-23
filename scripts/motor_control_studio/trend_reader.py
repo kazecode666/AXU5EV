@@ -14,6 +14,7 @@ class PageStart:
     elapsed: int = 0
     sample_id: int | None = None
     segment: int = 1
+    epoch: int | None = None
 
 
 def read_page(path, start, limit=400):
@@ -21,6 +22,7 @@ def read_page(path, start, limit=400):
     timeline.last_tick = start.tick
     timeline.last_id = start.sample_id
     timeline.elapsed_ticks = start.elapsed
+    timeline.last_qep_epoch = start.epoch
     with path.open(encoding="utf-8-sig", newline="") as stream:
         tick_key = "pl_tick [50 MHz ticks]"
         header = next(csv.reader([stream.readline(8192)]))
@@ -52,7 +54,7 @@ def read_page(path, start, limit=400):
                 return tuple(timeline.rows), PageStart(offset=offset, segment=start.segment+1)
             if count == limit:
                 return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
-                                                       timeline.last_id, start.segment)
+                                                       timeline.last_id, start.segment, timeline.last_qep_epoch)
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
             if row.get("mode"):
                 sample["mode"] = int(row["mode"])
@@ -79,4 +81,11 @@ def read_page(path, start, limit=400):
                     sample["current_sum_a"] = float(prior_sum)
             for key, col in columns:
                 sample[key] = float(row[col]) if row[col] and row[key+"_valid"] == "1" else None
+            # On a page boundary there is no preceding row to tag with a gap.
+            # Supply it only for the transition check and keep any gap marker.
+            boundary = not timeline.rows and timeline.last_tick is not None
+            if boundary:
+                timeline.rows.append((timeline.elapsed_ticks / timeline.frequency, {}))
             timeline.append(sample)
+            if boundary:
+                timeline.rows.popleft()
