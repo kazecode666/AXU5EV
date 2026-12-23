@@ -1,2 +1,13 @@
-项目,独立记录号,日期,操作者,硬件版本,应用版本,接线及断开线,隔离复核,测点与仪器,boot,net_boot,请求号,回执,前后帧及tick,CTRL_EN及OE,ERRI前后,ERRU前后,灯态,故障判读,STOP及后续状态,接口测量,驱动证据,异常及回退
-反馈与STOP,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,
+项目,阶段,实验号,日期,操作者,硬件版本,隔离及整口接线复核,仪器测点和分辨率,映像与应用版本,boot,net_boot,PC请求及IPC号,请求起止和receipt_tick,源帧及IRQ,ERRI前后,ERRU前后,判定与原因,逻辑输出和撤销,CTRL_EN及OE,7脚RELCON,8脚ENCON,9脚F_Reset,PWM_EN及U1_OE,PWM1,PWM2,PWM3,PWM4,PWM5,PWM6,触点或位置证据,U22.6及CATH,U21锁存前后,同步边沿时差和阈值,STOP后新帧,证据文件,控制器结果,接口实测,驱动响应,综合分类,缺项及回退
+初态,启动下载复位,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+反馈,开关共享缓冲,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+RELCON,请求及正常撤销,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+RELCON,STOP,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+RELCON,本地到期,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+ENCON,请求及正常撤销,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+ENCON,STOP,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+ENCON,本地到期,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+F_Reset,明确清锁存及回高,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+STOP,单独停机,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+恢复,重连不重放,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
+PWM禁止,全程六路无脉冲,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,NOT_RUN,NOT_RUN,NOT_RUN,NOT_RUN,
