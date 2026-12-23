@@ -793,6 +793,20 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 }
 
 #ifdef E2_DUAL
+#ifdef E3_PROFILE
+static uint32_t e3_action(const char *verb)
+{
+#if E3_PROFILE == 3
+    if (!strcmp(verb, "e3-relcon")) return E3_REL;
+    if (!strcmp(verb, "e3-encon")) return E3_EN;
+    if (!strcmp(verb, "e3-f-reset")) return E3_RESET;
+#else
+    if (!strcmp(verb, E3_ACTION)) return E3_PROFILE;
+#endif
+    return 0;
+}
+#endif
+
 static bool is_stop(const char *verb, const char *args)
 {
 #ifdef E3_PROFILE
@@ -864,15 +878,21 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     if (stop) {
         // Both manual cancellation and STOP use the priority cancellation slot.
         error = dispatch_control(response, "command", "4 0 0 0 0 0 0 0");
-    } else if (!strcmp(verb, "e3-open") || !strcmp(verb, E3_ACTION)) {
-        Call call = {.op = !strcmp(verb, "e3-open") ? E3_OPEN : E3_ONCE};
+    } else if (!strcmp(verb, "e3-open") || e3_action(verb)) {
+        Call call = {.op = !strcmp(verb, "e3-open") ? E3_OPEN : E3_ONCE,
+                     .arg = e3_action(verb), .revision = previous.revision};
         if (!uint_arg(&args, &call.ticket.boot) || !uint_arg(&args, &call.ticket.peer) ||
             !uint_arg(&args, &call.ticket.stop) || !uint_arg(&args, &call.ticket.sample) ||
-            !uint_arg(&args, &call.ticket.lo) || !uint_arg(&args, &call.ticket.hi) || *args)
+            !uint_arg(&args, &call.ticket.lo) || !uint_arg(&args, &call.ticket.hi))
             return "BAD_REQUEST";
+        if (call.arg == E3_RESET) {
+            if (strcmp(args, "CAUSE_CLEARED")) return "E3_CONFIRM";
+            call.value = 1;
+        } else if (*args) return "BAD_REQUEST";
         if (!previous.pc || memcmp(&previous.ticket, &call.ticket, sizeof(call.ticket)) ||
             (call.op == E3_ONCE && previous.op != E3_ONCE)) return "E3_TICKET";
         if (!send_call(call)) return transport_error ? transport_error : "E3_REJECTED";
+        append(response, ",\"action_mask\":%" PRIu32, call.arg);
         append(response, ",\"decision\":%" PRIu32 ",\"receipt_tick\":%" PRIu64
             ",\"input_fault\":%" PRIu32 ",\"before\":%" PRIu32,
             view.result.decision, view.result.tick, view.result.revision, view.result.firmware_id);
@@ -883,7 +903,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
             append(response, ",\"irq_sample\":%" PRIu32 ",\"irq_tick\":%" PRIu64
                 ",\"irq_fault\":%" PRIu32 ",\"irq_buffer\":%" PRIu32,
                 view.diag.rt_sample_id, view.diag.rt_tick, view.diag.rt_fault, view.diag.rt_ctrl_enable);
-            issued = (Call){.pc = pc_id,
+            issued = (Call){.pc = pc_id, .revision = view.sample.an706.fault,
                 .op = (view.drive & 32u) ? E3_ONCE : E3_OPEN,
                 .ticket = {view.boot, view.peer, view.ack, view.sample.sample_id,
                     (uint32_t)view.sample.tick, (uint32_t)(view.sample.tick >> 32)}};

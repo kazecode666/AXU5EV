@@ -223,13 +223,22 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         return;
 #ifdef E3_PROFILE
     case E3_REQUEST:
+#if E3_PROFILE == 3
+    case E3_ENCON_REQUEST:
+    case E3_RESET_REQUEST:
+#endif
+    {
+        const unsigned action = E3_PROFILE == 3 ?
+            (offset == E3_RESET_REQUEST ? 4u : offset == E3_ENCON_REQUEST ? 2u : 1u) : E3_PROFILE;
         ++e3_writes;
-        if (simulated_drive == 96 && pl.io_enable && pl.feedback.fault == 8 &&
+        if ((simulated_drive & 255u) == 96 && pl.io_enable &&
+            (pl.feedback.fault == 8 || (action == 4 && pl.feedback.fault >= 13)) &&
             pl.feedback.id - value < 500u * AX04B_ID_STEP) {
-            simulated_drive |= 128u | E3_PROFILE;
-            e3_left = 998;
+            simulated_drive = 224u | action;
+            e3_left = action == 4 ? 1 : 998;
         }
         return;
+    }
 #endif
     case AX04B_CONTROL: {
         const bool may_clear = (pl.status & (AX04B_FRAME_SEEN | AX04B_LIVE_INVALID)) ==
@@ -248,7 +257,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
 #ifdef E3_PROFILE
             if (e3_left) simulated_drive |= 0x100u;
             e3_left = 0;
-            simulated_drive &= 0xf80u;
+            simulated_drive &= E3_PROFILE == 3 ? 0xf00u : 0xf80u;
 #else
             simulated_drive &= 0xa0u;
 #endif

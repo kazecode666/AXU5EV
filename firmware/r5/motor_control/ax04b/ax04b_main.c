@@ -1361,16 +1361,24 @@ uint32_t e3_request(const Call *call, Result *result)
             completion_barrier();
             decision = read_rt(AX04B_IO_CONTROL) == 1u ? E3_ACCEPT : E3_BUFFER;
         }
-    } else if (live & 128u) decision = E3_SPENT;
+    } else if (call->op != E3_ONCE ||
+               (E3_PROFILE == 3 ? call->arg != E3_REL && call->arg != E3_EN && call->arg != E3_RESET
+                                : call->arg != E3_PROFILE)) decision = E3_INVALID;
+    else if (live & 128u) decision = E3_SPENT;
     else if (!(live & 32u) || read_rt(AX04B_IO_CONTROL) != 1u) decision = E3_BUFFER;
     else if (!(fault & AX04B_AN706_FAULT_KNOWN)) decision = E3_INVALID;
-    else if (fault & 3u) decision = E3_ERRI + (fault & 3u) - 1u;
-    else if (fault & AX04B_AN706_FAULT) decision = E3_AGGREGATE;
-    else if (call->op != E3_ONCE || live != 96u) decision = E3_UNQUALIFIED;
+    else if (call->arg == E3_RESET &&
+             (call->value != 1u || fault != call->revision ||
+              ((fault & 3u) != 0u) != ((fault & AX04B_AN706_FAULT) != 0u))) decision = E3_INVALID;
+    else if (call->arg != E3_RESET && (fault & 3u)) decision = E3_ERRI + (fault & 3u) - 1u;
+    else if (call->arg != E3_RESET && (fault & AX04B_AN706_FAULT)) decision = E3_AGGREGATE;
+    else if ((live & 255u) != 96u) decision = E3_UNQUALIFIED;
     else {
-        write_rt(E3_REQUEST, call->ticket.sample);
+        const uint32_t address = call->arg == E3_RESET ? E3_RESET_REQUEST :
+            (E3_PROFILE == 3 && call->arg == E3_EN) ? E3_ENCON_REQUEST : E3_REQUEST;
+        write_rt(address, call->ticket.sample);
         completion_barrier();
-        decision = (mbdl4_status() & 159u) == (128u | E3_PROFILE) ? E3_ACCEPT : E3_VETO;
+        decision = (mbdl4_status() & 159u) == (128u | call->arg) ? E3_ACCEPT : E3_VETO;
     }
     irq_unlock(cpsr);
     return decision;

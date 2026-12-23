@@ -32,6 +32,13 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
                  !s->sample.an706.present || !s->sample.an706.qep_buffer_requested ||
                  s->sample.an706.fault != (s->sample.ps.fault & 15u)))
             out->decision = E3_INVALID;
+        else if (c->op == E3_ONCE && c->arg == E3_RESET) {
+            // The human confirmation is specific to this fault snapshot.
+            // A low latched input blocks both power commands, not a reset.
+            if (E3_PROFILE != 3 || c->value != 1u || c->revision != s->sample.an706.fault)
+                out->decision = E3_INVALID;
+            else out->decision = e3_request(c, out);
+        }
         else if (c->op == E3_ONCE && s->sample.an706.fault != 8u) {
             const uint32_t fault = s->sample.an706.fault;
             out->decision = !(fault & 8u) ? E3_INVALID :

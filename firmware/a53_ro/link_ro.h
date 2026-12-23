@@ -7,7 +7,10 @@
 #ifdef E3_PROFILE
 #include "ax04b_registers.h"
 #define RO_ABI (0x45330010u + E3_PROFILE)
-#if E3_PROFILE == 2
+#if E3_PROFILE == 3
+#define RO_BUILD "mbdl4-e3-control-1"
+#define E3_ACTION "one-of-three"
+#elif E3_PROFILE == 2
 #define RO_BUILD "mbdl4-e3-encon-1"
 #define E3_ACTION "e3-encon"
 #else
@@ -15,6 +18,7 @@
 #define E3_ACTION "e3-relcon"
 #endif
 enum { E3_OPEN = 32, E3_ONCE };
+enum { E3_REL = 1, E3_EN = 2, E3_RESET = 4 };
 enum {
     E3_ACCEPT, E3_SESSION, E3_STALE, E3_NOT_IDLE, E3_BUFFER, E3_INVALID,
     E3_ERRI, E3_ERRU, E3_BOTH, E3_AGGREGATE, E3_UNQUALIFIED, E3_SPENT, E3_VETO

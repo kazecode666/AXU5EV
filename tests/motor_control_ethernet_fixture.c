@@ -301,13 +301,15 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 {
     for (unsigned i = 0; i < frames; ++i) {
 #ifdef E3_PROFILE
-        if (pl.io_enable && pl.feedback.fault == 8u) simulated_drive |= 64u;
+        if (pl.io_enable && (pl.feedback.fault == 8u ||
+            (E3_PROFILE == 3 && (simulated_drive & 3u) == 0 && pl.feedback.fault >= 13u)))
+            simulated_drive |= 64u;
         else {
             if (e3_left) simulated_drive |= 0x200u;
-            simulated_drive &= ~67u;
+            simulated_drive &= ~71u;
             e3_left = 0;
         }
-        if (e3_left && !--e3_left) simulated_drive = (simulated_drive & ~3u) | 0x600u;
+        if (e3_left && !--e3_left) simulated_drive = (simulated_drive & ~7u) | 0x600u;
 #endif
         frame(true);
     }

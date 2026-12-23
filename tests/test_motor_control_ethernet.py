@@ -23,7 +23,7 @@ from run_r5_runtime_test import BSP, local_main
 
 
 def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False, run=None, e2=False, e3=0):
-    if e3 and (e3 not in (1, 2) or not (e2 and mbdl4 and unified) or research or run):
+    if e3 and (e3 not in (1, 2, 3) or not (e2 and mbdl4 and unified) or research or run):
         raise ValueError("E3 requires the unchanged release configuration")
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
     output = output / f"fixture_{mode}_{uuid.uuid4().hex}"
