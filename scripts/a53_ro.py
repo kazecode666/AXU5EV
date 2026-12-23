@@ -10,21 +10,31 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/'scripts'))
 from eth01_lwip_overlay import prepare
 
-e2 = 'E2_RUN' in os.environ
+e3 = 'E3_CANDIDATE' in os.environ
+e2 = 'E2_RUN' in os.environ or e3
+if e3:
+    from e3_pair import NAMES, hardware, make_bsp, hashes, binaries
+    candidate = Path(os.environ['E3_CANDIDATE']).resolve()
+    profile = hardware(candidate)
+    assert 'E3_RUN' in os.environ and 'E2_RUN' not in os.environ
 baseline = Path(os.environ.get('E2_BASE', root)).resolve() if e2 else root
 base = baseline/'.runtime/MotorProtection/Drive/MBDL4_CONTROL'
 ws = baseline/'.runtime/a99/vitis'
-if e2:
+if e3:
+    ws = candidate/'platform'
+    ws.mkdir(exist_ok=True)
+elif e2:
     assert (ws/'dual/export/.buildstatus').is_file(), 'Build the matching ro8 platform first'
 else:
     ws.mkdir(parents=True, exist_ok=True)
-xsa = base/'hardware/ax04b_an706.xsa'
-assert hashlib.sha256(xsa.read_bytes()).hexdigest() == '5050ced35870b5d85a286f400b26c97a50327b39b3cc7cac6695bc8726f7bc58'
+xsa = (candidate if e3 else base)/'hardware/ax04b_an706.xsa'
+if not e3:
+    assert hashlib.sha256(xsa.read_bytes()).hexdigest() == '5050ced35870b5d85a286f400b26c97a50327b39b3cc7cac6695bc8726f7bc58'
 client = vitis.create_client()
 try:
-    tag = os.environ['E2_RUN'] if e2 else os.environ.get('RO_RUN', 'candidate')
+    tag = os.environ['E3_RUN'] if e3 else os.environ['E2_RUN'] if e2 else os.environ.get('RO_RUN', 'candidate')
     assert tag.isalnum()
-    apps = root/'.runtime/e2'/tag if e2 else ws.parent/tag
+    apps = candidate/tag if e3 else root/'.runtime/e2'/tag if e2 else ws.parent/tag
     built = (ws/'dual/export/.buildstatus').exists()
     if built:
         apps.mkdir(parents=True)
@@ -44,7 +54,7 @@ try:
         if platform.build()!=0:
             raise RuntimeError('platform')
     if not built:
-        print('Platform exported. Run again with a fresh RO_RUN for the applications.')
+        print('Platform exported. Run again for the applications.')
         sys.exit(0)
     client.add_platform_repos(str(ws/'dual/export'))
     export = ws/'dual/export/dual'
@@ -65,7 +75,14 @@ try:
     launch = json.loads((old/'_ide/launch.json').read_text())
     entry = launch['configurations'][0]
     entry['name'] = 'MBDL4_E2_Manual' if e2 else 'MBDL4_A53_RO_Manual'
+    if e3:
+        bsp = make_bsp(bsp, apps, profile)
+        (apps/'hardware.json').write_text(json.dumps(hashes(candidate/'hardware'), indent=2))
+        entry['name'] = f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
     setup = entry['targetSetup']
+    if e3:
+        assert not setup['programDevice'] and len(launch['configurations']) == 1
+        setup['bitstreamFile'] = '${workspaceFolder}/network/_ide/bitstream/ax04b_an706.bit'
     setup['zuInitialization']['usingFSBL']['fsblFile'] = (export/'sw/boot/fsbl.elf').as_posix()
     template = setup['downloadElf'][0]
     setup['downloadElf'] = []
@@ -78,6 +95,8 @@ try:
         files = [ro/'link_ro.h']
         if e2:
             flags += ' -DE2_DUAL'
+            if e3:
+                flags += f' -DE3_PROFILE={profile}'
             if name == 'control':
                 files.append(ro/'e2_service.inc')
             else:
@@ -94,6 +113,9 @@ try:
                       or f.name.startswith(('eth_', 'motor_control_ethernet.'))]
             flags += ' -DRO_NETWORK -DMOTOR_CONTROL_ETHERNET=1'
             link += ' -Wl,--wrap=outbyte'
+        if e3:
+            originals = [f.relative_to(root).as_posix() for f in files if f != bsp]
+            (apps/(name+'_sources.json')).write_text(json.dumps(originals, indent=2))
         for f in files:
             app.import_files(from_loc=str(f.parent),files=[f.name])
         app.set_app_config(key='USER_COMPILE_OPTIMIZATION_LEVEL',values='-O2')
@@ -117,6 +139,8 @@ try:
             raise RuntimeError(name)
         setup['downloadElf'].append(dict(template, core=cpu,
             elfFile=template['elfFile'].replace('ax04b_realtime',name)))
+    if e3:
+        (apps/'binaries.json').write_text(json.dumps(binaries(candidate, apps), indent=2))
     (apps/'network/_ide/launch.json').write_text(json.dumps(launch,indent=2))
 finally:
     vitis.dispose()
