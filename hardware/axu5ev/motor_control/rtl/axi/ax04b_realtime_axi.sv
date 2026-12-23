@@ -10,6 +10,8 @@ module ax04b_realtime_axi #(
     parameter integer WATCHDOG_CYCLES = 10000,
     parameter integer AN706_PROFILE = 0,
     parameter integer MBDL4 = 0,
+    // 0 legacy, 1 RELCON, 2 ENCON, 3 observation only.
+    parameter integer E3_PROFILE = 0,
     parameter [31:0] SEQ_RESET = 0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
@@ -57,6 +59,7 @@ module ax04b_realtime_axi #(
     output reg [31:0] active_target_o,
     output reg ctrl_enable_o,
     output wire ps_revoke_o,
+    output wire e3_pulse_o,
     output wire calibration_blocked_o
 );
     localparam [1:0] OKAY = 2'b00, SLVERR = 2'b10;
@@ -170,6 +173,89 @@ module ax04b_realtime_axi #(
         !(hazardous(ref_flags) && (hazard_blocked || !pending_qualified ||
             (AN706_PROFILE && (!fresh_permission || !armed_o || watchdog))));
 
+    // Separate E3 path. The ordinary controller remains inhibited. No ADC,
+    // encoder or motion permission is synthesized for a disconnected bus.
+    wire [7:0] e3_status;
+    wire [3:0] e3_reason;
+    wire e3_attempt = E3_PROFILE != 0 && word_write && awaddr == 'h94;
+    generate if (E3_PROFILE != 0) begin : e3
+        // Revoke immediately on the observer's asynchronously asserted fault.
+        // fault_sync stretches a narrow pulse until the running bit is cleared.
+        reg running, spent, established, blocked;
+        reg [3:0] reason;
+        assign e3_reason = reason;
+        reg [22:0] remaining;
+        reg [13:0] age;
+        reg [1:0] history;
+        reg [31:0] previous_id;
+        wire bad_frame = frame_publish_i && (!new_event || !p0_seen ||
+            frame_data_i[31:0] != p0_id || frame_data_i[259:256] != 4'h8 ||
+            (history != 0 && frame_data_i[31:0] != previous_id + SAMPLE_ID_STEP));
+        wire veto = !s_axi_aresetn || !ctrl_enable_o || fast_fault_i ||
+            fault_sync || ps_revoke_o || !inhibit_latched || armed_o ||
+            calibration_blocked_o || bad_frame || overrun_now;
+        // History restarts on any interruption. At least two consecutive
+        // healthy publications without an unacknowledged overrun.
+        wire fresh = age < FRAME_CYCLES + 1;
+        wire ready = &history && fresh && !veto && !blocked;
+        // A fault between the PC sample and the AXI write invalidates the
+        // session even if feedback recovers. STOP and reopen to requalify.
+        always @(posedge s_axi_aclk) begin
+            if (!s_axi_aresetn || !ctrl_enable_o || ps_revoke_o) begin
+                established <= 0;
+                blocked <= 0;
+            end else if (established && (veto || !fresh)) blocked <= 1;
+            else if (ready) established <= 1;
+            if (!s_axi_aresetn) reason <= 0;
+            else if (running) begin
+                if (ps_revoke_o || !ctrl_enable_o) reason <= 1;
+                else if (fast_fault_i || fault_sync) reason <= 2;
+                else if (overrun_now) reason <= 3;
+                else if (!fresh || bad_frame) reason <= 4;
+                else if (veto) reason <= 5;
+                else if (remaining == 1) reason <= 6;
+            end else if (!spent && e3_attempt)
+                reason <= (E3_PROFILE < 3 && ready && (previous_id - wdata) < 500*SAMPLE_ID_STEP) ? 0 : 7;
+        end
+        wire [31:0] distance = previous_id - wdata;
+        always @(posedge s_axi_aclk) begin
+            if (veto) begin
+                history <= 0;
+                previous_id <= 0;
+                age <= 0;
+            end else if (new_event) begin
+                history <= {history[0] && fresh,1'b1};
+                previous_id <= frame_data_i[31:0];
+                age <= 0;
+            end else if (fresh) age <= age + 1'b1;
+            else history <= 0;
+
+            // One attempt per PL reset. Even STOP and fault recovery cannot
+            // replenish it. Writes during a pulse can never extend the deadline.
+            if (!s_axi_aresetn) spent <= 0;
+            else if (e3_attempt) spent <= 1;
+            if (veto || !fresh) begin
+                running <= 0;
+                remaining <= 0;
+            end else if (running) begin
+                remaining <= remaining - 1'b1;
+                if (remaining == 1) running <= 0;
+            end else if (E3_PROFILE < 3 && !spent && e3_attempt && ready &&
+                         distance < 500*SAMPLE_ID_STEP) begin
+                running <= 1;
+                remaining <= 23'd4990000;
+            end
+        end
+        assign e3_pulse_o = running && s_axi_aresetn && ctrl_enable_o &&
+            !fast_fault_i && !fault_sync && !ps_revoke_o;
+        assign e3_status = {spent, ready, ctrl_enable_o,
+            3'b0, E3_PROFILE == 2 && e3_pulse_o, E3_PROFILE == 1 && e3_pulse_o};
+    end else begin : no_e3
+        assign e3_reason = 0;
+        assign e3_status = 0;
+        assign e3_pulse_o = 0;
+    end endgenerate
+
     assign irq_o = s_axi_aresetn && pending;
     // The async path has only assertion authority. Deassertion additionally
     // requires the state machine to release its synchronized fault latch.
@@ -233,7 +319,7 @@ module ax04b_realtime_axi #(
                 w_seen <= 0;
                 s_axi_bvalid <= 1;
                 s_axi_bresp <= SLVERR;
-                if (wstrb == 4'hf && (awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
+                if (wstrb == 4'hf && (e3_attempt || awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
                     (MBDL4 && awaddr == 'h5c) || awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
                     (awaddr >= REF_FIRST && awaddr <= REF_LAST && awaddr[1:0] == 0)))
                     s_axi_bresp <= OKAY;
@@ -243,7 +329,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= MBDL4 ? 32'h41584205 : IDENTITY;
+                    'h00: s_axi_rdata <= E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= `MC_HASH;
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;
@@ -251,7 +337,8 @@ module ax04b_realtime_axi #(
 `endif
                     'h5c: if (MBDL4) s_axi_rdata <= mechanical_zero_o;
                           else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
-                    'h58: if (MBDL4) s_axi_rdata <= {24'd0,drive_status_i};
+                    'h58: if (E3_PROFILE != 0) s_axi_rdata <= {20'd0,e3_reason,e3_status};
+                          else if (MBDL4) s_axi_rdata <= {24'd0,drive_status_i};
                           else begin s_axi_rdata <= 0; s_axi_rresp <= SLVERR; end
                     'h04: s_axi_rdata <= AN706_PROFILE ? 32'd3 : (SELFTEST ? 32'd1 : 32'd2);
                     'h08: s_axi_rdata <= 32'd1000;
@@ -384,12 +471,12 @@ module ax04b_realtime_axi #(
             if (stop_write && (!MBDL4 || wdata != 8)) ctrl_enable_o <= 0;
             if (MBDL4 && word_write && awaddr == 'h5c && inhibit_latched &&
                 !calibration_blocked_o && ctrl_enable_o) mechanical_zero_o <= wdata;
-            if (word_write && awaddr == CONTROL && wdata == CLEAR && may_clear) begin
+            if (E3_PROFILE == 0 && word_write && awaddr == CONTROL && wdata == CLEAR && may_clear) begin
                 inhibit_latched <= 0;
                 overrun <= 0;
                 armed_o <= 0;
             end
-            if (word_write && awaddr == CONTROL && wdata == ARM && may_clear && !inhibit_latched && !watchdog)
+            if (E3_PROFILE == 0 && word_write && awaddr == CONTROL && wdata == ARM && may_clear && !inhibit_latched && !watchdog)
                 armed_o <= 1;
 
             if (cancel_all || current_fault || (invalid_feedback && armed_o) || (watchdog && !accept_commit)) begin
