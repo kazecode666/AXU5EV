@@ -99,15 +99,24 @@ proc mc_an706_report {out} {
 proc mc_an706_audit_veto {reports} {
     set commands [get_cells -hier -filter {NAME =~ */addr_control_q_reg* || NAME =~ */addr_io_q_reg* ||
         NAME =~ */data_stop_q_reg* || NAME =~ */data_zero_q_reg*}]
+    if {[info exists ::env(MC_E3)] && $::env(MC_E3) != 0} {
+        # With seven PWM outputs physically tied low, synthesis can remove
+        # the unused PWM mailbox. Check STOP to the actual E3 action flops.
+        set actions [get_cells -hier -filter {NAME =~ *ax04b_realtime_0*e3*active_reg* && IS_SEQUENTIAL == 1}]
+        if {![llength $commands] || ![llength $actions]} {error "E3 STOP endpoints missing"}
+        set paths [get_timing_paths -from $commands -to $actions -max_paths 12]
+        if {![llength $paths]} {error "E3 STOP path missing"}
+        report_timing -from $commands -to $actions -max_paths 12 -input_pins -file $reports/e3_stop.rpt
+        mc_e3_outputs $reports $::env(MC_E3)
+        return
+    }
     set release [get_cells -hier -filter {NAME =~ */auto_release_reg*}]
     set clear [get_pins -of_objects $release -filter {REF_PIN_NAME == CLR}]
     if {[llength $commands] == 0 || [llength $clear] == 0} {error "AN706 revoke timing endpoints missing"}
     report_timing -from $commands -to $clear -delay_type max -max_paths 4 -nworst 1 -input_pins \
         -file $reports/ps_revoke_recovery.rpt
 
-    if {[info exists ::env(MC_E3)] && $::env(MC_E3) != 0} {
-        mc_e3_outputs $reports $::env(MC_E3)
-    } elseif {[info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1} {
+    if {[info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1} {
         set fd [open $reports/mbdl4_drivers.txt w]
         set ports [get_ports {j16_pwm_h_o[*] j16_pwm_l_o[*] j16_pwm_enable_o j16_relcon_o j16_encon_o j16_f_reset_n_o}]
         if {[llength $ports]!=10} {error "Missing MBDL4 pins"}
@@ -138,7 +147,8 @@ proc mc_e3_outputs {reports profile} {
         set src [get_cells -of_objects [get_pins -of_objects $net -filter {DIRECTION == OUT}] -filter {IS_PRIMITIVE == 1}]
         if {[llength $src] != 1} {error "E3 $p ambiguous source: $src"}
         set kind [get_property REF_NAME $src]
-        set dynamic [expr {$p eq $selected || $p eq "j16_ctrl_enable_o"}]
+        set dynamic [expr {$p eq $selected || $p eq "j16_ctrl_enable_o" ||
+            ($profile == 3 && $p in {j16_relcon_o j16_encon_o j16_f_reset_n_o})}]
         set expected [expr {$p eq "j16_f_reset_n_o" ? "VCC" : "GND"}]
         puts $fd "$p [get_property PACKAGE_PIN $p] [get_property IOSTANDARD $p] $kind $src"
         if {($dynamic && $kind in {GND VCC}) || (!$dynamic && $kind ne $expected) ||

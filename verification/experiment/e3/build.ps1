@@ -1,7 +1,7 @@
 # Fresh output only. No device discovery, programming or debugger.
 param([Parameter(Mandatory)][string]$Base,
       [Parameter(Mandatory)][string]$Candidate,
-      [Parameter(Mandatory)][ValidateSet('relcon','encon')][string]$Profile,
+      [Parameter(Mandatory)][ValidateSet('relcon','encon','control')][string]$Profile,
       [string]$Vivado='vivado')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../../..").Path
@@ -26,7 +26,7 @@ try {
         if($header -notmatch "#define MC_$key (\d+)u"){throw $key}
         Set-Item "Env:MC_$(($key -replace '_Q24','') -replace 'PL_','')" $Matches[1]
     }
-    $env:MC_E3=@{relcon='1';encon='2'}[$Profile]
+    $env:MC_E3=@{relcon='1';encon='2';control='3'}[$Profile]
     $env:MC_AN706_PREPROCESS_LIST="$root/verification/experiment/issue91/an706_candidate_sources.list"
     $env:MC_AX04B='AN706'
     $env:MC_AUTO=$env:MC_ENCODER=$env:MC_PWM=$env:MC_AX05A=$env:MC_MBDL4='1'

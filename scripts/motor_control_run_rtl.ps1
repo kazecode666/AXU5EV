@@ -2,7 +2,7 @@
 param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-e3','an706-mbdl4','an706-t11','an706-chain','an706-calibration','an706-continuous','an706-reverse','pwm-carrier')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
-      [ValidateSet(1,2)][int]$E3Profile=2,[switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
+      [ValidateSet(1,2,3)][int]$E3Profile=3,[switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
       [ValidateSet('none','missing-phase','short-deadtime')][string]$PwmMutation='none')
 $ErrorActionPreference='Stop'
 if($PwmMutation -ne 'none' -and $Suite -ne 'pwm-carrier'){throw 'PWM mutations require pwm-carrier'}
@@ -88,9 +88,13 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   $sources += @(Join-Path $axRoot 'verification/experiment/an706_t4/an706_chain_tb.sv')
   if($Suite -eq 'an706-e3'){
    if(!$env:MC_AN706_PREPROCESS_LIST){throw 'Select T10 sources'}
-   $sources += @(Join-Path $axRoot 'verification/experiment/e3/e3_tb.sv')
-   $top='e3_tb'
-   $generics=@('-generic_top',"PROFILE=$E3Profile")
+   if($E3Profile -eq 3){
+    $top='e3_control_tb'
+   }else{
+    $top='e3_tb'
+    $generics=@('-generic_top',"PROFILE=$E3Profile")
+   }
+   $sources += @(Join-Path $axRoot "verification/experiment/e3/$top.sv")
    $defines+=@('-d',"MC_ID=$env:MC_ID",'-d',"MC_IQ=$env:MC_IQ",'-d',"MC_HASH=$env:MC_HASH")
   }
   if($Suite -eq 'an706-mbdl4'){

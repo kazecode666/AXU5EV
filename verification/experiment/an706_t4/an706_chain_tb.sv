@@ -69,9 +69,10 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .s_axi_rdata(diag_rdata), .s_axi_rvalid(diag_rvalid), .s_axi_rresp(diag_rresp),
         .s_axi_arprot(3'd0), .s_axi_rready(1'b1));
 
-    wire e3_pulse;
+    wire e3_pulse, e3_rel, e3_en, e3_reset_n;
     ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4 || E3!=0),.E3_PROFILE(E3)) realtime_axi (
-        .e3_pulse_o(e3_pulse),
+        .e3_pulse_o(e3_pulse), .e3_buffer_active_i(ctrl_pin),
+        .e3_relcon_o(e3_rel), .e3_encon_o(e3_en), .e3_reset_n_o(e3_reset_n),
         .mechanical_zero_o(mechanical_zero),.drive_status_i(drive_status),
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .frame_publish_i(frame_publish), .frame_data_i(frame), .p0_i(p0), .p0_sample_id_i(p0_id),
