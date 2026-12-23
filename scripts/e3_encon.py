@@ -41,15 +41,23 @@ def identify(version):
 def run(client, mode, log):
     """One session, no command retries. Always keep the three evidence levels separate."""
     feedback = Feedback()
-    version = client.handshake()
+    origin = time.monotonic_ns()
+
+    def timed_request(request, *args):
+        start = time.monotonic_ns()
+        row = request(*args)
+        end = time.monotonic_ns()
+        row.update(pc_start_ns=start - origin, pc_end_ns=end - origin,
+                   elapsed_ms=(end - start) // 1_000_000)
+        return row
+
+    version = timed_request(client.handshake)
     log("version", version)
     identify(version)
     boots = version["boot"], version["net_boot"]
 
     def call(verb, *args):
-        start = time.monotonic_ns()
-        row = client.request(verb, *args)
-        row["elapsed_ms"] = (time.monotonic_ns() - start) // 1_000_000
+        row = timed_request(client.request, verb, *args)
         if verb == "sample":
             row["feedback"] = feedback.check(row)
         if verb in ("e3-open", "e3-encon"):

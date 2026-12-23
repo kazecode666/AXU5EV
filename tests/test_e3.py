@@ -109,6 +109,11 @@ class E3(unittest.TestCase):
                 with b.client() as x:
                     run(x, mode, lambda k, v: log.append((k, v)))
                 self.assertEqual(b.c.fixture_writes(), int(mode in ("stop", "revoke")))
+                previous = 0
+                for _, row in log:
+                    self.assertLessEqual(previous, row["pc_start_ns"])
+                    self.assertLessEqual(row["pc_start_ns"], row["pc_end_ns"])
+                    previous = row["pc_end_ns"]
                 if mode != "read":
                     self.assertEqual(log[-1][1]["feedback"], "BUFFER_OFF")
 
@@ -154,14 +159,35 @@ class E3(unittest.TestCase):
         self.assertEqual(b.c.fixture_writes(), 1)
 
     def test_stop_priority(self):
+        self.check_priority("command 4 0 0 0 0 0 0 0")
+
+    def test_revoke_priority(self):
+        self.check_priority("e3-revoke")
+
+    def check_priority(self, verb):
         b, x = self.opened()
         queued = ("41 e3-encon " + " ".join(map(str, ticket(x.request("sample")))) +
-                  "\n42 command 4 0 0 0 0 0 0 0\n").encode()
+                  f"\n42 {verb}\n").encode()
         with b.lock:
             self.assertEqual(b.c.EthRxTryPush(queued, len(queued)), 0)
             self.assertEqual(b.c.EthNetService(), 1)
             self.assertEqual(b.c.fixture_e2_last_pc(), 42)
             self.assertEqual(b.c.fixture_writes(), 0)
+
+    def test_interrupted_ticket(self):
+        b, x = self.opened()
+        for op in ("status", "diagnostics", "version"):
+            old = ticket(x.request("sample"))
+            x.request(op)
+            with self.assertRaisesRegex(RequestError, "E3_TICKET"):
+                x.request("e3-encon", *old)
+        old = ticket(x.request("sample"))
+        x.close()
+        with b.client() as y:
+            self.assertFalse(y.handshake()["e3_status"] & 63)
+            with self.assertRaisesRegex(RequestError, "E3_TICKET"):
+                y.request("e3-encon", *old)
+        self.assertEqual(b.c.fixture_writes(), 0)
 
     def test_timeout_no_renewal(self):
         b, x = self.opened()
