@@ -61,6 +61,19 @@ def timing(reports):
     return {k: float(v) for k, v in zip(("WNS", "WHS", "WPWS"), slack[::4])}
 
 
+def interface_timing(reports):
+    result = {}
+    for name, count in (("adc_input_max", 17), ("adc_input_min", 17),
+                        ("adc_output_max", 4), ("adc_output_min", 4), ("bus_skew", None)):
+        report = (reports / (name + ".rpt")).read_text(errors="replace")
+        good = re.findall(r"Slack \(MET\)\s*:\s*([+\d.-]+)ns", report)
+        assert good and "VIOLATED" not in report and (count is None or len(good) == count), name
+        result[name] = min(map(float, good))
+    check = (reports / "check_timing.rpt").read_text(errors="replace")
+    assert "unconstrained_internal_endpoints (0)" in check
+    return result
+
+
 def hardware(candidate):
     cfg = configure(candidate / "package", verify=True)
     assert (candidate / "e4_motor.json").read_bytes() == (candidate / "package/motor.json").read_bytes()
@@ -87,6 +100,7 @@ def hardware(candidate):
     inp = modules["ax04b_realtime_0"].find("./PORTS/PORT[@NAME='e4_frame_i']")
     assert out.get("SIGNAME") and inp.get("SIGNAME") == out.get("SIGNAME")
     ports = io_check(reports)
+    print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
     if not c["trip_ready"]:
         assert STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()
         outputs = (reports / "e4_outputs.txt").read_text().splitlines()
@@ -144,11 +158,15 @@ def manifest(base, run, profile):
               run / "control/build/control.elf", run / "network/_ide/launch.json", base / "e4_motor.json",
               base / "package/motor_params.h", base / "package/params.json", base / "package/generation.json"]
     files += [reports / name for name in ("synthesis_sources.txt", "io.rpt", "route_status.rpt",
-                                          "timing_summary.rpt", "mbdl4_drivers.txt" if profile["values"]["trip_ready"]
+                                          "timing_summary.rpt", "check_timing.rpt", "cdc.rpt", "drc.rpt",
+                                          "methodology.rpt", "bus_skew.rpt", "j16_pin_audit.txt",
+                                          "adc_input_min.rpt", "adc_input_max.rpt",
+                                          "adc_output_min.rpt", "adc_output_max.rpt",
+                                          "mbdl4_drivers.txt" if profile["values"]["trip_ready"]
                                           else "e4_outputs.txt")]
     value = dict(launch="MBDL4_E4_Manual", app="0x45344101", interface="0x45345001",
                  build="mbdl4-e4-1", schema=1, model="1.175", hardware_test="NOT_RUN",
-                 timing_ns=timing(reports), pins={"J15":25, "J16":16},
+                 timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  trip_ready=profile["values"]["trip_ready"], trip_q24=profile["values"]["trip_q24"],
                  fingerprint=profile["fingerprint"], pl_hash=profile["pl_hash"],

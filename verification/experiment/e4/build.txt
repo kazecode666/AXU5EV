@@ -1,0 +1,123 @@
+Vivado 2026.1 / Vitis 2026.1   xczu5ev-sfvc784-2-i   E4 disabled
+Local root D:/Project/AXU5EV/.runtime/e4/d1
+
+design_1_adc_observer_0_0_synth_1  synth_design completed successfully
+design_1_ax04b_realtime_0_0_synth_1  synth_design completed successfully
+design_1_axi_adc_0_synth_1  synth_design completed successfully
+  ERROR: [Common 17-354] Could not open 'C' for writing.
+design_1_pwm_clock_0_synth_1  synth_design completed successfully
+design_1_pwm_control_0_0_synth_1  synth_design completed successfully
+design_1_realtime_ila_0_synth_1  synth_design completed successfully
+design_1_rst_pl0_0_synth_1  synth_design completed successfully
+design_1_zynq_ultra_ps_e_0_0_synth_1  synth_design completed successfully
+synth_1  synth_design completed successfully
+
+link_design completed successfully
+opt_design completed successfully
+place_design completed successfully
+phys_opt_design completed successfully
+route_design completed successfully
+AN706_TIMING_BINDINGS clock=clk_pl_0 bus=17 capture=17 outputs=4 busy=1 qep=3 fault_diag=2
+E4_ROUTED_OUTPUT_PASS 4
+AN706_ROUTE_COMPLETE setup_slack_ns=1.437 hold_slack_ns=0.010
+write_bitstream completed successfully
+AN706_COMPLETE_CANDIDATE_PASS D:/Project/AXU5EV/.runtime/e4/d1/hardware/ax04b_an706.xsa
+
+Timing summary (ns)   WNS TNS fail total   WHS THS fail total   WPWS TPWS fail total
+1.437 0.000 0 207391 0.010 0.000 0 207375 4.000 0.000 0 98212
+All user specified timing constraints are met.
+# of fully routed nets............. :      150460 :
+# of nets with routing errors.......... :           0 :
+CDC-3   Info         15  1-bit synchronized with ASYNC_REG property
+CDC-9   Info          2  Asynchronous reset synchronized with ASYNC_REG property
+CDC-15  Warning       4  Clock enable controlled CDC structure detected
+
+4. checking unconstrained_internal_endpoints (0)
+5. checking no_input_delay (6)
+6. checking no_output_delay (2)
+adc_busy_i
+j16_erri_n_i
+j16_erru_n_i
+j16_qepa_i
+j16_qepb_i
+j16_qepz_i
+j16_ctrl_enable_o
+j16_f_reset_n_o
+
+Routed J16 outputs
+j16_pwm_h_o[2] C12 LVCMOS33 GND design_1_i/pwm_control_0/inst/GND_3
+j16_pwm_h_o[1] F10 LVCMOS33 GND design_1_i/pwm_control_0/inst/GND_3
+j16_pwm_h_o[0] B10 LVCMOS33 GND design_1_i/pwm_control_0/inst/GND_3
+j16_pwm_l_o[2] D12 LVCMOS33 GND design_1_i/pwm_control_0/inst/GND_3
+j16_pwm_l_o[1] G11 LVCMOS33 GND design_1_i/pwm_control_0/inst/GND_3
+j16_pwm_l_o[0] C11 LVCMOS33 GND design_1_i/pwm_control_0/inst/GND_3
+j16_pwm_enable_o A14 LVCMOS33 GND design_1_i/adc_observer_0/GND
+j16_ctrl_enable_o B14 LVCMOS33 LUT3 design_1_i/adc_observer_0/ax04b_ctrl_enable_o_INST_0
+j16_relcon_o A11 LVCMOS33 GND design_1_i/adc_observer_0/GND
+j16_encon_o A12 LVCMOS33 GND design_1_i/adc_observer_0/GND
+j16_f_reset_n_o F11 LVCMOS33 LUT5 design_1_i/adc_observer_0/inst/ax04b_f_reset_n_o_INST_0
+
+J15/J16 pins from io.rpt
+j16_relcon_o A11 High Density LVCMOS33
+j16_encon_o A12 High Density LVCMOS33
+j16_erri_n_i A13 High Density LVCMOS33
+j16_pwm_enable_o A14 High Density LVCMOS33
+adc_db_i[2] AA12 High Density LVCMOS33
+adc_db_i[15] AB11 High Density LVCMOS33
+adc_convst_o AB14 High Density LVCMOS33
+adc_os_o[2] AB15 High Density LVCMOS33
+adc_db_i[14] AC11 High Density LVCMOS33
+adc_db_i[8] AC13 High Density LVCMOS33
+adc_db_i[9] AC14 High Density LVCMOS33
+adc_db_i[6] AD14 High Density LVCMOS33
+adc_db_i[7] AD15 High Density LVCMOS33
+adc_db_i[4] AE14 High Density LVCMOS33
+adc_db_i[5] AE15 High Density LVCMOS33
+adc_os_o[0] AF11 High Density LVCMOS33
+adc_os_o[1] AG11 High Density LVCMOS33
+adc_db_i[1] AG13 High Density LVCMOS33
+adc_db_i[13] AG14 High Density LVCMOS33
+adc_db_i[0] AH13 High Density LVCMOS33
+adc_db_i[12] AH14 High Density LVCMOS33
+j16_pwm_h_o[0] B10 High Density LVCMOS33
+j16_erru_n_i B13 High Density LVCMOS33
+j16_ctrl_enable_o B14 High Density LVCMOS33
+j16_pwm_l_o[0] C11 High Density LVCMOS33
+j16_pwm_h_o[2] C12 High Density LVCMOS33
+j16_pwm_l_o[2] D12 High Density LVCMOS33
+j16_qepb_i E13 High Density LVCMOS33
+j16_qepz_i E14 High Density LVCMOS33
+j16_pwm_h_o[1] F10 High Density LVCMOS33
+j16_f_reset_n_o F11 High Density LVCMOS33
+j16_qepa_i F12 High Density LVCMOS33
+j16_pwm_l_o[1] G11 High Density LVCMOS33
+adc_first_i W10 High Density LVCMOS33
+adc_busy_i W11 High Density LVCMOS33
+adc_cs_n_o W12 High Density LVCMOS33
+adc_rd_n_o W13 High Density LVCMOS33
+adc_reset_o W14 High Density LVCMOS33
+adc_db_i[3] Y12 High Density LVCMOS33
+adc_db_i[10] Y13 High Density LVCMOS33
+adc_db_i[11] Y14 High Density LVCMOS33
+
+Vitis platform
+export=SUCCESS
+
+Application and offline pair checks
+E4 FOC inputs 29/29 and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=0 MC_HASH=1590645093 MC_ID=8388608 MC_IQ=20132659
+E4 ADC and bus skew slack (ns) {'adc_input_max': 8.772, 'adc_input_min': 18.742, 'adc_output_max': 1.437, 'adc_output_min': 3.205, 'bus_skew': 9.384}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 1.437, 'WHS': 0.01, 'WPWS': 4.0} {'bit': '7eaf04e3a7d9d4a01e3408df323b384554a66de15612a6176e36a1b0f0d9b0a6', 'xsa': '4a2a55ee8b8de1781129ab159cfb06a22f1d81ca62ec4f85f1862dff620eaa85', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity 1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9 PL 1590645093 trip_ready False
+network 0x10000000 0x100339c0
+network 0x10200000 0x10851380
+AArch64 0x10000000 28b4f6d2207f3b89fb4f752ce931b0f2a287fcca288499dc24fd14e599b40cf7
+control 0x0 0x7d8
+control 0x100000 0x187e80
+ARM 0x3c 4f01528e00af9508f12a3718e97a4d6a072948c7e8c5f3cdd6dffcadb78336ce
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d1\app1\manifest.json 7b01707ef1532e8f3e7e638c15e6b47334ef2452b205cd5310e1335600a45f01
+PASS
+
+Power profile NOT_GENERATED
+ARM execution, board and power NOT_RUN
