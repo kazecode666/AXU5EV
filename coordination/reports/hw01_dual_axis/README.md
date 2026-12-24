@@ -1,61 +1,37 @@
-# HW-01 · ACU5EV 双轴控制底板 R9
+# HW-01 · ACU5EV 双轴控制底板 R10
 
-[底板 01–07](HW01_R9.pdf) · [板外核线 H1](HW01_R9_H1.pdf) · [同尺度装配图](R9_fit.png) · [480 针主表](01_connector_map.md) · [S07](07_function_pins.md) · [原生复核](41_R9_review.md) · [默认 BOM 与成本](42_R9_assembly.md)
+**Draft · 原理图评审，功率运行未放行。** 基于 [R9 390f9bc](https://github.com/kazecode666/AXU5EV/commit/390f9bc2aa8e5587f8ffe809abaa3235d29762d4)，关联 #100。R82、R210 默认不装，正常复位后两轴 PWM 都被禁止。返回待核，禁止据此制束。
 
-**Draft，仅供设计评审。** 新增独立 07 页，重做采样供电欠压检测，并将两轴控制授权及公共许可引回 PL。原 91 条功能映射不变，另用 X2 的 4 个原空脚。专业版重开实读 333 个位号、259 个网络，默认装配 326 件，较 R8 增加 8 个贴装位，IC 数不变。ERC 0 错误、1 组警告，保留 X3 的 7 个 TBD。离线通用检查仍报未接端与 VBUS 标志，见[逐项解释](41_R9_review.md)。
+[底板彩色 PDF · 01–07](HW01_R10.pdf)　[独立 H1](HW01_R10_H1.pdf)　[装配图](R10_fit.png)　[480 针主表](01_connector_map.md)　[S07 逐针路径](07_function_pins.md)　[原生复核](49_R10_review.md)　[默认 BOM](50_R10_assembly.md)
 
-## 评审重点
+## 建议先看的四项
 
-|问题|R9 设计结论|仍需核实的条件|
-|---|---|---|
-|[采样欠压](35_R9_power.md)|V5 设定 5.10 V。US5 在 JAD 侧检测，US65 负责重新计时。按预算，缓降至 4.65 V 会撤两轴授权，回到 4.72 V 长停仍不能放行|正常最迟恢复余量约 11.88 mV。ADC 实脚至下限仅余 25.04 mV 给检测后的跌落和扰动。急跌、取样位置、线损和稳压响应待实测|
-|[控制授权与采样恢复](36_R9_grant.md)|读实际控制 OE 网与 DRV_READY。保留先控制、核反馈、再 PWM 的硬件顺序，旧高不续开|当前 RTL 未接入。偏置自检、ADC 重置与验帧、ERR/QEP 重新确认、继电器和首末脉冲仍需验证。回读不能证明驱动动作|
-|[FAN8060](38_R9_fan.md) 与 [完整承托](37_R9_fit.md)|已确认 AXU5EVB-E、12 V 两线、80 × 60 mm。恢复 J18 的相对座位，红 1 接 V12，黑 2 接 FAN_RET。推荐 C 案 208 × 130 mm 试配|座体到组件名义净隙约 1.38 mm。插头、原线松弛、风道、实耗、实际高度、J9 插深与两柱仍须测量|
-|[TF 与 GEM3](39_R9_io.md)|保留双轨使能和 PHY 隔离复位，调整 USD 阻焊开窗。按五处内圈扇出与受控 QFN 作整板询价比较|未定叠层，需核读卡窗口和焊接良率。PHY 独立复位时 A53 可能继续访问，不能保证首次 MDIO 时序|
-|[分源、带载与脉宽](40_R9_domains.md)|复核 MODE、JTAG、VTref 和三路同时导通。低角光耦电流估算约 6.65 mA，低于推荐 7 mA。已有数字仿真出现 20 ns 脉冲|Bank 503 压差、失电注入、驱动板输入上限、Q7/CATH、线损及短脉冲均未闭合|
+|问题|已改电路及仍需决策的条件|
+|---|---|
+|V5 正常时光耦仍可能欠流|[PWM 带载、共阴极、脉宽和截止](43_R10_pwm.md)。5.00 V 三路同时高，R9 模型每路 6.74 mA。保持 5.10 V 设定与 LXC。仅在限定实装条件下算得 7.213–9.834 mA，尚无合格实测。新增 R209/210 静态装配限制，严禁为通过演示而短接。|
+|接口分源与反馈断线|[三个接口和采样时序](44_R10_domains.md)。P25 供 MODE、JTAG 及反馈和采样 A 侧。JREF 从 J14 取得 VDRIVE。四条 ERR 断线时由接收端下拉，许可有效时异步清故障轴 PWM。仍须核核心单侧失电、模块接口及 7 ns 采样余量。|
+|掉电、重新授权和网口|[供电与快速跌落](46_R10_power.md) · [授权、FW-01、PHY 和 TF](45_R10_control.md)。增加 V2V5、VDRV、回读偏置监控。快跌算例仅余约 1.52 µs，未证明安全截止。三低回读仍有歧义，现程序未接入新逻辑。PHY 独立复位后限受控冷启动。|
+|能否装下、如何接线|[C 案与十二个返回端](48_R10_fit.md) · [入口和风扇](47_R10_input.md)。保留 208 × 130 mm、AN706 同板承托和 FAN8060 默认运行。两孔横距有约 1.5 mm 疑点，不据照片定孔。低线压力启动约 3.987 A，原适配器不能覆盖。|
 
-**不得据此投板、接板、制束或功率联调。** H1 中 A 轴按 IU、IV、IW、Vdc 取 CH1/2/3/5，B 轴拟取 CH6/7/8/4，不采 Idc。J10 八个偶数端与 WA、WB 各 25/26 共 12 个返回端待核。
+## 按页复核
 
-## 按页读图
+表中前后图均取自原生导出。四座 480 针与 95 条功能映射保留。重开导出 434 个位号、309 网、默认装入 426 件，较 R9 多 100 件。原生 ERC 无错误，仅原有七个 X3 待定脚一组警告。
 
-|图页|连接和约束|说明|
-|---|---|---|
-|[01 核心接口](HW01_R9.pdf#page=1)|四座同号配合，X3.73 接地不设备电。X2.32、34、79、81 到 07|[原厂整板研究](17_R7_board.md) · [四座分区](04_connector_zones.md) · [取舍](08_decisions.md)|
-|[02 电源与散热](HW01_R9.pdf#page=2)|中心正极，保留六个裸测点。AA11 / X3.38 低、高阻及硬复位默认运行，POR 释放且命令高才停。两线开关|[电源树](02_power_tree.md) · [入口与风扇](38_R9_fan.md)|
-|[03 启动与调试](HW01_R9.pdf#page=3)|SD1、JTAG、拨码、MR、Type-C 与 UART0。USB 不供主板|[启动调试](05_boot_debug.md) · [USB](21_R7_usb.md)|
-|[04 PS GEM3](HW01_R9.pdf#page=4)|JL2121-N040I、磁口、USPHY 与 UFRST|[GEM3](06_ps_gem3.md) · [复位条件](39_R9_io.md)|
-|[05 双轴驱动](HW01_R9.pdf#page=5)|保留 A、B 两轴 26P 和六颗转换器。JA/JB 禁与 ADC 互插|[控制与采样](03_sampling_protection.md) · [带载](40_R9_domains.md)|
-|[06 AN706](HW01_R9.pdf#page=6)|装配俯视转 180°，右下 1 地、左下 2 V5，J10 向左。R82 不装|[插合与支撑](37_R9_fit.md) · [数字接口](07_function_pins.md)|
-|[07 联锁与回读](HW01_R9.pdf#page=7)|US5、US18、US65、许可整形、触发器、OE 和三路开漏回读|[供电](35_R9_power.md) · [状态表](36_R9_grant.md)|
-|[H1 板外核线](HW01_R9_H1.pdf)|板外示意单独成册，返回待核|[核线表](07_function_pins.md)|
+|页|R9|R10|检查内容|
+|---|---|---|---|
+|01|[原图](R9_01_after.png)|[核心四座](R10_01_after.png)|[四座配合](04_connector_zones.md)，回读四脚不变|
+|02|[改前](R9_02_before.png)|[电源](R10_02_after.png)|[P25 与各轨](02_power_tree.md)，风扇保留|
+|03|[改前](R9_03_before.png)|[启动与调试](R10_03_after.png)|[MODE、UJT、VTref、TF](05_boot_debug.md)|
+|04|[原图](R9_04_after.png)|[GEM3](R10_04_after.png)|[绑带和复位](06_ps_gem3.md)，原连接不变|
+|05|[改前](R9_05_before.png)|[两轴](R10_05_after.png)|[接收偏置与控制方向](03_sampling_protection.md)|
+|06|[改前](R9_06_before.png)|[AN706](R10_06_after.png)|[7 出、18 入](07_function_pins.md)，JAD 俯视转 180°，1 地、2 V5|
+|07|[改前](R9_07_before.png)|[许可与回读](R10_07_after.png)|[五路监控和两轴重新授权](45_R10_control.md)|
+|H1|[原图](R9_H1_after.png)|[板外模拟核线](R10_H1_after.png)|按 IU、IV、IW、Vdc，A 取 CH1/2/3/5，B 拟取 CH6/7/8/4，CH4 不作 Idc|
 
-## 装配方案
+[设计取舍](08_decisions.md) · [历次复核](09_eda_review.md) · [原厂全板研究](17_R7_board.md) · [R9 底板](HW01_R9.pdf) · [R9 H1](HW01_R9_H1.pdf) · [R9 装配](37_R9_fit.md) · [R9 复核](41_R9_review.md) · [R9 BOM](42_R9_assembly.md)
 
-A 案 228 × 140 mm 与 C 案均完整承托 AN706。C 案面积减少 4,880 mm²，约 15.3%，预计连插头和线尾的操作宽度减少 19 mm。90 × 70 mm 为初始预留区，组件本体为 80 × 60 mm。尚未定板框或进行 PCB 布局布线。
+## 本机工程
 
-[![A 与 C 同尺度顶视、侧视及风扇座方向](R9_fit.png)](R9_fit.png)
+嘉立创 EDA 专业版入口为 D:\Project\PCB\ACU5EV-DualAxis\Carrier_R10\ACU5EV_HW01.eprj3。同级 ACU5EV_HW01_R10.zip 已独立解压重开。R9 原工程、原包、厂商资料、J16、原始导出和核查脚本均留在本机。[校验值和复核范围](49_R10_review.md)可用于追溯。
 
-## 图面对照
-
-图像来自专业版白底彩色 PDF，均按 100 dpi 渲染。点击查看原尺寸。R8 的 A1 第 05 页拆为两张 A2，06 和 H1 保持原编号。[R8 历史目录及原表](https://github.com/kazecode666/AXU5EV/tree/e6158d7aa95689b5bc25deb6fbfa61db5b9142c5/coordination/reports/hw01_dual_axis#图面对照)
-
-|变化|R8 改前|R9 改后|
-|---|---|---|
-|01 X2 增四脚|[![R8 01](R8_01_before.png)](R8_01_before.png)|[![R9 01](R9_01_after.png)](R9_01_after.png)|
-|02 P5、风扇标注|[![R8 02](R8_02_after.png)](R8_02_after.png)|[![R9 02](R9_02_after.png)](R9_02_after.png)|
-|03 TF 开窗与许可页号|[![R8 03](R8_03_after.png)](R8_03_after.png)|[![R9 03](R9_03_after.png)](R9_03_after.png)|
-|04 复位去向与电气类型|[![R8 04](R8_04_after.png)](R8_04_after.png)|[![R9 04](R9_04_after.png)](R9_04_after.png)|
-|05 保留轴接口|[![R8 05](R8_05_after.png)](R8_05_after.png)|[![R9 05](R9_05_after.png)](R9_05_after.png)|
-|06 V5 与取样点|[![R8 06](R8_06_after.png)](R8_06_after.png)|[![R9 06](R9_06_after.png)](R9_06_after.png)|
-|07 原 05 公共逻辑独立成页|[![R8 05](R8_05_after.png)](R8_05_after.png)|[![R9 07](R9_07_after.png)](R9_07_after.png)|
-|H1 更版，针序不变|[![R8 H1](R8_H1_after.png)](R8_H1_after.png)|[![R9 H1](R9_H1_after.png)](R9_H1_after.png)|
-
-## 本地工程与追溯
-
-本机根目录为 `D:\Project\PCB\ACU5EV-DualAxis`。厂商原件、J16 原件、EDA 源工程、完整压缩包和原始导出均只留本机。
-
-- 在嘉立创 EDA 专业版打开 `Carrier_R9/ACU5EV_HW01.eprj3`，八页均在 `sch/HW01/`。H1 在工程内为第八页，阅读版单列，不计入底板 BOM 和网表。
-- `ACU5EV_HW01_R9.zip` 已在独立目录解压重开。[复核记录](41_R9_review.md)列出差异、校验值与警告。原生导出为 `Carrier_R9.net.json`、`Carrier_R9.erc.json`、`Carrier_R9.bom.csv` 和 `Carrier_R9.pdf`。
-- `Carrier_R8/` 和 `ACU5EV_HW01_R8.zip` 原样保留。[R8 原图](HW01_R8.pdf) · [原 H1](HW01_R8_H1.pdf) · [原拟装配](31_R8_fit.md) · [原复核](32_R8_review.md) · [原装配核对](33_R8_assembly.md) · [历版索引](09_eda_review.md)
-
-制板、制束、接板、上电、下载与试验均为 NOT_RUN。未改驱动板、固件、RTL、XDC、单轴工程或 #99。
+未改核心板、驱动板、单轴工程、RTL、XDC、固件或 #99。PCB、制板、制束、接板、上电、下载及实测均为 NOT_RUN。

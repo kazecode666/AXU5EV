@@ -1,19 +1,22 @@
 # S09 · HW-01 原理图复核索引
 
-**R9 以[本轮原生复核记录](41_R9_review.md)和[默认装配核对](42_R9_assembly.md)为准。** [底板 01–07](HW01_R9.pdf)与 [H1 板外核线图](HW01_R9_H1.pdf)分开阅读。H1 不计入底板网表和 BOM，图中的返回待核，禁止据此制束。
+**R10 以[原生复核](49_R10_review.md)和[默认装配](50_R10_assembly.md)为准。** [底板 01–07](HW01_R10.pdf)与 [H1](HW01_R10_H1.pdf)分开阅读。H1 不计入底板网表和 BOM。返回待核，禁止据此制束。
+
+八页复原得到 434 个位号、1987 个引脚、309 个网络。1675 脚已连，312 脚未接，其中 305 脚有显式 NC，余七个 X3 待定脚沿用 R9 的同一组 ERC 警告。默认装配 426 件，排除六个裸测点和 R82、R210。**双轴 PWM 默认禁止。**
 
 | 要核对的内容 | 查阅位置 |
 |---|---|
-| 480 针、X3.38 恢复控扇、X3.73 接地和七个待定义脚 | [主表](01_connector_map.md)、[四座分区](04_connector_zones.md)、[S07 逐针表](07_function_pins.md) |
-| JAD 欠压、许可与回读 | [AVCC 余量](35_R9_power.md)、[实际 OE 与后续 PL](36_R9_grant.md) |
-| 入口与两路 VCCO、B-E J18 与新板 JFAN | [电源](19_R7_power.md)、[散热](38_R9_fan.md) |
-| USB 双向插接、TF 检测、复位与 PHY | [USB](21_R7_usb.md)、[分源](40_R9_domains.md)、[TF 和 PHY](39_R9_io.md) |
-| 两轴驱动电流、八路模拟分配、板外回流 | [带载判据](40_R9_domains.md)、[采样与保护](03_sampling_protection.md)、[装配规划](37_R9_fit.md) |
-| 原厂硬件证据与裁剪影响 | [逐页研究](17_R7_board.md)、[R9 取舍](08_decisions.md) |
+| 480 针、95 条功能映射、七个 X3 待定脚 | [主表](01_connector_map.md)、[四座分区](04_connector_zones.md)、[S07 逐针表](07_function_pins.md) |
+| PWM 光耦带载、电流、脉宽与故障截止 | [带载判据](43_R10_pwm.md)、[采样与保护](03_sampling_protection.md) |
+| JTAG、ERR/QEP、采样 7 出 18 入 | [分源与断线](44_R10_domains.md)、[启动与调试](05_boot_debug.md) |
+| 五路联锁、偏置自检、后续 FW-01、TF 和 PHY 单独复位 | [控制要求](45_R10_control.md)、[PS GEM3](06_ps_gem3.md) |
+| JAD.2、AVCC、模块 J14 与 JREF、轻载和快跌 | [电源树](02_power_tree.md)、[采样供电](46_R10_power.md) |
+| 入口、散热、JFAN、C 案尺寸及 H1 十二个返回端 | [入口预算](47_R10_input.md)、[装配核查](48_R10_fit.md)、[原尺寸图](R10_fit.png) |
+| 原厂硬件依据与裁剪影响 | [逐页研究](17_R7_board.md)、[R10 取舍](08_decisions.md) |
 
 ## 版本追溯
 
-旧版的数量、页序、警告和装配方案仅对应各自版本。历史记录保留当时的失败与未决项，不能用来判定 R9 的 ERC、封装或电气状态。
+旧版的数量、页序、警告和装配方案仅对应各自版本。历史记录保留当时的失败与未决项，不能用来判定 R10 的 ERC、封装或电气状态。
 
 | 版本 | 原图 | 复核依据 |
 |---|---|---|
@@ -25,5 +28,6 @@
 | R6 | [七页基线](HW01_R6.pdf) | [复核](15_R6_review.md)、[默认装配](16_R6_assembly.md)、[基线逐针表](https://github.com/kazecode666/AXU5EV/blob/9bf806b19ad231a9f0193ccd258768747a1d3fa2/coordination/reports/hw01_dual_axis/07_function_pins.md) |
 | R7 | [底板](HW01_R7.pdf) · [H1](HW01_R7_H1.pdf) | [复核](25_R7_review.md)、[装配](26_R7_assembly.md)、[原版目录与 S07](https://github.com/kazecode666/AXU5EV/tree/e76b74546ed0236f0e1d064611cf9a25c7bddda3/coordination/reports/hw01_dual_axis) |
 | R8 | [底板](HW01_R8.pdf) · [H1](HW01_R8_H1.pdf) | [复核](32_R8_review.md)、[装配](33_R8_assembly.md)、[原目录与逐针表](https://github.com/kazecode666/AXU5EV/tree/e6158d7aa95689b5bc25deb6fbfa61db5b9142c5/coordination/reports/hw01_dual_axis) |
+| R9 | [底板](HW01_R9.pdf) · [H1](HW01_R9_H1.pdf) | [复核](41_R9_review.md)、[装配](42_R9_assembly.md)、[原目录与逐针表](https://github.com/kazecode666/AXU5EV/tree/390f9bc2aa8e5587f8ffe809abaa3235d29762d4/coordination/reports/hw01_dual_axis) |
 
 [评审包目录](README.md)列出本地可编辑工程和可移植副本。实机接线、上电、下载、启动与功率试验均为 NOT_RUN。
