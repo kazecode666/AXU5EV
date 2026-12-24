@@ -54,15 +54,18 @@ RELCON 和 ENCON 均受真实 ERRI、ERRU 约束。反馈有效且双高、其�
 
 - [x] 按更新后的 #106 正文在 #105 三页界面接入 E3，核对桌面入口、单连接独立权限、一次性票据、STOP 优先和记录回看。提交[离线结果及截图](../../verification/experiment/e3/STUDIO.md)，E1/E2 兼容性简查通过。
 
+- [x] 复用三页布局、左侧实验控制、右侧只读变量、分类诊断和实验记录。完成 [E2 与 E3 对照](../../docs/studio-v3/README.md)及固件切换简查。
+- [x] 限制同帧例外为禁止态下的一次只读复核，STOP 与断开优先。提交[请求时序](../../verification/experiment/e3/publish_trace.csv)和[本轮测试与版本](../../verification/experiment/e3/STUDIO_P2.md)。
+
 ## 离线交付与现场状态
 
-依据 `02891727c50f5d4db7989a1cc133ad46e78bd43e` 完成整口版，保留单项实现与既有回环证据。离线清单勾选表示开发、验证和材料已交付。现场由操作者安排。
+依据 `02891727c50f5d4db7989a1cc133ad46e78bd43e` 完成整口版，保留单项实现与既有回环证据。离线清单勾选表示开发、验证和材料已交付。操作者仅确认此前版本的连接和软件初态，当前会话结束后再切换新版。下表后两列仅记录接口和驱动端的独立实测。
 
 [复跑及接口](../../verification/experiment/e3/README.md) · [构建、告警与自审](../../verification/experiment/e3/RESULTS.md) · [整口中文操作卡及回退](../../verification/experiment/e3/CONTROL_ZH.md) · [分项记录表](../../verification/experiment/e3/record.csv)
 
 | 项目 | 离线证据 | 接口实测 | 驱动响应 |
 |---|---|---|---|
-| Studio 3 操作及记录 | 四项 E3 GUI 测试与两项兼容测试通过 | NOT_RUN | NOT_RUN |
+| Studio 3 操作及记录 | 五项 E3 GUI、两项兼容及八项发布节拍测试通过 | NOT_RUN | NOT_RUN |
 | 初态与共享缓冲 | XSim 通过 | NOT_RUN | NOT_RUN |
 | RELCON 与 ENCON | 直接调用双核服务与 XSim 通过 | NOT_RUN | NOT_RUN |
 | F_Reset | 人工确认与拒绝检查通过，XSim 正常低段 5,000 拍 | NOT_RUN | NOT_RUN |

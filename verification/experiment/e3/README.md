@@ -2,7 +2,9 @@
 
 [kazecode666/AXU5EV · Draft #106](https://github.com/kazecode666/AXU5EV/pull/106) · [任务书](../../../coordination/tasks/e3_mbdl4_interface.md) · [中文操作卡和回退](CONTROL_ZH.md) · [分类表](record.csv) · [离线结果](RESULTS.md)
 
-整口工程沿用 `7739dc8`。按 PR #106 更新接入 [Studio 3](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md)，见[界面验证与截图](STUDIO.md)。FC2.54 26 针直通排线整口接入，RELCON、ENCON、F_Reset 逐项操作。六路 PWM 和 PWM_EN 在逻辑末端硬禁止。仅离线开发，实物、操作与驱动响应待现场核实。
+整口工程沿用 `7739dc8`。按 PR #106 更新接入 [Studio 3](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md)，见[共用界面与同帧复核](STUDIO_P2.md)及[首版验证](STUDIO.md)。FC2.54 26 针直通排线整口接入，RELCON、ENCON、F_Reset 逐项操作。六路 PWM 和 PWM_EN 在逻辑末端硬禁止。操作者已在此前版本确认连接和软件初态。新版只做了离线验证，实物、操作与驱动响应待现场核实。
+
+Studio 在禁止态下遇到轮询与操作短间隔同帧，只允许限时补读一次。重复帧记为 `SAME_FRAME`，不贡献反馈或命令票据。开缓冲后不等待同帧，STOP 和断开优先。详见[逐请求时序](publish_trace.csv)。
 
 ## 分工和隔离
 

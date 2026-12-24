@@ -2,7 +2,7 @@
 
 ## PR #106 · E3 无母线整口与 Studio 3
 
-[Draft #106](https://github.com/kazecode666/AXU5EV/pull/106) 待复审。整口工程沿用 `7739dc8` 的 `MBDL4_E3_CONTROL_Manual`，上位机使用桌面 Studio 3。连接、分项操作和记录均在同一窗口完成。[操作卡与回退](../verification/experiment/e3/CONTROL_ZH.md) · [GUI 验证、截图和版本](../verification/experiment/e3/STUDIO.md)。本次仅离线，实机全部 NOT_RUN。
+[Draft #106](https://github.com/kazecode666/AXU5EV/pull/106) 待复审。整口工程沿用 `7739dc8` 的 `MBDL4_E3_CONTROL_Manual`，上位机使用桌面 Studio 3。连接、分项操作和记录均在同一窗口完成。[操作卡与回退](../verification/experiment/e3/CONTROL_ZH.md) · [共用界面、截图和同帧复核](../verification/experiment/e3/STUDIO_P2.md)。操作者仅确认此前版本的连接与软件初态。新版离线验收通过，待现场当前会话结束后再切换。缓冲切换、接口实测与驱动响应均为 NOT_RUN。
 
 ## Issue #91 · AX-03C T10 采样模型
 

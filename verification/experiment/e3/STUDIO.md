@@ -1,5 +1,7 @@
 # Studio 3 · E3-1 离线验收
 
+> 本页保留 `226d401` 的首版结果。当前界面、同帧处理和现场进度见[本轮复核](STUDIO_P2.md)。
+
 2026-12-24 · [kazecode666/AXU5EV #106](https://github.com/kazecode666/AXU5EV/pull/106) · `codex/e3-mbdl4-interface` · Draft 待复审
 
 | 依据 | 提交 |
