@@ -2,7 +2,7 @@
 
 [PR #107 执行任务书](https://github.com/kazecode666/AXU5EV/pull/107) · [E2 双核工程](../reports/e2_dual_control.md) · [E3 现场结果](https://github.com/kazecode666/AXU5EV/pull/106) · [台架保护](../../simulation/MotorControl/T06.md)
 
-基线为 `kazecode666/AXU5EV` 的 `e44714dbf12f3891cf4ec989c8b83a8effc8afe9`。在 `codex/e4-1-drive-control` 继续开发，任务与后续修订见 PR 正文。此文件记录设计目标，实施结果由本地 Codex 补充。
+基线为 `kazecode666/AXU5EV` 的 `e44714dbf12f3891cf4ec989c8b83a8effc8afe9`。在 `codex/e4-1-drive-control` 继续开发，任务与后续修订见 PR 正文。以下为设计目标，文末列出实现和验收记录。
 
 ## 操作约定
 
@@ -23,4 +23,21 @@
 - E4-1 完成离线控制链、保护、PL 与双核工程、Studio 及受影响的验证。保留既有 PI、五态对齐和手动 Start。
 - 离线候选为 `i_trip=1.5 Apeak`、`v_trip=30 mm/s`、`v_margin=10 mm/s`。对齐全程保留真实测速与超速保护，单独评估速度峰值。候选未核准用于台架。
 - 交付 E4-2 无母线禁驱动包、配套校验、操作卡和回退路径。正式功率包另需匹配的台架记录。当前不连接板卡、下载或上电。
-- 交付时在此补入实现提交、构建清单与验收报告的相对链接。实机验证初始为 `NOT_RUN`。
+- 等待用户复审，实机验证为 `NOT_RUN`。
+
+## 实现与验收
+
+[离线报告与复跑](../../verification/experiment/e4/README.md) · [工程清单](../../verification/experiment/e4/manifest.json) · [控制帧与角差评估](../../verification/experiment/e4/control/README.md) · [RTL 波形](../../verification/experiment/e4/rtl/wave.svg) · [Studio 截图与导出](../../verification/experiment/e4/studio/README.md) · [E4-2 操作卡](../../verification/experiment/e4/E4_2_ZH.md)
+
+默认候选只供后续无母线复核，未配置保护，拒绝 CLEAR 和 ARM。离线对齐大初差会达到超速门限，部分小初差在理想无摩擦模型中无法按时停稳。功率包 `NOT_GENERATED`，待实测及单独评审。
+
+| 实现提交 | 内容 |
+|---|---|
+| [c24eda6](https://github.com/kazecode666/AXU5EV/commit/c24eda6e0750c95b3fb888cf32a63f558837e99f) | 从实机模型重生成重入位置基准并隔离台架与仿真保护 |
+| [76a1b4c](https://github.com/kazecode666/AXU5EV/commit/76a1b4c304ea9b6d7e9f66333a202f41ab4fafab) | 接入同帧三相联锁、驱动状态机与有序降级 |
+| [0861d43](https://github.com/kazecode666/AXU5EV/commit/0861d434e8359c646ba13f843e6c95f3a6ae90cf) | 通过双核邮箱传递状态和首故障并限制心跳续权 |
+| [04b6666](https://github.com/kazecode666/AXU5EV/commit/04b66668f2f48da1555ed1dbefd32bf8f7773a77) | 无母线校准独立核对三相并保留预充电压联锁 |
+| [ad23075](https://github.com/kazecode666/AXU5EV/commit/ad230757a7cf3f5106dbd616de2e5bcc8a7abbe0) | 接入 E4 人工确认、持续心跳、一键结束和停机记录 |
+| [6cb5068](https://github.com/kazecode666/AXU5EV/commit/6cb5068b21fa0ba8d9673779085e8f6dbdce404c) | 单独构建禁驱动工程并校验硬件参数、双核映像和启动清单 |
+| [06566b2](https://github.com/kazecode666/AXU5EV/commit/06566b2513994b09b4c463dd57772077066ba652) | 留存双路径 XSim 逐帧波形与快速禁止证据 |
+| [7d35df3](https://github.com/kazecode666/AXU5EV/commit/7d35df39637a5e9e6ee0a58175f11cf04c4969b1) | 核对 ADC 与总线时序并留存禁驱动双核成套清单 |
