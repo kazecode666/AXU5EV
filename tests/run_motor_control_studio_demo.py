@@ -37,9 +37,10 @@ def main():
     fixture = build_fixture(args.cc, output, 1 if args.profile == "SELFTEST" else 2)
 
     from PySide6.QtWidgets import QApplication
-    from scripts.motor_control_studio.style import style
-    from scripts.motor_control_studio.window import Studio
+    from scripts.motor_control_studio.style import configure_scale, style
+    from scripts.motor_control_studio.window import Studio, studio_settings
 
+    configure_scale(studio_settings())
     app = QApplication([])
     style(app)
     with Loopback(fixture) as board:

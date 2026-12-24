@@ -1,0 +1,151 @@
+"""Portable experiment directories. File jobs are serialized separately from device I/O."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+from uuid import uuid4
+
+from PySide6.QtCore import QObject, QTimer
+
+from .telemetry import TrendCsv
+
+DEFAULT_ROOT = r"D:\Project\AXU5EV_Experiments"
+CATEGORIES = ("编码器反馈", "电流采样", "驱动与 PWM", "初始位置辨识", "电流环实验", "速度环实验",
+              "位置环实验", "控制算法对比", "其他实验")
+STORE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="StudioArchive")
+META = "experiment.json"
+
+
+def safe(text):
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text).strip(" .")[:64].rstrip(" .")
+    if not name:
+        raise ValueError("请输入有效名称")
+    return name
+
+
+def write_manifest(folder, record):
+    path = folder / META
+    pending = folder / f"{uuid4().hex}.tmp"
+    with pending.open("x", encoding="utf8") as stream:
+        json.dump(record, stream, ensure_ascii=False, indent=2, allow_nan=False)
+    pending.replace(path)
+
+
+def reserve(root, category, name, source, record):
+    parent = Path(root) / safe(category)
+    parent.mkdir(parents=True, exist_ok=True)
+    seq = max((int(p.name.rsplit("_", 1)[1]) for p in parent.iterdir()
+               if re.fullmatch(r"\d{8}_\d{6}_.+_\d{3,}", p.name)), default=0)
+    prefix = datetime.now().strftime("%Y%m%d_%H%M%S_") + safe(name)
+    while True:
+        seq += 1
+        folder = parent / f"{prefix}_{seq:03}"
+        try:
+            folder.mkdir()
+            break
+        except FileExistsError:
+            continue
+    record.update(schema=1, source=source, category=category, name=name, note="", analyses=[], exports=[],
+                  raw="trace.ndjson" if source == "Trace" else "trend.csv", state="准备中")
+    write_manifest(folder, record)
+    return folder / record["raw"], record
+
+
+def discover(root):
+    """Accept a root, a category or a single copied folder. Never follow a raw path out of it."""
+    base = Path(root)
+    result, errors = {}, []
+    for pattern in (META, "*/" + META, "*/*/" + META):
+        for manifest in base.glob(pattern):
+            try:
+                data = json.loads(manifest.read_text(encoding="utf8"))
+                if data.get("schema") != 1 or not re.fullmatch(r"trend\.csv|trace(?:_\d+)?\.ndjson", data["raw"]):
+                    continue
+                path = manifest.parent / data["raw"]
+                if not all(isinstance(data[k], str) for k in ("name", "time", "category", "source", "note")):
+                    raise ValueError("无效实验信息")
+                if not isinstance(data["events"], list) or not isinstance(data.get("analyses", []), list):
+                    raise ValueError("无效时间线")
+                if path.is_symlink() or not path.resolve().is_relative_to(base.resolve()):
+                    continue
+                if path.is_file():
+                    stat = path.stat()
+                    if data.get("file") and stat.st_size != data["file"][0]:
+                        raise ValueError("原始数据长度已更改")
+                    data["file"] = [stat.st_size, stat.st_mtime_ns]
+                else:
+                    data["sampling"] = data.get("state", "缺少原始数据")
+                result[str(path.absolute())] = data
+            except (AttributeError, KeyError, IndexError, TypeError, ValueError, OSError) as error:
+                errors.append(f"{manifest} · {error}")
+    return result, errors
+
+
+def unused_file(folder, name, suffix):
+    for n in range(1, 100000):
+        path = folder / f"{name}_{n:03}{suffix}"
+        if not path.exists() and not path.with_name(path.name + ".partial").exists():
+            return path
+    raise OSError("文件序号已用尽")
+
+
+class Jobs(QObject):
+    """Deliver results on the Qt thread without blocking it on a future."""
+
+    def __init__(self, parent, report):
+        super().__init__(parent)
+        self.pending = []
+        self.report = report
+        self.poll = QTimer(self, interval=40)
+        self.poll.timeout.connect(self.finish)
+
+    def submit(self, work, done=None, failed=None, executor=STORE):
+        self.pending.append((executor.submit(work), done, failed))
+        self.poll.start()
+
+    def finish(self):
+        for job in tuple(self.pending):
+            future, done, failed = job
+            if future.done():
+                self.pending.remove(job)
+                try:
+                    result = future.result()
+                except Exception as error:
+                    (failed or self.report)(f"文件操作失败 · {error}")
+                else:
+                    if done:
+                        done(result)
+        if not self.pending:
+            self.poll.stop()
+
+
+class TrendWriter:
+    """The single archive thread preserves header, row, close and manifest order."""
+
+    def __init__(self, path, flat):
+        self.path = path
+        self.count = 0
+        self.error = None
+        self.writer = TrendCsv(path, flat)
+
+    def append(self, sample):
+        if self.error:
+            raise self.error
+        self.count += 1
+        STORE.submit(self.write, sample)
+
+    def write(self, sample):
+        if self.error is None:
+            try:
+                self.writer.append(sample)
+                self.writer.stream.flush()
+            except OSError as error:
+                self.error = error
+
+    def close(self):
+        self.writer.close()
+        if self.error:
+            raise self.error
+        return self.path.stat()
