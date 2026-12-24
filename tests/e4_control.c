@@ -6,7 +6,7 @@
 #endif
 #include "../verification/experiment/ax04b/test_r5_runtime.c"
 
-static bool verbose, relay_required;
+static bool verbose, relay_required, no_bus;
 static uint32_t revision;
 static Ax05aMode mode;
 
@@ -72,12 +72,14 @@ static void adc_snapshot(uint32_t config, uint32_t zero)
     observation_seq = pl.feedback.sequence;
     observation[0] = AN706_DIAG_IDENT;
     observation[1] = AN706_DIAG_SCHEMA;
-    observation[2] = 0xffu;
+    /* Valid raw sample and three phases. CH4 is optional. A negative
+     * CH5 residual is clipped to 0 by PL with its valid bit clear. */
+    observation[2] = no_bus ? 0xe7u : 0xffu;
     observation[3] = pl.feedback.id;
     observation[4] = (uint32_t)pl.feedback.tick;
     observation[5] = (uint32_t)(pl.feedback.tick >> 32);
     observation[23] = zero ? 1024u : 0;
-    observation[26] = 31u << 15;
+    observation[26] = (no_bus ? 23u : 31u) << 15;
     for (unsigned i = 0; i < AN706_LANES; ++i)
         observation[i < 2u ? 39u + i : 75u + i] = observation[17u + i] = (i < 3 && zero) ? zero : config;
 }
@@ -96,15 +98,18 @@ static void calibrate(void)
     pl.feedback.fault = 8u;
     advance_frames(110);
     int32_t biases[5] = {0}, gains[5] = {MC_I_Q24, MC_I_Q24, MC_I_Q24, MC_DC_Q24, MC_U_Q24};
-    assert(ax05a_an706_configure(24, 31, biases, gains));
-    simulated_e4.flags = (31u << 10) | 15u;
+    const uint32_t channels = no_bus ? 23u : 31u;
+    const uint32_t base_flags = (channels << 10) | (no_bus ? 0u : 8u);
+    if (no_bus) gains[3] = 0;
+    assert(ax05a_an706_configure(24, channels, biases, gains));
+    simulated_e4.flags = base_flags | 7u;
     pl.feedback.calibration_version = 24;
     advance_frames(2);
     adc_snapshot(24, 0);
     assert(ax05a_an706_calibration(2, 25));
-    simulated_e4.flags = (31u << 10) | 24u;
+    simulated_e4.flags = base_flags | 16u;
     advance_frames(1024);
-    simulated_e4.flags = (1024u << 16) | (31u << 10) | 47u;
+    simulated_e4.flags = (1024u << 16) | base_flags | 0x27u;
     pl.feedback.calibration_version = 25;
     simulated_drive |= 32;
     advance_frames(2);
@@ -118,6 +123,7 @@ static void calibrate(void)
     Ax05aSample sample;
     assert(ax05a_read_sample(&sample) && sample.current_valid && sample.an706.vdc_v == 0.0 &&
            !sample.an706.foc_vdc_valid && sample.an706.cal_samples == 1024);
+    assert(!!(sample.an706.valid_mask & 16u) == !no_bus && !!(e4.flags & E4_BUS_VALID) == !no_bus);
     selection(AX05A_ALIGNMENT, 0);
     assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
 }
@@ -198,6 +204,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *name = argv[1];
     verbose = !strcmp(name, "cycle");
+    no_bus = !strcmp(name, "disabled") || !strcmp(name, "no-bus");
     simulated_e4.bad_threshold = 1;
     assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
     simulated_e4.bad_threshold = 0;
@@ -210,6 +217,27 @@ int main(int argc, char **argv)
         ok(AX05A_END);
         assert(e4.state == E4_STOP && !pl.io_enable);
         puts("PASS disabled");
+        return 0;
+    }
+    if (no_bus) {
+        advance_frames(MC_PRECHARGE_N);
+        assert(e4.state == E4_PRECHARGE && referenced && !e4.stable && !(e4.flags & E4_BUS_VALID));
+        assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
+        assert(!pl.clears && !pl.arms);
+        simulated_e4.flags |= 8u;
+        simulated_e4.bus = 48u << 24;
+        pl.feedback.quality = 0x8fu;
+        pl.status &= ~AX04B_LIVE_INVALID;
+        advance_frames(MC_PRECHARGE_N);
+        assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+        simulated_e4.flags &= ~8u;
+        simulated_e4.bus = 0;
+        pl.feedback.quality = 0x81u;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_BUS && !pl.io_enable);
+        printf("PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=%u\n",
+               e4.first_reason);
         return 0;
     }
     if (!strcmp(name, "speed+") || !strcmp(name, "speed-")) {

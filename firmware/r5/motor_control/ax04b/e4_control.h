@@ -222,7 +222,9 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
     if (e4.state == E4_CALIBRATION) {
         if (f & 16u) drive.calibration_seen = true;
         if ((f & 0x300u) || ++drive.cal_age > MC_EXIT_N) return AX04B_STOP_CAL;
-        if (!drive.calibration_seen || (f & 0x3fu) != 47u) return AX04B_STOP_NONE;
+        /* CH5 can be just below its bias with the bus disconnected. Require
+         * CH1-3, CAL done and not busy. Qualify CH5 separately for precharge. */
+        if (!drive.calibration_seen || (f & 0x37u) != 0x27u) return AX04B_STOP_NONE;
         if ((f >> 16) != 1024u || fb->calibration_version != e4.cal_version)
             return AX04B_STOP_CAL;
         e4.state = E4_FEEDBACK;

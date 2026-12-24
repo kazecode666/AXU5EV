@@ -41,7 +41,7 @@ if __name__ == "__main__":
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     for profile, scenarios in (
         ("formal", ["disabled"]),
-        ("formal_test", ["cycle", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
+        ("formal_test", ["cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
                          "speed+", "speed-", "speed-run", "speed-ready", "travel",
                          "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"])):
         folder = options.output / profile

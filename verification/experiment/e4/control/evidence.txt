@@ -54,6 +54,7 @@ frame=57450 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
 frame=57549 state=10 step=5 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
 frame=57551 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
 PASS cycle state=0 reason=0 frame=57747
+PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=19
 PASS lost 5000 frames
 PASS abort state=0 reason=0 frame=18228
 PASS fault state=11 reason=21 frame=50068
