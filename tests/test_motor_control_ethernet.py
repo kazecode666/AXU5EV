@@ -22,7 +22,9 @@ from irq_timing_analyze import analyze, frame_metrics, load_capture
 from run_r5_runtime_test import BSP, local_main
 
 
-def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False, run=None, e2=False, e3=0):
+def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=False, unified=False, preview=False, mbdl4=False, research=False, run=None, e2=False, e3=0, e4=False):
+    if e4 and (e3 or research or not (e2 and mbdl4 and unified and run)):
+        raise ValueError("E4 needs a separate matched parameter profile")
     if e3 and (e3 not in (1, 2, 3) or not (e2 and mbdl4 and unified) or research or run):
         raise ValueError("E3 requires the unchanged release configuration")
     # Windows retains a loaded fixture DLL for the lifetime of the test process.
@@ -70,7 +72,8 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     *(['-DT11_PREVIEW=1'] if preview else []),
                     f"-DAX04B_BUILD_MODE={mode}",
                     *([f"-DE3_PROFILE={e3}"] if e3 else []),
-                    f"-DAX04B_APPLICATION_ID={0x45334100 + e3 if e3 else 0x4158520d if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    *(["-DE4_CONTROL=1", "-DE4_HOST_TEST=1"] if e4 else []),
+                    f"-DAX04B_APPLICATION_ID={0x45344101 if e4 else 0x45334100 + e3 if e3 else 0x4158520d if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,

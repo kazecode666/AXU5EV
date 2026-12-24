@@ -49,7 +49,7 @@ EXPORT void fixture_e2_restart(void)
     initialize(&publisher);
 }
 
-#ifdef E3_PROFILE
+#if defined(E3_PROFILE) || defined(E4_HOST_TEST)
 EXPORT void fixture_bad_pair(void) { publisher.snapshot.app = 0x4158520du; }
 #endif
 
