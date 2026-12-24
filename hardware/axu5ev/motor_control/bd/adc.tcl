@@ -88,6 +88,12 @@ proc mc_integrate {root out} {
                 lappend defines "$key=$::env($key)"
             }
         }
+        if {[info exists ::env(MC_E4)] && $::env(MC_E4) == 1} {
+            if {$profile ne "AN706" || $::env(MC_MBDL4) != 1 || $::env(MC_E3) != 0 ||
+                ![string is integer -strict $::env(MC_TRIP)] ||
+                $::env(MC_TRIP) < 0 || $::env(MC_TRIP) > 33554432} {error "Invalid E4 profile"}
+            lappend defines E4_CONTROL "E4_I_TRIP_Q24=$::env(MC_TRIP)"
+        }
         set_property verilog_define $defines [get_filesets sources_1]
     }
     set with_auto [expr {[info exists ::env(MC_AUTO)] && $::env(MC_AUTO)==1}]
@@ -125,6 +131,10 @@ proc mc_integrate {root out} {
                     # configuration even when using the E2 parameter ABI.
                     if {$e3 && $cell eq "adc_observer_0"} {continue}
                     set_property CONFIG.MBDL4 1 [get_bd_cells $cell]
+                }
+                if {[info exists ::env(MC_E4)] && $::env(MC_E4) == 1} {
+                    set_property -dict [list CONFIG.E4_HASH $::env(MC_HASH) CONFIG.E4_THRESHOLD $::env(MC_TRIP)] [get_bd_cells ax04b_realtime_0]
+                    connect_bd_net [get_bd_pins adc_observer_0/e4_frame_o] [get_bd_pins ax04b_realtime_0/e4_frame_i]
                 }
                 if {$e3} {set_property CONFIG.E3_PROFILE $e3 [get_bd_cells ax04b_realtime_0]}
                 connect_bd_net [get_bd_pins ax04b_realtime_0/mechanical_zero_o] [get_bd_pins adc_observer_0/mechanical_zero_i]

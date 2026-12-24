@@ -28,7 +28,12 @@ typedef enum {
     , AX05A_RELAY, AX05A_ENABLE
 #ifdef MBDL4_CONTROL
     , AX05A_ARM_MBDL4, AX05A_REFERENCE, AX05A_PAUSE
+#ifdef E4_CONTROL
+    , AX05A_PRECHARGE, AX05A_CONTACT, AX05A_END, AX05A_CAUSE_CLEARED, AX05A_ACK_FAULT
+#define AX05A_LAST_ACTION AX05A_ACK_FAULT
+#else
 #define AX05A_LAST_ACTION AX05A_PAUSE
+#endif
 #else
 #define AX05A_LAST_ACTION AX05A_ENABLE
 #endif
@@ -36,6 +41,22 @@ typedef enum {
 #define AX05A_LAST_ACTION AX05A_DRIVER_RESET
 #endif
 } Ax05aAction;
+
+#ifdef E4_CONTROL
+/* Published as part of the versioned dual-core snapshot. Never put compiler-
+ * sized enums, pointers or bitfields in the shared DDR ABI. */
+typedef struct {
+    uint32_t state, step, target, wait, flags;
+    uint32_t healthy, stable, settled, heartbeat, cal_version;
+    uint32_t first_reason, first_sample, first_peak_q24, first_i_limit_q24;
+    uint32_t first_v_limit_um_s, first_fault;
+    uint32_t align_frames, hold_count, drop_count, angle_switched;
+    uint32_t supply_mv, capacitor_mv;
+    uint32_t exit_sample, pwm_off_sample, en_off_sample, relay_off_sample;
+    int32_t first_speed_um_s, hold_speed_um_s, drop_speed_um_s;
+} E4Status;
+void e4_status(E4Status *s);
+#endif
 
 typedef enum {
     AX05A_ACCEPTED, AX05A_BAD_REQUEST, AX05A_OUT_OF_RANGE, AX05A_STOP_FIRST,

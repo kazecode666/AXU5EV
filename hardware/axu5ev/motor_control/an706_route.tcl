@@ -110,6 +110,11 @@ proc mc_an706_audit_veto {reports} {
         mc_e3_outputs $reports $::env(MC_E3)
         return
     }
+    if {[info exists ::env(MC_E4)] && $::env(MC_E4) == 1 && $::env(MC_TRIP) == 0} {
+        # The power path is pruned. Check all eleven actual output drivers.
+        mc_e3_outputs $reports 4
+        return
+    }
     set release [get_cells -hier -filter {NAME =~ */auto_release_reg*}]
     set clear [get_pins -of_objects $release -filter {REF_PIN_NAME == CLR}]
     if {[llength $commands] == 0 || [llength $clear] == 0} {error "AN706 revoke timing endpoints missing"}
@@ -137,7 +142,8 @@ proc mc_an706_audit_veto {reports} {
 
 # Inspect actual routed primitives. Dynamic outputs are limited by profile.
 proc mc_e3_outputs {reports profile} {
-    set fd [open $reports/e3_outputs.txt w]
+    set filename [expr {$profile == 4 ? "e4_outputs.txt" : "e3_outputs.txt"}]
+    set fd [open $reports/$filename w]
     set selected [lindex {none j16_relcon_o j16_encon_o none} $profile]
     set ports [get_ports {j16_pwm_h_o[*] j16_pwm_l_o[*] j16_pwm_enable_o j16_ctrl_enable_o j16_relcon_o j16_encon_o j16_f_reset_n_o}]
     if {[llength $ports] != 11} {error "E3 port count"}
@@ -148,7 +154,7 @@ proc mc_e3_outputs {reports profile} {
         if {[llength $src] != 1} {error "E3 $p ambiguous source: $src"}
         set kind [get_property REF_NAME $src]
         set dynamic [expr {$p eq $selected || $p eq "j16_ctrl_enable_o" ||
-            ($profile == 3 && $p in {j16_relcon_o j16_encon_o j16_f_reset_n_o})}]
+            ($profile == 4 && $p eq "j16_f_reset_n_o") || ($profile == 3 && $p in {j16_relcon_o j16_encon_o j16_f_reset_n_o})}]
         set expected [expr {$p eq "j16_f_reset_n_o" ? "VCC" : "GND"}]
         puts $fd "$p [get_property PACKAGE_PIN $p] [get_property IOSTANDARD $p] $kind $src"
         if {($dynamic && $kind in {GND VCC}) || (!$dynamic && $kind ne $expected) ||
@@ -156,7 +162,7 @@ proc mc_e3_outputs {reports profile} {
             [get_property IOSTANDARD $p] ne "LVCMOS33"} {error "E3 $p invalid: $src"}
     }
     close $fd
-    puts "E3_ROUTED_OUTPUT_PASS $profile"
+    puts "[expr {$profile == 4 ? "E4" : "E3"}]_ROUTED_OUTPUT_PASS $profile"
 }
 
 proc mc_an706_audit_hard_inhibit {reports {capture_only 0}} {

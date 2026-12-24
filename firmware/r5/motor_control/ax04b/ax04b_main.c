@@ -85,6 +85,9 @@ typedef enum {
     AX04B_STOP_HOST_TIMEOUT,
     AX04B_STOP_TRAVEL,
     AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
+#ifdef E4_CONTROL
+    , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK
+#endif
 } StopReason;
 
 typedef struct {
@@ -376,10 +379,15 @@ static volatile bool feedback_safe;
 static StopReason measured_trip(uint32_t sample, bool valid, double speed)
 {
 #if MC_TRIP_READY
-    if (!(sample & 0x80000000u)) return AX04B_STOP_MEASUREMENT;
-    if (((sample >> 4) & 0x7ffffffu) >= MC_TRIP_Q24) return AX04B_STOP_PHASE_CURRENT;
+    const bool current_valid = (sample & 0x80000000u) != 0;
+    if (current_valid && ((sample >> 4) & 0x7ffffffu) >= MC_TRIP_Q24)
+        return AX04B_STOP_PHASE_CURRENT;
+#ifndef E4_CONTROL
+    if (!current_valid) return AX04B_STOP_MEASUREMENT;
+#endif
     if (!valid || !isfinite(speed)) return AX04B_STOP_MEASUREMENT;
-    return fabs(speed) >= MC_V_TRIP ? AX04B_STOP_SPEED : AX04B_STOP_NONE;
+    if (fabs(speed) >= MC_V_TRIP) return AX04B_STOP_SPEED;
+    return current_valid ? AX04B_STOP_NONE : AX04B_STOP_MEASUREMENT;
 #else
     (void)sample; (void)valid; (void)speed;
     return AX04B_STOP_UNSET;
@@ -463,9 +471,17 @@ static StopReason pl_stop_reason(uint32_t status)
     return (status & AX04B_ARMED) == 0u ? AX04B_STOP_ARM_LOST : AX04B_STOP_NONE;
 }
 
+#ifdef E4_CONTROL
+static void e4_revoke(StopReason reason);
+#endif
+
 static void revoke_permission(StopReason reason, uint32_t status, const Ax04bCommand *command)
 {
     stop_pl();
+#ifdef E4_CONTROL
+    e4_revoke(reason);
+    if (trip_latch) reason = trip_latch;
+#endif
     safety.armed = false;
     safety.clear_confirmed = false;
     safety.stop_pending = true;
@@ -499,14 +515,19 @@ static void observe_pl_permission(uint32_t status, const Ax04bCommand *command)
 }
 
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
-/* Studio sends the control heartbeat every second (status for T11 preview). Count real 100 us feedback events
+/* Count real 100 us feedback events
  * independently of foreground TCP processing. Missing frames trip PL first. */
+#ifdef E4_CONTROL
+#define HOST_FRAMES MC_HEARTBEAT_N
+#else
+#define HOST_FRAMES 25000u
+#endif
 static volatile uint32_t host_frames;
 void t11_status_received(void)
 {
     const uint32_t cpsr = irq_lock();
     if (safety.armed) {
-        host_frames = 25000u;
+        host_frames = HOST_FRAMES;
     }
     irq_unlock(cpsr);
 }
@@ -659,6 +680,10 @@ static void read_applied(FrameRecord *record)
     }
 }
 
+#ifdef E4_CONTROL
+#include "e4_control.h"
+#endif
+
 static void frame_interrupt(void *unused)
 {
     (void)unused;
@@ -684,6 +709,14 @@ static void frame_interrupt(void *unused)
 #ifdef MBDL4_CONTROL
     const uint32_t phase_sample = feedback.fault;
     feedback.fault &= 15u;
+#ifdef E4_CONTROL
+    drive.id = feedback.id;
+    drive.fault = feedback.fault;
+    drive.phase = phase_sample;
+    drive.peak = (phase_sample >> 4) & 0x7ffffffu;
+    drive.bus_mv = read_rt(E4_BUS_Q24) * (1000.0 * 0x1p-24);
+    drive.sample_flags = read_rt(E4_SAMPLE_FLAGS);
+#endif
 #endif
     const uint32_t check_status = read_rt(AX04B_STATUS);
     barrier();
@@ -737,7 +770,13 @@ static void frame_interrupt(void *unused)
     if (transport_invalid) {
         revoke_permission(!contract_ok ? AX04B_STOP_CONTRACT : AX04B_STOP_OVERRUN,
             status, command);
-    } else {
+    }
+#ifdef E4_CONTROL
+    else if (safety.armed && feedback.fault != AX04B_AN706_FAULT_KNOWN) {
+        revoke_permission(AX04B_STOP_FEEDBACK, status, command);
+    }
+#endif
+    else {
         observe_pl_permission(status, command);
     }
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
@@ -758,8 +797,17 @@ static void frame_interrupt(void *unused)
     }
     if (init_reset || !ax04b_current_qualified(&feedback) || (status & AX04B_LIVE_INVALID))
         forget_alignment();
+#ifdef E4_CONTROL
+    const StopReason e4_stop = e4_check_frame(&feedback, status);
+    if (e4_stop) revoke_permission(e4_stop, status, command);
+#endif
     // Include relay and enable preparation before the first PWM command.
-    if (safety.armed && referenced && !travel_allowed(selected.online_mode, feedback.raw_count))
+    uint32_t travel_mode = selected.online_mode;
+#ifdef E4_CONTROL
+    // END discards the selection immediately, not the alignment travel guard.
+    if (e4.state == E4_STOPPING) travel_mode = command->online_mode;
+#endif
+    if (safety.armed && referenced && !travel_allowed(travel_mode, feedback.raw_count))
         revoke_permission(AX04B_STOP_TRAVEL, status, command);
     if (safety.armed && (!referenced || (command->online_mode != AX05A_ALIGNMENT &&
         command->online_mode != AX05A_IDLE && !aligned)))
@@ -773,7 +821,11 @@ static void frame_interrupt(void *unused)
 #endif
     const Ax04bDispatch dispatch = ax04b_dispatch(have_feedback ? &last_feedback : NULL,
         &feedback, safety.stop_pending || init_reset || driver_reset);
+#ifdef E4_CONTROL
+    if (dispatch != AX04B_NEW_FRAME && (safety.armed || referenced)) {
+#else
     if (dispatch == AX04B_SAFETY_DUPLICATE && safety.armed) {
+#endif
         revoke_permission(AX04B_STOP_SAFETY_DUPLICATE, status, command);
     }
     record.read_done_tick = pmu_tick();
@@ -821,6 +873,9 @@ static void frame_interrupt(void *unused)
         const bool was_done = safety.model_alignment_done;
 #ifdef AX05A_ONLINE
         effective = *command;
+#ifdef E4_CONTROL
+        e4_exit_command(&effective);
+#endif
 #else
         Ax04bCommand effective = *command;
 #endif
@@ -853,13 +908,24 @@ static void frame_interrupt(void *unused)
         record.speed_valid = result.speed_valid;
         record_alignment(&record, &result);
 #ifdef MBDL4_CONTROL
-        const StopReason trip = measured_trip(phase_sample,
-            new_frame && !transport_invalid && result.speed_valid && an706_qep.qualified &&
-            ax04b_current_qualified(&feedback), result.speed_mm_s);
+        const bool speed_ok = new_frame && !transport_invalid &&
+            result.speed_valid && an706_qep.qualified;
+        const bool foc_ok = ax04b_current_qualified(&feedback);
+#ifdef E4_CONTROL
+        /* Speed is independent of the CH5 window. Only a complete frame
+         * can clear the controller or authorize the subsequent ARM. */
+        const StopReason trip = measured_trip(phase_sample, speed_ok, result.speed_mm_s);
+        feedback_safe = foc_ok && trip == AX04B_STOP_NONE;
+        const StopReason interlock = e4_measure(&result, trip);
+        if (interlock) {
+            revoke_permission(interlock, status, command);
+#else
+        const StopReason trip = measured_trip(phase_sample, speed_ok && foc_ok, result.speed_mm_s);
         feedback_safe = trip == AX04B_STOP_NONE;
         if (safety.armed && !feedback_safe) {
             trip_latch = trip;
             revoke_permission(trip, status, command);
+#endif
             forget_alignment();
             deny_drive(&effective);
             record.drive_permitted = false;
@@ -890,7 +956,11 @@ static void frame_interrupt(void *unused)
         if (clear) {
             consumed_clear = command->clear_ticket;
 #ifdef MBDL4_CONTROL
-            if (!feedback_safe) {
+            if (!feedback_safe
+#ifdef E4_CONTROL
+                || !e4_enter_power()
+#endif
+                ) {
                 safety.clear_confirmed = false;
                 if (!trip_latch) safety.reason = trip;
             } else {
@@ -911,6 +981,9 @@ static void frame_interrupt(void *unused)
             ++counters.safety_duplicate;
             record.safety_pass = true;
         } else if (!transport_invalid &&
+#ifdef E4_CONTROL
+                   e4.state != E4_STOP && e4.state != E4_FAULT &&
+#endif
                    (ax04b_build_mode != AX04B_AN706 ||
                     (ax04b_current_qualified(&feedback) && (status & AX04B_LIVE_INVALID) == 0u))) {
             Ax04bReference reference;
@@ -930,6 +1003,10 @@ static void frame_interrupt(void *unused)
                 ++transport_version, (allow_drive && safety.armed) || allow_reset, &reference);
 #ifdef AX05A_ONLINE
             result.value[3] = auto_phase_rad;
+#endif
+#ifdef E4_CONTROL
+            if (e4.state == E4_STOPPING && e4.step >= E4_PWM_OFF)
+                reference.word[6] |= E4_NORMAL_EXIT;
 #endif
             if (!encoded) {
                 revoke_permission(AX04B_STOP_ENCODE, status, command);
@@ -956,6 +1033,15 @@ static void frame_interrupt(void *unused)
                         const uint32_t after = read_rt(AX04B_STATUS);
                         observe_pl_permission(after, command);
 #ifdef MBDL4_CONTROL
+#ifdef E4_CONTROL
+                        if (safety.armed) e4_alignment(&result, &record, command, after, was_done);
+                        if (safety.armed) {
+                            drive.sent = ((record.flags >> 4) & 3u) |
+                                ((record.flags & AX04B_PWM_ENABLE) ? 4u : 0u);
+                            drive.version = record.offered_version;
+                            drive.expect = true;
+                        }
+#else
                         if (safety.armed && command->online_mode == AX05A_ALIGNMENT) {
                             const bool running = (mbdl4_status() & 127u) == 63u &&
                                 (status & AX04B_ACTIVE_VALID) && result.position_valid && result.speed_valid &&
@@ -988,6 +1074,7 @@ static void frame_interrupt(void *unused)
                                 revoke_permission(AX04B_STOP_LIVE, status, command);
                             }
                         }
+#endif
 #endif
                     }
                 } else {
@@ -1223,6 +1310,12 @@ bool motor_control_qep_feedback_enable(void)
     const uint32_t status = read_rt(AX04B_STATUS);
     const Ax04bCommand *command = &command_slots[active_command];
     bool enabled = false;
+#ifdef E4_CONTROL
+    if (e4.state != E4_STOP || !e4_idle_outputs() || read_rt(AX04B_IO_CONTROL)) {
+        irq_unlock(cpsr);
+        return false;
+    }
+#endif
     if (!safety.armed && !safety.stop_pending && command->online_mode == AX05A_IDLE &&
         (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED) {
         /* Only the existing shared buffer request. STOP and reset clear it in PL. */
@@ -1233,6 +1326,12 @@ bool motor_control_qep_feedback_enable(void)
     if (!enabled) {
         stop_pl();
     }
+#ifdef E4_CONTROL
+    else {
+        e4 = (E4Status){.state = E4_FEEDBACK};
+        memset(&drive, 0, sizeof(drive));
+    }
+#endif
     irq_unlock(cpsr);
     return enabled;
 }
@@ -1407,6 +1506,9 @@ static bool arm_test(void)
     observe_pl_permission(status, requested);
     const bool ready =
 #ifdef MBDL4_CONTROL
+#ifdef E4_CONTROL
+        e4_enter_power() &&
+#endif
         MC_TRIP_READY && feedback_safe && !trip_latch &&
         referenced && an706_qep.qualified && travel_allowed(selected.online_mode, last_feedback.raw_count) &&
         (selected.online_mode == AX05A_ALIGNMENT ? !safety.model_alignment_done : aligned) &&
@@ -1446,7 +1548,12 @@ static bool arm_test(void)
 #endif
     consumed_start = command.start_ticket;
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
-    host_frames = 25000u;
+    host_frames = HOST_FRAMES;
+#endif
+#ifdef E4_CONTROL
+    e4.state = E4_ARMED;
+    e4.wait = 1;
+    drive.expect = false;
 #endif
     safety.armed = true;
     safety.clear_confirmed = false;
@@ -1469,7 +1576,11 @@ static bool clear_request(void)
     const uint32_t cpsr = irq_lock();
     Ax04bCommand command = command_slots[active_command];
     observe_pl_permission(read_rt(AX04B_STATUS), &command);
-    if (safety.armed) {
+    if (safety.armed
+#ifdef E4_CONTROL
+        || !e4_enter_power() || command.clear_ticket != consumed_clear
+#endif
+        ) {
         irq_unlock(cpsr);
 #if !defined(MOTOR_CONTROL_ETHERNET) && !defined(RO_CONTROL)
         xil_printf("AX04B CLEAR DENIED: stop first\r\n");
@@ -1559,7 +1670,11 @@ static void setpoints(Ax04bCommand *command, const Ax05aRequest *request)
 
 static Ax05aDecision change_selection(const Ax05aRequest *request, uint32_t *revision)
 {
-    if (safety.armed) {
+    if (safety.armed
+#ifdef E4_CONTROL
+        && e4.state != E4_READY
+#endif
+        ) {
         return AX05A_STOP_FIRST;
     }
     if (request->action == AX05A_SELECT) {
@@ -1611,6 +1726,9 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
 {
     Ax04bCommand command = command_slots[active_command];
     observe_pl_permission(read_rt(AX04B_STATUS), &command);
+#ifdef E4_CONTROL
+    if (!e4_allowed(request)) return AX05A_NOT_READY;
+#endif
     switch (request->action) {
 #ifdef MBDL4_CONTROL
     case AX05A_REFERENCE:
@@ -1624,6 +1742,7 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
         forget_alignment();
         ++command.init_reset_ticket;
         break;
+#ifndef E4_CONTROL
     case AX05A_PAUSE: {
         if (!safety.armed || !aligned || !referenced || (mbdl4_status() & 127u) != 63u)
             return AX05A_NOT_READY;
@@ -1648,6 +1767,7 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
         }
         break;
     }
+#endif
 #endif
     case AX05A_SELECT:
     case AX05A_FINE_PHASE:
@@ -1844,6 +1964,19 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     }
     have_request = true;
     last_request_id = request->request_id;
+#ifdef E4_CONTROL
+    if (request->action == AX05A_REFERENCE && !e4_snapshot_matches(true)) {
+        reply.decision = AX05A_NOT_READY;
+        return reply;
+    }
+    if (request->action == AX05A_PAUSE || request->action >= AX05A_PRECHARGE) {
+        const uint32_t lock = irq_lock();
+        observe_pl_permission(read_rt(AX04B_STATUS), &command_slots[active_command]);
+        reply.decision = e4_special(request);
+        irq_unlock(lock);
+        return reply;
+    }
+#endif
 #ifdef MBDL4_CONTROL
     if (request->action == AX05A_ARM_MBDL4) {
 #else
@@ -1867,6 +2000,9 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     } else {
         const uint32_t cpsr = irq_lock();
         reply.decision = apply_command(request, &reply.accepted_revision);
+#ifdef E4_CONTROL
+        if (reply.decision == AX05A_ACCEPTED) e4_accepted(request->action);
+#endif
         irq_unlock(cpsr);
     }
     return reply;
@@ -2305,6 +2441,7 @@ bool ax05a_read_diagnostics(Ax05aDiagnostics *diagnostics)
     return true;
 }
 
+#ifndef E4_CONTROL
 static bool an706_idle(void)
 {
     const uint32_t status = read_rt(AX04B_STATUS);
@@ -2312,6 +2449,7 @@ static bool an706_idle(void)
         command_slots[active_command].online_mode == AX05A_IDLE &&
         (status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED;
 }
+#endif
 
 uint64_t ax05a_an706_receipt_tick(void)
 {
@@ -2332,9 +2470,17 @@ bool ax05a_an706_configure(uint32_t version, uint32_t enable,
             return false;
         }
     }
+#ifdef E4_CONTROL
+    const uint32_t lock = irq_lock();
+    if (!e4_accept_config(version, enable, gain)) {
+        irq_unlock(lock);
+        return false;
+    }
+#else
     if (!an706_idle()) {
         return false;
     }
+#endif
     for (unsigned i = 0; i < AN706_LANES; ++i) {
         write_diag(0x100u + 4u * i, (uint32_t)bias[i]);
         write_diag(0x114u + 4u * i, (uint32_t)gain[i]);
@@ -2344,6 +2490,9 @@ bool ax05a_an706_configure(uint32_t version, uint32_t enable,
     barrier();
     write_diag(0x130u, 1u);
     completion_barrier();
+#ifdef E4_CONTROL
+    irq_unlock(lock);
+#endif
     return true;
 }
 
@@ -2353,6 +2502,9 @@ bool ax05a_an706_calibration(uint32_t operation, uint32_t version)
         (operation != 2u && operation != 4u && operation != 8u)) {
         return false;
     }
+#ifdef E4_CONTROL
+    return e4_calibration(operation, version);
+#else
     if (operation == 2u) {
         if (version == 0u || !an706_idle()) {
             return false;
@@ -2363,6 +2515,7 @@ bool ax05a_an706_calibration(uint32_t operation, uint32_t version)
     write_diag(0x130u, operation);
     completion_barrier();
     return true;
+#endif
 }
 
 bool ax05a_trace_start(uint32_t groups)
@@ -2646,6 +2799,9 @@ int main(void)
 #ifdef MBDL4_CONTROL
         read_rt(0x60u) != MC_PL_HASH || read_rt(0x64u) != MC_IQ_Q24 ||
         read_rt(0x68u) != MC_ID_Q24 ||
+#ifdef E4_CONTROL
+        read_rt(E4_TRIP_Q24) != MC_TRIP_Q24 ||
+#endif
 #endif
         read_rt(AX04B_MODE) != ax04b_build_mode ||
         read_rt(AX04B_SCALE) != AX04B_NM_PER_COUNT) {
