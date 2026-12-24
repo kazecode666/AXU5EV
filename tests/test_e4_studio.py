@@ -1,0 +1,437 @@
+"""Qt checks of E4 operator intent. The transport is a test double, never a board."""
+import csv
+import json
+from pathlib import Path
+from time import monotonic
+import unittest
+from unittest.mock import patch
+import uuid
+
+from test_motor_control_studio import (Action, QApplication, Mode, QFontDatabase, QSettings, ROOT,
+                                       Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
+from scripts.motor_control_studio import parameters
+from scripts.motor_control_studio.trend_reader import PageStart, read_page
+from scripts.motor_control_studio.worker import candidate, RequestError
+
+
+class Wire:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.requests = []
+        self.timings = []
+        self.frame = 1000
+        self.select(Mode.IDLE, 0)
+        self.step = 0
+        self.phase = 0
+        self.pos_ready = False
+        self.fault = 0
+        self.clear = False
+        self.charge = self.contact = False
+        self.run = 0
+        self.aligned = self.hold = False
+        self.reply = None
+
+    def connect(self, address, **kwargs):
+        assert address == ("127.0.0.1", 5002)
+        return self
+
+    def settimeout(self, timeout):
+        pass
+
+    def close(self):
+        pass
+
+    def version(self):
+        c = self.cfg["values"]
+        return dict(application_id=0x45344101, pl_interface_id=0x45345001, transport_core="A53_0", control_core="R5F_0",
+                    build_id="mbdl4-e4-1", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
+                    dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
+                    an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
+                    e4_schema=1, trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
+                    protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
+
+    def select(self, mode, revision):
+        self.mode, self.selected, self.confirmed = mode, revision, 0
+
+    def command(self, action, mode, revision):
+        if action == Action.SELECT:
+            self.select(mode, self.frame)
+        elif action == Action.CONFIRM:
+            assert self.selected == revision
+            self.confirmed = revision
+        elif action == Action.CLEAR:
+            self.clear = True
+        elif action == Action.ARM_MBDL4:
+            self.phase = 4
+        elif action == Action.RELAY:
+            self.phase = 5
+        elif action == Action.ENABLE:
+            self.phase = 6
+        elif action == Action.PRECHARGE:
+            self.charge = True
+        elif action == Action.CONTACT:
+            self.contact = True
+        elif action == Action.ALIGN_START:
+            self.phase = 7
+        elif action == Action.START:
+            self.phase, self.run = 9, self.frame
+        elif action in (Action.END, Action.PAUSE):
+            self.phase, self.step = 10, 1
+            self.hold = action == Action.PAUSE
+            self.select(Mode.IDLE, 0)
+        elif action in (Action.STOP, Action.ACK_FAULT):
+            if action == Action.ACK_FAULT:
+                self.fault = 0
+            self.phase, self.step = (11 if self.fault else 0), 0
+            self.select(Mode.IDLE, 0)
+        elif action != Action.SETPOINT:
+            raise AssertionError(action)
+
+    def sendall(self, data):
+        seq, verb, *args = data.decode().split()
+        self.requests.append((verb, args, monotonic()))
+        self.frame += 200
+        if verb == "command":
+            self.command(*map(int, args[:3]))
+        phase = self.phase
+        if verb in ("command", "drive-heartbeat"):
+            self.timings.append((self.requests[-1][2], int(seq), phase,
+                                 Action(int(args[0])).name if verb == "command" else verb))
+        active = phase not in (0, 11)
+        armed = 4 <= phase <= 10
+        drive = (0, 0, 0, 32, 48, 49, 51, 63, 49, 63, 63, 0)[phase]
+        flags = (31 + (32 if self.charge else 0) + (64 if self.contact else 0)
+                 + (128 if self.run or phase == 8 or self.mode in (2, 3) else 0)) if active else 0
+        if not self.cfg["values"]["trip_ready"]:
+            flags &= ~16
+        if phase == 8:
+            self.aligned = True
+        if phase == 10 and self.hold:
+            flags |= 2048
+        if self.fault:
+            flags |= 1024
+        e = dict(state=phase, step=self.step, drive_status=drive, target=drive & 7, flags=flags, wait=0,
+                 healthy=500 if active else 0, cal_version=2 if active else 0, settled=0,
+                 heartbeat=4950 if armed else 0, stable=5000 if active and self.cfg["values"]["trip_ready"] else 0,
+                 first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=0,
+                 first_i_limit_q24=25165824 if self.fault else 0, first_fault=8 if self.fault else 0,
+                 first_speed_um_s=-30000 if self.fault else 0, first_v_limit_um_s=30000 if self.fault else 0,
+                 exit_sample=self.frame if phase == 10 else 0, pwm_off_sample=0, en_off_sample=0, relay_off_sample=0,
+                 align_frames=42000 if self.aligned else 0, hold_count=2**32-2 if self.aligned else 0,
+                 drop_count=3 if self.aligned else 0, hold_speed_um_s=0, drop_speed_um_s=0,
+                 angle_switched=int(self.aligned), supply_mv=48000 if self.charge else 0,
+                 capacitor_mv=48000 if self.charge else 0)
+        reply = dict(id=int(seq), boot=101, net_boot=202, r5_frame=self.frame, e4=e)
+        if verb == "version":
+            reply.update(self.version())
+        elif verb == "sample":
+            vdc = 48.0 if active and self.cfg["values"]["trip_ready"] else 0.0
+            live = phase in (7, 9)
+            reply.update(sample=dict(sample_id=self.frame*500, tick=self.frame*5000, groups=15, adc_schema=2,
+                                     adc_quality=0, active_enable=23, adc_lanes=[dict(raw=0, active_version=2, bias_q16=0,
+                                     sample_version=2) for _ in range(5)], qep_buffer_requested=active,
+                                     qep_feedback_qualified=active, qep_receiver_ready=active, qep_count=0, raw_valid=True,
+                                     qep_feedback_epoch=1, status=0, encoder_angle_valid=active, encoder_angle_rad=0,
+                                     valid_mask=55, cal_samples=1024, measurement_fault=8 if active else 0,
+                                     fault=8 if active else 0, current_valid=True, position_valid=active,
+                                     speed_valid=active, position_mm=0, speed_mm_s=0, host_ready=self.pos_ready,
+                                     host_receipt_revision=0, p0_valid=False, commit_accepted=False, commit_result=0,
+                                     command_revision=self.run, mode=self.mode if live else 0, reference_permitted=live,
+                                     alignment_state=0, ia_a=0, ib_a=0, ic_a=0, current_sum_a=0, id_a=0, iq_a=0,
+                                     id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
+                                     speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
+        elif verb == "diagnostics":
+            reply = dict(id=int(seq), error="NO_DIAGNOSTICS")
+        elif verb == "drive-heartbeat" and not armed:
+            reply = dict(id=int(seq), error="NOT_ARMED")
+        elif verb in ("status", "command", "drive-heartbeat"):
+            reply.update(armed=armed, stop_pending=False, selected_mode=self.mode, selected_revision=self.selected,
+                         selection_confirmed=bool(self.confirmed), confirmed_revision=self.confirmed,
+                         clear_confirmed=self.clear, dispatched_revision=self.run, drive_status=drive,
+                         position_flags=3 if flags & 128 else 1 if active else 0)
+            if verb == "command":
+                reply.update(decision=0, accepted_revision=self.selected, firmware_request_id=int(seq),
+                             receipt_tick=self.frame*5000)
+        else:
+            raise AssertionError(verb)
+        self.reply = json.dumps(reply).encode() + b"\n"
+
+    def recv(self, n):
+        return self.reply
+
+    def actions(self):
+        return [Action(int(a[0])) for v, a, _ in self.requests if v == "command"]
+
+
+class E4Studio(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        if Path("C:/Windows/Fonts/msyh.ttc").is_file():
+            QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
+        style(cls.app)
+        cls.root = ROOT / ".runtime/e4/gui" / uuid.uuid4().hex
+        cls.root.mkdir(parents=True)
+        print("Isolated Studio results", cls.root, flush=True)
+
+    def setup_ui(self, offline):
+        cfg = parameters.load_config(ROOT / (".runtime/e4/ert175/formal_test/motor.json" if offline else
+                                            "scripts/motor_control_studio/e4_motor.json"))
+        self.wire = wire = Wire(cfg)
+        settings = QSettings(str(self.root / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(self.root / "experiments"))
+        for h in (patch.object(parameters, "E4_CONFIG", cfg),
+                  patch("scripts.motor_control_studio.window.QSettings", return_value=settings),
+                  patch("socket.create_connection", side_effect=wire.connect)):
+            h.start()
+            self.addCleanup(h.stop)
+        self.w = w = Studio("127.0.0.1", 5002, demo_port=5002)
+        self.addCleanup(self.close_ui)
+        w.resize(1760, 1040)
+        w.show()
+        w.connect_button.click()
+        until(lambda: w.control and w.latest)
+        return w, wire
+
+    def close_ui(self):
+        self.w.close()
+        until(lambda: self.w.worker is None and not self.w.library.jobs.pending)
+
+    def capture(self, name):
+        self.app.processEvents()
+        self.assertTrue(self.w.grab().save(str(self.root / (name + ".png"))))
+
+    def phase(self, state):
+        until(lambda: self.w.control.get("e4", {}).get("state") == state and self.w.latest["e4"]["state"] == state)
+
+    def action(self, action):
+        w, wire = self.w, self.wire
+        btn = w.e4.proxies.get(action, w.actions[action])
+        until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
+              monotonic() - w.monitor.received < .2)
+        self.assertTrue(btn.isVisible(), action)
+        before = wire.actions()
+        btn.click()
+        if w.e4.pending:
+            self.assertEqual(wire.actions(), before)
+            if action == Action.PRECHARGE:
+                for m in w.e4.meters:
+                    m.setValue(48)
+            self.assertTrue(w.e4.confirm.isEnabled())
+            w.e4.confirm.click()
+        until(lambda: w.e4.busy is None and len(wire.actions()) > len(before))
+        sent = Action.ARM_MBDL4 if action == Action.ARM else action
+        self.assertEqual(wire.actions(), before + [sent])
+
+    def test_default_c_studio(self):
+        cc = native_compiler()
+        self.assertTrue(cc)
+        c = build_fixture(cc, self.root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                          run=ROOT / ".runtime/e4/ert175/formal")
+        settings = QSettings(str(self.root / "c.ini"), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(self.root / "c"))
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(c) as board:
+            board.c.fixture_e2_stream(1)
+            self.w = w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            w.resize(1760, 1040)
+            w.show()
+            try:
+                w.connect_button.click()
+                until(lambda: w.control and w.latest or not w.worker)
+                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-1", w.notice.text())
+                self.assertEqual(w.identity["trip_ready"], False)
+                self.assertFalse(w.actions[Action.ARM].isEnabled())
+                self.assertFalse(w.actions[Action.CLEAR].isEnabled())
+                self.assertEqual(w.control["e4"]["state"], 0)
+                w.library.name.setText("E4 默认包 C 回环")
+                w.start_trend_button.click()
+                until(lambda: w.trend_file is not None)
+                path = w.trend_file.path
+                until(lambda: w.quick_prep["开启编码器反馈"].isEnabled() and w.fresh_status() and
+                      w.monitor.received and monotonic()-w.monitor.received < .2)
+                w.quick_prep["开启编码器反馈"].click()
+                self.assertTrue(w.e4.pending)
+                self.assertTrue(w.actions[Action.STOP].isEnabled())
+                w.e4.confirm.click()
+                until(lambda: w.control["e4"]["state"] == 1)
+                w.nav[1].click()
+                w.device.select(2)
+                until(lambda: w.diagnostics.snapshot or not w.worker)
+                self.assertTrue(w.diagnostics.snapshot, w.notice.text())
+                w.actions[Action.STOP].click()
+                until(lambda: w.an706_panel.operation is None or not w.worker)
+                self.assertIn("已停止", w.an706_panel.summary.text(), w.notice.text())
+                print("C loopback", w.identity["params"], "frame", w.control["r5_frame"],
+                      "drive", w.control["drive_status"], w.an706_panel.summary.text(), flush=True)
+                self.capture("stop-c")
+                w.stop_trend_button.click()
+                until(lambda: not w.library.jobs.pending)
+                rows = csv_rows(path)
+                self.assertEqual(rows[-1]["e4_state"], "0")
+                self.assertIn("1", [row["e4_state"] for row in rows])
+                print("C export", path, len(rows), "samples", flush=True)
+            finally:
+                self.close_ui()
+
+    def test_default_denied_and_stop(self):
+        w, wire = self.setup_ui(False)
+        for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
+                         dict(params="foreign"), dict(e4_schema=2), dict(application_id=0x4158520d)):
+            with self.assertRaises(RequestError):
+                candidate(dict(w.identity, **mismatch))
+        wire.phase = 3
+        self.phase(3)
+        w.library.name.setText("E4 禁驱动界面")
+        w.start_trend_button.click()
+        until(lambda: w.trend_file is not None)
+        path = w.trend_file.path
+        self.action(Action.SELECT)
+        self.action(Action.CONFIRM)
+        for a in (Action.CLEAR, Action.PRECHARGE, Action.ARM, Action.ENABLE):
+            self.assertFalse(w.actions[a].isEnabled(), a)
+            w.actions[a].click()
+        self.assertIn("禁止 CLEAR", w.reason.text())
+        self.assertEqual(wire.actions(), [Action.SELECT, Action.CONFIRM])
+        self.capture("disabled")
+        w.nav[1].click()
+        w.device.select(2)
+        self.action(Action.STOP)
+        self.phase(0)
+        until(lambda: w.an706_panel.operation is None)
+        self.assertIn("已停止", w.an706_panel.summary.text())
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending)
+        self.assertFalse(w.identity["trip_ready"])
+        self.assertEqual(csv_rows(path)[-1]["e4_state"], "0")
+        print("Disabled export", path, flush=True)
+
+    def test_hold_and_exit(self):
+        w, wire = self.setup_ui(True)
+        w.trend_window.setCurrentIndex(w.trend_window.findData(10))
+        w.library.category.setCurrentIndex(2)
+        w.library.name.setText("E4 离线操作")
+        w.start_trend_button.click()
+        until(lambda: w.trend_file is not None)
+        path = w.trend_file.path
+        wire.phase = 3
+        self.phase(3)
+        for action in (Action.SELECT, Action.CONFIRM, Action.PRECHARGE, Action.CLEAR, Action.ARM,
+                       Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
+            self.action(action)
+        self.phase(7)
+        wire.select(Mode.IDLE, 0)
+        wire.phase = 8
+        self.phase(8)
+        w.charts.choose((13, 0))
+        t = w.workspace.tuning
+        self.assertEqual(t.table.item(t.rows["e4.relay"], 1).text(), "1 / 1")
+        self.assertIn("带电待机", w.reason.text())
+        self.assertFalse(w.an706_panel.zero.isEnabled())
+        self.assertFalse(w.actions[Action.RELAY].isEnabled())
+        w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
+        w.refs["speed_mm_s"].setValue(5)
+        self.action(Action.SELECT)
+        self.action(Action.CONFIRM)
+        self.capture("ready")
+        self.action(Action.ENABLE)
+        self.action(Action.START)
+        self.phase(9)
+        self.action(Action.PAUSE)
+        self.phase(10)
+        n = len(wire.requests)
+        wire.select(Mode.IDLE, 0)
+        wire.phase, wire.step = 8, 0
+        self.phase(8)
+        until(lambda: sum(v == "drive-heartbeat" for v, _, _ in wire.requests[n:]) >= 4)
+        self.assertEqual(w.refs["speed_mm_s"].value(), 0)
+        self.assertFalse(w.actions[Action.START].isEnabled())
+        w.mode.setCurrentIndex(w.mode.findData(Mode.POSITION))
+        self.assertFalse(w.refs["position_mm"].isEnabled())
+        for action in (Action.SELECT, Action.CONFIRM, Action.ENABLE, Action.START):
+            self.action(action)
+        self.phase(9)
+        self.assertFalse(w.actions[Action.SETPOINT].isEnabled())
+        wire.pos_ready = True
+        until(w.actions[Action.SETPOINT].isEnabled)
+        w.refs["position_mm"].setValue(-1)
+        self.action(Action.SETPOINT)
+        self.action(Action.END)
+        self.phase(10)
+        n = len(wire.requests)
+        until(lambda: any(v == "drive-heartbeat" for v, _, _ in wire.requests[n:]))
+        self.capture("ending")
+        errors = []
+        w.worker.event.connect(lambda topic, data: errors.append(data) if topic == "error" else None)
+        wire.phase, wire.step = 0, 0
+        self.phase(0)
+        self.assertTrue(w.worker)
+        self.assertIn("控制器已退出", w.notice.text())
+        self.assertEqual(errors, [])
+        self.assertTrue(any(req["error"] == "RequestError NOT_ARMED" for req in w.requests))
+        n = len(wire.requests)
+        until(lambda: any(v == "status" for v, *_ in wire.requests[n:]))
+        self.assertFalse(any(v == "drive-heartbeat" for v, *_ in wire.requests[n:]))
+        until(lambda: w.trend_file.count >= 10)
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending)
+        rows = csv_rows(path)
+        states = {row["e4_state"] for row in rows}
+        self.assertTrue({"8", "9", "10", "0"} <= states, states)
+        self.assertTrue(any(row["e4_drop_delta_um"] == "5" for row in rows))
+        self.assertTrue(all(not row["e4_drop_delta_um"] for row in rows if row["e4_angle_switched"] == "0"))
+        self.assertEqual(wire.actions().count(Action.RELAY), 1)
+        self.assertEqual(wire.actions()[-1], Action.END)
+        self.assertEqual(read_page(path, PageStart())[0][-1][1]["e4"]["state"], 0)
+        self.assertTrue(any("STOPPING" in row for row in w.experiments.index[str(path)]["events"]))
+        with (self.root / "commands.csv").open("x", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("host_ms", "id", "simulated_phase", "command", "heartbeat_delta_ms"))
+            prev, deltas = None, []
+            for t, seq, phase, action in wire.timings:
+                delta = ""
+                if action == "drive-heartbeat":
+                    if prev is not None:
+                        delta = round(1000*(t-prev), 3)
+                        deltas.append(delta)
+                    prev = t
+                writer.writerow((round(1000*(t-wire.timings[0][0]), 3), seq, phase, action, delta))
+        print("Heartbeat intervals ms", len(deltas), min(deltas), max(deltas), flush=True)
+        print("Export", path, flush=True)
+        print("Commands", [a.name for a in wire.actions()], flush=True)
+        print("Capture", len(rows), "states", sorted(states), flush=True)
+
+    def test_fault_and_stop_preemption(self):
+        w, wire = self.setup_ui(True)
+        w.library.name.setText("E4 首故障与 STOP")
+        w.start_trend_button.click()
+        until(lambda: w.trend_file is not None)
+        path = w.trend_file.path
+        wire.phase, wire.fault = 11, 14
+        self.phase(11)
+        self.assertIn("实测速度超限", w.reason.text())
+        w.actions[Action.ACK_FAULT].click()
+        self.assertTrue(w.e4.pending)
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
+        self.assertIsNone(w.e4.pending)
+        until(lambda: w.an706_panel.operation is None)
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending)
+        self.assertEqual(csv_rows(path)[-1]["e4_first_reason"], "14")
+        self.assertTrue(any("首故障 #117000" in row for row in w.experiments.index[str(path)]["events"]))
+        print("Fault export", path, flush=True)
+        w.disconnect_button.click()
+        until(lambda: w.worker is None)
+        n = len(wire.actions())
+        w.connect_button.click()
+        until(lambda: w.control and w.latest)
+        self.assertEqual(len(wire.actions()), n)
+        self.assertFalse(w.control["armed"])
+        self.assertEqual(w.control["e4"]["first_reason"], 14)
+        self.action(Action.ACK_FAULT)
+        self.phase(0)
+        self.assertEqual(wire.actions()[n:], [Action.ACK_FAULT])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

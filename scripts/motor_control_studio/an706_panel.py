@@ -50,7 +50,7 @@ class An706Panel(QGroupBox):
         self.writable = False
         self.send = send
         self.t11 = False
-        self.mbdl4 = False
+        self.mbdl4 = self.e4 = False
         self.nominal = False
         self.unified = False
         self.operation = None
@@ -111,7 +111,8 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.update_controls()
 
-    def set_nominal(self, enabled, unified=False, t11=False, mbdl4=False):
+    def set_nominal(self, enabled, unified=False, t11=False, mbdl4=False, e4=False):
+        self.e4 = e4
         self.mbdl4 = mbdl4
         self.t11 = t11
         was_unified, self.unified = self.unified, unified
@@ -120,7 +121,7 @@ class An706Panel(QGroupBox):
         if enabled or was_nominal:
             for index, (use, bias, gain) in enumerate(self.columns):
                 phase = enabled and index < 3
-                use.setChecked(phase)
+                use.setChecked(phase or e4 and index == 4)
                 bias.setText(("10851.358", "10846.756", "10862.156")[index] if phase else "")
                 if not (phase and was_unified and unified):
                     gain.setText("0.00346790660511364" if phase else "")
@@ -129,11 +130,14 @@ class An706Panel(QGroupBox):
                     bias.setPlaceholderText("待填实测零偏")
                 gain.setReadOnly(mbdl4)
                 if mbdl4:
-                    from .parameters import CONFIG
-                    c = CONFIG["values"]
+                    from .parameters import E4_BUILD, config_for
+                    c = config_for(dict(build_id=E4_BUILD) if e4 else {})["values"]
                     scale = c["phase_sign"][index] * c["i_gain"] if phase else c["dc_gain" if index == 3 else "u_gain"]
                     gain.setText(str(scale))
                 gain.setCursorPosition(0)
+
+    def confirm_for(self, source, title, text):
+        return self.confirm_e4(source, text) if self.e4 else self.confirmation(title, text)
 
     def confirmation(self, title, text):
         return QMessageBox.question(self, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -180,6 +184,11 @@ class An706Panel(QGroupBox):
         self.qep.setToolTip("控制输出与反馈输入共用缓冲，需独立确认隔离和现场条件。")
         for index, (use, _, _) in enumerate(self.columns):
             use.setEnabled(not pending and (not self.nominal or (self.t11 and index >= 3)))
+        if self.e4:
+            self.columns[4][0].setEnabled(False)
+            feedback = self.sample and self.sample.get("qep_buffer_requested")
+            for item in (self.apply, self.zero, self.clear):
+                item.setEnabled(item.isEnabled() and bool(feedback))
         self.preview()
 
     def next_version(self):
@@ -241,7 +250,12 @@ class An706Panel(QGroupBox):
         if self.t11:
             question += f"\n母线草稿 (零偏 Q16, 增益 Q24)  Idc {pairs[6:8]}  Vdc {pairs[8:10]}。"
             question += "CH5 用于实际控制，CH4 仅观测。" if self.mbdl4 else "仅内部预演。"
-        if self.confirmation(title, question) and self.sample:
+        if self.e4:
+            if mask not in (23, 31):
+                self.finish("E4 必须启用 CH1–3 与 CH5，CH4 仅观测。", True)
+                return
+            question = question.replace("J16 控制输出已断开", "继电器、驱动与 PWM 已禁止")
+        if self.confirm_for(self.apply, title, question) and self.sample:
             version = self.next_version()
             source = "nominal" if self.nominal else "measured"
             self.begin("an706-config", "正在应用参数…", version, mask, source, *pairs,
@@ -251,7 +265,9 @@ class An706Panel(QGroupBox):
         if self.sample is None or self.sample["active_enable"] & 7 != 7:
             self.finish("请先应用三相增益并启用三相。", True)
             return
-        if self.confirmation("确认无功率零流", "确认外部驱动和动力已物理隔离，且三相实际为零电流？") and self.sample:
+        question = ("确认动力及母线已物理隔离、驱动禁止，且三相实际为零电流？" if self.e4 else
+                    "确认外部驱动和动力已物理隔离，且三相实际为零电流？")
+        if self.confirm_for(self.zero, "确认无功率零流", question) and self.sample:
             version = self.next_version()
             self.begin("an706-zero", "正在零偏标定…", version, "isolated", "zero-current", version=version,
                        phase_before=self.phase_settings(self.sample))
@@ -264,13 +280,13 @@ class An706Panel(QGroupBox):
             self.send("an706-operation", ticket, "an706-abort")
 
     def clear_calibration(self):
-        if self.confirmation("清除标定", "确认停用全部五路换算？"):
+        if self.confirm_for(self.clear, "清除标定", "确认停用全部五路换算？"):
             self.begin("an706-clear", "正在清除标定…")
 
     def enable_qep(self):
         prompt = ("确认已停机，驱动禁止，现场允许开启接口缓冲？" if self.mbdl4
                   else "确认动力已物理隔离，J16 控制输出已断开？")
-        if self.confirmation("开启编码器反馈", prompt):
+        if self.confirm_for(self.qep, "开启编码器反馈", prompt):
             self.begin("qep-feedback", "正在开启编码器反馈…", "enable")
 
     def start_stop(self):

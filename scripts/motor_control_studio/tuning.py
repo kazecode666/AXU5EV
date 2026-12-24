@@ -13,7 +13,8 @@ from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
-from .parameters import CONFIG, matched
+from .parameters import E4_BUILD, CONFIG, config_for, matched
+from .e4 import STATES, STEPS, name as state_name
 
 
 EDIT = REFERENCE_FIELDS
@@ -33,9 +34,20 @@ EXTRA = {
 PARAMS.update({key: value for key, value in EXTRA.items() if key in CONFIG["values"]})
 COMMON = FIELDS | {k: v[0] for k, v in PARAMS.items()}
 PARAMS["udc"] = ("标称母线电压 Udc", "V")
+E4_FIELDS = {
+    "state": "控制状态", "step": "退出步骤", "trip": "保护有效性", "source": "保护来源",
+    "i_trip": "相电流保护", "v_trip": "速度保护", "v_margin": "构建余量",
+    "ctrl": "CTRL_EN 请求", "relay": "RELCON 请求 / 逻辑", "enable": "ENCON 请求 / 逻辑",
+    "pwm": "PWM 请求 / PWM_EN", "reset": "F_Reset 低有效", "err": "ERRI / ERRU",
+    "charge": "预充确认", "contact": "触点确认", "heartbeat": "心跳剩余", "first": "首故障采样号",
+    "record": "保护记录",
+}
+E4_NAMES = {"e4." + key: title for key, title in E4_FIELDS.items()}
+E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧"}
 NAMES = COMMON | INTERLOCKS | {"udc": PARAMS["udc"][0]}
 E3_NAMES = {k: MEANINGS.get(k, name) for k, name in NAMES.items() if k not in EDIT and not k.startswith("diag.")}
 E3_NAMES["vdc_v"] = "实测母线电压 Udc"
+NAMES.update(E4_NAMES)
 for channel, source in enumerate(("A 相", "B 相", "C 相", "母线电流", "母线电压"), 1):
     E3_NAMES[f"adc_ch{channel}_raw"] = f"CH{channel} {source}原码"
     E3_NAMES[f"adc_ch{channel}_input_v"] = f"CH{channel} {source}输入电压"
@@ -45,8 +57,40 @@ GROUPS = ("全部分组", "给定参考", "实时反馈", "控制参数", "电�
 INTERLOCK_GROUP = GROUPS.index("控制与联锁")
 
 
+def e4_values(w):
+    values = dict.fromkeys(E4_NAMES, "未知")
+    c = config_for(w.identity)["values"]
+    trip = c["trip_ready"]
+    values.update({"e4.trip": "禁止驱动" if not trip else
+                   "仅离线模拟" if w.identity["protection_source"] == "offline-only" else "已配置",
+                   "e4.source": w.identity["protection_source"],
+                   "e4.record": w.identity["protection_record"] or "无"})
+    for key in ("i_trip", "v_trip", "v_margin"):
+        values["e4." + key] = f"{c[key]:g}" if trip else "未配置"
+    status = w.fresh_status()
+    if not status:
+        return values
+    e, bits = status["e4"], status["drive_status"]
+    f = e["flags"]
+    values.update({"e4.state": state_name(STATES, e["state"]),
+                   "e4.step": state_name(STEPS, e["step"]) if e["state"] == 10 else "—",
+                   "e4.reset": "低 · 有效" if bits & 64 else "高",
+                   "e4.charge": "已人工确认" if f & 32 else "待现场确认",
+                   "e4.contact": "已人工确认" if f & 64 else "待现场确认",
+                   "e4.first": str(e["first_sample"]) if e["first_reason"] else "无",
+                   "e4.heartbeat": str(e["heartbeat"]) if status["armed"] else "—"})
+    for i, key in enumerate(("relay", "enable", "pwm")):
+        values["e4." + key] = f"{e['target'] >> i & 1} / {bits >> (3 if i == 2 else i) & 1}"
+    if w.monitor.received:
+        ctrl, err = w.latest.get("qep_buffer_requested"), w.latest.get("measurement_fault", 0)
+        values["e4.ctrl"] = "开" if ctrl else "关" if ctrl is False else "未知"
+        values["e4.err"] = (" / ".join("低" if err & bit else "高" for bit in (1, 2))
+                            if ctrl and err & 8 else "反馈无效")
+    return values
+
+
 def group(key):
-    if key in INTERLOCKS:
+    if key in INTERLOCKS or key in E4_NAMES:
         return INTERLOCK_GROUP
     if key in ("rs", "ld", "lq", "tau", "kf", "psi", "udc"):
         return 4
@@ -113,7 +157,7 @@ class Tuning(QFrame):
         super().__init__(objectName="paper")
         self.w = window
         self.keys = list(DEFAULTS)
-        self.e3 = False
+        self.e3 = self.e4 = False
         self.names = COMMON
         self.favorites = set()
         self.order_manual = False
@@ -192,7 +236,9 @@ class Tuning(QFrame):
     def resize_columns(self):
         wide = self.width() > 400
         widths = (98 if wide else 84, 120 if wide else 118, 68 if wide else 60)
-        if self.e3:
+        if self.e4 and not self.editors:
+            widths = (116, 48, 68)
+        elif self.e3:
             widths = (116 if wide else 104, 48, 60 if wide else 48)
         for i, width in enumerate(widths, 1):
             self.table.setColumnWidth(i, width)
@@ -218,17 +264,19 @@ class Tuning(QFrame):
         # preferences, never instantiate editors for the one-shot profile.
         active = hasattr(self.w, "e3") and self.w.e3.enabled
         with QSignalBlocker(self.filter), QSignalBlocker(self.query):
-            if active != self.e3:
-                self.e3 = active
-                self.names = E3_NAMES if active else COMMON
+            e4 = self.w.identity.get("build_id") == E4_BUILD
+            if (active, e4) != (self.e3, self.e4):
+                self.e3, self.e4 = active, e4
+                self.names = E3_NAMES if active else COMMON | E4_NAMES if e4 else COMMON
                 self.title.setText("控制与反馈" if active else "给定与反馈")
                 self.table.horizontalHeaderItem(2).setText("权限" if active else "编辑值")
-                self.filter.view().setRowHidden(INTERLOCK_GROUP, not active)
+                self.filter.view().setRowHidden(INTERLOCK_GROUP, not (active or e4))
                 for group_id in (1, 7):
                     self.filter.view().setRowHidden(group_id, active)
-                if active:
-                    if not INTERLOCKS.keys() & self.keys:
-                        self.keys[:0] = INTERLOCKS
+                if active or e4:
+                    additions = E4_NAMES if e4 else INTERLOCKS
+                    if not additions.keys() & self.keys:
+                        self.keys[:0] = additions
                     self.previous_filter = self.filter.currentIndex(), self.query.text()
                     self.filter.setCurrentIndex(INTERLOCK_GROUP)
                     self.query.clear()
@@ -274,8 +322,8 @@ class Tuning(QFrame):
             self.table.insertRow(i)
             self.rows[key] = i
             unit = PARAMS[key][1] if key in PARAMS else LIVE[key][1] if key in LIVE else "快照"
-            if key in INTERLOCKS:
-                unit = "—"
+            if key in INTERLOCKS or key in E4_NAMES:
+                unit = E4_UNITS.get(key, "—")
             prefix = "＋" if key not in self.keys else "★ " if key in self.favorites else ""
             section_id = max(2, group(key))  # references and feedback share one section
             boundary = prior_section is not None and prior_section != section_id
@@ -293,7 +341,7 @@ class Tuning(QFrame):
                 item.setToolTip(meaning(key, self.names[key]) + "  /  " + unit)
                 if self.e3 and col == 2:
                     item.setForeground(QColor("#526275"))
-                if col == 1 and key not in INTERLOCKS:
+                if col == 1 and key not in INTERLOCKS and key not in E4_NAMES:
                     font = item.font()
                     font.setFamily("Consolas")
                     font.setPixelSize(14)
@@ -315,11 +363,12 @@ class Tuning(QFrame):
                 self.table.setCellWidget(i, 2, spin)
         self.table.blockSignals(False)
         self.table.setColumnHidden(2, not self.e3 and not self.editors)
+        self.resize_columns()
         self.table.selectRow(self.rows.get(focus, 0))
         self.refresh()
 
     def search(self):
-        if (self.e3 and self.sender() is self.query and self.query.text().strip()
+        if ((self.e3 or self.e4) and self.sender() is self.query and self.query.text().strip()
                 and self.filter.currentIndex() == INTERLOCK_GROUP):
             self.filter.setCurrentIndex(0)
             return
@@ -328,6 +377,11 @@ class Tuning(QFrame):
     def describe(self):
         local = any(k in PARAMS for k in self.rows)
         self.wave.setEnabled(not self.e3 or self.selected() in LIVE)
+        if self.e4 and E4_NAMES.keys() & self.rows.keys():
+            self.info.show()
+            self.info.setText("只读 · 请求 / PL 逻辑，实物待测。\n10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
+            self.info.setToolTip("保护与来源来自同一套构建参数，不能在线修改。")
+            return
         if self.e3 and INTERLOCKS.keys() & self.rows.keys():
             self.info.show()
             self.info.setText("请求与 PL 逻辑 · 驱动响应须实测。\n历史回执请查看实验记录。")
@@ -344,11 +398,14 @@ class Tuning(QFrame):
 
     def refresh(self):
         logic = interlock_values(self.w.e3, self.w.control) if self.e3 else {}
+        c = config_for(self.w.identity)["values"]
+        if self.e4:
+            logic = e4_values(self.w)
         for key, row in self.rows.items():
             if key in logic:
                 value = logic[key]
             elif key in PARAMS:
-                value = f"{CONFIG['values'][key]:.6g}"
+                value = f"{c[key]:.6g}" if not self.e4 or key != "host_ms" else f"{c['e4']['heartbeat_n']/10:g}"
             elif key in LIVE:
                 value = "未知" if self.e3 and not self.w.e3.fresh else self.w.monitor.values[key].text()
             else:

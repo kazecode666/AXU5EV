@@ -68,6 +68,20 @@ ENCODER_PANELS = (
     ("累计计数", "count", (("QEP", "qep_count", 0, None, CURVE_COLORS[0]),)),
     ("编码器电角度", "rad", (("θe", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
 )
+# Separate panel at the end of the existing list to preserve saved panel indices.
+E4_PANELS = (("E4 控制状态 · PC 抽样", "编号", tuple(
+    (title, "e4_" + key, 0, None, color)
+    for (title, key), color in zip((("状态", "state"), ("退出步骤", "step"),
+                                    ("请求阶段", "target"), ("PL 阶段", "stage"),
+                                    ("PWM_EN", "pwm_en")), (*CURVE_COLORS[:4], "#8055A6")))),)
+E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wait", "heartbeat",
+             "healthy", "stable", "settled", "cal_version",
+             "first_reason", "first_sample", "first_peak_q24", "first_i_limit_q24", "first_speed_um_s",
+             "first_v_limit_um_s", "first_fault", "align_frames", "hold_count", "drop_count", "drop_delta_um",
+             "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
+             "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv")
+
+
 ADC_VOLTS_PER_COUNT = 10 / 65536
 ADC_LABELS = ("CH1 ia", "CH2 ib", "CH3 ic", "CH4 idc", "CH5 Udc")
 ADC_PANELS = tuple(
@@ -113,6 +127,17 @@ def adc_value(sample, field):
 
 def measured(sample, series):
     _, field, group, flag, _ = series
+    if field.startswith("e4_"):
+        e = sample.get("e4") if sample else None
+        if not e:
+            return None
+        if field in ("e4_stage", "e4_pwm_en"):
+            bits = e.get("drive_status")
+            if type(bits) is int:
+                return bits & 7 if field == "e4_stage" else bits >> 3 & 1
+            return None
+        result = e.get(field[3:])
+        return result if type(result) is int else None
     if field.startswith("adc_ch"):
         return adc_value(sample, field)
     if field in ("qep_count", "encoder_angle_rad"):
@@ -151,19 +176,31 @@ def display_value(sample, series):
     return measured(sample, series)
 
 
+def e4_csv(sample):
+    values = dict(sample.get("e4", {}), r5_frame=sample.get("r5_frame"))
+    # ABI-51X at 20x is 1 µm/count. Preserve raw words as well as the
+    # signed displacement across counter wrap, only after angle adoption.
+    if values.get("angle_switched") and {"hold_count", "drop_count"} <= values.keys():
+        delta = values["drop_count"] - values["hold_count"]
+        values["drop_delta_um"] = (delta + 2**31) % 2**32 - 2**31
+    return tuple(values.get(key) for key in E4_FIELDS)
+
+
 class TrendCsv:
     """Persist each received sample independently of drawing and firmware Trace."""
 
-    def __init__(self, path, flat_adc=False):
+    def __init__(self, path, flat_adc=False, *, e4=False):
         self.path = path
         self.flat_adc = flat_adc
+        self.e4 = e4
         self.count = 0
         self.stream = path.open("x", encoding="utf-8-sig", newline="")
         self.writer = csv.writer(self.stream)
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
                                   *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS, "mode", "reference_permitted",
-                                  *(ADC_FLAT_COLUMNS if flat_adc else ())))
+                                  *(ADC_FLAT_COLUMNS if flat_adc else ()),
+                                  *(("e4_" + key for key in E4_FIELDS) if e4 else ())))
         except OSError:
             self.stream.close()
             raise
@@ -174,7 +211,8 @@ class TrendCsv:
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
                               *(int(value is not None) for value in values), *values, *an706_csv(sample),
                               sample.get("mode"), sample.get("reference_permitted"),
-                              *(flat_adc_values(sample) if self.flat_adc else ())))
+                              *(flat_adc_values(sample) if self.flat_adc else ()),
+                              *(e4_csv(sample) if self.e4 else ())))
         self.count += 1
 
     def close(self):

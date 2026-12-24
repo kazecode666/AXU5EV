@@ -158,6 +158,7 @@ class Workspace(QWidget):
             self.folds[i].setChecked(self.weights[i] > 0)
         if not self.weights[0]:
             self.w.e3.cancel()
+            self.w.e4.cancel()
         self.zoom.setText("还原" if self.before_zoom else "最大化")
         width = max(1, self.width() - 6*(sum(bool(v) for v in self.weights)-1))
         self.columns.setSizes([round(width*v/100) for v in self.weights])
@@ -214,6 +215,7 @@ class Workspace(QWidget):
 
     def activate(self, name):
         self.w.e3.cancel()
+        self.w.e4.cancel()
         self.layouts.setCurrentText(name)
         self.before_zoom = None
         if name in RATIOS:
@@ -250,6 +252,7 @@ class Workspace(QWidget):
 
     def restore(self, data):
         self.w.e3.cancel()
+        self.w.e4.cancel()
         self.auto_expand = False
         self.weights, self.previous = list(data["widths"]), list(data["previous"])
         self.before_zoom = list(data["zoom"]) if data.get("zoom") else None
@@ -400,10 +403,12 @@ class Workspace(QWidget):
                 logic = "逻辑未知" if bits is None else "逻辑开" if bits & mask else "逻辑关"
                 if op == Action.RELAY:
                     request = {"是*": "已请求*", "否*": "未请求*"}.get(relay_request, "请求未知")
+                    if w.e4.active:
+                        request = {"是": "已请求", "否": "未请求"}.get(relay_request, "请求未知")
                     logic = f"{request} · {logic}"
                     tooltip = w.indicators[1][0].toolTip() + "\n" + tooltip
                 tooltip = f"{logic} · 物理状态未测\n{tooltip}"
-                if reason not in ("逻辑已开启", "等待逻辑读回", "等待状态"):
+                if not w.e4.active and reason not in ("逻辑已开启", "等待逻辑读回", "等待状态"):
                     logic += " · " + reason
                 reason = logic
             result.setVisible(bool(reason))

@@ -1,0 +1,361 @@
+"""Presentation and operator gates for the E4 R5F state machine.
+
+No sequencing lives here. A button produces at most one request. Stage
+transitions, protection and the communication timeout belong to R5F and PL.
+"""
+from time import monotonic
+
+from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+
+from scripts.motor_control_client import Action, Mode
+from .diagnostic_values import stop_reason
+from .panels import button, label
+from .parameters import E4_BUILD
+from .style import set_alert
+
+
+STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
+          "DRIVE_ENABLED", "ALIGNMENT", "READY", "RUN", "STOPPING", "FAULT")
+STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤驱动并核对电流", "释放继电器")
+ACTIONS = {Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "结束实验",
+           Action.CAUSE_CLEARED: "驱动复位 F_Reset", Action.ACK_FAULT: "清软件锁存"}
+CHECKS = {
+    Action.ACK_FAULT: "已核对首故障记录并排除原因？此操作只清软件锁存。",
+    Action.CAUSE_CLEARED: "确认故障原因已排除、动力隔离且允许单次 F_Reset 低脉冲？之后须复查双高反馈。",
+    Action.PRECHARGE: "已独立核实电源侧和电容侧电压、采样点、压差和稳定窗口，允许确认预充？",
+    Action.CONTACT: "已独立确认触点实际吸合和母线正常？PL 回读和指示灯均不足以确认。",
+    Action.CLEAR: "已复查连续双高和保护条件，确认请求控制器 CLEAR？不复位驱动板。",
+    Action.REFERENCE: "确认编码器方向、连续性、机械零点、双向余量和独立限位已核实？",
+}
+
+
+def name(values, n):
+    return values[n] if type(n) is int and 0 <= n < len(values) else "未知"
+
+
+def first_fault(e):
+    if not e.get("first_reason"):
+        return "无首故障记录"
+    return (f"首故障 #{e['first_sample']} · {stop_reason(e['first_reason'])}\n"
+            f"电流峰值 / 阈值 {e['first_peak_q24']/2**24:g} / {e['first_i_limit_q24']/2**24:g} A  "
+            f"速度 / 阈值 {e['first_speed_um_s']/1000:g} / ±{e['first_v_limit_um_s']/1000:g} mm/s")
+
+
+def status_event(s):
+    e = s["e4"]
+    return (f"R5F #{s['r5_frame']} · {name(STATES, e['state'])} · 步骤 {e['step']} · "
+            f"请求 {e['target']} / PL {s['drive_status'] & 7} · PWM_EN {s['drive_status'] >> 3 & 1} · "
+            f"退出/PWM关/EN关/继电器关 采样号 {e['exit_sample']}/{e['pwm_off_sample']}/"
+            f"{e['en_off_sample']}/{e['relay_off_sample']} · {first_fault(e)}")
+
+
+def position_ready(s, sample):
+    return (sample.get("host_ready") is True and sample.get("mode") == Mode.POSITION
+            and sample.get("reference_permitted") is True and sample.get("groups", 0) & 1
+            and s.get("dispatched_revision") and sample.get("command_revision") == s["dispatched_revision"])
+
+
+def permissions(s, sample, mode, same_selection, trip):
+    """Project fresh controller state into a conservative set of available actions."""
+    if not s or s.get("stop_pending"):
+        return set()
+    e, bits = s["e4"], s["drive_status"]
+    phase, flags = e["state"], e["flags"]
+    standby = phase == 8 and (bits & 31) == 17 and flags & 128
+    off = not (bits & 31 or s["armed"])
+    if phase == 11:
+        idle = off and not bits & 64 and sample.get("qep_buffer_requested") is False
+        return {Action.ACK_FAULT} if idle else set()
+    if phase == 0:
+        return set()
+    if phase == 10 and not flags & 2048:
+        return set()
+    allowed = {Action.END}
+    if not sample or phase == 10 or e["wait"] or flags & 256:
+        return allowed
+    fault = sample.get("measurement_fault", 0)
+    if (phase == 1 and off and not flags & 514 and fault & 12 == 12 and fault & 3
+            and sample.get("qep_buffer_requested")):
+        allowed.add(Action.CAUSE_CLEARED)
+    if phase == 1 and off:
+        allowed.update((Action.PI_RESET, Action.ALIGN_RESET))
+    if not flags & 1 or not sample.get("qep_feedback_qualified"):
+        return allowed
+    if phase == 1 and off and flags & 2 and not flags & 4:
+        allowed.add(Action.REFERENCE)
+    alignment = mode == Mode.ALIGNMENT and phase == 3 and off
+    motion = mode in (Mode.SPEED, Mode.POSITION)
+    if flags & 6 == 6 and (alignment or standby and motion):
+        allowed.add(Action.SELECT)
+        if same_selection and not s["selection_confirmed"]:
+            allowed.add(Action.CONFIRM)
+    if not trip:
+        return allowed
+    if phase == 3 and off and flags & 28 == 28 and not flags & 32:
+        allowed.add(Action.PRECHARGE)
+    if flags & 38 != 38:
+        return allowed
+    confirmed = same_selection and s["selection_confirmed"]
+    if phase == 3 and confirmed and mode == Mode.ALIGNMENT and off:
+        allowed.add(Action.ARM if s["clear_confirmed"] else Action.CLEAR)
+    if not s["armed"]:
+        return allowed
+    if phase == 4 and bits & 31 == 16 and confirmed:
+        allowed.add(Action.RELAY)
+    if phase == 5 and bits & 31 == 17 and not flags & 64:
+        allowed.add(Action.CONTACT)
+    if flags & 64 and confirmed:
+        if phase == 5 and bits & 31 == 17 or standby and motion:
+            allowed.add(Action.ENABLE)
+        if phase == 6 and bits & 31 == 19:
+            if mode == Mode.ALIGNMENT and not flags & 128:
+                allowed.add(Action.ALIGN_START)
+            if motion and flags & 128:
+                allowed.add(Action.START)
+    if phase == 9 and bits & 31 == 31:
+        allowed.add(Action.PAUSE)
+        if mode == s["selected_mode"] and (mode == Mode.SPEED or mode == Mode.POSITION and position_ready(s, sample)):
+            allowed.add(Action.SETPOINT)
+    return allowed
+
+
+def hint(s, sample, trip):
+    e = s.get("e4")
+    if not e:
+        return "等待读取控制状态 · 输出未知"
+    phase, flags = e["state"], e["flags"]
+    if not 0 <= phase < len(STATES):
+        return "控制状态未知 · 请立即 STOP，独立核对断能"
+    if phase == 11:
+        return first_fault(e) + "\n核对独立断能及故障原因。"
+    if phase == 10:
+        dest = "READY" if flags & 2048 else "STOP"
+        return f"有序退出至 {dest} · {name(STEPS, e['step'])}\n已等待 {e['wait']} 拍 · 稳定 {e['settled']} 拍"
+    if not trip:
+        return "保护未配置 · 禁止 CLEAR 与 ARM。仅核对无母线反馈和 STOP。"
+    if e["wait"]:
+        return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
+    if phase == 8:
+        return "带电待机 · 保持继电器 · 无位置保持\n重新确认模式与给定，使能后手动启动。"
+    if phase == 3 and not flags & 32:
+        return f"CH5 稳定 {e['stable']} 拍 · 预充待现场确认"
+    if phase == 5:
+        return "已人工确认吸合 · 等待使能" if flags & 64 else "继电器触点待现场确认"
+    if phase == 7:
+        return f"对齐中 · {e['align_frames']} / 42000 拍"
+    if phase == 9:
+        if s["selected_mode"] == Mode.POSITION and not position_ready(s, sample):
+            return "位置模式等待就绪，暂不能发送目标。"
+        return "可更新给定或结束实验。暂停保留继电器，不保持位置。"
+    return ("禁止态 · 继电器释放后母线仍可能带电。", "核对反馈、采样参数和实际零流。",
+            "核对三相零偏及机械基准。", "选定对齐并确认，核对 CLEAR 后准备。",
+            "已准备 · 等待继电器请求", "", "已使能 · 等待人工启动")[phase]
+
+
+class E4Panel:
+    def __init__(self, w):
+        self.w = w
+        self.pending = self.busy = self.last = self.approval = None
+        w.an706_panel.confirm_e4 = self.confirm_feedback
+        layout = w.reason.parentWidget().layout()
+        self.controls = QWidget()
+        grid = QGridLayout(self.controls)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(4)
+        layout.insertWidget(layout.indexOf(w.reason) + 1, self.controls)
+        self.new = {}
+        for i, (action, title) in enumerate(ACTIONS.items()):
+            item = w.action_button(action)
+            self.new[action] = item
+            if action == Action.END:
+                layout.addWidget(item)
+                item.setObjectName("primary")
+            else:
+                grid.addWidget(item, 0 if i < 2 else 1, i % 2)
+        self.proxies = {}
+        for i, (action, text) in enumerate(((Action.CLEAR, "控制器 CLEAR"), (Action.RELAY, "请求继电器"),
+                                           (Action.ENABLE, "驱动使能"), (Action.ALIGN_START, "开始对齐"))):
+            proxy = button(text, w.actions[action].click)
+            self.proxies[action] = proxy
+            grid.addWidget(proxy, 2 + i//2, i % 2)
+        self.confirmation = QWidget()
+        form = QVBoxLayout(self.confirmation)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.prompt = label("", "warning")
+        form.addWidget(self.prompt)
+        self.voltages = QWidget()
+        inputs = QFormLayout(self.voltages)
+        inputs.setContentsMargins(0, 0, 0, 0)
+        self.meters = []
+        for text in ("电源侧实测", "电容侧实测"):
+            meter = QDoubleSpinBox()
+            meter.setRange(0, 60)
+            meter.setDecimals(3)
+            meter.setSuffix(" V")
+            inputs.addRow(text, meter)
+            self.meters.append(meter)
+        form.addWidget(self.voltages)
+        box = QHBoxLayout()
+        self.confirm = button("确认一次", self.execute, "primary")
+        box.addWidget(self.confirm)
+        box.addWidget(button("取消", self.cancel))
+        form.addLayout(box)
+        layout.insertWidget(layout.indexOf(w.reason) + 1, self.confirmation)
+        self.confirmation.hide()
+        self.controls.hide()
+
+    @property
+    def active(self):
+        return self.w.identity.get("build_id") == E4_BUILD
+
+    def cancel(self):
+        self.pending = None
+        self.confirmation.hide()
+
+    def reset(self):
+        self.cancel()
+        self.last = self.busy = None
+        self.w.accepted_selection = None
+        self.w.edits.reset()
+        for key, spin in self.w.refs.items():
+            self.w.edits.baseline[key] = 0
+            spin.setValue(0)
+        self.w.mode.setCurrentIndex(self.w.mode.findData(Mode.ALIGNMENT))
+
+    def confirm_feedback(self, action, text):
+        # Keep the global STOP clickable during calibration and QEP confirmations.
+        if self.approval == (action, text):
+            return True
+        if action is not None:
+            self.ask(action, text)
+        return False
+
+    def ask(self, action, text):
+        w = self.w
+        w.tabs.setCurrentWidget(w.live)
+        if not w.workspace.weights[0]:
+            w.workspace.fold(0)
+        self.pending = action, self.token()
+        self.prompt.setText(text)
+        self.voltages.setVisible(action == Action.PRECHARGE)
+        for meter in self.meters:
+            meter.setValue(0)
+        self.confirmation.show()
+        self.refresh()
+        w.columns.widget(0).ensureWidgetVisible(self.confirm)
+
+    def token(self):
+        w = self.w
+        s = w.fresh_status()
+        return (w.worker, s.get("e4", {}).get("state"), s.get("selected_revision"),
+                s.get("confirmed_revision"), w.mode.currentData(), w.draft_values(w.mode.currentData()),
+                w.latest.get("measurement_fault"), w.latest.get("qep_feedback_epoch"))
+
+    def execute(self):
+        if not self.pending:
+            return
+        action, token = self.pending
+        self.cancel()
+        self.refresh()
+        source = self.w.actions[action] if isinstance(action, Action) else action
+        if token != self.token() or not source.isEnabled():
+            self.w.report("确认已过期，请复查当前状态。")
+            return
+        if isinstance(action, Action):
+            self.w.send_action(action, approved=True)
+        else:
+            self.approval = action, self.prompt.text()
+            try:
+                action.click()
+            finally:
+                self.approval = None
+
+    def observe(self, s):
+        e = s["e4"]
+        key = (e["state"], e["step"], e["target"], s["drive_status"], e["first_reason"])
+        if key == self.last:
+            return
+        self.w.experiments.log(status_event(s))
+        previous, self.last = self.last, key
+        if (previous and previous[0] == 10 and key[0] == 0 and not s["armed"]
+                and not s["stop_pending"] and not s["drive_status"] & 31):
+            self.w.report("控制器已退出 · 母线可能仍带电，实物待核实。")
+        if previous and previous[0] != key[0] and key[0] in (0, 8, 10, 11):
+            self.w.accepted_selection = None
+            self.w.edits.reset()
+            for field, spin in self.w.refs.items():
+                self.w.edits.baseline[field] = 0
+                spin.setValue(0)
+            self.w.mode.setCurrentIndex(self.w.mode.findData(Mode.IDLE if key[0] in (8, 10) else Mode.ALIGNMENT))
+
+    def refresh(self):
+        w = self.w
+        self.controls.setVisible(self.active)
+        for action, item in self.new.items():
+            item.setVisible(self.active)
+            item.setEnabled(False)
+        w.actions[Action.PAUSE].setText("暂停（可选）" if self.active else "暂停驱动并保留反馈")
+        for item in (w.actions[Action.CLEAR], w.workspace.quick[Action.CLEAR][0]):
+            item.setText("控制器 CLEAR" if self.active else "清除故障")
+        w.actions[Action.STOP].setText("立即停止 STOP" if self.active else "■ STOP")
+        w.actions[Action.STOP].setFixedWidth(130 if self.active else 76)
+        if not self.active:
+            return
+        s = w.fresh_status()
+        sample = w.latest if w.monitor.received and monotonic() - w.monitor.received < .35 else {}
+        e = s.get("e4", {})
+        phase = e.get("state")
+        mode = w.mode.currentData()
+        selection = w.accepted_selection
+        same = bool(selection and mode == selection.mode and selection.revision == s.get("selected_revision")
+                    and selection.values == w.draft_values(mode))
+        trip = w.identity["trip_ready"]
+        allowed = permissions(s, sample, mode, same, trip)
+        if mode == Mode.POSITION and w.refs["position_mm"].value() != 0:
+            allowed.discard(Action.SELECT)
+        panel = w.an706_panel
+        prepare = bool(s and sample and not s["armed"] and not s["stop_pending"] and
+                       not e["flags"] & 4 and self.busy is None)
+        if prepare and phase == 0:
+            allowed.add(panel.qep)
+        if prepare and phase == 1 and e["flags"] & 1:
+            allowed.update((panel.apply, panel.zero, panel.clear))
+        if self.pending and (self.pending[1] != self.token() or self.pending[0] not in allowed):
+            self.cancel()
+        taking = self.busy is not None or w.an706_panel.operation is not None
+        if taking:
+            allowed.intersection_update({Action.END} if self.busy is None else set())
+        self.confirm.setEnabled(bool(self.pending and self.pending[0] in allowed))
+        if self.pending:
+            allowed.intersection_update({Action.END})
+        for action, item in w.actions.items():
+            if action != Action.STOP:
+                item.setEnabled(action in allowed)
+        for action, item in self.proxies.items():
+            item.setEnabled(action in allowed)
+        for action in (Action.ARM, Action.START, Action.PAUSE, Action.SETPOINT):
+            w.actions[action].setVisible(action in allowed or
+                                         action == Action.ARM and phase in (0, 1, 2, 3) or
+                                         action == Action.START and phase in (6, 8))
+        w.actions[Action.SELECT].setVisible(phase in (1, 2, 3, 8))
+        w.actions[Action.CONFIRM].setVisible(phase in (1, 2, 3, 8))
+        w.mode.setEnabled(not self.pending and not taking and phase in (1, 2, 3, 8))
+        for field, spin in w.refs.items():
+            spin.setEnabled(not self.pending and not taking and
+                            (phase == 9 and Action.SETPOINT in allowed or phase == 8 and field != "position_mm"))
+        panel.setEnabled(prepare and not self.pending and phase in (0, 1, 2))
+        panel.update_controls()
+        for item in (panel.qep, panel.apply, panel.zero, panel.clear):
+            item.setEnabled(item in allowed and item.isEnabled())
+        w.global_state.setText(name(STATES, phase))
+        align = "已对齐" if e.get("flags", 0) & 128 else "已定基准 · 待对齐" if e.get("flags", 0) & 4 else "待定基准"
+        w.conditions[3].setText(f"行程与对齐        {align}    ›")
+        w.reason.setText(hint(s, sample, trip))
+        for action in (Action.START, Action.ARM):
+            w.actions[action].setToolTip(w.reason.text())
+        w.reason.show()
+        w.drive_line.setText(f"请求阶段 {e.get('target','—')} · PL 阶段 {s['drive_status'] & 7}\n"
+                             f"PWM_EN {s['drive_status'] >> 3 & 1} · 触点及引脚待现场确认" if s else "回读未知")
+        w.checklist.setText("E4 · 核对 J16 整口、动力隔离、独立急停和真实零流。母线可能带电。")
+        w.sample_line.setToolTip("控制 10 kHz · R5F 发布约 1 kHz · PC 趋势轮询约 10 Hz，短时序见控制帧")
+        set_alert(w.reason, phase == 11 or not trip)

@@ -8,10 +8,13 @@ from PySide6.QtCore import QThread, Signal
 
 from scripts.motor_control_client import Action, Mode, MotorControlClient, RequestError
 from .e3_session import BUILD, E3Session, validate_identity
+from .parameters import E4_APP, E4_BUILD, E4_PL, matched
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
 E2_ID = dict(RO_ID, read_only=False, build_id="mbdl4-e2-1")
+E4_ID = dict(E2_ID, build_id=E4_BUILD)
+E4_HEARTBEAT = .080
 
 
 def candidate(info):
@@ -21,11 +24,15 @@ def candidate(info):
     if not RO_ID.keys() & info.keys():
         return False
     readonly = info.get("read_only")
-    if type(readonly) is not bool or not (RO_ID if readonly else E2_ID).items() <= info.items():
+    e4 = info.get("build_id") == E4_BUILD
+    expected = E4_ID if e4 else RO_ID if readonly else E2_ID
+    if type(readonly) is not bool or not expected.items() <= info.items():
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    from .parameters import matched
+    if e4 and (info.get("e4_schema") != 1 or info.get("application_id") != E4_APP
+               or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
+        raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
     if (info.get("data_valid") is not True or info.get("external_outputs") is not outputs
             or info.get("mbdl4_control") is not True or info.get("dq_extension_id") != 0x41583501
@@ -120,6 +127,9 @@ class Connection(QThread):
                 if identity.get("build_id") == BUILD:
                     self.e3.serve(client, identity)
                     return
+                e4 = identity.get("build_id") == E4_BUILD
+                if e4 and identity["protection_source"] == "offline-only" and self.host != "127.0.0.1":
+                    raise RequestError("离线夹具仅允许本机回环")
                 readonly = dual and identity["read_only"]
                 nominal = (identity.get("hardware_profile") == 3 and
                            identity.get("an706_nominal") is True)
@@ -136,12 +146,11 @@ class Connection(QThread):
                 if identity.get("mbdl4_control") is True:
                     outputs = not readonly
                     if (expected_app != 0x41585207 or identity.get("external_outputs") is not outputs
-                            or identity.get("pl_interface_id") != 0x41584205):
+                            or identity.get("pl_interface_id") != (E4_PL if e4 else 0x41584205)):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
-                    from .parameters import matched
                     if not matched(identity):
                         raise RequestError("本地参数与控制器版本不匹配")
-                    expected_app = 0x4158520d
+                    expected_app = E4_APP if e4 else 0x4158520d
                     client.timeout = 0.35
                 elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584205:
                     raise RequestError("未识别的驱动输出工程")
@@ -153,13 +162,14 @@ class Connection(QThread):
                     self.observe(client, identity)
                     return
                 state = client.request("status")
-                if dual and (state["armed"] or state["drive_status"] & 31):
+                if dual and (state["armed"] or state["drive_status"] & 31 or
+                             e4 and (state["stop_pending"] or state["e4"]["state"] not in (0, 11))):
                     client.command(Action.STOP)
                     raise ConnectionError("新会话检测到驱动输出，请独立核对停机")
                 self.event.emit("connected", identity)
                 self.event.emit("status", state)
                 next_sample = monotonic()
-                next_status = next_sample + 1
+                next_status = next_sample + (.1 if e4 else 1)
                 operator = False
                 stop_sequence = -1
                 transfer_turn = False
@@ -197,6 +207,8 @@ class Connection(QThread):
                             action, mode, revision, values, *operation_ticket = args
                             if action == Action.STOP:
                                 stop_sequence = sequence
+                            if action > Action.PAUSE and not e4:
+                                raise RequestError("仅 E4 工程支持该操作")
                             if action == Action.ARM_MBDL4 and transfer is not None:
                                 raise RequestError("请等待历史数据下载完成再准备驱动")
                             try:
@@ -207,7 +219,9 @@ class Connection(QThread):
                                 raise
                             if action == Action.ARM_MBDL4 and reply["decision"] == 0:
                                 operator = True
-                            elif action in (Action.PAUSE, Action.STOP) and identity.get("mbdl4_control"):
+                                if e4:
+                                    next_status = monotonic()
+                            elif (action == Action.STOP or action == Action.PAUSE and not e4) and identity.get("mbdl4_control"):
                                 if action == Action.STOP and (reply["decision"] or reply["armed"]
                                                               or reply["drive_status"] & 31):
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
@@ -261,7 +275,12 @@ class Connection(QThread):
                             elif now >= next_sample and not (operator and now >= next_status):
                                 client.queued = next_sample
                                 try:
-                                    self.event.emit("sample", client.sample())
+                                    if e4:
+                                        row = client.request("sample")
+                                        sample = dict(row["sample"], e4=row["e4"], r5_frame=row["r5_frame"])
+                                        self.event.emit("sample", sample)
+                                    else:
+                                        self.event.emit("sample", client.sample())
                                 except RequestError as error:
                                     if error.code != "NO_SAMPLE":
                                         raise
@@ -270,8 +289,20 @@ class Connection(QThread):
                                 transfer_turn = True
                             elif now >= next_status:
                                 client.queued = next_status
-                                next_status = now + 1
-                                state = client.request("drive-heartbeat" if operator else "status")
+                                # READY and STOPPING keep the same relay owner through
+                                # the last confirmed exit. Polls and Trace never renew it.
+                                next_status = now + ((E4_HEARTBEAT if operator else .1) if e4 else 1)
+                                try:
+                                    state = client.request("drive-heartbeat" if operator else "status")
+                                except RequestError as error:
+                                    if not (e4 and operator and error.code == "NOT_ARMED"):
+                                        raise
+                                    # R5F may finish END or trip between two heartbeats.
+                                    # Never retry a renewal or infer STOP from the refusal.
+                                    state = client.request("status")
+                                    if (state["armed"] or state["drive_status"] & 31 or
+                                            state["e4"]["state"] not in (0, 11)):
+                                        raise ConnectionError("心跳被拒绝，驱动退出未确认")
                                 operator = operator and state["armed"]
                                 self.event.emit("status", state)
                                 transfer_turn = True

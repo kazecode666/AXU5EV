@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitt
 
 from .scope import ScopeTools
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
-from .telemetry import ADC_PANELS, ENCODER_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
+from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
@@ -17,7 +17,7 @@ PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", 
 # between plots instead of maintaining two copies of each sample stream.
 PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
     ("三相和", "A", ()), ("q 轴电流", "A", ()),
-)
+) + E4_PANELS
 
 
 class ValueAxis(pg.AxisItem):
@@ -338,7 +338,7 @@ class Charts(ScopeTools, QWidget):
         self.channels = channel_actions
         self.presets = {}
         for title, indices in (*PRESETS, ("电流监视", (0, 1)), ("母线电流与电压", (5, 6)),
-                               ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
+                               ("E4 状态与电流", (13, 0)), ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
             action = menu.addAction(title)
             presets.addAction(action)
             self.presets[indices] = action

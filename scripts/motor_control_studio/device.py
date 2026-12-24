@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from scripts.motor_control_client import Action
 from .diagnostic_values import stop_reason
 from .e3_variables import values as e3_values
-from .parameters import CONFIG, matched
+from .parameters import config_for, matched
 from .panels import button, label
 from .style import set_alert
 
@@ -374,7 +374,7 @@ class Device(QSplitter):
         enc = result(requested, "反馈有效" if qualified else "等待有效帧", "反馈未开启")
         flags = control.get("position_flags")
         align = result(None if flags is None else flags & 2, "已对齐", "未对齐")
-        trip = drive and not CONFIG["values"]["trip_ready"]
+        trip = drive and not config_for(w.identity)["values"]["trip_ready"]
         labels = (cal, enc, "保护未配置" if trip else w.indicators[-1][0].text(),
                   align, "仅查看" if readonly else "按需操作",
                   "历史" if d.historical else "已冻结" if d.freeze.isChecked() else "查看详情")
@@ -410,16 +410,24 @@ class Device(QSplitter):
             cells[1].setText(result(req, "请求", "关闭"))
             cells[2].setText(result(bits & mask if bits is not None else None))
         self.output_stamp.setText(d.stamp.text())
+        if w.e4.active:
+            from .e4 import first_fault
+            e = control.get("e4", {})
+            self.inputs.setText(self.inputs.text() + "\n" + first_fault(e))
+            for i, cells in enumerate(self.outputs):
+                cells[1].setText(result(e["target"] & (1 << i) if e else None, "请求", "关闭"))
+            self.output_stamp.setText(f"R5F 帧 {control.get('r5_frame', '未知')} · 触点及外部输出待现场确认")
         self.raw_logic.setVisible(drive)
         w.drive_line.setVisible(drive and self.raw_logic.isChecked() and bits is not None)
         self.drive_reason.setText("只读配置 · 不允许写入" if readonly else
                                   "需运行许可，并依次核对各步独立回读。逻辑有效不能证明触点、端子或灯态。" if drive else
                                   "仅显示当前工程支持的操作。")
         zero = result(None if flags is None else flags & 1, "已确认", "未确认")
-        limits = CONFIG["values"]
+        limits = config_for(w.identity)["values"]
         travel = f"软限位 ±{limits['x_soft']} mm　故障边界 ±{limits['x_hard']} mm" if matched(w.identity) else "行程参数尚未核对"
         self.travel.setText(f"机械零点  {zero}      电角度  {align}\n{travel}")
-        self.capabilities.setText("当前配置不支持驱动复位和手动相位微调。" if drive or readonly else "仅可使用当前工程允许的工具。")
+        self.capabilities.setText("驱动 F_Reset 与软件清锁存独立，见实时控制。微调不可用。" if w.e4.active else
+                                  "当前配置不支持驱动复位和手动相位微调。" if drive or readonly else "仅可使用当前工程允许的工具。")
 
     def refresh_adc(self, sample, cal):
         w = self.w
@@ -467,7 +475,7 @@ class Device(QSplitter):
         receiver = result(sample.get("qep_receiver_ready"), "数字就绪", "未就绪")
         z = result(sample.get("z_seen") if qualified else None, "已见", "未见")
         illegal = "无快照" if self.e3 else d.fields["illegal"].text()
-        scale = f"{CONFIG['values']['nm_count']} nm/count" if matched(w.identity) else "比例待核对"
+        scale = f"{config_for(w.identity)['values']['nm_count']} nm/count" if matched(w.identity) else "比例待核对"
         self.signal.setVisible(bool(w.identity))
         for cell, value in zip(self.signal_values, (result(requested), receiver, z, align, scale, illegal)):
             cell.setText(value)
