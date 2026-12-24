@@ -1,0 +1,24 @@
+case,us,id,verb,r5_frame,tick,timeout_us,args,note
+advance,0,5,sample,3142,15710000,350000,,
+advance,250,6,status,3142,,350000,,
+advance,350,7,sample,3142,15710000,350000,,SAME_FRAME
+advance,1450,8,sample,3152,15760000,18550,,
+advance,1550,9,e3-open,3152,15760000,350000,12 34 0 1576000 15760000 0,
+advance,6650,10,sample,3202,16010000,350000,,
+advance,11750,11,sample,3252,16260000,350000,,
+advance,11850,12,command,3252,16260000,350000,4 0 0 0 0 0 0 0,
+advance,16950,13,status,3302,,350000,,
+advance,17050,14,sample,3312,16560000,350000,,BUFFER_OFF
+stall,0,5,sample,3142,15710000,350000,,
+stall,250,6,status,3142,,350000,,
+stall,350,7,sample,3142,15710000,350000,,SAME_FRAME
+stall,1450,8,sample,3142,15710000,18550,,R5 复核仍未发布新帧
+stall,1550,9,command,3142,15710000,350000,4 0 0 0 0 0 0 0,
+stall,6650,10,status,3142,,350000,,
+stall,6750,11,sample,3142,15710000,350000,,状态未知，请独立断能 · STOP 未确认，按可能仍有输出处理并独立断能
+stop,0,5,sample,3142,15710000,350000,,
+stop,250,6,status,3142,,350000,,
+stop,350,7,sample,3142,15710000,350000,,SAME_FRAME
+stop,550,8,command,3142,15710000,350000,4 0 0 0 0 0 0 0,450 us 点击 STOP
+stop,5650,9,status,3192,,350000,,
+stop,5750,10,sample,3192,15960000,350000,,STOP 优先，本次操作已取消

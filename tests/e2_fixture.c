@@ -1,5 +1,8 @@
 /* Cooperative scheduling only. Use the actual IRQ, generated model, mailbox,
  * TCP dispatcher and PL fixture, without any board or network drivers. */
+#ifdef E3_PROFILE
+#include "link_ro.h"
+#endif
 #undef E2_DUAL
 #define request host_request
 #define mbdl4_disconnected r5_disconnect
@@ -45,6 +48,10 @@ EXPORT void fixture_e2_restart(void)
     r5_disconnect();
     initialize(&publisher);
 }
+
+#ifdef E3_PROFILE
+EXPORT void fixture_bad_pair(void) { publisher.snapshot.app = 0x4158520du; }
+#endif
 
 EXPORT void fixture_e2_pause(int value) { paused = value != 0; }
 EXPORT void fixture_e2_stream(int value) { streaming = value != 0; }

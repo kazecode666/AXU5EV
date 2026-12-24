@@ -1,5 +1,5 @@
-#include "link_ro.h"
 #include "ax04b_bsp.h"
+#include "link_ro.h"
 #include "ax04b_registers.h"
 
 extern void mbdl4_disconnected(void);

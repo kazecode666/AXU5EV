@@ -61,6 +61,9 @@ static void observe(void)
 EXPORT void fixture_boot(void)
 {
     boot();
+#ifdef E3_PROFILE
+    simulated_drive = e3_left = e3_writes = 0;
+#endif
 #if AX04B_BUILD_MODE == 3
     active_enable = 31u;
     for (unsigned i = 0u; i < AN706_LANES; ++i) {
@@ -284,9 +287,30 @@ EXPORT unsigned fixture_preview_flags(void)
 }
 #endif
 
+#ifdef E3_PROFILE
+EXPORT int fixture_bad_pl(uint32_t id) {
+    wrong_pl = id;
+    int refused = ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable;
+    wrong_pl = 0;
+    return refused;
+}
+EXPORT void fixture_fault(uint32_t value) { pl.feedback.fault = value; }
+EXPORT uint32_t fixture_writes(void) { return e3_writes; }
+#endif
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 {
     for (unsigned i = 0; i < frames; ++i) {
+#ifdef E3_PROFILE
+        if (pl.io_enable && (pl.feedback.fault == 8u ||
+            (E3_PROFILE == 3 && (simulated_drive & 3u) == 0 && pl.feedback.fault >= 13u)))
+            simulated_drive |= 64u;
+        else {
+            if (e3_left) simulated_drive |= 0x200u;
+            simulated_drive &= ~71u;
+            e3_left = 0;
+        }
+        if (e3_left && !--e3_left) simulated_drive = (simulated_drive & ~7u) | 0x600u;
+#endif
         frame(true);
     }
     observe();

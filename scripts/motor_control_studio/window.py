@@ -19,6 +19,8 @@ from scripts.motor_control_client import Action, Mode
 
 from .an706_panel import An706Panel
 from .device import Device
+from .e3_panel import E3Panel
+from .e3_session import BUILD as E3_BUILD
 from .gains import GainDialog
 from .monitor import FeedbackStrip, Watch, LIVE
 from .charts import Charts, DQ, MOTION, ENCODER, PHASES
@@ -84,7 +86,7 @@ def fold_button(title):
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio 3")
+        self.setWindowTitle("AXU5EV Motor Control Studio 3 · 支持 E3 整口")
         self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
         self.resize(area.width() - 24, area.height() - 56)
@@ -142,6 +144,7 @@ class Studio(QMainWindow):
         self.experiments = Experiments(self)
         self.tabs.addWidget(self.experiments)
         self.library = self.experiments.library
+        self.e3 = E3Panel(self)
         self.records.start.clicked.disconnect()
         self.records.start.clicked.connect(lambda: self.library.begin("Trace"))
         self.records.download.clicked.disconnect()
@@ -213,6 +216,13 @@ class Studio(QMainWindow):
             tuning.plot()
 
     def open_tool(self, widget):
+        if widget is self.params and self.e3.enabled:
+            self.tabs.setCurrentWidget(self.live)
+            if not self.workspace.weights[2]:
+                self.workspace.fold(2)
+            self.workspace.tuning.query.clear()
+            self.workspace.tuning.filter.setCurrentText("控制参数")
+            return
         if widget is self.records:
             self.pages[self.watch].hide()
             self.tabs.setCurrentIndex(2)
@@ -227,7 +237,18 @@ class Studio(QMainWindow):
         else:
             self.tabs.setCurrentWidget(self.pages[widget])
 
+    def navigate(self, index):
+        if index == 2 and self.e3.enabled and self.tabs.currentIndex() != 2:
+            self.open_e3_history()
+            return
+        self.tabs.setCurrentIndex(index)
+
+    def open_e3_history(self):
+        self.experiments.show_e3(True, self.e3.folder)
+        self.tabs.setCurrentWidget(self.experiments)
+
     def page_changed(self, index):
+        self.e3.cancel()
         if index < 3:
             self.back_page = self.tabs.currentWidget()
         for i, item in enumerate(self.nav):
@@ -239,6 +260,10 @@ class Studio(QMainWindow):
 
     def show_log(self):
         import json
+        if self.e3.enabled:
+            self.log.setPlainText("身份、原始位域与报文请在设备状态 › 高级诊断中展开。\n\n"
+                                  + "\n".join(reversed(self.events)))
+            return
         details = dict(identity=self.identity, status=self.control,
                        last_disconnect=self.last_fault, recent_requests=list(self.requests)[-40:])
         self.log.setPlainText("\n".join(reversed(self.events)) + "\n\n" +
@@ -260,7 +285,7 @@ class Studio(QMainWindow):
         top.addSpacing(12)
         self.nav = []
         for i, title in enumerate(("实时控制", "设备状态", "实验记录")):
-            item = button(title, lambda _, n=i: self.tabs.setCurrentIndex(n), "nav")
+            item = button(title, lambda _, n=i: self.navigate(n), "nav")
             item.setCheckable(True)
             icon_button(item, ("wave", "device", "folder")[i], title)
             top.addWidget(item)
@@ -306,11 +331,13 @@ class Studio(QMainWindow):
         strip.addWidget(self.global_state)
         self.indicators = []
         for title, task in (("编码器", 1), ("继电器请求", 2), ("驱动使能", 2), ("PWM许可", 2), ("驱动保护", 2)):
-            item = button(title + "  未知", lambda _, t=task: self.go_task(t), "link")
+            item = button(title + "  未知", lambda _, t=task: self.go_task(
+                (2 if t == 1 else 3) if self.e3.enabled else t), "link")
             strip.addWidget(item)
             self.indicators.append((item, title))
         strip.addStretch()
-        strip.addWidget(button("变量监视", lambda: self.open_tool(self.watch), "link"))
+        self.watch_button = button("变量监视", lambda: self.open_tool(self.watch), "link")
+        strip.addWidget(self.watch_button)
 
 
         self.connection = QWidget()
@@ -349,7 +376,8 @@ class Studio(QMainWindow):
         self.checklist = label("", "warning")
         inner.addWidget(self.checklist)
         tools = QHBoxLayout()
-        tools.addWidget(button("实验准备", lambda: self.open_tool(self.prepare)))
+        self.prepare_button = button("实验准备", lambda: self.open_tool(self.prepare))
+        tools.addWidget(self.prepare_button)
         tools.addWidget(button("控制参数", lambda: self.open_tool(self.params)))
         tools.addStretch()
         tools.addWidget(button("刷新本次事件与通信明细", self.show_log))
@@ -379,6 +407,9 @@ class Studio(QMainWindow):
         return self.control
 
     def update_shared(self):
+        if self.e3.enabled:
+            self.e3.refresh()
+            return
         sample = self.latest if self.monitor.received else {}
         bits = self.fresh_status().get("drive_status")
         feedback = sample.get("qep_buffer_requested")
@@ -470,11 +501,11 @@ class Studio(QMainWindow):
             pair.setColumnStretch(col, 1)
             self.live_pair.append((title, number))
         command_layout.addWidget(self.readings)
-        mode_box = QWidget()
+        self.mode_box = mode_box = QWidget()
         mode_layout = QVBoxLayout(mode_box)
         mode_layout.setContentsMargins(0, 0, 0, 0)
         mode_layout.setSpacing(4)
-        self.show_mode.toggled.connect(mode_box.setVisible)
+        self.show_mode.toggled.connect(lambda visible: self.e3.show_controls(visible))
         command_layout.addWidget(mode_box)
         self.mode = QComboBox()
         self.mode.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -554,7 +585,7 @@ class Studio(QMainWindow):
         for widget in (self.sent_values, self.requested, self.receipt, self.running, self.frame_receipt):
             state_layout.addWidget(widget)
         self.legacy_state.hide()
-        details.toggled.connect(self.legacy_state.setVisible)
+        details.toggled.connect(lambda checked: self.legacy_state.setVisible(checked and not self.e3.enabled))
 
         setup = QGroupBox("双通道校准")
         setup_layout = QVBoxLayout(setup)
@@ -613,6 +644,7 @@ class Studio(QMainWindow):
         quick.addWidget(self.prep_result, 2, 0, 1, 2)
         prepare.addWidget(block)
         self.prep_summary.toggled.connect(block.setVisible)
+        self.prep_block = block
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(left)
@@ -825,6 +857,7 @@ class Studio(QMainWindow):
             self.settings.setValue("lastPort", self.port.value())
         self.report("正在读取 GEM3 候选身份…")
         self.worker = Connection(host, self.port.value(), self)
+        self.worker.e3.root = self.library.root / "E3"
         self.worker.event.connect(self.on_event)
         self.worker.finished.connect(self.connection_finished)
         self.worker.start()
@@ -842,10 +875,18 @@ class Studio(QMainWindow):
         if worker is not None:
             worker.deleteLater()
         reason = "主动断开" if self.disconnecting else self.notice.text()
+        was_e3 = self.e3.enabled
+        verified = was_e3 and self.e3.verified and self.disconnecting and "独立断能" not in self.notice.text()
+        if was_e3:
+            if "独立断能" in self.notice.text():
+                reason = self.notice.text()
+            elif self.disconnecting:
+                reason = "已断开 · " + self.e3.outcome.text()
+            self.e3.switch(False)
         if not self.disconnecting:
             self.last_fault = tuple(self.requests)[-20:]
         self.disconnecting = False
-        if self.is_an706():
+        if not was_e3 and self.is_an706():
             self.drafts[self.identity["application_id"]] = [
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
         self.experiments.log("断开连接 · " + reason)
@@ -873,7 +914,8 @@ class Studio(QMainWindow):
         self.show_connection("连接超时" if timeout else "已断开")
         self.profile_badge.setText("波形为历史" if self.timeline.rows else "设备未知")
         self.workspace.tuning.rebuild()
-        self.live_state.setText("输出未知，请检查独立急停")
+        self.live_state.setText(("已断开 · 请独立确认退出" if verified else "状态未知，请独立断能")
+                                if was_e3 else "输出未知，请检查独立急停")
         set_alert(self.live_state, True)
         self.cal_snapshot.setText(feedback_table("会话已断开 · 请重新读取 ADC 数据"))
         self.gain_status.setText("增益暂存待确认 · 固件无已应用增益回读")
@@ -923,13 +965,13 @@ class Studio(QMainWindow):
 
     def refresh_controls(self):
         connected = bool(self.identity) and not self.disconnecting
-        ready = connected and bool(self.fresh_status())
+        ready = connected and not self.e3.enabled and bool(self.fresh_status())
         self.status_fresh = ready
         profile = self.identity.get("hardware_profile")
         preview = self.identity.get("application_id") == 0x41585208 and self.identity.get("t11_preview") is True
         drive = self.identity.get("mbdl4_control") is True
         real = profile in (2, 3) and not (preview or drive)
-        confirmed = drive and connected and matched(self.identity)
+        confirmed = (drive or self.e3.enabled) and connected and matched(self.identity)
         if self.params.property("confirmed") != confirmed:
             self.params.setProperty("confirmed", confirmed)
             self.params.setPlainText(describe(confirmed))
@@ -945,9 +987,9 @@ class Studio(QMainWindow):
             self.actions[action].setVisible(drive)
         for action in (Action.ARM, Action.RELAY, Action.ENABLE):
             self.actions[action].setText((DRIVE_ACTIONS if drive else ACTION_NAMES)[action])
-        self.an706_panel.setVisible(connected and profile == 3)
+        self.an706_panel.setVisible(connected and not self.e3.enabled and profile == 3)
         self.quick_prep["确认行程零点"].setVisible(drive)
-        self.quick_prep["开启编码器反馈"].setVisible(self.an706_panel.unified)
+        self.quick_prep["开启编码器反馈"].setVisible(self.an706_panel.unified and not self.e3.enabled)
         self.an706_panel.setEnabled(ready)
         self.legacy_setup.setVisible(profile in (1, 2))
         self.legacy_calibration.setVisible(profile == 2)
@@ -964,9 +1006,9 @@ class Studio(QMainWindow):
         self.disconnect_button.setEnabled(self.worker is not None and not self.disconnecting)
         self.host.setEnabled(self.worker is None)
         self.port.setEnabled(self.worker is None)
-        self.diagnostics.read.setEnabled(connected)
-        self.cal_read.setEnabled(connected)
-        self.start_trend_button.setEnabled(connected and self.trend_file is None)
+        self.diagnostics.read.setEnabled(connected and not self.e3.enabled)
+        self.cal_read.setEnabled(connected and not self.e3.enabled)
+        self.start_trend_button.setEnabled(connected and not self.e3.enabled and self.trend_file is None)
         self.trend_flat_adc.setVisible(profile == 3)
         self.trend_flat_adc.setEnabled(self.trend_file is None)
         self.stop_trend_button.setEnabled(self.trend_file is not None)
@@ -986,6 +1028,9 @@ class Studio(QMainWindow):
             ("REAL R03 校准要求 J16 空置、实际零流及实测增益。" if profile == 2 else
              "AN706 · 核对 J15 采样与 J16 控制线隔离。反馈与控制输出共用缓冲。" if profile == 3 else
              "按实验准备中匹配的工程资料核对接线。"))
+        if self.e3.enabled:
+            self.checklist.setText("E3 · 26 针直通排线整口接入。确认母线与电机动力物理隔离，禁止 PWM、对齐与运动。"
+                                   "未确认停机时独立断能。")
         self.actions[Action.SELECT].setEnabled(ready and draft != Mode.IDLE)
         selected = bool(self.control.get("selected_revision"))
         for action in (Action.CONFIRM, Action.FINE_PHASE):
@@ -1038,7 +1083,7 @@ class Studio(QMainWindow):
                 f"复位回执位 {bits >> 7} · 不代表触点已吸合")
             if not CONFIG["values"]["trip_ready"]:
                 self.drive_line.setText("实测电流、速度保护未配置，禁止启动\n" + self.drive_line.text())
-        readonly = bool(self.identity.get("read_only"))
+        readonly = self.e3.enabled or bool(self.identity.get("read_only"))
         for widget in (self.mode, *self.refs.values()):
             widget.setEnabled(connected and not readonly)
         if readonly:
@@ -1061,6 +1106,14 @@ class Studio(QMainWindow):
     def empty_reason(self, index):
         if not self.identity:
             return ""
+        if self.e3.enabled:
+            if not self.e3.fresh:
+                return "E3 · 等待有效采样"
+            if index in (2, 3, 9, 10) and not self.latest.get("qep_feedback_qualified"):
+                return "E3 · 共享缓冲关闭，反馈无效" if not self.latest.get("qep_buffer_requested") else "E3 · 等待有效编码器反馈"
+            if index in (0, 11) and not self.latest.get("current_valid"):
+                return "E3 · 电流尚未有效，当前固件不支持标定"
+            return "E3 · 所选通道暂无有效采样"
         if index in (2, 3, 9, 10) and self.is_an706():
             if self.latest.get("qep_buffer_requested") is False:
                 return "反馈未开启   ·   查看编码器反馈"
@@ -1074,6 +1127,9 @@ class Studio(QMainWindow):
         self.charts.restore()
 
     def update_run(self):
+        if self.e3.enabled:
+            self.e3.refresh()
+            return
         drive = self.identity.get("mbdl4_control")
         readonly = self.identity.get("read_only")
         state = self.fresh_status()
@@ -1209,6 +1265,8 @@ class Studio(QMainWindow):
         return self.identity.get("hardware_profile") == 3
 
     def read_visible_diagnostics(self, _index):
+        if self.e3.enabled:
+            return
         pinned = any(key.startswith("diag.") for key in self.monitor.keys)
         # Relay request and PWM permission in the global strip come from a
         # diagnostic snapshot, independently of drive_status output bits.
@@ -1217,6 +1275,10 @@ class Studio(QMainWindow):
         self.diagnostics.poll((visible and not self.isMinimized()) or pinned)
 
     def send(self, kind, *args):
+        if self.e3.enabled:
+            if kind == "command" and args[0] == Action.STOP and self.worker:
+                self.e3.stop()
+            return
         if self.worker is not None and self.identity and not self.disconnecting:
             if kind == "command":
                 action, mode, revision, values, *_ = args
@@ -1240,6 +1302,9 @@ class Studio(QMainWindow):
         return {key: self.refs[key].value() for key in REFERENCES[mode]}
 
     def send_action(self, action):
+        if self.e3.enabled:
+            self.send("command", action)
+            return
         mode = Mode(self.control.get("selected_mode", Mode.IDLE))
         revision = self.control.get("selected_revision", 0)
         values = {}
@@ -1319,7 +1384,15 @@ class Studio(QMainWindow):
                 self.diag_time = data["received"]
             elif data["verb"] in ("status", "drive-heartbeat", "command") and not data["error"]:
                 self.status_time = data["received"]
+        elif topic == "e3-state":
+            self.e3.observe(data)
+        elif topic == "e3-result":
+            self.e3.result(data)
         elif topic == "waiting":
+            if data == E3_BUILD:
+                self.show_connection("等待 R5F")
+                self.report("E3 · 等待双核身份与有效采样，尚未开放操作")
+                return
             self.profile_badge.setText("E2 · 等待反馈" if data == "mbdl4-e2-1" else "E1 · 只读")
             self.identity_line.setText("等待 R5F_0 帧推进")
         elif topic == "invalid":
@@ -1330,6 +1403,12 @@ class Studio(QMainWindow):
             self.accepted_selection = None
             self.identity = data
             self.show_connection("已连接")
+            if data.get("build_id") == E3_BUILD:
+                self.e3.switch(True)
+                self.refresh_controls()
+                return
+            if self.experiments.e3_mode.isChecked():
+                self.experiments.show_e3(False)
             self.workspace.tuning.rebuild()
             app_id = data.get("application_id")
             self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
@@ -1569,6 +1648,9 @@ class Studio(QMainWindow):
         now = monotonic()
         self.timer_lag = round(max(0, now - self.timer_due), 4)
         self.timer_due = now + .1
+        if self.e3.enabled:
+            self.e3.refresh()
+            return
         if self.status_fresh and not self.fresh_status():
             self.refresh_controls()
             self.running.setText("状态已过期，许可和输出未知")

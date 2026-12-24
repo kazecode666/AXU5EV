@@ -13,6 +13,6 @@ AXU5EVB-E 与 AQM30-B2 并联电机。按工作目的选择入口，MATLAB 只�
 ## 目录导航
 
 - [运行说明](simulation/README_运行说明.md) · [工作区、旧候选与实验数据](docs/WORKSPACE_GUIDE_ZH.md) · [当前交接](coordination/HANDOFF.md)
-- [Motor Control Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [GEM3 启动记录](firmware/r5/motor_control/FIRST_RUN_GEM3_ZH.md)
+- [Motor Control Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [E3-1 连接、整口操作与回退](verification/experiment/e3/CONTROL_ZH.md) · [GEM3 启动记录](firmware/r5/motor_control/FIRST_RUN_GEM3_ZH.md)
 - [硬件](hardware/axu5ev) · [R5 固件](firmware/r5) · [PS–PL 接口](integration/ps_pl/AX04B_INTERFACE.md) · [生成源](generated)
 - [专项测试](simulation/tests) · [验证证据](verification) · [阶段报告](coordination/reports) · [历史来源](references/legacy) · [整理清单](coordination/reports/sim_layout.md)

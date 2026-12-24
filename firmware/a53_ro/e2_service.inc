@@ -11,6 +11,44 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
     out->decision = AX05A_BAD_REQUEST;
     /* Do not execute a delayed request after a foreground stall. */
     if (!stop && (frame - c->frame >= 500U || !s->ready)) return;
+#ifdef E3_PROFILE
+    if (c->op == E3_OPEN || c->op == E3_ONCE) {
+        extern uint32_t e3_request(const Call *, Result *);
+        out->ok = 1;  // A decision is available, including an interlock refusal.
+        out->tick = s->sample.tick;
+        out->revision = s->sample.ps.fault & 15u;
+        out->firmware_id = s->drive;
+        if (c->ticket.boot != s->boot || c->ticket.peer != s->peer || c->ticket.stop != s->ack)
+            out->decision = E3_SESSION;
+        // Separate snapshot reads can straddle one IRQ. Require coherent
+        // time and identity progression and no change of fault state.
+        else if (c->op == E3_ONCE &&
+                 !((s->diag.rt_tick == s->sample.tick && s->diag.rt_sample_id == s->sample.sample_id) ||
+                   (s->diag.rt_tick - s->sample.tick == AX04B_TICK_STEP &&
+                    s->diag.rt_sample_id - s->sample.sample_id == AX04B_ID_STEP)))
+            out->decision = E3_STALE;
+        else if (c->op == E3_ONCE && ((s->sample.groups & 3u) != 3u ||
+                 s->diag.rt_ctrl_enable != 1u || s->diag.rt_fault != s->sample.an706.fault ||
+                 !s->sample.an706.present || !s->sample.an706.qep_buffer_requested ||
+                 s->sample.an706.fault != (s->sample.ps.fault & 15u)))
+            out->decision = E3_INVALID;
+        else if (c->op == E3_ONCE && c->arg == E3_RESET) {
+            // The human confirmation is specific to this fault snapshot.
+            // A low latched input blocks both power commands, not a reset.
+            if (E3_PROFILE != 3 || c->value != 1u || c->revision != s->sample.an706.fault)
+                out->decision = E3_INVALID;
+            else out->decision = e3_request(c, out);
+        }
+        else if (c->op == E3_ONCE && s->sample.an706.fault != 8u) {
+            const uint32_t fault = s->sample.an706.fault;
+            out->decision = !(fault & 8u) ? E3_INVALID :
+                (fault & 3u) ? E3_ERRI + (fault & 3u) - 1u : E3_AGGREGATE;
+        } else out->decision = e3_request(c, out);
+        return;
+    }
+    if (!stop && c->op != E2_TRACE_START && c->op != E2_TRACE_STOP &&
+        c->op != E2_TRACE_READ) return;
+#endif
     switch (c->op) {
     case E2_COMMAND: {
         if (c->arg > AX05A_LAST_ACTION || c->value > AX05A_ALIGNMENT ||

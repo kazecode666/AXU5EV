@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // AXI master stands in for the PS. The complete board RTL uses the real ADC model.
-module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0, parameter bit MBDL4=0, parameter bit REPLAY=0);
+module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAMES=0, parameter bit ENCODER_REVERSE=0, parameter bit T11=0, parameter bit MBDL4=0, parameter bit REPLAY=0, parameter int E3=0);
     localparam [31:0] START_COUNT = 27000;
     localparam signed [63:0] TURN_Q32 = 64'sh6487ed511;
     localparam [31:0] REFERENCE_ID = 32'd4194304, REFERENCE_IQ = -32'd1677722;
@@ -69,7 +69,10 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .s_axi_rdata(diag_rdata), .s_axi_rvalid(diag_rvalid), .s_axi_rresp(diag_rresp),
         .s_axi_arprot(3'd0), .s_axi_rready(1'b1));
 
-    ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4)) realtime_axi (
+    wire e3_pulse, e3_rel, e3_en, e3_reset_n;
+    ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4 || E3!=0),.E3_PROFILE(E3)) realtime_axi (
+        .e3_pulse_o(e3_pulse), .e3_buffer_active_i(ctrl_pin),
+        .e3_relcon_o(e3_rel), .e3_encon_o(e3_en), .e3_reset_n_o(e3_reset_n),
         .mechanical_zero_o(mechanical_zero),.drive_status_i(drive_status),
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
         .frame_publish_i(frame_publish), .frame_data_i(frame), .p0_i(p0), .p0_sample_id_i(p0_id),
@@ -137,7 +140,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         return 40'(theta>=TURN_Q32 ? theta-TURN_Q32 : theta);
     endfunction
 
-    always @(posedge clk) if (rst_n) begin
+    always @(posedge clk) if (rst_n && !E3) begin
         if (p0) begin
             if (slots>0) check(phase==4999 && p0_id-sample_id==32'd500 &&
                 adc.tick-sample_tick==64'd5000 && irq_count==slots,"one fixed IRQ per frame, +500/5000 including wrap");
@@ -214,7 +217,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
             "predecode preserves the STOP/IO-disable revoke cycle");
     end
 
-    always @(posedge pwm_clk) begin
+    always @(posedge pwm_clk) if (!E3) begin
         #0.001;
         if (rst_n) begin
             if (MBDL4) begin
@@ -608,7 +611,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
     endtask
 
     int before_adopt;
-    initial begin
+    initial if (!E3) begin
         stream=$fopen("timing.csv","w");
         if (!stream) $fatal(1,"timing evidence file");
         $fdisplay(stream,"scenario,event,slot,sample_id,phase,qualified");
@@ -922,7 +925,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         $display("AN706_DIAGNOSTICS PASS config_reject_snapshot=1 subsequent_config_clears=1");
         $finish;
     end
-    initial begin
+    initial if (!E3) begin
         #((CAL_ONLY || MBDL4) ? 120000000 : (CONTINUOUS_FRAMES>0 ? (CONTINUOUS_FRAMES+5)*100000 : 20000000));
         $fatal(1,"watchdog stage=%s",stage);
     end

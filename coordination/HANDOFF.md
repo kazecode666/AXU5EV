@@ -1,5 +1,9 @@
 # AXU5EV 当前交接
 
+## PR #106 · E3 无母线整口与 Studio 3
+
+[Draft #106](https://github.com/kazecode666/AXU5EV/pull/106) 待复审。整口工程沿用 `7739dc8` 的 `MBDL4_E3_CONTROL_Manual`，上位机使用桌面 Studio 3。连接、分项操作和记录均在同一窗口完成。[操作卡与回退](../verification/experiment/e3/CONTROL_ZH.md) · [共用界面、截图和同帧复核](../verification/experiment/e3/STUDIO_P2.md)。操作者仅确认此前版本的连接与软件初态。新版离线验收通过，待现场当前会话结束后再切换。缓冲切换、接口实测与驱动响应均为 NOT_RUN。
+
 ## Issue #91 · AX-03C T10 采样模型
 
 从包含 PR #90 的 `93562f8` 分出开发分支。AD7606 默认入口与 AN9238 legacy 入口已拆分，五个预处理 MATLAB Function 改为基础模块。Simulink 和 XSim 对比 5,420 拍、195,120 个输出字，差异为 0。T10 板级布线后 WNS +1.219 ns、WHS +0.010 ns，外部硬禁止审计通过。冻结候选继续用于已安排的现场任务。T10 停在 Draft Review，实板为 `NOT_RUN`。 [验证报告、截图和复跑入口](../verification/experiment/issue91/README.md) · [Issue #91](https://github.com/kazecode666/AXU5EV/issues/91)

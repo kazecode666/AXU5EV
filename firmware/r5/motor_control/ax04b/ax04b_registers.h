@@ -4,7 +4,16 @@
 #include <stdint.h>
 
 /* AX04B realtime slave. See integration/ps_pl/AX04B_INTERFACE.md. */
-#ifdef MBDL4_CONTROL
+#ifdef E3_PROFILE
+#if !defined(MBDL4_CONTROL) || E3_PROFILE < 1 || E3_PROFILE > 3 || defined(MC_CURRENT_RESEARCH)
+#error Invalid E3 application
+#endif
+#define AX04B_INTERFACE_ID (UINT32_C(0x45335000) + E3_PROFILE)
+#define E3_APP_ID (UINT32_C(0x45334100) + E3_PROFILE)
+#define E3_REQUEST 0x94u
+#define E3_ENCON_REQUEST 0x98u
+#define E3_RESET_REQUEST 0x9cu
+#elif defined(MBDL4_CONTROL)
 #define AX04B_INTERFACE_ID UINT32_C(0x41584205)
 #else
 #define AX04B_INTERFACE_ID UINT32_C(0x41584201)

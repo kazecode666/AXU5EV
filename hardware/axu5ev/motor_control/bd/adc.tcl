@@ -94,6 +94,8 @@ proc mc_integrate {root out} {
     add_files -norecurse [mc_hdl_sources $root $with_auto $profile]
     set t11 [expr {$profile eq "AN706" && [info exists ::env(MC_T11)] && $::env(MC_T11)==1}]
     set physical [expr {$profile eq "AN706" && [info exists ::env(MC_MBDL4)] && $::env(MC_MBDL4)==1}]
+    set e3 [expr {[info exists ::env(MC_E3)] ? $::env(MC_E3) : 0}]
+    if {$e3 ni {0 1 2 3} || ($e3 && !$physical)} {error "Invalid E3 profile"}
     if {$physical && ($t11 || ![info exists ::env(MC_AN706_PREPROCESS_LIST)])} {error "Use independent MBDL4 build and T10"}
     if {$t11} {add_files -norecurse $root/hardware/axu5ev/motor_control/rtl/top/t11_sequence.sv}
     update_compile_order -fileset sources_1
@@ -119,8 +121,12 @@ proc mc_integrate {root out} {
             set_property CONFIG.AN706_PROFILE 1 [get_bd_cells ax04b_realtime_0]
             if {$physical} {
                 foreach cell {adc_observer_0 ax04b_realtime_0} {
+                    # Keep the observer in the isolated (no reset, no PWM)
+                    # configuration even when using the E2 parameter ABI.
+                    if {$e3 && $cell eq "adc_observer_0"} {continue}
                     set_property CONFIG.MBDL4 1 [get_bd_cells $cell]
                 }
+                if {$e3} {set_property CONFIG.E3_PROFILE $e3 [get_bd_cells ax04b_realtime_0]}
                 connect_bd_net [get_bd_pins ax04b_realtime_0/mechanical_zero_o] [get_bd_pins adc_observer_0/mechanical_zero_i]
                 connect_bd_net [get_bd_pins ax04b_realtime_0/drive_status_i] [get_bd_pins adc_observer_0/drive_status_o]
             }
@@ -145,7 +151,14 @@ proc mc_integrate {root out} {
             ax04b_erri_n_i j16_erri_n_i ax04b_erru_n_i j16_erru_n_i
             ax04b_ctrl_enable_o j16_ctrl_enable_o ax04b_pwm_enable_o j16_pwm_enable_o
             ax04b_relcon_o j16_relcon_o ax04b_encon_o j16_encon_o ax04b_f_reset_n_o j16_f_reset_n_o} {
-            mc_external_pin adc_observer_0/$pin $port
+            if {$e3 == 3 && $port in {j16_relcon_o j16_encon_o j16_f_reset_n_o}} {
+                set selected [dict get {j16_relcon_o e3_relcon_o j16_encon_o e3_encon_o j16_f_reset_n_o e3_reset_n_o} $port]
+                mc_external_pin ax04b_realtime_0/$selected $port
+            } elseif {($e3 == 1 && $port eq "j16_relcon_o") || ($e3 == 2 && $port eq "j16_encon_o")} {
+                mc_external_pin ax04b_realtime_0/e3_pulse_o $port
+            } else {
+                mc_external_pin adc_observer_0/$pin $port
+            }
         }
     } else {
         connect_bd_net [get_bd_pins zero/dout] [get_bd_pins adc_observer_0/abz_a_i] \
@@ -162,7 +175,11 @@ proc mc_integrate {root out} {
     connect_bd_net [get_bd_pins one/dout] [get_bd_pins rst_pl0/dcm_locked] [get_bd_pins rst_pl0/aux_reset_in]
     connect_bd_net [get_bd_pins rst_pl0/interconnect_aresetn] [get_bd_pins axi_adc/aresetn]
     connect_bd_net [get_bd_pins rst_pl0/peripheral_aresetn] [get_bd_pins adc_observer_0/s_axi_aresetn]
-    if {$profile ne ""} {mc_ax04b_realtime $ps}
+    if {$profile ne ""} {
+        mc_ax04b_realtime $ps
+        set buffer_source [expr {$e3 == 3 ? "adc_observer_0/ax04b_ctrl_enable_o" : "one/dout"}]
+        connect_bd_net [get_bd_pins $buffer_source] [get_bd_pins ax04b_realtime_0/e3_buffer_active_i]
+    }
     if {$profile eq "AN706"} {
         foreach name {adc_db_i adc_busy_i adc_first_i adc_os_o adc_convst_o adc_reset_o adc_cs_n_o adc_rd_n_o} {
             mc_external_pin adc_observer_0/$name $name

@@ -2,6 +2,21 @@
 
 [操作说明](../MOTOR_CONTROL_STUDIO_ZH.md) · [PR #105](https://github.com/kazecode666/AXU5EV/pull/105) · [操作示例与状态对照](./operator-view.md) · [E2 交接](../../coordination/reports/e2_dual_control.md)
 
+## PR #106 · E2 与 E3 操作对照
+
+同一版 Studio、标准布局、1920 × 1080 窗口。两组均由 Qt 窗口直接抓取，使用模拟 PL 和本机 C 服务。点击图片查看原图。顶栏 STOP、左右分栏、波形和变量监视保持在相同位置。E3 右栏默认显示只读联锁，参数和反馈均可搜索。
+
+| 页面 | E2 | E3 · 无母线 · PWM 禁止 |
+|---|---|---|
+| 实时控制 | ![E2 实时控制](./p2-e2-main.png) | ![E3 实验控制与只读变量](./p2-e3-main.png) |
+| 设备状态 | ![E2 采样与校准](./p2-e2-device.png) | ![E3 设备概览](./p2-e3-device.png) |
+
+[ENCON 因 ERRI 低被拒绝](./p2-e3-rejected.png) · [回看请求和填写实测](./p2-e3-history.png) · [本轮离线验收与同帧时序](../../verification/experiment/e3/STUDIO_P2.md)
+
+### E3 首版存档（226d401）
+
+[单连接控制、撤销与离线验证](../../verification/experiment/e3/STUDIO.md) · [初态](e3-main.png) · [低锁存拒绝](e3-rejected.png) · [记录回看](e3-history.png)
+
 ## 第三轮 · 波形修复与界面调整
 
 界面来自 Windows 上实际运行的 Qt 窗口，使用 `QWidget.grab()` 抓取。三相与编码器两图用 100 个已知样本复核统计和单位，窗口处于未连接状态，底栏保留空值。其余图片来自本机 C 回环与模拟 PL。所有读数均为离线测试数据。
