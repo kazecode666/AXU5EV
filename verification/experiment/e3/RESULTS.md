@@ -1,5 +1,7 @@
 # E3 整口控制 · 离线验证记录
 
+2026-12-24 的 [Studio 3 离线验证与桌面入口](STUDIO.md)沿用下列整口构建。现场统一使用[新版操作卡](CONTROL_ZH.md)。
+
 [kazecode666/AXU5EV · Draft PR #106](https://github.com/kazecode666/AXU5EV/pull/106) · [复跑命令、接口和时限](README.md) · [中文操作卡与回退](CONTROL_ZH.md) · [现场空表](record.csv)
 
 2026-12-23，分支 `codex/e3-mbdl4-interface`。首轮任务更新 `514d0f14a5e33aeb3375561c9de1d8e64825d7f3`，保留反馈提交 `403f151d1212aa611a3a44c2e6212acb393a3b7b`，同步点 `167afbb4862ea0030579c25eee20366033395f4c`。最新要求 `02891727c50f5d4db7989a1cc133ad46e78bd43e` 通过 `96fba2b0ef0d046219879c55f900e0421708eeeb` 同步。以下明确区分已有证据和本次整口工程。
