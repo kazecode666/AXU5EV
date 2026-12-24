@@ -216,6 +216,13 @@ class Studio(QMainWindow):
             tuning.plot()
 
     def open_tool(self, widget):
+        if widget is self.params and self.e3.enabled:
+            self.tabs.setCurrentWidget(self.live)
+            if not self.workspace.weights[2]:
+                self.workspace.fold(2)
+            self.workspace.tuning.query.clear()
+            self.workspace.tuning.filter.setCurrentText("控制参数")
+            return
         if widget is self.records:
             self.pages[self.watch].hide()
             self.tabs.setCurrentIndex(2)
@@ -231,26 +238,17 @@ class Studio(QMainWindow):
             self.tabs.setCurrentWidget(self.pages[widget])
 
     def navigate(self, index):
-        if self.e3.enabled and index == 1:
-            self.tabs.setCurrentWidget(self.e3.device)
-        elif self.e3.enabled and index == 2:
+        if index == 2 and self.e3.enabled and self.tabs.currentIndex() != 2:
             self.open_e3_history()
-        else:
-            self.tabs.setCurrentIndex(index)
+            return
+        self.tabs.setCurrentIndex(index)
 
     def open_e3_history(self):
-        self.e3.history.refresh(self.e3.folder)
-        self.tabs.setCurrentWidget(self.e3.history)
+        self.experiments.show_e3(True, self.e3.folder)
+        self.tabs.setCurrentWidget(self.experiments)
 
     def page_changed(self, index):
         self.e3.cancel()
-        if self.e3.enabled and index in (1, 2):
-            self.navigate(index)
-            return
-        if self.tabs.currentWidget() is self.e3.device:
-            index = 1
-        elif self.tabs.currentWidget() is self.e3.history:
-            index = 2
         if index < 3:
             self.back_page = self.tabs.currentWidget()
         for i, item in enumerate(self.nav):
@@ -262,6 +260,10 @@ class Studio(QMainWindow):
 
     def show_log(self):
         import json
+        if self.e3.enabled:
+            self.log.setPlainText("身份、原始位域与报文请在设备状态 › 高级诊断中展开。\n\n"
+                                  + "\n".join(reversed(self.events)))
+            return
         details = dict(identity=self.identity, status=self.control,
                        last_disconnect=self.last_fault, recent_requests=list(self.requests)[-40:])
         self.log.setPlainText("\n".join(reversed(self.events)) + "\n\n" +
@@ -329,7 +331,8 @@ class Studio(QMainWindow):
         strip.addWidget(self.global_state)
         self.indicators = []
         for title, task in (("编码器", 1), ("继电器请求", 2), ("驱动使能", 2), ("PWM许可", 2), ("驱动保护", 2)):
-            item = button(title + "  未知", lambda _, t=task: self.go_task(t), "link")
+            item = button(title + "  未知", lambda _, t=task: self.go_task(
+                (2 if t == 1 else 3) if self.e3.enabled else t), "link")
             strip.addWidget(item)
             self.indicators.append((item, title))
         strip.addStretch()
@@ -461,7 +464,7 @@ class Studio(QMainWindow):
         # Reserve room for both action results and safety indicators. Use a
         # second line on compact displays instead of squeezing the STOP row.
         needed = self.device_strip.minimumSizeHint().width() + self.workspace.band.minimumSizeHint().width()
-        inline = self.width() >= max(990 if hasattr(self, "e3") and self.e3.enabled else 1820, needed + 84)
+        inline = self.width() >= max(1820, needed + 84)
         self.header_tools.setDirection(QBoxLayout.Direction.LeftToRight if inline else QBoxLayout.Direction.TopToBottom)
 
     def run_panel(self):
@@ -498,11 +501,11 @@ class Studio(QMainWindow):
             pair.setColumnStretch(col, 1)
             self.live_pair.append((title, number))
         command_layout.addWidget(self.readings)
-        mode_box = QWidget()
+        self.mode_box = mode_box = QWidget()
         mode_layout = QVBoxLayout(mode_box)
         mode_layout.setContentsMargins(0, 0, 0, 0)
         mode_layout.setSpacing(4)
-        self.show_mode.toggled.connect(mode_box.setVisible)
+        self.show_mode.toggled.connect(lambda visible: self.e3.show_controls(visible))
         command_layout.addWidget(mode_box)
         self.mode = QComboBox()
         self.mode.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -582,7 +585,7 @@ class Studio(QMainWindow):
         for widget in (self.sent_values, self.requested, self.receipt, self.running, self.frame_receipt):
             state_layout.addWidget(widget)
         self.legacy_state.hide()
-        details.toggled.connect(self.legacy_state.setVisible)
+        details.toggled.connect(lambda checked: self.legacy_state.setVisible(checked and not self.e3.enabled))
 
         setup = QGroupBox("双通道校准")
         setup_layout = QVBoxLayout(setup)
@@ -641,6 +644,7 @@ class Studio(QMainWindow):
         quick.addWidget(self.prep_result, 2, 0, 1, 2)
         prepare.addWidget(block)
         self.prep_summary.toggled.connect(block.setVisible)
+        self.prep_block = block
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(left)
@@ -985,7 +989,7 @@ class Studio(QMainWindow):
             self.actions[action].setText((DRIVE_ACTIONS if drive else ACTION_NAMES)[action])
         self.an706_panel.setVisible(connected and not self.e3.enabled and profile == 3)
         self.quick_prep["确认行程零点"].setVisible(drive)
-        self.quick_prep["开启编码器反馈"].setVisible(self.an706_panel.unified)
+        self.quick_prep["开启编码器反馈"].setVisible(self.an706_panel.unified and not self.e3.enabled)
         self.an706_panel.setEnabled(ready)
         self.legacy_setup.setVisible(profile in (1, 2))
         self.legacy_calibration.setVisible(profile == 2)
@@ -1102,6 +1106,14 @@ class Studio(QMainWindow):
     def empty_reason(self, index):
         if not self.identity:
             return ""
+        if self.e3.enabled:
+            if not self.e3.fresh:
+                return "E3 · 等待有效采样"
+            if index in (2, 3, 9, 10) and not self.latest.get("qep_feedback_qualified"):
+                return "E3 · 共享缓冲关闭，反馈无效" if not self.latest.get("qep_buffer_requested") else "E3 · 等待有效编码器反馈"
+            if index in (0, 11) and not self.latest.get("current_valid"):
+                return "E3 · 电流尚未有效，当前固件不支持标定"
+            return "E3 · 所选通道暂无有效采样"
         if index in (2, 3, 9, 10) and self.is_an706():
             if self.latest.get("qep_buffer_requested") is False:
                 return "反馈未开启   ·   查看编码器反馈"
@@ -1395,6 +1407,8 @@ class Studio(QMainWindow):
                 self.e3.switch(True)
                 self.refresh_controls()
                 return
+            if self.experiments.e3_mode.isChecked():
+                self.experiments.show_e3(False)
             self.workspace.tuning.rebuild()
             app_id = data.get("application_id")
             self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),

@@ -54,7 +54,8 @@ class Library(QWidget):
             for key, data in sorted(records.items(), key=lambda x: x[1]["time"]):
                 if key not in self.e.index:
                     self.e.index[key] = data
-                    self.e.insert(key)
+                    if not self.e.e3_mode.isChecked():
+                        self.e.insert(key)
             self.e.filter(self.e.query.text())
             if self.e.list.currentRow() < 0:
                 self.e.list.setCurrentRow(0)
@@ -78,7 +79,10 @@ class Library(QWidget):
 
     def reveal(self):
         key = self.e.selected()
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(key).parent if key else self.root)))
+        path = Path(key) if key else self.root
+        if key and not self.e.e3_mode.isChecked():
+            path = path.parent
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def edit(self, rename):
         text, ok = QInputDialog.getText(self, "重命名分类" if rename else "新增分类", "新记录使用此名称，已有目录保持原位",

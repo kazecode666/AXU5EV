@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
 )
 from scripts.motor_control_client import Mode
 from .monitor import LIVE, FIELDS, matches
-from .telemetry import REFERENCE_FIELDS, meaning
+from .telemetry import MEANINGS, REFERENCE_FIELDS, meaning
+from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
@@ -30,14 +31,24 @@ EXTRA = {
     "x_hard": ("硬限位", "mm"), "host_ms": ("心跳限时", "ms"),
 }
 PARAMS.update({key: value for key, value in EXTRA.items() if key in CONFIG["values"]})
-NAMES = FIELDS | {k: v[0] for k, v in PARAMS.items()}
+COMMON = FIELDS | {k: v[0] for k, v in PARAMS.items()}
+PARAMS["udc"] = ("标称母线电压 Udc", "V")
+NAMES = COMMON | INTERLOCKS | {"udc": PARAMS["udc"][0]}
+E3_NAMES = {k: MEANINGS.get(k, name) for k, name in NAMES.items() if k not in EDIT and not k.startswith("diag.")}
+E3_NAMES["vdc_v"] = "实测母线电压 Udc"
+for channel, source in enumerate(("A 相", "B 相", "C 相", "母线电流", "母线电压"), 1):
+    E3_NAMES[f"adc_ch{channel}_raw"] = f"CH{channel} {source}原码"
+    E3_NAMES[f"adc_ch{channel}_input_v"] = f"CH{channel} {source}输入电压"
 DEFAULTS = [*EDIT, "speed_mm_s", "position_mm", "id_a", "iq_a", "ia_a", "ib_a", "ic_a",
             "qep_count", "encoder_angle_rad", "vdc_v", *PARAMS]
-GROUPS = ("全部分组", "给定参考", "实时反馈", "控制参数", "电机参数", "采样参数", "保护参数", "诊断快照", "收藏")
+GROUPS = ("全部分组", "给定参考", "实时反馈", "控制参数", "电机参数", "采样参数", "保护参数", "诊断快照", "收藏", "控制与联锁")
+INTERLOCK_GROUP = GROUPS.index("控制与联锁")
 
 
 def group(key):
-    if key in ("rs", "ld", "lq", "tau", "kf", "psi"):
+    if key in INTERLOCKS:
+        return INTERLOCK_GROUP
+    if key in ("rs", "ld", "lq", "tau", "kf", "psi", "udc"):
         return 4
     if key in ("ts_acr", "ts_asr", "ts_pos", "pwm_hz"):
         return 5
@@ -102,6 +113,8 @@ class Tuning(QFrame):
         super().__init__(objectName="paper")
         self.w = window
         self.keys = list(DEFAULTS)
+        self.e3 = False
+        self.names = COMMON
         self.favorites = set()
         self.order_manual = False
         self.rows = {}
@@ -109,12 +122,14 @@ class Tuning(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(7, 8, 7, 8)
         header = QHBoxLayout()
-        header.addWidget(QLabel("给定与反馈", objectName="sectionTitle"))
+        self.title = QLabel("给定与反馈", objectName="sectionTitle")
+        header.addWidget(self.title)
         header.addStretch()
         header.addWidget(button("底栏收藏", lambda: window.open_tool(window.watch), "link"))
         layout.addLayout(header)
         self.filter = QComboBox()
         self.filter.addItems(GROUPS)
+        self.filter.view().setRowHidden(INTERLOCK_GROUP, True)
         self.filter.currentIndexChanged.connect(self.search)
         self.query = QLineEdit(placeholderText="搜索变量 / 字段")
         self.query.addAction(QIcon("studioicons:search.svg"), QLineEdit.ActionPosition.LeadingPosition)
@@ -149,6 +164,8 @@ class Tuning(QFrame):
                                 ("north", lambda: self.move(-1), "上移"), ("south", lambda: self.move(1), "下移"),
                                 ("star", self.star, "切换收藏"), ("wave", self.plot, "加入实时波形")):
             item = button(title, fn)
+            if title == "wave":
+                self.wave = item
             icon_button(item, title, hint)
             item.setText("加入波形" if title == "wave" else "")
             item.setObjectName("link" if title == "wave" else "tool")
@@ -170,16 +187,24 @@ class Tuning(QFrame):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.resize_columns()
+
+    def resize_columns(self):
         wide = self.width() > 400
-        for i, width in enumerate((98 if wide else 84, 120 if wide else 118, 68 if wide else 60), 1):
+        widths = (98 if wide else 84, 120 if wide else 118, 68 if wide else 60)
+        if self.e3:
+            widths = (116 if wide else 104, 48, 60 if wide else 48)
+        for i, width in enumerate(widths, 1):
             self.table.setColumnWidth(i, width)
 
     def by_mode(self):
+        if self.e3 and not INTERLOCKS.keys() & self.keys:
+            self.keys[:0] = INTERLOCKS
         if not self.order_manual:
             first = {Mode.POSITION: "position_ref_mm", Mode.CURRENT: "iq_ref_a"}.get(
                 self.w.mode.currentData(), "speed_ref_mm_s")
             ordered = [key for ref in (first, *EDIT) for key in (ref, EDIT[ref])]
-            order = (1, 2, 3, 6, 4, 5, 7)
+            order = (INTERLOCK_GROUP, 1, 2, 3, 6, 4, 5, 7)
             rest = sorted(self.keys, key=lambda k: order.index(group(k)))
             self.keys = list(dict.fromkeys(k for k in (*ordered, *rest) if k in self.keys))
         self.rebuild()
@@ -188,16 +213,52 @@ class Tuning(QFrame):
         row = self.table.currentRow()
         return self.table.item(row, 0).data(Qt.ItemDataRole.UserRole) if row >= 0 and self.table.item(row, 0) else None
 
+    def profile(self):
+        # Workspace is constructed before the E3 controls. Keep presentation
+        # preferences, never instantiate editors for the one-shot profile.
+        active = hasattr(self.w, "e3") and self.w.e3.enabled
+        with QSignalBlocker(self.filter), QSignalBlocker(self.query):
+            if active != self.e3:
+                self.e3 = active
+                self.names = E3_NAMES if active else COMMON
+                self.title.setText("控制与反馈" if active else "给定与反馈")
+                self.table.horizontalHeaderItem(2).setText("权限" if active else "编辑值")
+                self.filter.view().setRowHidden(INTERLOCK_GROUP, not active)
+                for group_id in (1, 7):
+                    self.filter.view().setRowHidden(group_id, active)
+                if active:
+                    if not INTERLOCKS.keys() & self.keys:
+                        self.keys[:0] = INTERLOCKS
+                    self.previous_filter = self.filter.currentIndex(), self.query.text()
+                    self.filter.setCurrentIndex(INTERLOCK_GROUP)
+                    self.query.clear()
+                else:
+                    self.filter.setCurrentIndex(self.previous_filter[0])
+                    self.query.setText(self.previous_filter[1])
+                self.resize_columns()
+            if self.filter.view().isRowHidden(self.filter.currentIndex()):
+                self.filter.setCurrentIndex(INTERLOCK_GROUP if active else 0)
+
     def rebuild(self, focus=None):
+        self.profile()
         focus = focus or self.selected()
         query = self.query.text().strip()
-        found = matches(query, NAMES)
+        found = matches(query, self.names)
+        if self.e3 and query:
+            # Continue accepting E2 chart symbols next to the Chinese labels.
+            aliases = matches(query, FIELDS)
+            if query.casefold() == "udc":
+                found.update(("udc", "vdc_v"))
+            elif query.casefold() in {name.casefold() for name, _, _ in LIVE.values()}:
+                found = aliases
+            else:
+                found |= aliases
         section = self.filter.currentIndex()
         self.table.blockSignals(True)
         self.table.setRowCount(0)
         self.rows.clear()
         self.editors.clear()
-        source = self.keys if not query and not section else list(dict.fromkeys([*self.keys, *NAMES]))
+        source = self.keys if not query and not section else list(dict.fromkeys([*self.keys, *self.names]))
         prior_section = None
         for key in source:
             profile = self.w.identity.get("hardware_profile")
@@ -205,7 +266,7 @@ class Tuning(QFrame):
                 continue
             if profile == 3 and not self.w.identity.get("mbdl4_control") and key in EDIT:
                 continue
-            if key not in found:
+            if key not in self.names or key not in found:
                 continue
             if section and not (key in self.favorites if section == 8 else group(key) == section):
                 continue
@@ -213,21 +274,26 @@ class Tuning(QFrame):
             self.table.insertRow(i)
             self.rows[key] = i
             unit = PARAMS[key][1] if key in PARAMS else LIVE[key][1] if key in LIVE else "快照"
+            if key in INTERLOCKS:
+                unit = "—"
             prefix = "＋" if key not in self.keys else "★ " if key in self.favorites else ""
             section_id = max(2, group(key))  # references and feedback share one section
             boundary = prior_section is not None and prior_section != section_id
             prior_section = section_id
-            for col, text in enumerate((prefix + NAMES[key], "—", "", unit)):
+            permission = "只读" if self.e3 else ""
+            for col, text in enumerate((prefix + self.names[key], "—", permission, unit)):
                 item = QTableWidgetItem(text)
                 if col == 1:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                elif col == 3:
+                elif col in (2, 3):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 item.setData(Qt.ItemDataRole.UserRole, key)
                 if boundary:
                     item.setData(Qt.ItemDataRole.UserRole + 1, True)
-                item.setToolTip(meaning(key, NAMES[key]) + "  /  " + unit)
-                if col == 1:
+                item.setToolTip(meaning(key, self.names[key]) + "  /  " + unit)
+                if self.e3 and col == 2:
+                    item.setForeground(QColor("#526275"))
+                if col == 1 and key not in INTERLOCKS:
                     font = item.font()
                     font.setFamily("Consolas")
                     font.setPixelSize(14)
@@ -248,27 +314,43 @@ class Tuning(QFrame):
                 self.editors[key] = spin
                 self.table.setCellWidget(i, 2, spin)
         self.table.blockSignals(False)
-        self.table.setColumnHidden(2, not self.editors)
+        self.table.setColumnHidden(2, not self.e3 and not self.editors)
         self.table.selectRow(self.rows.get(focus, 0))
         self.refresh()
 
     def search(self):
+        if (self.e3 and self.sender() is self.query and self.query.text().strip()
+                and self.filter.currentIndex() == INTERLOCK_GROUP):
+            self.filter.setCurrentIndex(0)
+            return
         self.rebuild()
 
     def describe(self):
         local = any(k in PARAMS for k in self.rows)
+        self.wave.setEnabled(not self.e3 or self.selected() in LIVE)
+        if self.e3 and INTERLOCKS.keys() & self.rows.keys():
+            self.info.show()
+            self.info.setText("请求与 PL 逻辑 · 驱动响应须实测。\n历史回执请查看实验记录。")
+            self.info.setToolTip("一致资格也包括稳定低锁存，吸合和使能还须两份有效双高反馈。")
+            return
         self.info.setVisible(local)
-        if local:
+        if self.e3 and "udc" in self.rows and "vdc_v" in self.rows:
+            self.info.setText("标称 Udc 来自构建参数，实测 Udc 来自当前采样。")
+            self.info.setToolTip("请按通道有效性与量程核对实际电压。")
+        elif local:
             status = "标识匹配" if matched(self.w.identity) else "未核对"
             self.info.setText(f"参数   /   本机构建值 · 只读 · {status}")
             self.info.setToolTip("控制、电机、采样及保护参数来自本机构建，设备无独立参数回读。")
 
     def refresh(self):
+        logic = interlock_values(self.w.e3, self.w.control) if self.e3 else {}
         for key, row in self.rows.items():
-            if key in PARAMS:
+            if key in logic:
+                value = logic[key]
+            elif key in PARAMS:
                 value = f"{CONFIG['values'][key]:.6g}"
             elif key in LIVE:
-                value = self.w.monitor.values[key].text()
+                value = "未知" if self.e3 and not self.w.e3.fresh else self.w.monitor.values[key].text()
             else:
                 d = self.w.diagnostics
                 field = d.fields.get(key[5:])
@@ -281,7 +363,7 @@ class Tuning(QFrame):
                 shown = f"{float(value):.2e}"
             if cell.text() != shown:
                 cell.setText(shown)
-            cell.setToolTip(meaning(key, NAMES[key]) + "  /  " + value)
+            cell.setToolTip(meaning(key, self.names[key]) + "  /  " + value)
             if key in self.editors:
                 spin = self.editors[key]
                 origin = self.w.refs[EDIT[key]]
@@ -320,30 +402,37 @@ class Tuning(QFrame):
     def move(self, delta):
         key = self.selected()
         if key in self.keys:
+            shown = [i for i, k in enumerate(self.keys) if k in self.rows]
             i = self.keys.index(key)
-            if 0 <= i+delta < len(self.keys):
+            target = shown.index(i) + delta
+            if 0 <= target < len(shown):
                 self.order_manual = True
-                self.keys.insert(i+delta, self.keys.pop(i))
+                j = shown[target]
+                self.keys[i], self.keys[j] = self.keys[j], self.keys[i]
                 self.rebuild(key)
 
     def sort(self, col):
         self.reverse = not getattr(self, "reverse", True)
-        if col == 1:
-            def order(key):
+
+        def order(key):
+            if col == 1:
+                text = self.table.item(self.rows[key], 1).text()
                 try:
-                    return float(self.table.item(self.rows[key], 1).text())
-                except (KeyError, ValueError):
-                    return float("-inf")
-        else:
-            order = lambda key: (group(key), NAMES[key])
+                    return 0, float(text)
+                except ValueError:
+                    return 1, text
+            return group(key), self.names[key]
+
         self.order_manual = True
-        self.keys.sort(key=order, reverse=self.reverse)
+        visible = sorted((k for k in self.keys if k in self.rows), key=order, reverse=self.reverse)
+        ordered = iter(visible)
+        self.keys = [next(ordered) if key in self.rows else key for key in self.keys]
         self.rebuild()
 
     def plot(self):
         key = self.selected()
         if key in LIVE:
             self.w.charts.add_signal(key)
-            self.w.report(f"{NAMES[key]} 已加入波形")
+            self.w.report(f"{self.names[key]} 已加入波形")
         else:
             self.w.report("该量没有连续采样时基，仅保留最近读数。")

@@ -22,6 +22,7 @@ from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
 from .telemetry import Timeline, display_value, load_record, REFERENCE_FIELDS, meaning
 from .performance import segments
 from .library import Library
+from .e3_history import History
 from .analysis_panel import Analysis
 from .tuning import PARAMS
 
@@ -221,7 +222,9 @@ class Experiments(QSplitter):
         title.addWidget(QLabel("实验记录", objectName="sectionTitle"))
         title.addStretch()
         self.library = Library(self)
-        title.addWidget(button("E3 回看", w.open_e3_history))
+        self.e3_mode = button("E3 回看", self.switch_records)
+        self.e3_mode.setCheckable(True)
+        title.addWidget(self.e3_mode)
         title.addWidget(button("打开目录", self.library.reveal))
         left.addLayout(title)
         left.addWidget(self.library)
@@ -235,14 +238,17 @@ class Experiments(QSplitter):
         self.list.currentItemChanged.connect(self.show_entry)
         self.list.itemDoubleClicked.connect(self.open_entry)
         left.addWidget(self.list, 2)
+        self.wave_info = QWidget()
+        info = QVBoxLayout(self.wave_info)
+        info.setContentsMargins(0, 0, 0, 0)
         self.name = QLineEdit(placeholderText="实验名称")
         self.note = QLineEdit(placeholderText="备注")
-        left.addWidget(self.name)
-        left.addWidget(self.note)
+        info.addWidget(self.name)
+        info.addWidget(self.note)
         row = QHBoxLayout()
         row.addWidget(button("保存信息", self.save))
         row.addWidget(button("回看选中", self.open_entry, "primary"))
-        left.addLayout(row)
+        info.addLayout(row)
         self.details = QPlainTextEdit(readOnly=True)
         self.details.setPlaceholderText("打开历史文件，或在实时控制页记录趋势、下载 Trace。")
         from .panels import table
@@ -254,7 +260,11 @@ class Experiments(QSplitter):
         notes.addTab(self.params, "参数")
         notes.addTab(self.timeline, "时间线")
         notes.addTab(self.details, "详情")
-        left.addWidget(notes, 2)
+        info.addWidget(notes, 2)
+        left.addWidget(self.wave_info, 2)
+        self.refresh_sessions = button("刷新 E3 目录", lambda: self.show_e3(True))
+        self.refresh_sessions.hide()
+        left.addWidget(self.refresh_sessions)
         right = QFrame(objectName="paper")
         body = QVBoxLayout(right)
         options = QToolButton()
@@ -290,6 +300,8 @@ class Experiments(QSplitter):
         self.stack.addWidget(w.records)
         self.overlay = Comparison(w.report, self.library.jobs)
         self.stack.addWidget(self.overlay)
+        self.history = History(w)
+        self.stack.addWidget(self.history)
         self.stack.currentChanged.connect(lambda n: back.setVisible(n == 1))
         body.addWidget(self.stack, 1)
         self.addWidget(right)
@@ -301,6 +313,50 @@ class Experiments(QSplitter):
         for path in self.index:
             self.insert(path)
         self.list.setCurrentRow(0)
+
+    def switch_records(self, checked):
+        self.show_e3(checked, self.w.e3.folder)
+
+    def show_e3(self, active, selected=None):
+        """Use one searchable list and the existing viewer stack for both archives."""
+        self.e3_mode.setChecked(active)
+        self.wave_info.setVisible(not active)
+        self.library.setVisible(not active)
+        self.refresh_sessions.setVisible(active)
+        self.stack.setCurrentWidget(self.history if active else self.w.records)
+        self.query.setPlaceholderText("搜索 E3 项目、时间" if active else "搜索分类、名称、时间或备注")
+        self.query.clear()
+        self.list.blockSignals(True)
+        self.list.clear()
+        if active:
+            root = (self.w.worker.e3.root if self.w.e3.enabled and self.w.worker
+                    else self.w.library.root / "E3")
+            selected = selected or self.history.folder
+            for path in sorted(root.glob("*/session.ndjson")):
+                self.add_session(path.parent)
+        else:
+            for path in self.index:
+                self.insert(path)
+        self.list.blockSignals(False)
+        row = 0
+        if active and selected:
+            for i in range(self.list.count()):
+                if self.list.item(i).data(self.path_role) == str(selected):
+                    row = i
+                    break
+        self.list.setCurrentRow(row)
+        if active and not self.list.count():
+            self.history.load(None)
+
+    def add_session(self, folder):
+        name = folder.name
+        stamp, _, project = name.partition("_")
+        item = QListWidgetItem(f"E3   /   {project}\n{stamp.replace('T', ' ')}   UTC")
+        item.setData(self.path_role, str(folder))
+        item.setToolTip(str(folder))
+        self.list.insertItem(0, item)
+        if self.query.text():
+            self.filter(self.query.text())
 
     def insert(self, path):
         item = QListWidgetItem()
@@ -324,6 +380,10 @@ class Experiments(QSplitter):
         return item.data(Qt.ItemDataRole.UserRole) if item and not item.isHidden() else None
 
     def show_entry(self):
+        if self.e3_mode.isChecked():
+            path = self.selected()
+            self.history.load(Path(path) if path else None)
+            return
         data = self.index.get(self.selected())
         if data:
             self.name.setText(data["name"])
@@ -399,7 +459,8 @@ class Experiments(QSplitter):
             if self.list.item(i).data(Qt.ItemDataRole.UserRole) == key:
                 self.list.takeItem(i)
                 break
-        self.list.setCurrentItem(self.insert(key))
+        if not self.e3_mode.isChecked():
+            self.list.setCurrentItem(self.insert(key))
 
     def exported(self, source, saved):
         data = self.index.get(str(source.absolute()))
@@ -416,14 +477,19 @@ class Experiments(QSplitter):
         self.w.records.raw_path = path
         entry = self.index.get(str(path.absolute()), {})
         self.w.records.archive_folder = path.parent if entry.get("raw") else None
-        self.stack.setCurrentIndex(0)
+        if not self.e3_mode.isChecked():
+            self.stack.setCurrentIndex(0)
 
     def open_entry(self):
+        if self.e3_mode.isChecked():
+            return
         path = self.selected()
         if path:
             self.w.records.open_record(Path(path))
 
     def start_compare(self):
+        if self.e3_mode.isChecked():
+            return
         files = []
         for i in range(self.list.count()):
             item = self.list.item(i)
@@ -450,7 +516,8 @@ class Experiments(QSplitter):
         except (ValueError, TypeError, csv.Error, OSError, KeyError) as error:
             self.w.report(f"对比读取失败 · {error}")
         else:
-            self.stack.setCurrentIndex(1)
+            if not self.e3_mode.isChecked():
+                self.stack.setCurrentIndex(1)
             self.overlay.draw(self.pending_key, lines)
 
     def log(self, message):

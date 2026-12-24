@@ -42,12 +42,15 @@ class Wire:
 
     def sendall(self, data):
         _, verb, *args = data.decode().split()
-        self.c.fixture_fault(self.fault)
+        if hasattr(self.c, "fixture_fault"):
+            self.c.fixture_fault(self.fault)
         if not self.active and verb == "status" and self.log and self.log[-1][0] == "sample":
             self.c.fixture_advance(980, 0)  # simulate Studio's 100 ms idle poll
         if self.active and verb == "status" and monotonic() - self.active >= .12:
             self.c.fixture_advance(1050, 0)
         self.active = monotonic() if verb in ("e3-encon", "e3-relcon") else None
+        if not hasattr(self.c, "fixture_fault") and verb == "sample":
+            self.c.fixture_advance(980, 0)
         self.c.fixture_e2_poll()
         buf = ctypes.create_string_buffer(4096)
         line = data.strip()
@@ -97,7 +100,7 @@ class E3Studio(unittest.TestCase):
             self.addCleanup(hook.stop)
         self.w = Studio("127.0.0.1", 5002, demo_port=5002)
         self.panel = self.w.e3
-        self.w.resize(1440, 860)
+        self.w.resize(1920, 1080)
         self.w.show()
         QApplication.processEvents()
         self.addCleanup(self.shutdown)
@@ -114,6 +117,8 @@ class E3Studio(unittest.TestCase):
         self.assertTrue(self.panel.enabled, self.w.notice.text())
 
     def snapshot(self, name):
+        tick = self.w.latest["tick"]
+        until(lambda: self.w.latest.get("tick") != tick)
         QApplication.processEvents()
         self.assertTrue(self.w.grab().save(str(self.root / (name + ".png"))))
 
@@ -144,7 +149,8 @@ class E3Studio(unittest.TestCase):
         self.connect()
         w, p = self.w, self.panel
         self.assertIn("PWM 禁止", w.profile_badge.text())
-        self.assertIn("反馈无效", p.levels[-1].text())
+        self.assertIs(w.columns.widget(2), w.workspace.tuning)
+        self.assertEqual(w.workspace.tuning.filter.currentText(), "控制与联锁")
         self.assertTrue(all(not btn.isEnabled() for op, btn in w.actions.items() if op != Action.STOP))
         for field in ("application_id", "params", "single_action", "external_outputs",
                       "mbdl4_control", "pl_interface_id", "control_core", "read_only"):
@@ -163,6 +169,11 @@ class E3Studio(unittest.TestCase):
         self.assertTrue(all(v in ("version", "sample", "status") for v, *_ in self.log))
         w.trend_window.setCurrentIndex(0)
         self.snapshot("e3-main")
+        click(w.nav[1])
+        self.assertIs(w.tabs.currentWidget(), w.device)
+        w.device.select(0)
+        self.snapshot("e3-device")
+        click(w.nav[0])
         for key, mode, verb, cancel, fault in (("buffer", 0, None, "command", 8),
                                                ("RELCON", 0, "e3-relcon", "e3-revoke", 8),
                                                ("ENCON", 1, "e3-encon", "command", 8),
@@ -187,6 +198,7 @@ class E3Studio(unittest.TestCase):
         click(w.nav[2])
         self.snapshot("e3-history")
         history = p.history
+        self.assertIs(w.tabs.currentWidget(), w.experiments)
         self.assertIn("ERRI", history.summary.toPlainText())
         history.table.cellWidget(2, 0).setCurrentText("联锁拒绝")
         history.table.item(3, 0).setText("离线模拟 · 未听测")
@@ -199,6 +211,13 @@ class E3Studio(unittest.TestCase):
         self.assertEqual(record["驱动响应"], "NOT_RUN")
         self.assertEqual(record["综合分类"], "联锁拒绝")
         self.assertEqual((folder / "session.ndjson").read_bytes(), (p.folder / "session.ndjson").read_bytes())
+        # Reopen the original 226d401 record format (no SAME_FRAME event).
+        exp = w.experiments
+        exp.list.setCurrentRow(1)
+        exp.list.setCurrentRow(0)
+        self.assertEqual(history.table.cellWidget(2, 0).currentText(), "联锁拒绝")
+        self.assertEqual(history.table.item(3, 0).text(), "离线模拟 · 未听测")
+        self.assertIn("ERRI", history.summary.toPlainText())
         for i, (verb, args, reply) in enumerate(self.log):
             if verb.startswith("e3-") and verb != "e3-revoke":
                 self.assertEqual(self.log[i-1][0], "sample")
@@ -207,6 +226,132 @@ class E3Studio(unittest.TestCase):
             if verb == "command":
                 self.assertEqual(args, ["4"] + ["0"] * 7)
         self.assertEqual(self.wire.connections, 1)
+
+    def test_shared_workspace(self):
+        w, p = self.w, self.panel
+        t = w.workspace.tuning
+        e2 = build_fixture(native_compiler(), self.root, 3, unified=True, mbdl4=True, e2=True)
+        e2.fixture_e2_stream(1)
+        e2.fixture_boot()
+        e2.fixture_e2_boot()
+
+        def connect_e2():
+            self.wire.c = e2
+            click(w.connect_button)
+            until(lambda: w.latest or not w.worker)
+            self.assertEqual(w.identity.get("build_id"), "mbdl4-e2-1", w.notice.text())
+            self.assertTrue(t.editors)
+            self.assertFalse(w.actions[Action.ARM].isEnabled())
+            self.assertFalse(p.controls.isVisible())
+            self.assertFalse(p.pending)
+            self.assertIs(w.columns.widget(2), t)
+            self.assertNotIn("e3.ctrl_en", t.rows)
+
+        def disconnect():
+            click(w.disconnect_button)
+            until(lambda: not w.worker)
+
+        connect_e2()
+        w.workspace.activate("标准布局")
+        w.trend_window.setCurrentIndex(0)
+        until(lambda: len(w.timeline.rows) >= 22)
+        self.snapshot("e2-main")
+        click(w.nav[1])
+        click(w.device.buttons[0])
+        self.snapshot("e2-device")
+        click(w.nav[0])
+        t.favorites.add("ia_a")
+        before = w.workspace.snapshot()
+        disconnect()
+        self.wire.c = self.lib
+        i = len(self.log)
+        self.connect()
+        self.assertIn("ia_a", t.favorites)
+        self.assertFalse(t.editors)
+        self.assertEqual(t.filter.currentText(), "控制与联锁")
+        self.assertEqual(t.table.item(t.rows["e3.erri"], 1).text(), "反馈无效")
+        self.assertEqual(t.table.item(t.rows["e3.erru"], 1).text(), "反馈无效")
+        self.assertTrue(all(t.table.item(r, 2).text() == "只读" for r in t.rows.values()))
+        self.assertFalse(t.wave.isEnabled())
+        self.assertNotIn("查看采样与校准", w.empty_reason(0))
+        self.assertFalse(w.an706_panel.isVisible())
+        self.assertTrue(w.monitor.isVisible())
+        self.assertEqual(w.monitor.values["ia_a"].text(), "1.0000")
+        p.last -= 1
+        p.refresh()
+        self.assertFalse(p.allowed())
+        self.assertEqual(t.table.item(t.rows["e3.erri"], 1).text(), "未知")
+        until(p.allowed)
+        t.query.setText("Udc")
+        self.assertEqual(set(t.rows), {"vdc_v", "udc"})
+        self.assertEqual(t.table.item(t.rows["udc"], 3).text(), "V")
+        t.query.setText("ia")
+        self.assertEqual(list(t.rows), ["ia_a"])
+        t.query.clear()
+        t.filter.setCurrentText("控制与联锁")
+        t.table.selectRow(t.rows["e3.relcon"])
+        t.star()
+        self.assertIn("e3.relcon", t.favorites)
+        t.sort(0)
+        self.assertTrue(t.order_manual)
+        t.table.selectRow(t.rows["vdc_v"])
+        click(t.wave)
+        self.assertTrue(w.charts.channels["vdc_v"].isChecked())
+        self.assertGreater(len(w.charts.indices), 1)
+        click(w.pause_draw)
+        self.assertTrue(w.pause_draw.isChecked())
+        click(w.pause_draw)
+        until(p.allowed)
+        click(p.buttons["F_Reset"])
+        p.cleared.click()
+        w.workspace.restore(before)
+        self.assertFalse(p.pending)
+        self.assertFalse(p.cleared.isChecked())
+        self.assertFalse(t.editors)
+        self.assertEqual(w.charts.indices, tuple(before["indices"]))
+        for side in (0, 2):
+            click(w.workspace.folds[side])
+            self.assertFalse(w.columns.widget(side).isVisible())
+            click(w.workspace.folds[side])
+        until(lambda: p.allowed() and w.workspace.quick[Action.ENABLE][0].isEnabled())
+        click(w.workspace.quick[Action.ENABLE][0])
+        self.assertEqual(p.pending, "ENCON")
+        w.workspace.activate("波形优先")
+        self.assertFalse(p.pending)
+        w.workspace.activate("标准布局")
+        click(w.nav[1])
+        for b in w.device.buttons:
+            click(b)
+            self.assertTrue(w.actions[Action.STOP].isEnabled())
+        self.assertFalse(w.device.raw.isVisible())
+        w.device.expand_raw.click()
+        self.assertIn("0x45334103", w.device.raw.toPlainText())
+        self.assertIn(w.identity["params"], w.device.raw.toPlainText())
+        click(w.nav[2])
+        self.assertTrue(w.actions[Action.STOP].isEnabled())
+        self.assertTrue(w.actions[Action.STOP].isVisible())
+        self.assertIs(w.tabs.currentWidget(), w.experiments)
+        click(w.experiments.e3_mode)
+        self.assertIs(w.experiments.stack.currentWidget(), w.records)
+        click(w.experiments.e3_mode)
+        self.assertIs(w.experiments.stack.currentWidget(), p.history)
+        click(w.nav[0])
+        w.send_action(Action.ARM)
+        w.send_action(Action.ENABLE)
+        w.send("request", "trace-status")
+        w.send("an706-operation", 1, "calibrate")
+        w.resize(1366, 768)
+        until(lambda: w.width() == 1366 and p.fresh)
+        self.assertTrue(w.actions[Action.STOP].isVisible())
+        self.assertTrue(all(v in ("version", "sample", "status") for v, *_ in self.log[i:]))
+        click(p.buttons["ENCON"])
+        disconnect()
+        i = len(self.log)
+        connect_e2()
+        self.assertFalse(any(v.startswith("e3-") or v == "command" for v, *_ in self.log[i:]))
+        self.assertTrue(w.records.start.isEnabled())
+        self.assertTrue(w.quick_prep["三相零点校准"].isVisible())
+        self.assertIn("ia_a", t.favorites)
 
     def test_lost_reply(self):
         self.connect()

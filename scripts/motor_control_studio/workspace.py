@@ -53,15 +53,17 @@ class Workspace(QWidget):
         bar.setContentsMargins(0, 1, 0, 0)
         bar.setSpacing(8)
         self.quick = {}
+        self.dividers = []
         for op, text in ((Action.CLEAR, "清除故障"), (Action.RELAY, "请求继电器吸合"),
                          (Action.ENABLE, "请求驱动使能"), (Action.ALIGN_START, "开始对齐")):
             if self.quick:
                 divider = QFrame(objectName="divider")
                 divider.setFixedSize(1, 21)
                 bar.addWidget(divider)
+                self.dividers.append(divider)
             block = QHBoxLayout()
             block.setSpacing(8)
-            btn = button(text, w.actions[op].click)
+            btn = button(text, lambda _, action=op: self.quick_action(action))
             result = QLabel("", objectName="metricName")
             result.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             result.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -115,6 +117,12 @@ class Workspace(QWidget):
         for section in w.sections[1:3]:
             section.clicked.connect(self.manual_sections)
 
+    def quick_action(self, action):
+        if self.w.e3.enabled:
+            self.w.e3.shortcut(action)
+        else:
+            self.w.actions[action].click()
+
     def manual_sections(self):
         self.auto_expand = False
 
@@ -148,6 +156,8 @@ class Workspace(QWidget):
         for i in self.folds:
             self.columns.widget(i).setVisible(self.weights[i] > 0)
             self.folds[i].setChecked(self.weights[i] > 0)
+        if not self.weights[0]:
+            self.w.e3.cancel()
         self.zoom.setText("还原" if self.before_zoom else "最大化")
         width = max(1, self.width() - 6*(sum(bool(v) for v in self.weights)-1))
         self.columns.setSizes([round(width*v/100) for v in self.weights])
@@ -203,6 +213,7 @@ class Workspace(QWidget):
         self.apply_sizes()
 
     def activate(self, name):
+        self.w.e3.cancel()
         self.layouts.setCurrentText(name)
         self.before_zoom = None
         if name in RATIOS:
@@ -238,6 +249,7 @@ class Workspace(QWidget):
                     pins=list(self.w.monitor.keys), name=self.layouts.currentText())
 
     def restore(self, data):
+        self.w.e3.cancel()
         self.auto_expand = False
         self.weights, self.previous = list(data["widths"]), list(data["previous"])
         self.before_zoom = list(data["zoom"]) if data.get("zoom") else None

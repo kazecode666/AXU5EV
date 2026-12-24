@@ -1,172 +1,182 @@
-"""Dedicated E3 controls inside Studio's existing splitter and three-page navigation."""
+"""E3 permissions and action confirmations in the shared Studio controls."""
 
 from time import monotonic
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QPlainTextEdit, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QMenu, QVBoxLayout, QWidget
 
 from scripts.motor_control_client import Action
-from .e3_history import History
-from .e3_records import DECISIONS, INPUTS, REASONS, STAGES, describe_event, logic, verdict
+from .e3_records import DECISIONS, INPUTS, REASONS, STAGES, describe_event, verdict
 from .e3_session import BADGE, UNKNOWN
+from .e3_variables import values
 from .panels import button, label
-from .parameters import describe
 from .style import set_alert
 
 
-def card(layout, title):
-    frame = QFrame(objectName="paper")
-    box = QVBoxLayout(frame)
-    box.addWidget(QLabel(title, objectName="sectionTitle"))
-    layout.addWidget(frame)
-    return box
+SHORTCUTS = {Action.RELAY: "RELCON", Action.ENABLE: "ENCON", Action.CLEAR: "F_Reset"}
+TITLES = {"buffer": "检查共享缓冲", "RELCON": "继电器 RELCON",
+          "ENCON": "驱动使能 ENCON", "F_Reset": "清锁存 F_Reset"}
 
 
 class E3Panel:
     def __init__(self, w):
         self.w = w
-        self.enabled = self.busy = False
+        self.enabled = self.busy = self.verified = False
         self.folder = self.pending = None
-        self.history = History(w)
-        self.device = QFrame(objectName="paper")
-        layout = QVBoxLayout(self.device)
-        layout.addWidget(QLabel("E3  ·  双核身份、采样与联锁", objectName="sectionTitle"))
-        self.details = QPlainTextEdit(readOnly=True)
-        layout.addWidget(self.details)
-        w.tabs.addWidget(self.device)
-        w.tabs.addWidget(self.history)
-        self.left = QWidget()
-        left = QVBoxLayout(self.left)
-        left.setContentsMargins(0, 0, 0, 0)
-        box = card(left, "整口验证   /   单次请求")
-        self.permission = label("", "badge")
-        box.addWidget(self.permission)
-        self.buttons = {}
-        self.mode = QComboBox()
-        for mode in ("revoke", "stop", "expire"):
-            self.mode.addItem(STAGES[mode], mode)
-        for key, title in (("buffer", "检查共享缓冲"), ("RELCON", "RELCON   继电器"),
-                           ("ENCON", "ENCON   驱动使能"), ("F_Reset", "F_Reset   清锁存")):
-            if key == "RELCON":
-                box.addWidget(label("继电器 / 使能的结束方式"))
-                box.addWidget(self.mode)
-            self.buttons[key] = button(title, lambda _, k=key: self.select(k))
-            box.addWidget(self.buttons[key])
-        self.confirmation = QWidget()
-        form = QVBoxLayout(self.confirmation)
+        self.last = 0
+        self.block = self.last_log = ""
+        self.row, self.rows = {}, []
+        self.history = w.experiments.history
+        self.permission = w.stage
+        self.controls = QWidget()
+        form = QVBoxLayout(self.controls)
         form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(4)
+        self.mode = QComboBox()
+        self.mode.setAccessibleName("继电器或驱动使能的结束方式")
+        for mode in ("revoke", "stop", "expire"):
+            self.mode.addItem("结束方式  /  " + STAGES[mode], mode)
+        form.addWidget(self.mode)
+        grid = QGridLayout()
+        grid.setSpacing(4)
+        self.buttons = {}
+        for n, (key, title) in enumerate(TITLES.items()):
+            self.buttons[key] = button(title, lambda _, k=key: self.select(k))
+            grid.addWidget(self.buttons[key], n, 0)
+        form.addLayout(grid)
+        self.confirmation = QWidget()
+        confirm = QVBoxLayout(self.confirmation)
+        confirm.setContentsMargins(0, 0, 0, 0)
         self.prompt = label("", "warning")
-        form.addWidget(self.prompt)
+        confirm.addWidget(self.prompt)
         self.cleared = QCheckBox("已核实实际故障原因消除")
         self.cleared.toggled.connect(self.refresh)
-        form.addWidget(self.cleared)
+        confirm.addWidget(self.cleared)
         row = QHBoxLayout()
         self.confirm = button("确认一次", self.execute, "primary")
         row.addWidget(self.confirm)
         row.addWidget(button("取消", self.cancel))
-        form.addLayout(row)
-        box.addWidget(self.confirmation)
+        confirm.addLayout(row)
+        form.addWidget(self.confirmation)
         self.confirmation.hide()
-        box.addWidget(label("吸合与使能须两份有效双高反馈。\n清锁存独立判读，禁止自动使能。"))
-        box = card(left, "本次结果   /   控制器")
-        self.outcome = label("", "detail")
-        self.receipt = label()
-        box.addWidget(self.outcome)
-        box.addWidget(self.receipt)
-        box.addWidget(button("回看与填写实测  →", lambda: w.navigate(2), "link"))
-        left.addStretch()
+        layout = w.legacy_commands.layout()
+        layout.insertWidget(layout.indexOf(w.stage), self.controls)
+        self.controls.hide()
 
-        self.right = QScrollArea()
-        self.right.setWidgetResizable(True)
-        self.right.setMinimumWidth(300)
-        content = QWidget()
-        self.right.setWidget(content)
-        side = QVBoxLayout(content)
-        side.setContentsMargins(0, 0, 0, 0)
-        box = card(side, "实时反馈   /   PL 逻辑")
-        self.levels = []
-        grid = QGridLayout()
-        for n, title in enumerate(("CTRL_EN 请求", "RELCON  ·  7 脚", "ENCON  ·  8 脚",
-                                   "F_Reset  ·  9 脚", "PWM_EN", "ERRI / ERRU")):
-            grid.addWidget(QLabel(title, objectName="metricName"), n, 0)
-            item = label("", "badge")
-            grid.addWidget(item, n, 1)
-            self.levels.append(item)
-        box.addLayout(grid)
-        self.state = label()
-        box.addWidget(self.state)
-        box.addWidget(label("低速波形无法确认短脉冲。请独立实测六路 PWM、接口与驱动响应。", "warning"))
-        self.captured = label()
-        box.addWidget(self.captured)
-        box = card(side, "构建参数   /   只读")
-        box.addWidget(label("App  0x45334103   ·   PL  0x45335003"))
-        params = QPlainTextEdit(readOnly=True)
-        params.setPlainText(describe(True))
-        params.setMinimumHeight(135)
-        box.addWidget(params)
-        side.setStretch(1, 1)
+        self.outcome = label("", "detail")
+        w.reason.parentWidget().layout().addWidget(self.outcome)
+        self.outcome.hide()
+        self.receipt = w.prep_result
+        self.review = button("回看与填写实测  ›", w.open_e3_history, "link")
+        w.prep_block.layout().addWidget(self.review, 3, 0, 1, 2)
+        self.review.hide()
+        self.record_menu = QMenu(w.record_button)
+        self.record_menu.addAction("回看 E3 分项记录与导出", w.open_e3_history)
+        self.original_menu = w.record_button.menu()
+        self.original_tip = w.record_button.toolTip()
+
+    @property
+    def fresh(self):
+        return (self.enabled and not self.w.disconnecting and not self.busy
+                and self.last > 0 and monotonic() - self.last < .35)
+
+    def show_controls(self, visible):
+        self.w.mode_box.setVisible(visible and not self.enabled)
+        self.controls.setVisible(visible and self.enabled)
+        if not visible:
+            self.cancel()
 
     def switch(self, active):
         w = self.w
         self.enabled = active
-        self.cancel()
-        self.busy, self.last, self.block = False, 0, ""
-        self.verified = False
-        self.captured.clear()
-        self.last_log = ""
-        set_alert(self.outcome, False)
-        self.outcome.setText("正在核对初态")
-        self.receipt.clear()
-        self.details.clear()
-        self.folder = None
-        scroll = w.columns.widget(0)
-        previous = scroll.takeWidget()
-        previous.hide()
-        if active:
-            self.legacy = previous
-        scroll.setWidget(self.left if active else self.legacy)
-        scroll.widget().show()
-        w.columns.replaceWidget(2, self.right if active else w.workspace.tuning)
-        w.workspace.apply_sizes()
-        w.workspace.folds[2].setText("反馈" if active else "调参")
-        for btn, result in w.workspace.quick.values():
-            btn.setVisible(not active)
+        self.last, self.busy, self.verified = 0, False, False
+        self.row, self.rows, self.folder = {}, [], None
+        self.block = self.last_log = ""
+        self.cancel(refresh=False)
+        self.mode.setCurrentIndex(0)
+        self.show_controls(w.show_mode.isChecked())
+        w.show_mode.setText("实验控制" if active else "给定参考")
+        w.sections[2].setVisible(not active)
+        w.legacy_state.setVisible(not active and w.sections[2].isChecked())
+        self.outcome.setVisible(active)
+        self.review.setVisible(active)
+        w.prepare_button.setVisible(not active)
+        w.workspace.folds[2].setText("变量" if active else "调参")
+        w.workspace.dividers[-1].setVisible(not active)
+        for op, (btn, result) in w.workspace.quick.items():
+            btn.setVisible(not active or op in SHORTCUTS)
             btn.setEnabled(False)
             result.hide()
-        for line in w.workspace.band.findChildren(QFrame, "divider"):
-            line.setVisible(not active)
-        for widget in (w.monitor, w.record_button, w.watch_button, w.prepare_button):
-            widget.setVisible(not active)
-        if active:
-            for proxy, _ in w.shortcuts:
-                proxy.setEnabled(False)
-            for item in (w.stop_trend_button, w.trace_buttons["结束"], w.download_now,
-                         w.trace_state, w.trend_status, w.pages[w.watch]):
-                item.hide()
-            w.profile_badge.setText(BADGE)
-            w.identity_line.setText(w.identity["build_id"])
-            w.identity_line.setToolTip("A53_0 · R5F_0 · one-of-three")
-            w.tabs.setCurrentWidget(w.live)
-            w.report("")
-        elif w.tabs.currentWidget() in (self.device, self.history):
-            w.tabs.setCurrentWidget(w.live)
+        w.workspace.quick[Action.CLEAR][0].setText("清锁存" if active else "清除故障")
+        for proxy, _ in w.shortcuts:
+            proxy.setEnabled(False)
+        for item in w.quick_prep.values():
+            item.setVisible(not active)
+        w.record_button.setMenu(self.record_menu if active else self.original_menu)
+        w.record_button.setToolTip("回看 E3 分项记录与导出" if active else self.original_tip)
+        w.device.set_e3(active)
+        if not active:
+            return
+
+        w.profile_badge.setText(BADGE)
+        w.profile_badge.setProperty("online", True)
+        w.profile_badge.style().unpolish(w.profile_badge)
+        w.profile_badge.style().polish(w.profile_badge)
+        w.identity_line.setText(BADGE)
+        w.identity_line.setToolTip("设备状态 › 高级诊断")
+        w.watch.profile(w.identity)
+        w.workspace.tuning.rebuild()
+        current = w.workspace.layouts.currentText()
+        if current in w.workspace.custom:
+            w.workspace.restore_pins(w.workspace.custom[current])
+        for item in (w.stop_trend_button, w.trace_buttons["结束"], w.download_now,
+                     w.trace_state, w.trend_status):
+            item.hide()
+        for op in (Action.ARM, Action.START, Action.SETPOINT, Action.PAUSE):
+            w.actions[op].hide()
+        w.readings.show()
+        w.actual.setToolTip("结束后核对禁止态，不自动执行下一项")
+        w.actual.setText("单次请求")
+        w.actual.show()
+        w.stage.show()
+        w.prep_summary.setText("本次回执")
+        w.prep_summary.parentWidget().show()
+        self.receipt.clear()
+        self.receipt.setToolTip("")
+        self.receipt.show()
+        set_alert(self.outcome, False)
+        self.outcome.setText("正在核对初态")
+        w.reason.setText("吸合和使能须两帧有效双高。低速波形无法确认短脉冲，须独立实测。")
+        w.reason.show()
+        w.charts.relative = True
+        w.charts.alignment = "E3 · 禁止对齐"
+        w.charts.update_titles()
+        w.tabs.setCurrentWidget(w.live)
+        w.report("")
+
+    def shortcut(self, action):
+        if action in SHORTCUTS and self.allowed():
+            if not self.w.workspace.weights[0]:
+                self.w.workspace.fold(0)
+            self.w.show_mode.setChecked(True)
+            self.select(SHORTCUTS[action])
+            self.w.columns.widget(0).ensureWidgetVisible(self.confirm)
 
     def select(self, key):
-        if not self.allowed():
+        if self.pending or not self.allowed():
             return
         self.pending = key
         mode = self.mode.currentText() if key in ("RELCON", "ENCON") else "随后 STOP"
-        self.prompt.setText(f"{self.buttons[key].text()} · {mode}\n确认母线及电机动力已隔离。")
+        self.prompt.setText(f"{TITLES[key]} · {mode}\n确认母线及电机动力已隔离。")
         self.cleared.setChecked(False)
         self.cleared.setVisible(key == "F_Reset")
         self.confirmation.show()
         self.refresh()
 
-    def cancel(self):
+    def cancel(self, *, refresh=True):
         self.pending = None
         self.confirmation.hide()
         self.cleared.setChecked(False)
-        if self.enabled and hasattr(self, "last"):
+        if refresh and self.enabled:
             self.refresh()
 
     def execute(self):
@@ -176,7 +186,7 @@ class E3Panel:
         mode = {"buffer": "buffer", "F_Reset": "clear"}.get(key, self.mode.currentData())
         set_alert(self.outcome, False)
         if self.w.worker.e3.submit(mode, None if key == "buffer" else key, key == "F_Reset"):
-            self.busy = True
+            self.busy, self.verified = True, False
             self.outcome.setText(f"{key}  ·  正在核对新帧")
             self.receipt.clear()
         else:
@@ -185,9 +195,8 @@ class E3Panel:
 
     def stop(self):
         self.w.worker.submit("command", Action.STOP)
-        self.busy = True
+        self.busy, self.verified = True, False
         self.cancel()
-        self.verified = False
         self.outcome.setText("STOP 已提交 · 等待新帧")
         self.w.report(self.outcome.text())
 
@@ -199,104 +208,99 @@ class E3Panel:
         w.control = status
         w.latest = self.row["sample"]
         w.timeline.append(w.latest)
+        w.monitor.update_sample(w.latest)
+        w.monitor.received = self.last
         w.redraw = True
         self.refresh()
 
     def result(self, data):
-        self.folder, rows = data
+        self.folder, self.rows = data
         mode = self.folder.name.split("_", 1)[1]
         self.busy = False
-        if any(r["event"] in ("command", "e3-revoke", "ABORT") for r in rows):
+        if any(r["event"] in ("command", "e3-revoke", "ABORT") for r in self.rows):
             self.last = 0
-        last = rows[-1]
+        last = self.rows[-1]
         self.verified = last["stopped"]
         if mode == "STOP" or self.w.tabs.currentWidget() is not self.w.live:
-            self.w.report(mode + " · " + verdict(rows).replace("\n", " · "))
-        self.outcome.setText(f"{mode}  ·  {verdict(rows)}")
-        captured = [r for r in rows if "decision" in r]
-        if captured:
-            target = next((r for r in captured if r.get("action_mask")), captured[0])
-            self.captured.setText(f"上次回执快照  ·  {target['event']}  #{target['id']}\n"
-                                  f"{logic(target['e3_status'])}\n"
-                                  f"PL 撤销原因  ·  {REASONS[captured[-1]['e3_reason']]}")
-        else:
-            self.captured.clear()
+            self.w.report(mode + " · " + verdict(self.rows).replace("\n", " · "))
+        self.outcome.setText(f"{mode}  ·  {verdict(self.rows)}")
         set_alert(self.outcome, bool(last["error"]))
         events = []
-        for row in rows:
+        for row in self.rows:
             if "decision" in row:
                 name = "STOP" if row["event"] == "command" else row["event"]
                 events.append(f"{name}  ·  {DECISIONS[row['decision']]}  #{row['id']}")
-            elif "feedback" in row and row["feedback"] != "BUFFER_OFF":
+                if row["e3_reason"]:
+                    events.append("PL 撤销原因  ·  " + REASONS[row["e3_reason"]])
+            elif row["event"] == "sample" and row["feedback"] != "BUFFER_OFF":
                 events.append(INPUTS.get(row["feedback"], row["feedback"]))
         self.receipt.setText("\n".join(events) or "尚未请求打开共享缓冲")
-        for item in (self.outcome, self.receipt):
-            item.setMinimumHeight(0)
-            item.setMinimumHeight(item.heightForWidth(244) + 4)
-        self.left.layout().activate()
-        self.last_log = "\n\n".join(describe_event(r) for r in rows)
-        if self.w.tabs.currentWidget() is self.history:
-            self.history.list.insertItem(0, self.folder.name)
+        self.last_log = "\n\n".join(describe_event(r) for r in self.rows if r["event"] not in ("initial", "version"))
+        exp = self.w.experiments
+        if exp.e3_mode.isChecked():
+            exp.add_session(self.folder)
         self.refresh()
 
     def allowed(self):
-        return (self.enabled and self.folder is not None and not self.busy and not self.w.disconnecting and not self.block
-                and monotonic() - self.last < .35)
+        return self.fresh and self.folder is not None and not self.block
 
     def refresh(self):
         if not self.enabled:
             return
         w = self.w
-        stale = monotonic() - self.last >= .35
+        fresh = self.fresh
         if self.pending and not self.allowed():
-            self.cancel()
-            return
+            self.cancel(refresh=False)
+        ready = self.allowed() and not self.pending
         for item in (*self.buttons.values(), self.mode):
-            item.setEnabled(self.allowed() and not self.pending)
+            item.setEnabled(ready)
         self.confirm.setEnabled(bool(self.pending) and self.allowed() and
                                 (self.pending != "F_Reset" or self.cleared.isChecked()))
-        message = (UNKNOWN if stale and self.last else "等待采样推进" if stale else
-                   "操作中 · 可随时 STOP" if self.busy else self.block or "禁止态已核对 · 可选择单项")
+        message = ("操作中 · 可随时 STOP" if self.busy else
+                   UNKNOWN if not fresh and self.last else "等待采样推进" if not fresh else
+                   self.block or ("等待人工确认" if self.pending else "禁止态已核对 · 可选择单项"))
         self.permission.setText(message)
-        w.profile_badge.setText(BADGE)
-        w.global_state.setText("未知" if stale or self.busy else "禁止态" if not self.block else "初态异常")
-        w.live_state.setText(message if stale or self.busy or self.block else "")
+        set_alert(self.permission, bool(self.block or (self.last and not fresh and not self.busy)))
+        w.global_state.setText("核对中" if self.busy else "未知" if not fresh else "初态异常" if self.block else "禁止态")
+        w.live_state.setText(message if not fresh or self.block else "")
         w.live_state.setVisible(bool(w.live_state.text()))
-        set_alert(w.live_state, bool(stale or self.block))
+        set_alert(w.live_state, bool(self.block or (not fresh and not self.busy)))
         w.alert_line.hide()
         w.device_strip.show()
-        for item, _ in w.indicators:
-            item.hide()
+        readings = values(self, w.control)
+        for (caption, number), title, key in zip(w.live_pair, ("CTRL_EN 请求", "PWM_EN 许可"),
+                                                 ("e3.ctrl_en", "e3.pwm_en")):
+            caption.setText(title)
+            number.setText(readings[key])
+            number.setToolTip("控制器逻辑读回，实物另测")
+        for op, key in SHORTCUTS.items():
+            btn, result = w.workspace.quick[op]
+            btn.setEnabled(ready)
+            btn.setToolTip("选择单项，在左栏确认后才发请求")
+            result.setText("逻辑 " + readings["e3." + key.lower()])
+            result.setToolTip("PL 逻辑电平，驱动响应须独立确认")
+            result.show()
+        feedback = readings["e3.erri"]
+        if feedback not in ("未知", "反馈无效"):
+            feedback = INPUTS.get(self.row["feedback"], "待核对")
+        qep = "未知" if not fresh else "有效" if w.latest.get("qep_feedback_qualified") else "未就绪"
+        for i, ((item, title), state) in enumerate(zip(w.indicators, (
+                qep, readings["e3.relcon"], readings["e3.encon"], readings["e3.pwm_en"], feedback))):
+            item.setText(("联锁" if i == 4 else title) + "  " + state)
+            item.setVisible(i not in (1, 2) or w.tabs.currentWidget() is not w.live)
+            item.setToolTip("查看设备状态 · 逻辑读回")
+        set_alert(w.indicators[-1][0], bool(self.block))
+        for item, (name, value) in zip(w.conditions, (
+                ("双核采样", "推进" if fresh else "未知"),
+                ("电流反馈", "未知" if not fresh else "有效" if w.latest.get("current_valid") else "未就绪"),
+                ("编码器反馈", qep), ("控制与联锁", feedback))):
+            item.setText(f"{name}        {value}    ›")
+        if not fresh and w.monitor.received is not None:
+            w.monitor.clear_values("E3 · 当前数据未知", "未知")
         w.workspace.band.setVisible(w.tabs.currentWidget() is w.live)
         w.arrange_header()
-        levels = ["未知"] * 6
-        summary = "等待实时状态" if not self.last else "实时状态未知"
-        if not stale and not self.busy:
-            row, status = self.row, w.control
-            bits = row["e3_status"]
-            levels = ["开" if bits & 32 else "关", "高" if bits & 1 else "低",
-                      "高" if bits & 2 else "低", "低 · 有效" if bits & 4 else "高 · 空闲",
-                      "异常" if bits & 24 else "0 · 禁止",
-                      INPUTS.get(row["feedback"], "未知") if bits & 32 else "反馈无效"]
-            summary = (f"状态 0x{bits:02X}   ·   {REASONS[row['e3_reason']]}\n"
-                       f"一致资格 {bits >> 6 & 1}   ·   机会已用 {bits >> 7}\n"
-                       f"采样 #{row['sample']['sample_id']}   ·   tick {row['sample']['tick']}")
-            info = w.identity
-            details = (f"{BADGE}   ·   {info['build_id']}   ·   {info['single_action']}\n"
-                       f"A53_0  net_boot {info['net_boot']}   /   R5F_0  boot {info['boot']}   "
-                       f"r5_frame {row['r5_frame']}   stop_epoch {row['stop_epoch']}\n"
-                       f"App 0x{info['application_id']:08X}   PL 0x{info['pl_interface_id']:08X}   "
-                       f"参数已匹配  {info['params']}\n"
-                       f"armed={status['armed']}   stop_pending={status['stop_pending']}\n"
-                       f"{logic(bits)}   ·   {levels[-1]}\n{summary}\n"
-                       "一致资格也包括稳定低锁存，吸合与使能必须双高。F_Reset 低有效。")
-        else:
-            details = message
-        for widget, value in zip(self.levels, levels):
-            widget.setText(value)
-        self.state.setText(summary)
-        if self.device.isVisible():
-            bar = self.details.verticalScrollBar()
-            pos = bar.value()
-            self.details.setPlainText(details + "\n\n上次核对记录  ·  历史数据\n\n" + self.last_log)
-            bar.setValue(pos)
+        w.watch.refresh()
+        if w.workspace.tuning.isVisible():
+            w.workspace.tuning.refresh()
+        if w.device.isVisible():
+            w.device.refresh()

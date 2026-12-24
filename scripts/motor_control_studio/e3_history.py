@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem,
                                QTabWidget, QVBoxLayout)
 
@@ -25,19 +25,11 @@ class History(QSplitter):
         super().__init__()
         self.w, self.folder = w, None
         self.setChildrenCollapsible(False)
-        side = QFrame(objectName="paper")
-        self.addWidget(side)
-        left = QVBoxLayout(side)
-        left.addWidget(QLabel("E3  ·  逐次记录", objectName="sectionTitle"))
-        self.list = QListWidget()
-        self.list.currentTextChanged.connect(self.load)
-        left.addWidget(self.list)
-        left.addWidget(button("刷新目录", self.refresh))
         self.tabs = QTabWidget()
         self.summary = QPlainTextEdit(readOnly=True)
         self.raw = QPlainTextEdit(readOnly=True)
         self.tabs.addTab(self.summary, "指令与控制器时刻")
-        self.tabs.addTab(self.raw, "session.ndjson")
+        self.tabs.addTab(self.raw, "高级 · 原始日志")
         self.addWidget(self.tabs)
         panel = QFrame(objectName="paper")
         self.addWidget(panel)
@@ -55,28 +47,21 @@ class History(QSplitter):
         row.addWidget(self.save_button)
         row.addWidget(self.export_button)
         right.addLayout(row)
-        self.setSizes([270, 530, 420])
+        self.setSizes([530, 420])
         self.load("")
 
-    def refresh(self, selected=None):
-        self.root = self.w.library.root / "E3"
-        names = sorted((p.parent.name for p in self.root.glob("*/session.ndjson")), reverse=True)
-        current = selected.name if selected else self.list.currentItem().text() if self.list.currentItem() else ""
-        self.list.clear()
-        self.list.addItems(names)
-        self.list.setCurrentRow(names.index(current) if current in names else 0)
-        self.list.setToolTip(str(self.root))
-
-    def load(self, name):
+    def load(self, path):
+        if path and path == self.folder:
+            return  # keep the operator's unsaved measurements when navigating
         self.folder = None
         self.table.setRowCount(0)
         self.summary.clear()
         self.raw.clear()
         self.save_button.setEnabled(False)
         self.export_button.setEnabled(False)
-        if not name:
+        if not path:
+            self.summary.setPlainText("暂无 E3 分项记录")
             return
-        path = self.root / name
         try:
             raw = (path / "session.ndjson").read_text(encoding="utf8")
             rows = [json.loads(line) for line in raw.splitlines()]
