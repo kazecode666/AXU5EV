@@ -16,7 +16,7 @@ class Feedback:
         self.previous = None
         self.boot = None
 
-    def check(self, reply):
+    def check(self, reply, *, repeated_idle=False):
         """elapsed_ms is the local request-to-response time, including queueing."""
         last, self.previous = self.previous, None
         try:
@@ -48,6 +48,10 @@ class Feedback:
             if old_boot and old_boot != boot:
                 return "RESTART"
             if last:
+                # Studio can observe one unchanged, disabled publication twice.
+                # Keep the baseline. Never count this as a sample or a ticket.
+                if repeated_idle and live == 0 and self.previous == last:
+                    return "SAME_FRAME"
                 frames = (frame - last[1]) & 0xffffffff
                 delta = tick - last[3]
                 if not 0 < frames < 2**31 or delta <= 0 or delta % 5000 or (

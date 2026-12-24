@@ -32,6 +32,8 @@ def verdict(rows):
 
 def describe_event(row):
     event = row["event"]
+    if event == "SAME_FRAME":
+        return f"#{row['id']}  同帧 · 等待下一次发布，未计入有效样本   tick {row['sample']['tick']}"
     if event == "initial":
         return (f"初态 · armed={row['status']['armed']}   stop_pending={row['status']['stop_pending']}   "
                 f"tick {row['first']['sample']['tick']} → {row['second']['sample']['tick']}")
