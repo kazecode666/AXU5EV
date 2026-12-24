@@ -271,15 +271,22 @@ def ax04b_bsp():
                 gic_base=gic_base,irq_trigger='high_level')
 
 
-def ax04b_sources():
+def ax04b_sources(e4_package=None):
     """Use the five actual compilation units from the selected model export."""
     model='AXU5EV_Motor_Control_System'
     names=[model+'.c',model+'_data.c','rtGetInf.c','rtGetNaN.c','rt_nonfinite.c']
-    if not GENERATED_R5.is_relative_to(ROOT/'generated/experiment'):
+    generated = GENERATED_R5
+    if e4_package:
+        from e4_params import ERT, configure
+        configure(e4_package, verify=True)
+        generated = ERT
+    if not generated.is_relative_to(ROOT/'generated/experiment'):
         raise ValueError('Expected a versioned experiment model export')
-    sources=[GENERATED_R5/name for name in names]
-    sources+=sorted(GENERATED_R5.glob('*.h'))
-    if MBDL4:
+    sources=[generated/name for name in names]
+    sources+=sorted(generated.glob('*.h'))
+    if e4_package:
+        sources.append(e4_package / 'motor_params.h')
+    elif MBDL4:
         from hashlib import sha256
         cfg=json.loads((ROOT/'scripts/motor_control_studio/motor.json').read_text(encoding='utf8'))
         files={'r5/'+p.name:sha256(p.read_bytes()).hexdigest()
@@ -287,14 +294,15 @@ def ax04b_sources():
         digest=sha256(json.dumps(files,sort_keys=True).encode()).hexdigest()
         if digest!=cfg['r5_sha256'] or cfg['fingerprint'] not in (GENERATED_R5/'motor_params.h').read_text():
             raise ValueError('Mismatch between ERT, motor_params.h and Studio')
-    header=(GENERATED_R5/(model+'.h')).read_text(encoding='utf-8')
+    header=(generated/(model+'.h')).read_text(encoding='utf-8')
     version=re.search(r'^ \* Model version\s+: (\d+\.\d+)\s*$',header,re.M)
-    if (not version or version[1]!=MODEL_VERSION or f"model '{model}'" not in header
+    expected_version = '1.175' if e4_package else MODEL_VERSION
+    if (not version or version[1]!=expected_version or f"model '{model}'" not in header
             or 'ARM Compatible->ARM Cortex-R' not in header or 'ert.tlc' not in header):
-        raise ValueError(f'Expected Cortex-R ERT export of {model} v{MODEL_VERSION}')
+        raise ValueError(f'Expected Cortex-R ERT export of {model} v{expected_version}')
     app_sources=ROOT/'firmware/r5/motor_control/ax04b'
     sources+=sorted(p for p in app_sources.glob('*') if p.suffix in ('.c','.h')
-                    and (TIMING or p.stem!='ax04b_timing'))
+                    and (TIMING or p.stem!='ax04b_timing') and (e4_package or p.name!='e4_control.h'))
     if ETHERNET:
         ethernet=app_sources.parent/'ethernet'
         sources+=sorted(ethernet.glob('motor_control_*.[ch]'))

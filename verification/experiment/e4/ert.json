@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "model": "AXU5EV_Motor_Control_System",
+  "exported_files": [
+    "AXU5EV_Motor_Control_System.c",
+    "AXU5EV_Motor_Control_System_data.c",
+    "rtGetInf.c",
+    "rtGetNaN.c",
+    "rt_nonfinite.c",
+    "AXU5EV_Motor_Control_System.h",
+    "AXU5EV_Motor_Control_System_private.h",
+    "AXU5EV_Motor_Control_System_types.h",
+    "complex_types.h",
+    "rtGetInf.h",
+    "rtGetNaN.h",
+    "rt_nonfinite.h",
+    "rtmodel.h",
+    "rtwtypes.h",
+    "zero_crossing_types.h"
+  ],
+  "irq_function": "PL_Frame_IRQ",
+  "service_function": "Service_Request",
+  "initialization_function": "AXU5EV_Motor_Control_System_initialize",
+  "production": "ARM Compatible->ARM Cortex-R",
+  "byte_order": "LittleEndian",
+  "zero_internal_memory_at_initialize": "on",
+  "zero_external_memory_at_initialize": "on",
+  "host_mex": "PASS",
+  "numeric_validation": {
+    "status": "NOT_RUN"
+  },
+  "hardware": "HW_BINDING_PENDING",
+  "arm_execution": "NOT_RUN",
+  "board": "BOARD_NOT_RUN",
+  "local_r5_source": "MAIN_LOCAL_R5_SOURCE_PASS"
+}

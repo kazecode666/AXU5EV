@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from e4_params import STUDIO, configure, stage, validate
+from e4_params import STUDIO, bench_policy, configure, stage, validate
 
 
 def reject(label, operation, *args, **kwargs):
@@ -34,6 +34,10 @@ def check(frozen, out):
     reject("missing bench snapshot", stage, frozen, out / "missing", "power")
     reject("host snapshot for power", stage, frozen, out / "power", "power", case)
     reject("default snapshot for power", stage, frozen, out / "power", "power", default)
+    # A claimed provenance without a matching reviewed record must fail.
+    # Exercise the gate in memory. No relabelled snapshot is exported.
+    reject("missing review even with a claimed record", bench_policy, case,
+           dict(c, protection_source="bench-v1", protection_record="reviewed:absent-e4-negative-test"))
     assert not (out / "power").exists()
     q = 1 << 24
     floor = math.floor(math.hypot(c["id_limit"], c["iq_limit"]) * q + .5)
