@@ -7,6 +7,7 @@ from time import monotonic
 from PySide6.QtCore import QThread, Signal
 
 from scripts.motor_control_client import Action, Mode, MotorControlClient, RequestError
+from .e3_session import BUILD, E3Session, validate_identity
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
@@ -14,6 +15,9 @@ E2_ID = dict(RO_ID, read_only=False, build_id="mbdl4-e2-1")
 
 
 def candidate(info):
+    if info.get("build_id") == BUILD:
+        validate_identity(info)
+        return True
     if not RO_ID.keys() & info.keys():
         return False
     readonly = info.get("read_only")
@@ -76,8 +80,13 @@ class Connection(QThread):
         self.host, self.port = host, port
         self._jobs = PriorityQueue()
         self._sequence = count()
+        self.e3 = E3Session(self.event.emit)
 
     def submit(self, kind, *args):
+        if kind == "disconnect" or (kind == "command" and args[0] == Action.STOP):
+            self.e3.interrupt(kind == "disconnect")
+        if self.e3.active:
+            return
         priority = 2
         if kind == "disconnect":
             priority = 0
@@ -108,6 +117,9 @@ class Connection(QThread):
                         identity = client.request("version")
                         if not candidate(identity) or identity["build_id"] != build:
                             raise RequestError("A53 身份改变")
+                if identity.get("build_id") == BUILD:
+                    self.e3.serve(client, identity)
+                    return
                 readonly = dual and identity["read_only"]
                 nominal = (identity.get("hardware_profile") == 3 and
                            identity.get("an706_nominal") is True)
@@ -275,7 +287,9 @@ class Connection(QThread):
             if identity.get("transport_core") == "A53_0":
                 self.event.emit("invalid", None)
             message = str(error)
-            if identity.get("mbdl4_control"):
+            if identity.get("build_id") == BUILD:
+                message = "E3 状态未知，请独立断能。 " + message
+            elif identity.get("mbdl4_control"):
                 message = "通信中断，停机状态未确认。请检查独立急停。 " + message
             self.event.emit("error", message)
         finally:

@@ -221,6 +221,7 @@ class Experiments(QSplitter):
         title.addWidget(QLabel("实验记录", objectName="sectionTitle"))
         title.addStretch()
         self.library = Library(self)
+        title.addWidget(button("E3 回看", w.open_e3_history))
         title.addWidget(button("打开目录", self.library.reveal))
         left.addLayout(title)
         left.addWidget(self.library)

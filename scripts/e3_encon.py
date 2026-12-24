@@ -5,8 +5,12 @@ import json
 from pathlib import Path
 import time
 
-from e3_feedback import Feedback
-from motor_control_client import Action, MotorControlClient
+if __package__:
+    from .e3_feedback import Feedback
+    from .motor_control_client import Action, MotorControlClient
+else:
+    from e3_feedback import Feedback
+    from motor_control_client import Action, MotorControlClient
 
 EXPECTED = {
     "build_id": "mbdl4-e3-encon-1", "single_action": "e3-encon",
@@ -56,7 +60,8 @@ def validate(mode, action, cause_cleared, control):
         raise ValueError("只有 clear 接受故障原因消除确认")
 
 
-def run(client, mode, log, *, control=False, action=None, cause_cleared=False):
+def run(client, mode, log, *, control=False, action=None, cause_cleared=False,
+        pause=time.sleep, on_stopped=None):
     """One session, no command retries. Always keep the three evidence levels separate."""
     if not control and mode in ACTIONS and action is None:
         action = "ENCON"  # historical ENCON-only test API
@@ -89,64 +94,91 @@ def run(client, mode, log, *, control=False, action=None, cause_cleared=False):
             raise RuntimeError("控制器重启，本次测试失效")
         return row
 
+    stop_sent = False
+
     def cancel(revoke=False):
+        nonlocal stop_sent
+        if revoke:
+            pause(0)
+        stop_sent = not revoke
         receipt = call("e3-revoke") if revoke else call("command", int(Action.STOP), *([0] * 7))
         if receipt["decision"] or receipt["e3_status"] & 63:
             raise RuntimeError("撤销回执异常")
-        time.sleep(0.005)
+        if revoke:
+            pause(0.005)
+        else:
+            time.sleep(0.005)
         status = call("status")
         after = call("sample")
-        if (status["armed"] or status["stop_pending"] or status["e3_status"] & 63
+        if (status["armed"] is not False or status["stop_pending"] is not False
+                or (control and (status["stop_epoch"] != receipt["stop_epoch"]
+                                 or after["stop_epoch"] != receipt["stop_epoch"]))
+                or status["e3_status"] & 63
                 or after["e3_status"] & 63 or after["feedback"] != "BUFFER_OFF"
                 or after["sample"]["tick"] < receipt["receipt_tick"] + 10000):
             raise RuntimeError("STOP 后续新帧未确认，按仍可能有输出处理")
+        if on_stopped:
+            on_stopped(revoke)
         return receipt
 
     if mode == "stop-only":
         return cancel()
-    before = call("status")
-    sample = call("sample")
     if mode == "read":
-        return sample
-    if (before["armed"] or before["stop_pending"] or before["e3_status"] & 63 or
-            sample["feedback"] != "BUFFER_OFF" or (action and sample["e3_status"] & 128)):
-        raise RuntimeError("未处于初始禁止状态或已使用本次机会")
+        call("status")
+        return call("sample")
     stopped = False
     try:
+        pause(0)
+        before = call("status")
+        pause(0)
+        sample = call("sample")
+        if (before["armed"] is not False or before["stop_pending"] is not False
+                or (before["e3_status"] | sample["e3_status"]) & 63
+                or (control and before["stop_epoch"] != sample["stop_epoch"])
+                or sample["feedback"] != "BUFFER_OFF" or (action and sample["e3_status"] & 128)):
+            raise RuntimeError("未处于初始禁止状态或已使用本次机会")
+        epoch = sample["stop_epoch"]
+        pause(0)
         opened = call("e3-open", *ticket(sample))
-        if opened["decision"] or opened["e3_status"] & 31:
+        if (opened["decision"] or opened["e3_status"] & 31
+                or (control and (opened["stop_epoch"] != epoch or opened["action_mask"] != 0))):
             raise RuntimeError("缓冲请求被拒绝或输出异常")
         previous_fault = None
         for _ in range(2):
-            time.sleep(0.005)
+            pause(0.005)
             sample = call("sample")
             state = sample["feedback"]
-            if sample["e3_status"] & 31:
-                raise RuntimeError("打开缓冲时出现意外动作")
+            if sample["e3_status"] & 31 or (control and (sample["stop_epoch"] != epoch
+                                                        or sample["e3_status"] & 128)):
+                raise RuntimeError("打开缓冲时出现意外动作、停机或机会已用")
             if mode == "buffer":
-                continue  # Record actual inputs, including a latched low.
+                if state not in (*CLEAR_FEEDBACK, "AGGREGATE_FAULT", "UNQUALIFIED"):
+                    raise RuntimeError(f"共享缓冲反馈无效 {state}")
+                continue
             if mode == "clear":
                 if (state not in CLEAR_FEEDBACK or not sample["e3_status"] & 64 or
                         previous_fault not in (None, state)):
                     raise RuntimeError(f"清锁存被拒绝，反馈不稳定或无效 {state}")
                 previous_fault = state
             elif state != "HEALTHY":
-                raise RuntimeError(f'禁止使能或吸合 {state}')
+                raise RuntimeError(f"禁止使能或吸合 · {state}")
         if mode == "buffer":
             receipt = cancel()
             stopped = True
             return receipt
         verb, mask = COMMANDS[action]
         extra = ("CAUSE_CLEARED",) if mode == "clear" else ()
+        pause(0)
         receipt = call(verb, *ticket(sample), *extra)
-        if receipt["decision"] or (control and receipt["action_mask"] != mask):
+        if receipt["decision"] or (control and (receipt["action_mask"] != mask
+                                                or receipt["stop_epoch"] != epoch)):
             raise RuntimeError(f'{action} 未确认 {receipt["admission"]}')
         if mode == "clear":
             # One 100 us low pulse may already be over at the first snapshot.
             if (receipt["e3_status"] & 159 != 132 and
                     not (receipt["e3_status"] & 159 == 128 and receipt["e3_reason"] == 6)):
                 raise RuntimeError("复位回执异常")
-            time.sleep(0.010)
+            pause(0.010)
             after = call("sample")
             if (after["e3_status"] & 31 or after["e3_reason"] != 6 or
                     after["sample"]["tick"] < receipt["receipt_tick"] + 10000 or
@@ -160,12 +192,12 @@ def run(client, mode, log, *, control=False, action=None, cause_cleared=False):
         # No heartbeat. Capture a distinct feedback frame before an early
         # cancellation, or stay completely silent until after hardware expiry.
         if mode == "expire":
-            time.sleep(0.125)
+            pause(0.125)
             after = call("status")
             if after["e3_status"] & 31 or after["e3_reason"] != 6:
                 raise RuntimeError("未观察到本地到期撤销")
         else:
-            time.sleep(0.010)
+            pause(0.010)
             active = call("sample")
             if active["feedback"] != "HEALTHY" or active["e3_status"] & 31 != mask:
                 raise RuntimeError(f"未观察到健康有效的 {action} 帧")
@@ -175,7 +207,7 @@ def run(client, mode, log, *, control=False, action=None, cause_cleared=False):
             raise RuntimeError("提前撤销原因未确认，检查响应时刻与故障记录")
         return last
     finally:
-        if not stopped:
+        if not stopped and not stop_sent:
             # STOP is always permitted. Never resend an uncertain action.
             try:
                 cancel()
