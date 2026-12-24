@@ -1,6 +1,6 @@
-# S06 · R8 单口 PS GEM3
+# S06 · R9 单口 PS GEM3
 
-[底板 04 页](HW01_R8.pdf#page=4) · [核心逐针表](07_function_pins.md) · [复位和绑带](29_R8_phy.md) · [PHY、晶体与电感](24_R7_phy.md)
+[底板 04 页](HW01_R9.pdf#page=4) · [核心逐针表](07_function_pins.md) · [复位和绑带](39_R9_io.md) · [PHY、晶体与电感](24_R7_phy.md)
 
 R8 保留原厂底板 D7 的 PS Ethernet1，U5、J6 对应 UETH、JNET。D8 的 PL 口及其复位、时钟和供电支路不装。选 **JL2121-N040I** 配 HR911130A，目标地址 1、收发各延时 2 ns。依据 [ALINX §3.5](https://docs.alinx.com/wiki/AMD-Dev-Board/MPSoC/AXU5EVB-E/AXU5EVB-E-User-Manual.html)、[板卡记录](../../../hardware/axu5ev/ALINX_BOARD_FACTS.md)及 [DS009 v1.09 预备版](https://pdf.elecfans.com/p/10990261.html)。目标板实装顶标和厂商终版资料仍待核。D 后缀采用不同的 0.9 V 稳压拓扑，不可直接代换。
 
@@ -24,10 +24,14 @@ UETH.22 上拉、.27/.26 下拉，ADR[2:0] 目标为 001。UETH.24/.25 各上拉
 - V1V8 经 L4 得 PHY_IO18，供 .28 及相关上拉。UETH.32 经 R47 上拉关闭内部 I/O LDO。V3V3 直接到 .29，另经 L5 到 .11/.40。C47 在 .29 侧。
 - UETH.30 REG_OUT 经 L6 2.2 µH 至 .21，再经 L7 至 .3/.8/.38。这条 0.9 V 支路独立于 Bank 65。L6 改选 XGL4020-222MEC，取值、压降及铜盘见[选型记录](24_R7_phy.md)，仍需核稳压环路、负载和瞬态。
 - Y1 采用 Aker C3E-25.000-20-1015-X-R，25 MHz，.1/.3 接 UETH.36/.37，.2/.4 接地。C39、C40 各 33 pF 为按 20 pF 负载和估算杂散得到的初值。复核冷启、负阻、频差及驱动功率后才可定值。
-- USPHY.3 接 [IO_RUN](27_R8_interlock.md)，.5 经 R150/R151 检测 PHY_IO18，.1 由 R46 14.7 kΩ 上拉至 V3V3，经 R180、R181 给 UFRST.2。UFRST 由 PHY_IO18 供电，.4 推挽驱动 UETH.12，R182 下拉。RSTn 专属门限与漏电仍待厂商核实。名义下降门限约 1.596 V，作用是启动和复位定时。两项条件有效后的 12–28 ms 延迟未直接覆盖其它轨和晶体稳定时间。须检查 0.9 V、I/O 电源、时钟、复位低脉宽、首次 SMI 访问和棕断恢复。
+- USPHY.3 接 [IO_RUN](36_R9_grant.md)，.5 经 R150/R151 检测 PHY_IO18，.1 由 R46 14.7 kΩ 上拉至 V3V3，经 R180、R181 给 UFRST.2。UFRST 由 PHY_IO18 供电，.4 推挽驱动 UETH.12，R182 下拉。RSTn 专属门限与漏电仍待厂商核实。名义下降门限约 1.596 V，作用是启动和复位定时。两项条件有效后的 12–28 ms 延迟未直接覆盖其它轨和晶体稳定时间。须检查 0.9 V、I/O 电源、时钟、复位低脉宽、首次 SMI 访问和棕断恢复。
 
 ## JNET 端子
 
 以 [HR911130A Rev B 器件端](https://hrdzen.oss-cn-beijing.aliyuncs.com/202601/1ba07be89265140.pdf)编号核线。MDI0–3 正负对从 UETH.1/2、4/5、6/7、9/10 分别到 JNET.2/3、4/7、5/6、8/9。不得用网线端 8P8C 号替代。JNET.1 为 PHY_CT，.10 内部端接引出，.15/16 屏蔽，JNET.10/15/16 接 DGND。两只定位柱无电气编号。
 
 JNET.11 接 V3V3，.12 经 R50 到 UETH.34。UETH.33 接 JNET.14，.13 经 R51 到 DGND。UETH.34 外拉高、.33 外拉低，须带上两只灯的负载验证复位采样。I/O 电压由外供轨决定。磁口温度范围 0–70 °C 限制整机，不能按工业级 PHY 单独定额。
+
+## 单独复位
+
+[复位时序和首次 MDIO 条件](39_R9_io.md)适用于核心仍运行的情况。RSTn 由电源条件释放，未加 PL 或 PS 回读。链路或管理访问异常时需停止收发，等各轨、晶振和管理口复位窗口满足，重复读取并核 PHY ID、绑带和页状态，重新协商并同步 MAC 速率后再恢复。未验证当前固件能执行该流程。
