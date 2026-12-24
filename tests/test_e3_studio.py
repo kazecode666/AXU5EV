@@ -15,6 +15,7 @@ from test_motor_control_studio import (Action, QApplication, QSettings, ROOT, St
                                        build_fixture, csv_rows, native_compiler, style, until)
 from PySide6.QtGui import QFontDatabase
 from scripts.e3_encon import ticket
+from scripts.motor_control_studio.e3_records import save_session, write_record
 from scripts.motor_control_studio.worker import candidate, RequestError
 
 
@@ -67,6 +68,174 @@ class Wire:
 def click(widget):
     assert widget.isEnabled() and widget.isVisible(), widget.text()
     widget.click()
+
+
+class E3History(unittest.TestCase):
+    """Exercise the shared record list offline, without building or connecting firmware."""
+
+    sound = "继电器吸合和释放声音备注"
+    dialog = "scripts.motor_control_studio.e3_history.QFileDialog.getExistingDirectory"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        style(cls.app)
+
+    def make_session(self, project, second):
+        rows = [dict(event="version", utc=f"2026-01-01T00:00:{second:02}.000000", id=1,
+                     build_id="offline", boot=1, net_boot=1),
+                dict(event="result", error="", stopped=True)]
+        folder = save_session(self.root / "E3", rows, "revoke", project, False)
+        record = csv_rows(folder / "record.csv")[0]
+        record[self.sound] = project + " 原备注"
+        write_record(folder / "record.csv", record)
+        return folder
+
+    def setUp(self):
+        self.root = Path(os.environ.get("E3_STUDIO_DIR", ROOT / ".runtime/studio")) / uuid.uuid4().hex
+        self.en = self.make_session("ENCON", 2)
+        self.rel = self.make_session("RELCON", 1)
+        self.original = {p: p.read_bytes() for p in self.root.glob("E3/*/*")}
+        self.dest = self.root / "exports"
+        self.dest.mkdir()
+        local = QSettings(str(self.root / "test.ini"), QSettings.Format.IniFormat)
+        local.setValue("experimentRoot", str(self.root))
+        for hook in (patch("scripts.motor_control_studio.window.QSettings", return_value=local),
+                     patch("socket.create_connection", side_effect=AssertionError("offline only"))):
+            hook.start()
+            self.addCleanup(hook.stop)
+        self.w = Studio("127.0.0.1", 5002, demo_port=5002)
+        self.addCleanup(self.w.close)
+        self.w.show()
+        until(lambda: not self.w.library.jobs.pending)
+        click(self.w.nav[2])
+        self.exp = self.w.experiments
+        click(self.exp.e3_mode)
+        self.h = self.exp.history
+        self.select(self.en)
+
+    def select(self, folder):
+        for i in range(self.exp.list.count()):
+            item = self.exp.list.item(i)
+            if item.data(self.exp.path_role) == str(folder):
+                self.assertFalse(item.isHidden())
+                self.exp.list.setCurrentItem(item)
+                break
+        self.assertEqual(self.exp.selected(), str(folder))
+        self.assertEqual(self.h.folder, folder)
+        table = self.h.table
+        row = next(i for i in range(table.rowCount()) if table.verticalHeaderItem(i).text() == "实验号")
+        self.assertEqual(table.item(row, 0).text(), folder.name)
+        self.assertTrue(self.h.save_button.isEnabled() and self.h.export_button.isEnabled())
+
+    def assert_unbound(self, *visible):
+        items = [self.exp.list.item(i) for i in range(self.exp.list.count())]
+        self.assertEqual([Path(item.data(self.exp.path_role)) for item in items if not item.isHidden()],
+                         list(visible))
+        self.assertIsNone(self.exp.selected())
+        self.assertIsNone(self.h.folder)
+        self.assertEqual(self.h.table.rowCount(), 0)
+        self.assertEqual(self.h.raw.toPlainText(), "")
+        self.assertFalse(self.h.save_button.isEnabled())
+        self.assertFalse(self.h.export_button.isEnabled())
+
+    def assert_untouched(self):
+        until(lambda: not self.w.library.jobs.pending)
+        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertEqual({p: p.read_bytes() for p in self.root.glob("E3/*/*")}, self.original)
+
+    def test_filter_and_reselect(self):
+        h, query = self.h, self.exp.query
+        h.table.cellWidget(2, 0).setCurrentText("待确认")
+        # A filter can also change while the delegate still owns uncommitted text.
+        h.table.setCurrentCell(3, 0)
+        h.table.editItem(h.table.item(3, 0))
+        h.table.cellWidget(3, 0).setText("仅 ENCON 的草稿")
+        query.setText("RELCON")
+        self.assert_unbound(self.rel)
+        self.w.library.scan(self.root)
+        until(lambda: not self.w.library.jobs.pending)
+        self.assertEqual(self.exp.list.currentRow(), -1)
+        self.assert_unbound(self.rel)
+        self.assertFalse(h.save())
+        h.export(self.dest)
+        query.setText("no-such-session")
+        self.assert_unbound()
+        query.clear()
+        self.assert_unbound(self.en, self.rel)
+        self.select(self.en)
+        self.assertEqual(h.table.item(3, 0).text(), "仅 ENCON 的草稿")
+        self.assertEqual(h.table.cellWidget(2, 0).currentText(), "待确认")
+        query.setText("RELCON")
+        self.select(self.rel)
+        self.assertEqual(h.table.item(3, 0).text(), "RELCON 原备注")
+        self.assertEqual(h.table.cellWidget(2, 0).currentText(), "NOT_RUN")
+        self.assert_untouched()
+        h.table.item(3, 0).setText("继电器备注")
+        click(h.save_button)
+        self.assertEqual(csv_rows(self.rel / "record.csv")[0][self.sound], "继电器备注")
+        h.table.item(3, 0).setText("导出时保存")
+        with patch(self.dialog, return_value=str(self.dest)):
+            click(h.export_button)
+        until(lambda: not self.w.library.jobs.pending)
+        target = self.dest / self.rel.name
+        self.assertEqual(list(self.dest.iterdir()), [target])
+        record = csv_rows(target / "record.csv")[0]
+        self.assertEqual((record["实验号"], record[self.sound]), (self.rel.name, "导出时保存"))
+        self.assertEqual((target / "record.csv").read_bytes(), (self.rel / "record.csv").read_bytes())
+        self.assertEqual((target / "session.ndjson").read_bytes(), self.original[self.rel / "session.ndjson"])
+        for path, data in self.original.items():
+            if path != self.rel / "record.csv":
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_export_selection_changed_in_dialog(self):
+        def change_selection(*args):
+            self.exp.query.setText("RELCON")
+            self.select(self.rel)
+            self.h.table.item(3, 0).setText("切换后另一条草稿")
+            return str(self.dest)
+
+        self.h.table.item(3, 0).setText("导出前尚未保存")
+        with patch(self.dialog, return_value=""):
+            click(self.h.export_button)
+        self.assert_untouched()
+        with patch(self.dialog, side_effect=change_selection) as dialog:
+            click(self.h.export_button)
+            dialog.assert_called_once()
+        self.assert_untouched()
+        self.exp.query.clear()
+        self.select(self.en)
+        self.assertEqual(self.h.table.item(3, 0).text(), "导出前尚未保存")
+
+    def test_stale_or_deselected_item(self):
+        self.h.table.item(3, 0).setText("不能写入")
+        # Simulate a stale detail pane even if the normal selection signal was missed.
+        self.exp.list.currentItem().setHidden(True)
+        self.assertFalse(self.h.save())
+        with patch(self.dialog, return_value=str(self.dest)) as dialog:
+            self.h.choose()
+            dialog.assert_not_called()
+        self.h.export(self.dest)
+        self.assert_untouched()
+        self.exp.list.currentItem().setHidden(False)
+        self.exp.list.clearSelection()
+        self.assert_unbound(self.en, self.rel)
+
+    def test_experiment_id_mismatch(self):
+        path = self.en / "record.csv"
+        record = csv_rows(path)[0]
+        record["实验号"] = self.rel.name
+        write_record(path, record)
+        self.original[path] = path.read_bytes()
+        self.h.table.item(3, 0).setText("不能覆盖错号记录")
+        self.assertFalse(self.h.save())
+        self.assert_unbound(self.en, self.rel)
+        self.h.export(self.dest)
+        self.select(self.rel)
+        self.exp.list.setCurrentRow(0)
+        self.assertFalse(self.h.save_button.isEnabled())
+        self.assertFalse(self.h.export_button.isEnabled())
+        self.assert_untouched()
 
 
 class E3Studio(unittest.TestCase):

@@ -8,7 +8,7 @@ from time import monotonic
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QToolButton, QWidgetAction,
     QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
@@ -236,6 +236,7 @@ class Experiments(QSplitter):
         self.list.setSpacing(2)
         self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         self.list.currentItemChanged.connect(self.show_entry)
+        self.list.itemSelectionChanged.connect(self.sync_history)
         self.list.itemDoubleClicked.connect(self.open_entry)
         left.addWidget(self.list, 2)
         self.wave_info = QWidget()
@@ -325,7 +326,9 @@ class Experiments(QSplitter):
         self.refresh_sessions.setVisible(active)
         self.stack.setCurrentWidget(self.history if active else self.w.records)
         self.query.setPlaceholderText("搜索 E3 项目、时间" if active else "搜索分类、名称、时间或备注")
-        self.query.clear()
+        # The old rows can still belong to the other archive.
+        with QSignalBlocker(self.query):
+            self.query.clear()
         self.list.blockSignals(True)
         self.list.clear()
         if active:
@@ -345,7 +348,7 @@ class Experiments(QSplitter):
                     row = i
                     break
         self.list.setCurrentRow(row)
-        if active and not self.list.count():
+        if not active or not self.list.count():
             self.history.load(None)
 
     def add_session(self, folder):
@@ -375,14 +378,26 @@ class Experiments(QSplitter):
             item = self.list.item(i)
             item.setHidden(query.casefold() not in (item.text()+item.toolTip()).casefold())
 
+        # Hiding a QListWidget row does not change its current/selected state.
+        if self.e3_mode.isChecked() and not self.selected():
+            with QSignalBlocker(self.list):
+                self.list.setCurrentRow(-1)
+            self.history.load(None)
+
     def selected(self):
         item = self.list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item and not item.isHidden() else None
+        if not item or item.isHidden() or (self.e3_mode.isChecked() and not item.isSelected()):
+            return None
+        return item.data(self.path_role)
 
-    def show_entry(self):
+    def sync_history(self):
         if self.e3_mode.isChecked():
             path = self.selected()
             self.history.load(Path(path) if path else None)
+
+    def show_entry(self):
+        if self.e3_mode.isChecked():
+            self.sync_history()
             return
         data = self.index.get(self.selected())
         if data:

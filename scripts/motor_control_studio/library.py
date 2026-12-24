@@ -57,7 +57,7 @@ class Library(QWidget):
                     if not self.e.e3_mode.isChecked():
                         self.e.insert(key)
             self.e.filter(self.e.query.text())
-            if self.e.list.currentRow() < 0:
+            if not self.e.e3_mode.isChecked() and self.e.list.currentRow() < 0:
                 self.e.list.setCurrentRow(0)
             if errors:
                 self.w.report(f"{len(errors)} 份实验清单读取失败 · {errors[0]}")

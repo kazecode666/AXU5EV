@@ -20,10 +20,19 @@ CLASSIFICATION = {
 }
 
 
+def read_record(folder):
+    with (folder / "record.csv").open(encoding="utf-8-sig", newline="") as stream:
+        record = next(csv.DictReader(stream))
+    if record.get("实验号") != folder.name:
+        raise ValueError("实验号与记录目录不符")
+    return record
+
+
 class History(QSplitter):
     def __init__(self, w):
         super().__init__()
         self.w, self.folder = w, None
+        self.drafts = {}
         self.setChildrenCollapsible(False)
         self.tabs = QTabWidget()
         self.summary = QPlainTextEdit(readOnly=True)
@@ -36,6 +45,8 @@ class History(QSplitter):
         right = QVBoxLayout(panel)
         right.addWidget(QLabel("现场独立填写", objectName="sectionTitle"))
         right.addWidget(label("控制器受理无法证明接口电平或驱动响应。", "warning"))
+        self.draft_hint = label("未保存的编辑仅暂存在本窗口，重选原记录可继续填写。", "detail")
+        right.addWidget(self.draft_hint)
         self.table = QTableWidget(0, 1)
         self.table.setHorizontalHeaderLabels(["实测、测点与附件"])
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -50,23 +61,38 @@ class History(QSplitter):
         self.setSizes([530, 420])
         self.load("")
 
+    def edits(self):
+        changed = {}
+        for i in range(self.table.rowCount()):
+            key = self.table.verticalHeaderItem(i).text()
+            # A live text editor holds the latest value until focus moves.
+            field = self.table.cellWidget(i, 0) or self.table.item(i, 0)
+            value = field.currentText() if isinstance(field, QComboBox) else field.text()
+            if value != self.record.get(key, ""):
+                changed[key] = value
+        return changed
+
     def load(self, path):
         if path and path == self.folder:
-            return  # keep the operator's unsaved measurements when navigating
-        self.folder = None
+            return
+        if self.folder:
+            changes = self.edits()
+            if changes:
+                self.drafts[self.folder] = changes
+        self.draft_hint.setVisible(bool(self.drafts))
+        self.folder, self.record = None, {}
         self.table.setRowCount(0)
         self.summary.clear()
         self.raw.clear()
         self.save_button.setEnabled(False)
         self.export_button.setEnabled(False)
         if not path:
-            self.summary.setPlainText("暂无 E3 分项记录")
+            self.summary.setPlainText("请从列表中选择一条 E3 记录")
             return
         try:
             raw = (path / "session.ndjson").read_text(encoding="utf8")
             rows = [json.loads(line) for line in raw.splitlines()]
-            with (path / "record.csv").open(encoding="utf-8-sig", newline="") as stream:
-                record = next(csv.DictReader(stream))
+            record = read_record(path)
             self.raw.setPlainText(raw)
             self.summary.setPlainText(f"{record['项目']}  ·  {record['阶段']}\n{verdict(rows)}\n\n" +
                                       "\n\n".join(describe_event(r) for r in rows))
@@ -74,6 +100,7 @@ class History(QSplitter):
             self.summary.setPlainText(f"记录不完整 · {exc}")
             return
         self.folder, self.record = path, record
+        record = record | self.drafts.pop(path, {})
         fields = [*CLASSIFICATION, "继电器吸合和释放声音备注"]
         fields += [key for key in record if key not in fields]
         self.table.setRowCount(len(fields))
@@ -92,32 +119,55 @@ class History(QSplitter):
         self.save_button.setEnabled(True)
         self.export_button.setEnabled(True)
 
+    def target(self):
+        exp = self.w.experiments
+        if (self.folder and self.w.tabs.currentWidget() is exp and exp.e3_mode.isChecked()
+                and exp.stack.currentWidget() is self and exp.selected() == str(self.folder)
+                and self.record["实验号"] == self.folder.name):
+            return self.folder
+        self.w.report("请重新选中要保存或导出的 E3 记录。")
+        return None
+
     def save(self):
-        if not self.folder:
+        folder = self.target()
+        if not folder:
             return False
-        for i in range(self.table.rowCount()):
-            key = self.table.verticalHeaderItem(i).text()
-            combo = self.table.cellWidget(i, 0)
-            self.record[key] = combo.currentText() if combo else self.table.item(i, 0).text()
         try:
-            path = self.folder / "record.csv"
-            tmp = path.with_suffix(".tmp")
-            write_record(tmp, self.record)
-            tmp.replace(path)
-        except OSError as exc:
+            record = self.record | self.edits()
+            if (record["实验号"] != folder.name or not (folder / "session.ndjson").is_file()
+                    or read_record(folder) != self.record):
+                raise ValueError("实验记录已变更，请重新选中并核对")
+            if record != self.record:
+                path = folder / "record.csv"
+                tmp = path.with_suffix(".tmp")
+                write_record(tmp, record)
+                tmp.replace(path)
+                self.record = record
+        except (OSError, ValueError, StopIteration, csv.Error) as exc:
+            self.w.experiments.list.clearSelection()
             self.w.report(f"记录未保存 · {exc}")
             return False
+        self.draft_hint.setVisible(bool(self.drafts))
         self.w.report("已保存实测分类与备注")
         return True
 
     def choose(self):
-        if self.save():
-            parent = QFileDialog.getExistingDirectory(self, "导出本次记录到新子目录")
-            if parent:
-                self.export(Path(parent))
+        folder = self.target()
+        if not folder:
+            return
+        parent = QFileDialog.getExistingDirectory(self, "导出本次记录到新子目录")
+        if not parent:
+            return
+        # The dialog runs a nested event loop. Never save before it returns.
+        if self.target() != folder:
+            self.w.report("选中记录已变化，已取消导出。")
+            return
+        self.export(Path(parent))
 
     def export(self, parent):
         folder = self.folder
+        if not self.save() or self.target() != folder:
+            return
         target = parent / folder.name
 
         def copy():
