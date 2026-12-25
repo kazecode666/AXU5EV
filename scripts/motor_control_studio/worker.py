@@ -75,6 +75,7 @@ class ObservedClient(MotorControlClient):
         finally:
             self.publish("traffic", dict(
                 id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
+                command_args=list(args) if verb == "command" and args[0] == Action.STOP else None,
                 queued=queued if queued is not None else started, started=started,
                 sent=self.sent_at, received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
@@ -249,6 +250,8 @@ class Connection(QThread):
                             elif (action == Action.STOP or action == Action.PAUSE and not e4) and identity.get("mbdl4_control"):
                                 if action == Action.STOP and (reply["decision"] or reply["armed"]
                                                               or reply["drive_status"] & 31):
+                                    if e4:
+                                        self.event.emit("reply", (action, reply, mode, revision, values))
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
                                 if reply["decision"] == 0 or not reply["armed"]:
                                     operator = False
@@ -302,7 +305,8 @@ class Connection(QThread):
                                 try:
                                     if e4:
                                         row = client.request("sample")
-                                        sample = dict(row["sample"], e4=row["e4"], r5_frame=row["r5_frame"])
+                                        sample = dict(row["sample"], e4=row["e4"], r5_frame=row["r5_frame"],
+                                                      id=row.get("id"), boot=row.get("boot"), net_boot=row.get("net_boot"))
                                         self.event.emit("sample", sample)
                                     else:
                                         self.event.emit("sample", client.sample())

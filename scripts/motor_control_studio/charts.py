@@ -103,6 +103,7 @@ class Charts(ScopeTools, QWidget):
         self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
         self.event_lines = {}
+        self.event_session = None
         self.frames = []
         self.rows = ()
         self.x = np.array([])
@@ -516,12 +517,13 @@ class Charts(ScopeTools, QWidget):
         # event set in the hover text when several occur between samples.
         index = self.indices[0] if self.solo is None else self.solo
         events = {(index, float(self.x[i]), row["e4_events"]) for i, (_, row) in enumerate(self.rows)
-                  if row and row.get("e4_events")}
+                  if row and row.get("e4_events")
+                  and (self.event_session is None or row.get("e4_session") == self.event_session)}
         for key in self.event_lines.keys() - events:
             self.plots[key[0]].removeItem(self.event_lines.pop(key))
         for key in sorted(events - self.event_lines.keys()):
             _, x, text = key
-            alert = any(word in text for word in ("拒绝", "故障", "中断", "异常", "待查"))
+            alert = any(word in text for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))
             color = "#B03427" if alert else "#256981"
             # InfLineLabel expects a format string. Historical CSV is data.
             caption = text.split(" · ")[-1][:8].replace("{", "{{").replace("}", "}}")

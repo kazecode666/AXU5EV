@@ -8,6 +8,7 @@ import re
 import subprocess
 from time import monotonic
 
+from .e42_stop import RESULTS, observe_stop
 from .diagnostic_values import COUNTERS, counter_deltas
 from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_speed_um_s, foc_bus_valid, measured
 
@@ -86,15 +87,21 @@ def summary(data):
     out.append(report.get("fault_i_observation") or "现场 Fault_I 灯态 · 未知")
     out.append("固件源码版本 · " + (report.get("firmware_commit") or "未知"))
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
+    baseline = report.get("baseline")
+    out.append("复位与双高基线 · " + json.dumps(baseline or "未知", ensure_ascii=False))
     for window in report["phase_windows"]:
         slot = "校准后" if window["stage"] == "after" else "校准前"
-        out.append(f"{slot} · 掩码 {window['mask']} · PL 点数 {window['cal_samples']}")
+        out.append(f"{slot} · 掩码 {window['mask']} · 本轮配置 {window.get('config_version', '未知')}"
+                   f" · PL 点数 {window['cal_samples']}")
         out.append(f"三相版本 {window['versions']} · 零偏 {window['bias_count']} count")
         for key in (*CHANNELS, *PHASES):
             out.append(key + " · " + readings(window["pc"][key]))
     if not report["phase_windows"]:
         out.append("三相窗口 · 未知")
-    out.append("STOP 回执及新帧 · " + json.dumps(report["stop_checks"] or "未知", ensure_ascii=False, indent=2))
+    for stop in report.get("stop_checks") or [{}]:
+        result = RESULTS.get(stop.get("result"), "未知")
+        out.append("STOP 逻辑核对 · " + result + " · 引脚及触点实物待现场核实")
+        out.append(json.dumps(stop or "未知", ensure_ascii=False, indent=2))
     out.append("诊断累计与增量 · " + json.dumps(report["diagnostics"] or "未知", ensure_ascii=False, indent=2))
     return out
 
@@ -116,6 +123,7 @@ class Evidence:
                            fault_i_observation=None)
         self.pending = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
+        self.frame = self.stop = self.last_stop = None
         self.raw = Moments()
         self.latency = {}
 
@@ -129,16 +137,29 @@ class Evidence:
         self.report["fault_i_observation"] = message
         self.event("operator_note", "灯态确认", text=message)
 
-    def status(self, r):
+    def status(self, r, accepted_reset=False):
         e = r.get("e4", {})
-        flags = e.get("flags")
-        if type(flags) is not int:
+        flags, frame, state = e.get("flags"), r.get("r5_frame"), e.get("state")
+        if (type(flags) is not int or type(frame) is not int or not 0 <= frame < 2**32
+                or type(state) is not int or state not in range(12)
+                or any(k in r and r[k] != value for k, value in self.boots.items())
+                or self.frame is not None and not 0 < (frame - self.frame) % 2**32 < 2**31):
             return
-        frame = r.get("r5_frame")
-        if flags & 4096 and (self.flags is None or not self.flags & 4096):
-            self.event("pl_reset_ack", "PL复位", r5_frame=frame, flags=flags)
-        if flags & 4096 and flags & 1 and (self.flags is None or not self.flags & 1):
-            self.event("healthy_after_reset", "双高", r5_frame=frame, healthy=e.get("healthy"))
+        first = self.flags is None
+        if first:
+            self.report["baseline"] = dict(
+                r5_frame=frame, state=state, flags=flags, healthy=e.get("healthy"),
+                reset_fault=e.get("reset_fault"), reset_epoch=e.get("reset_epoch"),
+                origin="本轮复位回执" if accepted_reset else "记录开始前已存在")
+        # The PL acknowledgement survives STOP. A snapshot is not an edge.
+        if state == 1 and flags & 4608 == 4608 and (not first or accepted_reset):
+            if first or not self.flags & 4096:
+                self.event("pl_reset_ack", "PL复位", r5_frame=frame, flags=flags)
+            if flags & 1 and (first or not self.flags & 1):
+                self.event("healthy_after_reset", "双高", r5_frame=frame, healthy=e.get("healthy"))
+        self.frame = frame
+        if state != 1 or not flags & 1:
+            self.window = None
         if e.get("first_reason") and not self.report["first_fault"]:
             fault = {k: v for k, v in e.items() if k.startswith("first_")}
             fault["first_speed_um_s"] = first_speed_um_s(e)
@@ -153,14 +174,33 @@ class Evidence:
         if row.get("error") or row.get("decision"):
             label = "拒绝" + (label or "")
         self.event("receipt", label, operation=operation, request=request, **fields)
-        if operation == "STOP" and row.get("decision") == 0:
-            self.report["stop_checks"].append(dict(receipt=fields, fresh_sample=None))
-        self.status(row)
+        self.status(row, operation == "CAUSE_CLEARED" and row.get("decision") == 0 and not row.get("error"))
 
-    def observe(self, topic, data):
+    def stop_result(self, check):
+        if check and check.result != "pending" and self.last_stop != (check, check.result):
+            self.event("post_stop", "停机" + check.text, result=check.result,
+                       request_id=check.record["request"].get("id"))
+            self.last_stop = (check, check.result)
+
+    def interrupt_stop(self, reason):
+        if self.stop:
+            self.stop.interrupt(reason)
+            self.stop_result(self.stop)
+
+    def finish(self):
+        self.interrupt_stop("记录结束，缺少完整 STOP 回读")
+
+    def observe(self, topic, data, applied=None):
+        previous = self.stop
+        self.stop = observe_stop(previous, self.boots, topic, data)
+        if self.stop is not previous:
+            self.stop_result(previous)
+            self.report["stop_checks"].append(self.stop.record)
+            self.event("stop_request", "停机待确认", request_id=data.get("id"))
+        self.stop_result(self.stop)
         if topic == "traffic":
             verb = data["verb"]
-            if not data["error"]:
+            if not data.get("error"):
                 stats = self.latency.setdefault(verb, {})
                 times = dict(data, gui=monotonic())
                 for name, start, end in (("queue", "queued", "started"), ("round_trip", "sent", "received"),
@@ -180,11 +220,13 @@ class Evidence:
             self.status(data)
         elif topic in ("sample_gap", "error", "diagnostic_error"):
             self.event(topic, "采样中断" if topic == "sample_gap" else "异常", message=str(data))
-            self.diagnostic = self.feedback = self.window = None
+            self.diagnostic = None
+            if topic != "diagnostic_error":
+                self.feedback = self.window = None
         elif topic == "diagnostics":
             self.counters(data)
         elif topic == "sample":
-            self.sample(data)
+            self.sample(data, applied)
 
     def counters(self, row):
         fields = pick(row, "boot net_boot r5_frame rt_sample_id rt_tick rt_ctrl_enable rt_drive_flags "
@@ -206,12 +248,13 @@ class Evidence:
         fields["same_session"] = valid
         self.report["diagnostics"].append(fields)
 
-    def sample(self, s):
+    def sample(self, s, applied=None):
         e = s["e4"]
         tick = s["tick"]
         if self.previous is not None and (tick - self.previous) & TICK_MASK >= 1 << 63:
             self.diagnostic = self.feedback = self.window = None
             self.event("tick_reset", "时基重启")
+            applied = None
         if tick == self.previous:
             return
         self.previous = tick
@@ -221,6 +264,9 @@ class Evidence:
         point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason"))
         raw = adc_value(s, "adc_ch5_raw")
         point.update(ch5_raw=raw, ch5_converted=bus_valid(s), ch5_foc=foc_bus_valid(s))
+        fresh = self.stop and self.stop.record["fresh_sample"]
+        if fresh and fresh["id"] == s.get("id"):
+            fresh.update(pick(point, "ch5_raw ch5_converted ch5_foc"))
         self.raw.add(raw)
         self.report["ch5_raw_count"] = self.raw.result()
         key = tuple(point[k] for k in ("state", "flags", "reset_epoch", "reset_fault", "measurement_fault",
@@ -228,48 +274,28 @@ class Evidence:
         if key != self.feedback:
             self.event("feedback", **point)
             self.feedback = key
-        stops = self.report["stop_checks"]
-        if stops and stops[-1]["fresh_sample"] is None:
-            ack = stops[-1]["receipt"]
-            watermark, frame = ack["receipt_tick"], ack["r5_frame"]
-            if (type(watermark) is int and type(frame) is int and type(point["r5_frame"]) is int
-                    and 10000 <= (tick - watermark) & TICK_MASK < 1 << 63
-                    and 0 < (point["r5_frame"] - frame) % 2**32 < 2**31):
-                # Record the first eligible new frame even if it contradicts the receipt.
-                idle = (e.get("state") in (0, 11) and type(e.get("drive_status")) is int and
-                        not e["drive_status"] & 0x5f and s.get("qep_buffer_requested") is False)
-                stops[-1]["fresh_sample"] = dict(point, idle_readback=idle)
-                self.event("post_stop", "禁止回读" if idle else "停机待查", **point)
-        self.phase(s)
+        self.phase(s, applied)
         if self.pending:
             s["e4_events"] = " · ".join(self.pending)
             self.pending.clear()
 
-    def phase(self, sample):
-        e = sample["e4"]
-        lanes = sample.get("adc_lanes", [])[:3]
-        if (e.get("state") != 1 or not (e.get("flags", 0) & 1) or sample.get("measurement_fault") != 8
-                or sample.get("qep_feedback_qualified") is not True or len(lanes) != 3
-                or sample.get("active_enable", 0) & 7 != 7 or sample.get("raw_valid") is not True
-                or sample.get("adc_quality", 0) & (1 << 12)):
+    def phase(self, sample, applied):
+        # Include the very first matching readback, even if STOP is next.
+        if not applied or not applied.matches(sample):
             self.window = None
             return
-        versions = [lane.get("active_version") for lane in lanes]
-        if not all(v and v == lane.get("sample_version") for v, lane in zip(versions, lanes)):
-            self.window = None
-            return
-        calibrated = bool(e["flags"] & 2)
-        if calibrated and (sample.get("cal_samples") != 1024 or versions != [e.get("cal_version")] * 3):
-            self.window = None
-            return
+        lanes = sample["adc_lanes"][:3]
+        versions = [lane["active_version"] for lane in lanes]
+        calibrated = bool(applied.cal_version)
         biases = [lane.get("bias_q16") for lane in lanes]
-        key = (sample["active_enable"], versions, biases, calibrated)
+        key = (sample["active_enable"], applied)
         if self.window != key:
             self.window = key
             self.phase_stats = {k: Moments() for k in (*CHANNELS, *PHASES)}
             self.report["phase_windows"].append(dict(
                 stage="after" if calibrated else "before", first_tick=sample["tick"],
-                mask=key[0], versions=versions, bias_q16=biases,
+                mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
+                cal_version=applied.cal_version, versions=versions, bias_q16=biases,
                 bias_count=[b/65536 if type(b) is int else None for b in biases],
                 cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))
             self.event("phase_window", "校准生效" if calibrated else "配置生效", tick=sample["tick"])

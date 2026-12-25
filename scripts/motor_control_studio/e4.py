@@ -156,7 +156,7 @@ def permissions(s, sample, mode, same_selection, trip):
     return allowed
 
 
-def hint(s, sample, trip, lamp_checked=False):
+def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
     e = s.get("e4")
     if not e:
         return "等待读取控制状态 · 输出未知"
@@ -174,6 +174,8 @@ def hint(s, sample, trip, lamp_checked=False):
         fault = sample.get("measurement_fault")
         if not trip and fault in (14, 15):
             return "ERRU 异常 · 请 STOP、保留首因并排查。"
+        if not trip and gate and gate.blocked:
+            return "初态或反馈中断 · 请 STOP 留证核查。\n首次直接双高或自行恢复均禁止继续。"
         if flags & RESET_SPENT and not flags & RESET_PL:
             return "PL 复位请求未确认 · 请 STOP 并排查，禁止重试。"
         if not healthy_feedback(s, sample):
@@ -183,16 +185,18 @@ def hint(s, sample, trip, lamp_checked=False):
                 return ("核实上电锁存及隔离 · 人工复位一次。\n禁止 CLEAR、ARM 及功率输出。"
                         if not trip else "故障输入持续低 · 查明原因并核实隔离后才可人工复位。")
             return "等待有效稳定反馈 · 持续异常请 STOP 并排查。"
-        if not trip and flags & RESET_PL and not lamp_checked:
+        if not trip and not lamp_checked:
+            if gate and gate.reopen:
+                return "重开双高 · 核实同次 24 V 持续供电及本次灯灭。\n存疑请 STOP 核查，禁止补发脉冲。"
             return "反馈已连续双高 · 请现场核实 Fault_I 灭。\n灯态异常请 STOP，禁止继续。"
         if not sample.get("qep_feedback_qualified"):
             return "等待 QEP 就绪 · 未就绪禁止配置与校准。"
         if not trip:
-            if flags & CALIBRATED:
-                return "三相已校准 · 核对零偏、三相和及输出禁止。\n记录 CH5 原码与机械基准后 STOP。"
-            if sample.get("active_enable", 0) & 7 == 7:
+            if applied and applied.cal_version:
+                return "三相已校准 · 核对零偏、三相和及输出禁止。\n记录后 STOP。再次校准须先重新应用参数。"
+            if applied:
                 return "三相已启用 · 确认实际零流后校准。\n关闭功率，不需要确认行程零点。"
-            return "双高且 QEP 就绪 · 核对三相参数与零流。\nCH5 可只记录原码，禁止 CLEAR 与 ARM。"
+            return "请应用本轮采样参数 · PL 旧值仅供核对。\nCH5 可只记录原码，禁止 CLEAR 与 ARM。"
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
     if not trip:
@@ -217,11 +221,100 @@ def hint(s, sample, trip, lamp_checked=False):
             "已准备 · 等待继电器请求", "", "已使能 · 等待人工启动")[phase]
 
 
+class FeedbackGate:
+    """Local observations only. Neither boot IDs nor two high inputs prove 24 V continuity."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.reset_sent = self.reset_accepted = self.recovered = False
+        self.reopen = self.lamp = self.blocked = self.stopping = False
+        self.epoch = self.low_epoch = None
+        self.high_seen = False
+
+    def stop(self):
+        candidate = self.recovered and not self.blocked
+        if not self.stopping:
+            self.reset()
+            self.stopping = True
+            self.reopen = candidate
+
+    def open(self, verified_stop):
+        candidate = self.stopping and self.reopen and verified_stop
+        self.reset()
+        self.reopen = candidate
+
+    def invalidate(self):
+        self.reset()
+        self.blocked = True
+
+    def observe(self, row, sample=False):
+        e = row.get("e4", {})
+        phase = e.get("state")
+        flags = e.get("flags", 0)
+        if phase == 11:
+            self.invalidate()
+        if self.stopping or self.blocked:
+            return
+        if phase == 0:
+            if self.reset_sent or self.recovered or self.lamp:
+                self.invalidate()
+            return
+        if phase not in (1, 2):
+            self.lamp = False
+            return
+        if self.recovered and (not flags & HEALTHY or flags & RESET_LOW
+                               or bool(flags & RESET_PL) != self.reset_accepted):
+            self.invalidate()
+            return
+        if not self.reset_sent:
+            # Even a brief recovery between two PC samples breaks the initial
+            # low. R5F exposes it via the healthy counter or a new low epoch.
+            low = e.get("reset_epoch") if e.get("reset_fault") == 13 else None
+            if self.low_epoch and low != self.low_epoch:
+                self.invalidate()
+                return
+            if low:
+                self.low_epoch = low
+                self.reopen = False
+            if e.get("healthy") or flags & HEALTHY:
+                self.high_seen = True
+                if not self.reopen:
+                    self.invalidate()
+                    return
+        if not sample:
+            return
+        fault = row.get("measurement_fault")
+        if self.epoch is not None and (row.get("qep_feedback_epoch") != self.epoch
+                                      or not row.get("qep_feedback_qualified")):
+            self.invalidate()
+        elif not row.get("qep_buffer_requested") or fault not in (8, 13):
+            if self.recovered or fault in (14, 15):
+                self.invalidate()
+        elif fault == 13:
+            self.reopen = False
+            if self.recovered or self.high_seen:
+                self.invalidate()
+        elif not self.reset_sent:
+            self.high_seen = True
+            if not self.reopen:
+                self.invalidate()
+
+    def can_confirm(self, status, sample):
+        if self.stopping or self.blocked or not healthy_feedback(status, sample):
+            return False
+        flags = status["e4"]["flags"]
+        if self.reset_accepted:
+            return flags & (RESET_SPENT | RESET_PL) == RESET_SPENT | RESET_PL
+        return self.reopen and not flags & (RESET_SPENT | RESET_PL)
+
+
 class E4Panel:
     def __init__(self, w):
         self.w = w
         self.pending = self.busy = self.last = self.approval = None
-        self.lamp_checked = False
+        self.gate = FeedbackGate()
         w.an706_panel.confirm_e4 = self.confirm_feedback
         layout = w.reason.parentWidget().layout()
         self.controls = QWidget()
@@ -284,13 +377,90 @@ class E4Panel:
     def reset(self):
         self.cancel()
         self.last = self.busy = None
-        self.lamp_checked = False
+        self.gate = FeedbackGate()
         self.w.accepted_selection = None
         self.w.edits.reset()
         for key, spin in self.w.refs.items():
             self.w.edits.baseline[key] = 0
             spin.setValue(0)
         self.w.mode.setCurrentIndex(self.w.mode.findData(Mode.ALIGNMENT))
+
+    @property
+    def lamp_checked(self):
+        return self.gate.lamp
+
+    def before_send(self, kind, args):
+        panel = self.w.an706_panel
+        if kind == "command":
+            if args[0] == Action.STOP:
+                self.gate.stop()
+                panel.invalidate_config()
+                panel.stop_check = None
+            elif args[0] == Action.CAUSE_CLEARED:
+                self.gate.reset_sent = True
+        elif kind == "an706-operation":
+            ticket, verb = args[:2]
+            if verb == "qep-feedback":
+                self.gate.open(bool(panel.stop_check and panel.stop_check.result == "passed"))
+                panel.stop_check = None
+                self.w.report("已请求开启反馈 · 本轮须重新核实反馈与采样资格。")
+            if verb in ("an706-config", "an706-zero"):
+                op = panel.operation
+                sample, s = self.fresh_sample(), self.w.fresh_status()
+                button = panel.apply if verb == "an706-config" else panel.zero
+                if (not op or (op.ticket, op.verb) != (ticket, verb) or not op.config
+                        or not self.approval or self.approval[0] is not button
+                        or not self.can_apply(s, sample) or op.config.epoch != sample.get("qep_feedback_epoch")
+                        or verb == "an706-zero" and (op.config.cal_version or not op.config.matches(sample)
+                                                    or s["e4"].get("cal_version") != 0
+                                                    or s["e4"]["flags"] & CALIBRATED)):
+                    if op and op.ticket == ticket:
+                        panel.finish("确认已失效 · 请核对本轮反馈与配置。", True)
+                    return False
+        return True
+
+    def can_apply(self, status, sample):
+        return bool(healthy_feedback(status, sample) and sample.get("qep_feedback_qualified")
+                    and not sample["adc_quality"] & CAL_BUSY and not status["e4"]["flags"] & 4
+                    and (self.w.identity["trip_ready"] or self.lamp_checked and self.gate.can_confirm(status, sample)))
+
+    def interrupt(self):
+        self.gate.invalidate()
+        self.w.an706_panel.invalidate_config()
+        self.cancel()
+
+    def on_packet(self, topic, data):
+        panel = self.w.an706_panel
+        stop = panel.operation
+        panel.observe_stop(self.w.identity, topic, data)
+        if stop and stop.verb == "stop" and panel.operation is None:
+            self.w.report(panel.summary.text())
+            self.w.experiments.log(f"stop #{stop.ticket} · {panel.summary.text()}")
+        if topic in ("sample_gap", "error"):
+            self.interrupt()
+            return
+        if topic == "reply":
+            action, row = data[:2]
+            if action == Action.CAUSE_CLEARED and self.gate.reset_sent:
+                if row.get("decision") == 0:
+                    self.gate.reset_accepted = True
+                else:
+                    self.interrupt()
+        elif topic in ("sample", "status"):
+            row = data
+        else:
+            return
+        if not self.w.identity["trip_ready"]:
+            self.gate.observe(row, topic == "sample")
+        e = row.get("e4", {})
+        if (e.get("state") in (0, 11) or self.gate.blocked
+                or e.get("state") in (1, 2) and not e.get("flags", 0) & HEALTHY):
+            panel.invalidate_config()
+        elif panel.applied and topic != "sample" and (
+                e.get("cal_version") != panel.applied.cal_version
+                or bool(e.get("flags", 0) & CALIBRATED) != bool(panel.applied.cal_version)):
+            panel.invalidate_config()
+            panel.summary.setText("本轮配置与控制状态不符 · 请重新核对")
 
     def confirm_feedback(self, action, text):
         # Keep the global STOP clickable during calibration and QEP confirmations.
@@ -301,6 +471,9 @@ class E4Panel:
         return False
 
     def ask_lamp(self):
+        if self.gate.reopen:
+            self.ask(self.lamp, "已独立核实自上次复位起 24 V 持续供电，期间未重上电，且本次 Fault_I 熄灭？\n存疑请 STOP 留证核查，禁止补发脉冲。")
+            return
         self.ask(self.lamp, "已在现场单独核实 Fault_I 熄灭且反馈连续双高？\n此项仅记录人工核实，不发控制命令。")
 
     def ask(self, action, text):
@@ -316,8 +489,8 @@ class E4Panel:
             fault, epoch = ticket
             pins = {13: "ERRI 低", 14: "ERRU 低", 15: "ERRI、ERRU 均低"}[fault]
             if not w.identity["trip_ready"]:
-                text = ("确认 Fault_I 亮为已知上电锁存，已排除持续故障，"
-                        "动力隔离且输出禁止？\n只请求一次 F_Reset，复查双高与灯灭。")
+                text = ("确认本次为 24 V 新上电，Fault_I 亮为已知锁存，已排除持续故障，"
+                        "动力隔离且输出禁止？\n只请求一次 F_Reset。同次供电复发请 STOP。")
             text = f"{pins} · 本次故障 #{epoch}\n{text}"
         self.pending = action, self.token(), ticket
         self.prompt.setText(text)
@@ -333,6 +506,8 @@ class E4Panel:
         return w.latest if w.monitor.received and monotonic() - w.monitor.received < .35 else {}
 
     def current_reset_ticket(self):
+        if not self.w.identity["trip_ready"] and (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
+            return None
         return reset_ticket(self.w.fresh_status(), self.fresh_sample(), self.w.identity["trip_ready"])
 
     def token(self):
@@ -340,7 +515,8 @@ class E4Panel:
         s = w.fresh_status()
         return (w.worker, s.get("e4", {}).get("state"), s.get("selected_revision"),
                 s.get("confirmed_revision"), w.mode.currentData(), w.draft_values(w.mode.currentData()),
-                w.latest.get("measurement_fault"), w.latest.get("qep_feedback_epoch"))
+                w.latest.get("measurement_fault"), w.latest.get("qep_feedback_epoch"),
+                self.gate.reopen, self.lamp_checked, w.an706_panel.applied)
 
     def execute(self):
         if not self.pending:
@@ -353,9 +529,10 @@ class E4Panel:
             self.w.report("确认已过期，请复查当前状态。")
             return
         if action is self.lamp:
-            self.lamp_checked = True
+            self.gate.lamp = True
             frame = self.w.fresh_status()["r5_frame"]
-            self.w.experiments.confirm_lamp(f"人工确认 Fault_I 已灭 · 现场灯态与连续双高已独立核实 · R5F #{frame}")
+            note = "人工核实同次 24 V 连续供电 · " if self.gate.reopen else ""
+            self.w.experiments.confirm_lamp(note + f"人工确认 Fault_I 已灭 · 现场灯态与连续双高已独立核实 · R5F #{frame}")
             self.refresh()
         elif isinstance(action, Action):
             self.w.send_action(action, approved=True, reset_ticket=ticket)
@@ -374,16 +551,15 @@ class E4Panel:
             return
         self.w.experiments.log(status_event(s))
         previous, self.last = self.last, key
-        if e["state"] in (0, 11):
-            self.lamp_checked = False
         if e["state"] == 1 and e["reset_epoch"] and (not previous or previous[6] != e["reset_epoch"]):
             self.w.experiments.log(f"复位前反馈 · 原始码 {e['reset_fault']} · 本次故障 #{e['reset_epoch']}")
-        if previous and e["flags"] & RESET_PL:
+        if previous and e["state"] == 1 and e["flags"] & RESET_PL:
             if not previous[7] & RESET_PL:
                 self.w.experiments.log("F_Reset · PL 复位请求已确认 · 外部脉宽未测")
             if e["state"] == 1 and e["flags"] & HEALTHY and not previous[7] & HEALTHY:
                 self.w.experiments.log("F_Reset 后反馈 · ERRI / ERRU 已连续双高 · 灯态待现场核实")
         if (previous and previous[0] == 10 and key[0] == 0 and not s["armed"]
+                and not self.gate.stopping
                 and not s["stop_pending"] and not s["drive_status"] & 31):
             self.w.report("控制器已退出 · 母线可能仍带电，实物待核实。")
         if previous and previous[0] != key[0] and key[0] in (0, 8, 10, 11):
@@ -426,15 +602,22 @@ class E4Panel:
         panel = w.an706_panel
         prepare = bool(s and sample and not s["armed"] and not s["stop_pending"] and
                        not e["flags"] & 4 and self.busy is None)
-        if prepare and phase == 0:
+        if not trip and (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
+            allowed.discard(Action.CAUSE_CLEARED)
+        if prepare and phase == 0 and (not panel.stop_check or panel.stop_check.result == "passed"):
             allowed.add(panel.qep)
-        if prepare and healthy_feedback(s, sample):
-            if not trip and e["flags"] & RESET_PL and not self.lamp_checked:
+        if prepare and not trip and self.gate.can_confirm(s, sample):
+            self.gate.recovered = True
+            if sample.get("qep_feedback_qualified"):
+                self.gate.epoch = sample.get("qep_feedback_epoch")
+            if not self.lamp_checked:
                 allowed.add(self.lamp)
-            elif sample.get("qep_feedback_qualified") and not sample["adc_quality"] & CAL_BUSY:
-                allowed.add(panel.apply)
-                if sample.get("active_enable", 0) & 7 == 7:
-                    allowed.update((panel.zero, panel.clear))
+        if prepare and self.can_apply(s, sample):
+            allowed.add(panel.apply)
+            if sample.get("active_enable"):
+                allowed.add(panel.clear)
+            if not e["flags"] & CALIBRATED and e.get("cal_version") == 0 and panel.can_zero(sample):
+                allowed.add(panel.zero)
         if self.pending:
             action, token, ticket = self.pending
             if (token != self.token() or action not in allowed
@@ -468,7 +651,14 @@ class E4Panel:
         w.global_state.setText(name(STATES, phase))
         align = "已对齐" if e.get("flags", 0) & 128 else "已定基准 · 待对齐" if e.get("flags", 0) & 4 else "待定基准"
         w.conditions[3].setText(f"行程与对齐        {align}    ›")
-        w.reason.setText(hint(s, sample, trip, self.lamp_checked))
+        reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
+        if panel.operation and panel.operation.verb == "stop" and not panel.stop_check:
+            reason = "STOP 待确认 · 等待本次回执和两项新回读。"
+        elif panel.stop_check and panel.stop_check.result != "passed":
+            reason = f"STOP 核对{panel.stop_check.text} · 请独立核对断能。"
+        elif phase == 0 and panel.stop_check and not s["stop_pending"]:
+            reason = "STOP 逻辑核对通过 · 现场实物待核实。\n保留诊断与趋势后独立核对断能。"
+        w.reason.setText(reason)
         for action in (Action.START, Action.ARM):
             w.actions[action].setToolTip(w.reason.text())
         w.reason.show()

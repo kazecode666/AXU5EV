@@ -1261,6 +1261,8 @@ class Studio(QMainWindow):
         self.prep_summary.parentWidget().setVisible(self.is_an706() and not readonly)
         adc_status = ("待采样" if not sample else "已校准" if calibrated else
                       "已启用" if sample.get("active_enable", 0) & 7 == 7 else "待配置")
+        if self.e4.active and sample and not self.an706_panel.applied:
+            adc_status = "待本轮应用" if sample.get("active_enable") else "待配置"
         enc_status = "未知" if not sample else "有效" if enc else "等待" if sample.get("qep_buffer_requested") else "未开启"
         self.prep_summary.setText(f"三相{adc_status}  |  编码器{enc_status}")
         self.prep_result.setText(self.an706_panel.summary.text())
@@ -1297,6 +1299,8 @@ class Studio(QMainWindow):
                 self.e3.stop()
             return
         if self.worker is not None and self.identity and not self.disconnecting:
+            if self.e4.active and not self.e4.before_send(kind, args):
+                return
             if kind == "command":
                 action, mode, revision, values, *_ = args
                 if action == Action.CAUSE_CLEARED:
@@ -1438,6 +1442,8 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
+        if self.e4.active:
+            self.e4.on_packet(topic, data)
         self.experiments.observe_packet(topic, data)
         if topic == "traffic":
             data.update(visible=self.isVisible() and not self.isMinimized(),
@@ -1608,6 +1614,8 @@ class Studio(QMainWindow):
             self.latest = data
             self.experiments.sample(data)
             if restarted:
+                if self.e4.active:
+                    self.e4.interrupt()
                 self.edits.reset()
                 self.sent_values.hide()
                 self.accepted_selection = None
@@ -1717,6 +1725,8 @@ class Studio(QMainWindow):
         self.device.origin = self.device.mark = None
         self.redraw = True
         if self.is_an706():
+            if self.e4.active:
+                self.e4.interrupt()
             self.an706_panel.invalidate_sample()
         self.diagnostics.update_live(self.monitor, self.latest)
         self.sample_line.setText(sample_status)
@@ -1743,6 +1753,10 @@ class Studio(QMainWindow):
         self.expire_live_feedback()
         if self.is_an706():
             self.an706_panel.tick()
+            if self.e4.active and self.experiments.pc and self.experiments.pc.evidence:
+                check = self.an706_panel.stop_check
+                if check and check.result == "unknown" and check.closed:
+                    self.experiments.pc.evidence.interrupt_stop("停机回读不完整或超时")
         self.diagnostics.refresh_age()
         self.update_shared()
 

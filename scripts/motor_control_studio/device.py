@@ -420,7 +420,8 @@ class Device(QSplitter):
             e = control.get("e4", {})
             self.inputs.setText(self.inputs.text() + "\n" + (first_fault(e) if e else "首故障未知"))
             f = e.get("flags", 0)
-            self.reset_cells[1].setText("PL 已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else
+            self.reset_cells[1].setText("历史确认" if e.get("state") == 0 and f & RESET_PL else
+                                        "PL 已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else
                                         "未发出" if e else "未知")
             self.reset_cells[2].setText(result(None if bits is None else bits & 64, "低 · 有效", "高"))
             for i, cells in enumerate(self.outputs):
@@ -448,6 +449,8 @@ class Device(QSplitter):
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
                                    if w.is_an706() else "—" if not w.identity else "双通道采样与校准")
         if w.e4.active and sample:
+            if not w.an706_panel.applied and active:
+                self.sample_status.setText(f"PL 保留值 · 掩码 {active} · {sample.get('cal_samples', '—')} 点 · 本轮配置待确认")
             raw = adc_value(sample, "adc_ch5_input_v")
             voltage = f"{raw:.6f} V" if raw is not None else "无效"
             foc = result(foc_bus_valid(sample), "合格", "无资格")

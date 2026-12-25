@@ -27,6 +27,8 @@ class Wire:
         self.fault = 0
         self.reset_pair = (0, 0)
         self.reset_ack = False
+        self.high_frames = 100
+        self.qep_epoch = 1
         self.first_speed = -30000
         self.clear = False
         self.charge = self.contact = False
@@ -85,6 +87,7 @@ class Wire:
         elif action in (Action.STOP, Action.ACK_FAULT):
             if action == Action.ACK_FAULT:
                 self.fault = 0
+            self.reset_pair = (0, 0)
             self.phase, self.step = (11 if self.fault else 0), 0
             self.select(Mode.IDLE, 0)
         elif action == Action.CAUSE_CLEARED:
@@ -111,8 +114,12 @@ class Wire:
                  + (128 if self.run or phase == 8 or self.mode in (2, 3) else 0)) if active else 0
         if not self.cfg["values"]["trip_ready"]:
             flags &= ~16
+        healthy = 500 if active else 0
         if phase == 1:
-            flags = int(not reset_fault) | (4608 if self.reset_ack else 0)
+            healthy = 0 if reset_fault else self.high_frames
+            flags = int(healthy >= 100)
+        if self.reset_ack:
+            flags |= 4608
         if phase == 8:
             self.aligned = True
         if phase == 10 and self.hold:
@@ -120,7 +127,7 @@ class Wire:
         if self.fault:
             flags |= 1024
         e = dict(state=phase, step=self.step, drive_status=drive, target=drive & 7, flags=flags, wait=0,
-                 healthy=500 if active else 0, cal_version=2 if active else 0, settled=0,
+                 healthy=healthy, cal_version=2 if active else 0, settled=0,
                  heartbeat=4950 if armed else 0, stable=5000 if active and self.cfg["values"]["trip_ready"] else 0,
                  first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=0,
                  first_i_limit_q24=25165824 if self.fault else 0, first_fault=8 if self.fault else 0,
@@ -137,13 +144,14 @@ class Wire:
             reply.update(self.version())
         elif verb == "sample":
             vdc = 48.0 if active and self.cfg["values"]["trip_ready"] else 0.0
+            mask = 23 if self.cfg["values"]["trip_ready"] else 7
             live = phase in (7, 9)
             reply.update(sample=dict(sample_id=self.frame*500, tick=self.frame*5000, groups=15, adc_schema=2,
-                                     adc_quality=0, active_enable=23, adc_lanes=[dict(raw=0, active_version=2, bias_q16=0,
+                                     adc_quality=0, active_enable=mask, adc_lanes=[dict(raw=0, active_version=2, bias_q16=0,
                                      sample_version=2) for _ in range(5)], qep_buffer_requested=active,
                                      qep_feedback_qualified=active, qep_receiver_ready=active, qep_count=0, raw_valid=True,
-                                     qep_feedback_epoch=1, status=0, encoder_angle_valid=active, encoder_angle_rad=0,
-                                     valid_mask=55, cal_samples=1024, measurement_fault=(reset_fault or 8) if active else 0,
+                                     qep_feedback_epoch=self.qep_epoch, status=0, encoder_angle_valid=active, encoder_angle_rad=0,
+                                     valid_mask=32 | mask, cal_samples=1024, measurement_fault=(reset_fault or 8) if active else 0,
                                      fault=(reset_fault or 8) if active else 0, current_valid=True, position_valid=active,
                                      speed_valid=active, position_mm=0, speed_mm_s=0, host_ready=self.pos_ready,
                                      host_receipt_revision=0, p0_valid=False, commit_accepted=False, commit_result=0,
@@ -162,6 +170,7 @@ class Wire:
                          position_flags=3 if flags & 128 else 1 if active else 0)
             if verb == "command":
                 reply.update(decision=0, accepted_revision=self.selected, firmware_request_id=int(seq),
+                             ipc_request_id=self.frame,
                              receipt_tick=self.frame*5000)
         else:
             raise AssertionError(verb)
@@ -291,6 +300,82 @@ class E4Studio(unittest.TestCase):
             finally:
                 self.close_ui()
 
+    def assert_preparation_blocked(self):
+        w = self.w
+        for button in (w.an706_panel.apply, w.an706_panel.zero,
+                       w.quick_prep["应用采样参数"], w.quick_prep["三相零点校准"]):
+            self.assertFalse(button.isEnabled(), button.text())
+            button.click()
+        self.assertIsNone(w.e4.pending)
+        self.assertIsNone(w.an706_panel.operation)
+        self.assertFalse(any(v in ("an706-config", "an706-zero") for v, *_ in self.wire.requests))
+
+    def assert_startup_stop(self):
+        w = self.w
+        self.assertIn("STOP", w.reason.text())
+        self.assertTrue(w.actions[Action.STOP].isEnabled())
+        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
+        self.assertFalse(w.e4.lamp.isEnabled() or w.e4.lamp_checked)
+        self.assert_preparation_blocked()
+
+    def test_default_direct_high_requires_stop(self):
+        w, wire = self.setup_ui(False)
+        wire.phase = 1
+        self.phase(1)
+        self.assertEqual(w.latest["measurement_fault"], 8)
+        self.assertTrue(w.latest["qep_feedback_qualified"])
+        self.assert_startup_stop()
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
+
+    def test_default_spontaneous_high_cancels_reset(self):
+        w, wire = self.setup_ui(False)
+        wire.reset_pair, wire.phase = (13, 37), 1
+        reset = w.actions[Action.CAUSE_CLEARED]
+        until(reset.isEnabled)
+        reset.click()
+        self.assertTrue(w.e4.pending and w.e4.confirm.isEnabled())
+        wire.reset_pair = (0, 0)
+        until(lambda: w.latest["measurement_fault"] == 8 and w.control["e4"]["flags"] == 1)
+        self.assertIsNone(w.e4.pending)
+        w.e4.confirm.click()
+        self.assert_startup_stop()
+        # Another low must not re-arm the interrupted startup sequence.
+        wire.reset_pair = (13, 38)
+        until(lambda: w.latest["measurement_fault"] == 13 and w.control["e4"]["reset_epoch"] == 38)
+        self.assert_startup_stop()
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
+
+    def test_default_erru_low_requires_stop(self):
+        w, wire = self.setup_ui(False)
+        wire.reset_pair, wire.phase = (14, 37), 1
+        self.phase(1)
+        self.assert_startup_stop()
+        w.actions[Action.CAUSE_CLEARED].click()
+        self.assertIsNone(w.e4.pending)
+        self.assertEqual(wire.actions(), [])
+
+    def test_default_feedback_restart_cancels_apply(self):
+        w, wire = self.setup_ui(False)
+        wire.reset_pair, wire.phase = (13, 37), 1
+        self.action(Action.CAUSE_CLEARED)
+        until(w.e4.lamp.isEnabled)
+        w.e4.lamp.click()
+        w.e4.confirm.click()
+        apply = w.quick_prep["应用采样参数"]
+        until(apply.isEnabled)
+        apply.click()
+        self.assertTrue(w.e4.pending and w.e4.confirm.isEnabled())
+        # Both inputs stay high. A new feedback epoch revokes the lamp check
+        # and must cancel the already-open configuration confirmation.
+        wire.qep_epoch += 1
+        until(lambda: w.latest["qep_feedback_epoch"] == wire.qep_epoch)
+        self.assertIsNone(w.e4.pending)
+        w.e4.confirm.click()
+        self.assert_startup_stop()
+        self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED])
+
     def test_default_denied_and_stop(self):
         w, wire = self.setup_ui(False)
         for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
@@ -300,29 +385,37 @@ class E4Studio(unittest.TestCase):
             with self.assertRaises(RequestError):
                 candidate(dict(w.identity, **mismatch))
         # Only ERRI low is the known startup latch on this inhibited setup.
-        wire.reset_pair, wire.phase = (14, 37), 1
+        wire.reset_pair, wire.phase = (13, 38), 1
         self.phase(1)
-        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
-        w.actions[Action.CAUSE_CLEARED].click()
-        self.assertIsNone(w.e4.pending)
-        self.assertEqual(wire.actions(), [])
         panel = w.an706_panel
         self.assertEqual([use.isChecked() for use, *_ in panel.columns], [True, True, True, False, False])
         self.assertFalse(panel.columns[4][1].text())
-        wire.reset_pair = (13, 38)
         until(lambda: w.actions[Action.CAUSE_CLEARED].isEnabled())
-        self.assertFalse(panel.apply.isEnabled())
-        self.assertFalse(panel.zero.isEnabled())
+        self.assert_preparation_blocked()
+        wire.high_frames = 99
         self.action(Action.CAUSE_CLEARED)
+        until(lambda: w.latest["e4"]["healthy"] == w.control["e4"]["healthy"] == 99)
+        self.assertFalse(w.e4.lamp.isEnabled())
+        self.assert_preparation_blocked()
+        wire.high_frames = 100
         until(lambda: w.e4.lamp.isEnabled())
         self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
-        self.assertFalse(panel.apply.isEnabled())
-        self.assertFalse(panel.zero.isEnabled())
+        self.assert_preparation_blocked()
+        w.e4.lamp.click()
+        self.assertTrue(w.e4.confirm.isEnabled())
+        w.monitor.received = monotonic() - .36
+        w.e4.confirm.click()
+        self.assertFalse(w.e4.lamp_checked)
+        self.assert_preparation_blocked()
+        until(w.e4.lamp.isEnabled)
         w.e4.lamp.click()
         self.assertTrue(w.e4.confirm.isEnabled())
         w.e4.confirm.click()
         until(lambda: panel.apply.isEnabled())
         self.assertTrue(w.e4.lamp_checked)
+        # Stale PL settings from a prior round cannot authorize zeroing.
+        self.assertEqual((w.latest["active_enable"], w.latest["cal_samples"]), (7, 1024))
+        self.assertFalse(panel.zero.isEnabled() or w.quick_prep["三相零点校准"].isEnabled())
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED])
         wire.phase = 3
         self.phase(3)

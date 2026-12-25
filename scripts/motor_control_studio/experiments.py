@@ -99,6 +99,8 @@ class Capture:
 
     def finish(self):
         self.duration = self.elapsed()
+        if self.evidence:
+            self.evidence.finish()
 
 
 def read_series(path, key):
@@ -550,10 +552,17 @@ class Experiments(QSplitter):
         self.pc = cap
         if self.w.e4.active:
             cap.evidence = Evidence(self.w.identity)
+            # Preserve the rolling waveform but only label the current recording.
+            self.w.charts.event_session = cap.time
+            self.w.charts.show_events()
 
     def observe_packet(self, topic, data):
         if self.pc and self.pc.evidence:
-            self.pc.evidence.observe(topic, data)
+            applied = None
+            if topic == "sample":
+                data["e4_session"] = self.pc.time
+                applied = self.w.an706_panel.verified_for(data)
+            self.pc.evidence.observe(topic, data, applied)
 
     def confirm_lamp(self, message):
         self.w.events.append(f"{stamp()[11:]}  {message}")

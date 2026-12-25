@@ -14,8 +14,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
+from test_e42_stop import ACK, BOOTS, REQUEST, SAMPLE, STATUS
 from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio.an706_panel import AppliedConfig, An706Panel, CAL_DONE
 from scripts.motor_control_studio.charts import Charts
+from scripts.motor_control_studio.e4 import FeedbackGate
 from scripts.motor_control_studio.e42_recording import Evidence, summary
 from scripts.motor_control_studio.telemetry import TrendCsv, bus_valid, foc_bus_valid
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
@@ -24,7 +27,8 @@ from scripts.motor_control_studio.trend_reader import PageStart, read_page
 def sample(frame, mask=7, calibrated=False, offset=0):
     ver = 4 if calibrated else 3
     return dict(tick=frame*5000, sample_id=frame*500, r5_frame=frame, groups=7, raw_valid=True,
-                active_enable=mask, valid_mask=55, measurement_fault=8, adc_schema=2, adc_quality=0,
+                active_enable=mask, valid_mask=55, measurement_fault=8, adc_schema=2, adc_quality=CAL_DONE if calibrated else 0,
+                qep_feedback_epoch=9, gain_source="nominal",
                 adc_lanes=[dict(active_version=ver, sample_version=ver, bias_q16=32768,
                                 raw=raw + offset) for raw in (10, -12, 2, 0, -3656)],
                 cal_samples=1024 if calibrated else 0, qep_buffer_requested=True,
@@ -83,13 +87,14 @@ class Recording(unittest.TestCase):
         self.assertIsNone(bus_valid({}))
         self.assertIn("未知", "\n".join(summary(dict(device=dict(e4_schema=2)))))
 
-    def test_phases_and_stop(self):
+    def test_phases_and_reset_receipt_first(self):
         e = Evidence(dict(boot=7, net_boot=9))
-        reply = dict(decision=0, r5_frame=900, e4=dict(flags=4096 | 512))
+        reply = dict(decision=0, r5_frame=900, e4=dict(state=1, flags=4096 | 512))
         e.observe("reply", (Action.CAUSE_CLEARED, reply, Mode.IDLE, 19, {"position_mm": 13}))
         self.assertIsNone(e.report["fault_i_observation"])
         for f in range(1, 5):
-            e.observe("sample", sample(f * 1000, calibrated=f >= 3, offset=f % 2))
+            config = AppliedConfig(7, 3, (32768,) * 5, 9, 4 if f >= 3 else 0)
+            e.observe("sample", sample(f * 1000, calibrated=f >= 3, offset=f % 2), config)
         report = e.report
         self.assertEqual([r["kind"] for r in report["events"]][:3],
                          ["receipt", "pl_reset_ack", "healthy_after_reset"])
@@ -101,15 +106,153 @@ class Recording(unittest.TestCase):
         self.assertEqual(after["cal_samples"], 1024)
         self.assertEqual(after["bias_count"], [.5, .5, .5])
         self.assertEqual(after["pc"]["ia_a"]["n"], 2)
-        e.observe("reply", (Action.STOP, dict(decision=0, r5_frame=4999, receipt_tick=4999*5000),
-                            Mode.IDLE, 0, {}))
-        for frame in (5000, 5001):
-            s = sample(frame)
-            s.update(e4=dict(state=0, flags=0, drive_status=0), qep_buffer_requested=False, measurement_fault=0)
-            e.observe("sample", s)
-            self.assertEqual(report["stop_checks"][0]["fresh_sample"] is None, frame == 5000)
-        self.assertTrue(report["stop_checks"][0]["fresh_sample"]["idle_readback"])
+        self.assertEqual(report["baseline"]["origin"], "本轮复位回执")
         json.dumps(report, allow_nan=False)
+
+    def test_short_recovery_between_pc_samples(self):
+        low = dict(state=1, flags=0, healthy=0, reset_fault=13, reset_epoch=37)
+        for interruption in (dict(low, reset_epoch=38), dict(low, reset_epoch=0, reset_fault=0, healthy=20)):
+            gate = FeedbackGate()
+            gate.observe(dict(e4=low))
+            self.assertFalse(gate.blocked)
+            gate.observe(dict(e4=interruption))
+            self.assertTrue(gate.blocked)
+
+    def test_history_and_repeated_packets(self):
+        def reset_events(evidence):
+            return [x["kind"] for x in evidence.report["events"]
+                    if x["kind"] in ("pl_reset_ack", "healthy_after_reset")]
+        for state, flags in ((0, 4608), (1, 4609)):
+            e = Evidence(dict(boot=7, net_boot=9))
+            initial = dict(state=state, flags=flags)
+            e.observe("status", dict(e4=initial, r5_frame=11))
+            self.assertEqual(e.report["baseline"]["flags"], flags)
+            self.assertEqual(e.report["baseline"]["r5_frame"], 11)
+            self.assertIn("记录开始前已存在", "\n".join(summary(dict(e42=e.report))))
+            e.observe("reply", (Action.STOP, dict(decision=0, e4=initial, r5_frame=12), Mode.IDLE, 0, {}))
+            for n in (13, 14):
+                row = sample(n)
+                row["e4"]["flags"] = 1
+                e.observe("sample", row)
+                self.assertNotIn("PL复位", row.get("e4_events", ""))
+            self.assertFalse(reset_events(e))
+            self.assertFalse(e.report["phase_windows"])
+        e = Evidence(dict(boot=7, net_boot=9))
+        e.observe("status", dict(e4=dict(state=1, flags=0), r5_frame=2**32-1))
+        row = dict(decision=0, e4=dict(state=1, flags=4608), r5_frame=0)
+        e.observe("status", row)
+        e.observe("reply", (Action.CAUSE_CLEARED, row, Mode.IDLE, 2, {"position_mm": 13}))
+        e.observe("sample", sample(1))
+        e.observe("status", row)  # old snapshot cannot rearm the edge
+        e.observe("sample", sample(2))
+        self.assertEqual(reset_events(e), ["pl_reset_ack", "healthy_after_reset"])
+
+    def test_application_readback_and_invalidation(self):
+        a = An706Panel(lambda *args: None)
+        self.addCleanup(a.close)
+        a.e4 = a.nominal = True
+        a.sample = sample(9, 23)
+        def request():
+            return a.new_operation("an706-config", "test", 3, 23, (32768,)*5)
+        ack = dict(gain_source="nominal", version=3, submitted=True, receipt_tick=50000)
+        a.receipt(request(), "an706-config", dict(ack, version=4))
+        a.update_sample(sample(12, 23))
+        self.assertIsNone(a.applied)
+        a.receipt(request(), "an706-config", ack)
+        a.update_sample(sample(11, 23))  # within two-slot watermark
+        self.assertIsNone(a.applied)
+        for key in ("active_version", "sample_version", "bias_q16"):
+            row = sample(12, 23)
+            row["adc_lanes"][4][key] += 1
+            a.update_sample(row)
+            self.assertIsNone(a.applied)
+        row = sample(13, 23)
+        row["adc_lanes"][3]["sample_version"] = 0  # disabled CH4
+        a.update_sample(row)
+        self.assertTrue(a.can_zero(row))
+        a.update_sample(sample(14, 31))
+        a.update_sample(sample(15, 23))
+        self.assertFalse(a.can_zero(a.sample))
+        self.assertIsNone(a.applied)
+        a.receipt(request(), "an706-config", ack)
+        a.update_sample(sample(16, 23))
+        self.assertTrue(a.applied)
+        ticket = a.new_operation("an706-zero", "test", 4)
+        a.receipt(ticket, "an706-zero", dict(submitted=True, version=5, receipt_tick=90000))
+        self.assertIsNone(a.applied)
+        self.assertIsNone(a.operation)
+
+    def test_window_requires_current_readback(self):
+        e = Evidence(dict(boot=7, net_boot=9))
+        config = AppliedConfig(31, 3, (32768,) * 5, 9, 4)
+        for i, changes in enumerate((dict(cal_samples=1023), dict(valid_mask=7),
+                                     dict(current_valid=False), dict(adc_quality=0),
+                                     dict(qep_feedback_epoch=10), dict(raw_valid=False), {}), 1):
+            row = sample(i, 31, True)
+            for lane in row["adc_lanes"][3:]:
+                lane.update(active_version=3, sample_version=3)
+            row.update(changes)
+            e.observe("sample", row, config)
+            self.assertEqual(len(e.report["phase_windows"]), int(not changes))
+        e.observe("sample_gap", None)
+        e.observe("sample", dict(row, tick=40000, r5_frame=8), config)
+        self.assertEqual(len(e.report["phase_windows"]), 2)
+        e.report["stop_checks"] = [dict(fresh_sample=dict(idle_readback=True))]
+        self.assertIn("STOP 逻辑核对 · 未知", "\n".join(summary(dict(e42=e.report))))
+
+    def test_first_eligible_frame_immediately_followed_by_next_operation(self):
+        a = An706Panel(lambda *args: None)
+        self.addCleanup(a.close)
+        a.e4 = a.nominal = True
+        a.sample = sample(5)
+        evidence = Evidence(BOOTS)
+        for frame, verb in ((10, "an706-config"), (12, "an706-zero")):
+            version = 3 if frame == 10 else 4
+            ticket = a.new_operation(verb, "test", version, 7, (32768,)*5)
+            a.receipt(ticket, verb, dict(gain_source="nominal", version=version,
+                                         submitted=True, receipt_tick=(frame-2)*5000))
+            s = sample(frame, calibrated=frame == 12)
+            evidence.observe("sample", s, a.verified_for(s))
+            a.update_sample(s)
+            self.assertEqual(a.applied.version, 3)
+            self.assertEqual(a.applied.cal_version, 4 if frame == 12 else 0)
+        a.start_stop()
+        self.assertIsNone(a.applied)
+        self.assertEqual([w["stage"] for w in evidence.report["phase_windows"]], ["before", "after"])
+        self.assertTrue(all(w["pc"]["adc_ch1_raw"]["n"] == 1 for w in evidence.report["phase_windows"]))
+
+    def test_incomplete_stop_ui_and_archive(self):
+        for pending, result, label in ((None, "unknown", "未知"), (True, "conflict", "待查")):
+            panel = An706Panel(lambda *args: None)
+            self.addCleanup(panel.close)
+            panel.e4 = True
+            evidence = Evidence(BOOTS)
+            def packet(topic, data):
+                panel.observe_stop(BOOTS, topic, data)
+                evidence.observe(topic, data)
+            ticket = panel.start_stop()
+            packet("traffic", REQUEST)
+            panel.receipt(ticket, "stop", ACK)
+            packet("reply", (Action.STOP, ACK, Mode.IDLE, 0, {}))
+            s = dict(sample(102), **SAMPLE)
+            packet("sample", s)
+            panel.update_sample(s)
+            self.assertEqual(panel.stop_check.text, "待确认")
+            self.assertIn("停机待确认", s["e4_events"])
+            if pending:
+                packet("status", dict(STATUS, stop_pending=True))
+                packet("status", dict(STATUS, id=34, r5_frame=103))
+            else:
+                panel.operation.deadline = 0
+                panel.tick()
+                evidence.finish()
+            self.assertIn(label, panel.summary.text())
+            self.assertIsNotNone(panel.operation)
+            saved = json.loads(json.dumps(evidence.report))
+            self.assertEqual(saved["stop_checks"][0]["result"], result)
+            self.assertIn("STOP 逻辑核对 · " + label, "\n".join(summary(dict(e42=saved))))
+            self.assertNotIn("核对通过", str(saved))
+            self.assertEqual([x["result"] for x in saved["events"] if x["kind"] == "post_stop"], [result])
 
     def test_diagnostic_endpoints(self):
         e = Evidence(dict(boot=7, net_boot=9))

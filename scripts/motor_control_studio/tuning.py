@@ -81,7 +81,8 @@ def e4_values(w):
     values.update({"e4.state": state_name(STATES, e["state"]),
                    "e4.step": state_name(STEPS, e["step"]) if e["state"] == 10 else "—",
                    "e4.reset": "低 · 有效" if bits & 64 else "高",
-                   "e4.reset_ack": "已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else "未发出",
+                   "e4.reset_ack": ("历史确认" if e["state"] == 0 and f & RESET_PL else
+                                    "已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else "未发出"),
                    "e4.cause": stop_reason(e["first_reason"]) if e["first_reason"] else "无",
                    "e4.charge": "已人工确认" if f & 32 else "待现场确认",
                    "e4.contact": "已人工确认" if f & 64 else "待现场确认",
@@ -107,7 +108,7 @@ def e4_values(w):
         raw = adc_value(sample, "adc_ch5_raw")
         foc, bus = foc_bus_valid(sample), bus_valid(sample)
         values.update({
-            "e4.ch123": "/".join(channel(i) for i in range(3)),
+            "e4.ch123": "PL 值待核" if mask and not w.an706_panel.applied else "/".join(channel(i) for i in range(3)),
             "e4.ch4": channel(3) if mask & 8 else "未启用",
             "e4.raw": str(raw) if raw is not None else "无效",
             "e4.adc": f'{adc_value(sample, "adc_ch5_input_v"):.5f}' if raw is not None else "—",
