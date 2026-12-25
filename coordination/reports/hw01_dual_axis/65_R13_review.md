@@ -1,44 +1,32 @@
-# R13　原理图排版与原生复核
+# R13 复审修订　四项复核记录
 
-[kazecode666/AXU5EV · Draft PR #101](https://github.com/kazecode666/AXU5EV/pull/101)　[基线 R12 1773588](https://github.com/kazecode666/AXU5EV/commit/17735883e2141d8dd7af3784439c45df41f724f4)　[图纸提交 `9eaf9f0c66115be39af4796a73ebd6ee31bd769b`](https://github.com/kazecode666/AXU5EV/commit/9eaf9f0c66115be39af4796a73ebd6ee31bd769b)
+[kazecode666/AXU5EV · Draft PR #101](https://github.com/kazecode666/AXU5EV/pull/101) · [原版 8411547](https://github.com/kazecode666/AXU5EV/blob/84115479e5e17543cb7cca43ff0630b62ac80af2/coordination/reports/hw01_dual_axis/65_R13_review.md) · [修订图纸 `241b232eac4565be9213a316dbbbb12c80f25e85`](https://github.com/kazecode666/AXU5EV/commit/241b232eac4565be9213a316dbbbb12c80f25e85)
 
-**R12 与 R13 电气差异为零。** [01–07 彩图](HW01_R13.pdf)和[独立 H1](HW01_R13_H1.pdf)取自同一次原生导出。先看[同尺度对照](HW01_R13_compare.pdf)，第 1–2 页看两轴反馈，第 3–4 页看 06 整页，第 5–6 页看授权与清零。对照保留原图比例，06 从 A2 收至 A3。下表复用 R12 前图，前后均为 100 dpi，按原尺寸查看。
+**与原版 R13 相比，电气差异为零。** [底板彩色 PDF](HW01_R13.pdf) · [六页同尺度对照](HW01_R13_compare.pdf) · [独立 H1](HW01_R13_H1.pdf)。对照取自两版原生 PDF 的同尺度局部，前四页左旧右新，后两页上旧下新。
 
-|页|R12|R13|实际修改与追读重点|
-|---|---|---|---|
-|01|[前](R12_01_after.png)|[后](R13_01_after.png)|四座分列，保留方向、480 针、跨页号和 NC/TBD，去掉重复索引。X2.34 仍为 NC。|
-|02|[前](R12_02_after.png)|[后](R13_02_after.png)|P25 回稳压区。逐路检查输入、BST、SW、L1–3、输出与 FB。风扇经 UBF、UAND、R122、QN、QF 到 JFAN，1 红正、2 黑回路。|
-|03|[前](R12_03_after.png)|[后](R13_03_after.png)|USB 供电随 UART，TF 使能随卡座。X2.4/8/10/2 依次到 JT.1/3/5/9。原有色差的 217 段与其余 72 段已统一。|
-|04|[前](R12_04_after.png)|[后](R13_04_after.png)|电源、复位、晶振与绑带归组。四对 MDI 连续接到 JNET 2/3、4/7、5/6、8/9，定位孔见[装配说明](62_R12_fit.md)。|
-|05|[前](R12_05_after.png)|[后](R13_05_after.png)|两轴同序，QA1/QB1 随 PWM，QA2/QB2 随控制。请求去 07，实际 OE 返回。C54–71 随各芯片，两侧下拉逐行接回。保留 26P 插合面、首脚、缺口及防混插提示。|
-|06|[前](R12_06_after.png)|[后](R13_06_after.png)|JAD 奇左偶右，核 X3 对应关系与方向，PL 发 7、收 18。C72/73 靠 .2，R82 随 .39/.40，禁止并源。R271–279 按空闲状态归组。|
-|07|[前](R12_07_after.png)|[后](R13_07_after.png)|监控、公共许可、三路回读和 PWM_ARM 分区。共用器件保留整片，两轴上下对齐。状态码、启动、诊断、人工清故障、STOP 与验帧见[控制交接](60_R12_control.md)。|
-|H1|[前](R12_H1_after.png)|[后](R13_H1_after.png)|按 WA/WB 与 J10 实际针序核两端线标。依 Ia、Ib、Ic、Vdc，A 为 CH1/2/3/5，B 拟接 CH6/7/8/4。12 个返回端分别留空，不入底板网表或 BOM。**返回待核，禁止据此制束。**|
+|任务|改动页|核对结果|
+|---|---|---|
+|P2-1|[01](R13_01_after.png) · [02](R13_02_after.png)|ENCON 由 X2.44/.49 到 05 UA2/UB2.4 和 07 UES.1/.3。ERRI 由 X2.62/.67、ERRU 由 .64/.69 分别关联 05 反馈和 07 UEA/UEB.1/.3。六处均标 `05/07`。按原生网名核用电页，V3V3 为 03～07，V1V8 为 01、03、04、07，VCCO65_1V2 为 01、07。|
+|P2-2|[06](R13_06_after.png)|标题改为「01 X3 ↔ JAD / AN706 数字接口 · LVCMOS33」。JAD.2 仍取 V5（5.10 V），.39/.40 为 D3V3_MOD。保留 R82 不装、禁止并源。|
+|P3-1|[05](R13_05_after.png)|按 A、B 顺序，F_RESET 对 X2.50/.55，PWM_EN 对 .68/.73，CTRL_EN 对 .70/.75。让开下拉支路，六个针号均在输入网标左侧同排，未移至请求输出端。|
+|P3-2|[07](R13_07_after.png)|保留 A1 与整片器件。UEA/B → UOKA/B → UPASS 的两轴八网图上导线总长缩短 26.8%，UINV → UFA/B → UOE 的两轴八网缩短 25.2%。两轴均核到 UPASS.7/.3 → UFA/B.13、UFA/B.8 → UOE.5/.13、UOE.6/.11 → UA1/UB1.22。|
 
-## 按图追线
+长度取 07 原生导线各正交段之和，按轴统计 I_S、U_S、EN_OK、ERR_OK 及 C_CLK、P_CLK、C_LOCK、P_LOCK。检查正常比例和 A3 缩印，核准跨页、引脚、折点和异网间距。B 轴时钟线已避开 C176。五页分框、字号和图幅不变，03、04、H1 原生文件及 100 dpi 成图均与原版相同。逐针审查 07 请放大矢量图。
 
-- **反馈**　JA.19 与 UA3.18 同网，R211 在 5 V 侧。UA3.6 经 R59 到 X2.62，R221 在 33 Ω 后。B 轴对应 JB.19、UB3.18/.6、R74、X2.67，前后为 R216、R226。QEPA/B/Z、ERRI/U 的十行均按[针表](07_function_pins.md)核对。
-- **许可与回读**　US5.1 经 ADC_UV_N 到 US65.3。US65、US18、US25 共用 RAIL_PG，进 UGD.3。UIO.7 的 IO_RUN 回 .5，.3 的 DRV_READY 去 UFA/B.1 和 URB.6。UOE.3/.8 驱动本轴控制和反馈组的 .22，同时经 UINV 生成 CTRL_ON 给 UOK 和 URB。DRV_RDY、A_CTRL_FB、B_CTRL_FB 依次到 X2.32/.79/.81。
-- **授权与清零**　UINV.2/.8 分接 UFA/B.3，两片的 .6 分接 UOE.2/.10。ERRI/U 经 UEA/B 与就近的 R267–270 到 UOKA/B.5/.6，得 ERR_OK。CTRL_ON 和 UES 的 EN_S 到 .1/.2，得 EN_OK。两项汇入 UPASS，.7/.3 分别接 UFA/B.13。两片的 .8 到 UOE.5/.13，再由 .6/.11 到 UA1/UB1.22。R209 下拉，R210 不装，默认禁 PWM。
+## 原生验收
 
-## 验收与遗留
+嘉立创 EDA 专业版保存五个改动页，关闭重开并导出，再独立解压重开。工作副本及解压件分别与原版比较。
 
-完整复制 Carrier_R12，使用嘉立创 EDA 专业版 4.1.128 保存、关闭、重开 R13，再独立解压重开。原包与原目录、交付包与工作及解压目录各 11 个文件逐字节相同，ZIP CRC 正常。两次 R13 导出与 R12 对比结果如下。
+- 原生网表的 396 个元件记录相同，273 个网名及逐网位号与针号集合完全一致。1,802 针中 1,499 已连接、296 明确 NC、7 个 TBD。参数、封装、装配属性无变化。
+- 默认 BOM 101 行、388 件，文件逐字节相同。R82、R210 仍不装。原生 ERC 0 错误，1 组 CHECKFLOATPIN，仍仅 X3.79/81/82/85/86/87/88。
+- 独立重建 273 网和 1,499 个已连接针脚均相符。通用离线检查仍报 FAIL，303 个悬空项逐一对应原有 NC 和 TBD。X1 的 40 个地脚、80 个预留脚及 VBUS 等网的电源标识沿用原版。工程无 PCB 页。
+- 修订包 CRC 正常，11 个文件与工作副本、解压件逐字节一致。导出的八页文字及 100 dpi 渲染与拆分评审件一致。原始工程、网表和 BOM 均留本机。
 
-|项目|结果|
-|---|---|
-|原生网表|396 位号、273 网。逐网网名和位号.针号集合一致，1,802 针中 1,499 已连、296 NC、7 TBD。元件记录含参数、封装、装配属性完全一致。仅工程 ID 有别。|
-|默认 BOM|101 行、388 件，文件字节相同。R82、R210 不装，TP2–5、TP11/12 为裸盘。|
-|原生 ERC|0 错误，1 组 CHECKFLOATPIN，仅 X3.79/81/82/85/86/87/88，沿用待定状态。|
-|离线复查|格式 0 错 0 警。按导线端点、网标和引脚独立重建，273 网与有号焊盘逐针相符。通用检查仍报 **FAIL**，303 项悬空恰为 296 NC 加 7 TBD。另提示 VBUS 缺电源标志、X1 已接脚同为 DGND。前者为 USB 口输入，后者 40 地脚、80 预留，均与基线相同，未改线。|
-
-逐页看整页、正常比例和 A3 缩印，核对文字、虚线框、节点、针号、跨页号与图签。原件、解压件和拆分件逐页文字与 100 dpi 渲染一致。07 保留 A1，A3 缩印用于看分区，核小针号请放大矢量图。J16 只取配色。原生 1,827 段导线均为 `#008800`，PDF 导线、轮廓、电源地、引脚分别读作 `#008700`、`#A10000`、`#A10000`、`#870000`。沿用原生灰色 DNP、灰色线端和黑色脚名，白底无网格，未后期改色。
-
-本机根目录 `D:\Project\PCB\ACU5EV-DualAxis`。工程 `Carrier_R13\ACU5EV_HW01.eprj3`，交付包 `ACU5EV_HW01_R13.zip`。保留 R12 目录和原包。工程、原始网表、BOM 和 ERC 均留本机。PCB、制束、上电及实机验证均为 NOT_RUN。
+本机根目录 `D:\Project\PCB\ACU5EV-DualAxis`。原版 `Carrier_R13` 与 `ACU5EV_HW01_R13.zip` 保留，修订工程为 `Carrier_R13_Rev1\ACU5EV_HW01.eprj3`。本次仅复审图面，PCB、制束及实机操作为 NOT_RUN。
 
 |文件|SHA-256|
 |---|---|
-|ACU5EV_HW01_R13.zip|`39a4a14b4ae1a07343f7ca2a1ae840bcf40f0344a2070ab6f425df1712d25e84`|
-|HW01_R13.pdf|`97c9f890ccb00dca3026c774772740b65cbfe57b1020f1a462fd81b6f1d42837`|
+|ACU5EV_HW01_R13_Rev1.zip|`4bf20d7bf48e106bde002596fc3af0eed786aea18d40cc662b8c9934538de5ce`|
+|HW01_R13.pdf|`d0259de8d20467dc6d3a5cab85fe907f55c4587d5c661ef1d406b8369908c858`|
+|HW01_R13_compare.pdf|`4832969f2413c935b4a7009cf07811d2f010744589ee38345039cb9821fa5fba`|
 |HW01_R13_H1.pdf|`0e221b23672e6fb95ac938361b8ae5a36cf4a4fda6892cc779e616ec89b48115`|
-|HW01_R13_compare.pdf|`6a2c33ad40fe6b513a49433caf85d6b401a7f689eec6abefda9ac8ecd489b060`|
