@@ -8,6 +8,8 @@ AXU5EVB-E 与 AQM30-B2 并联电机。按工作目的选择入口，MATLAB 只�
 | 查看实验分区 | [START_EXPERIMENT.m](simulation/START_EXPERIMENT.m) | [R5F 主模型](simulation/experiment/AXU5EV_Motor_Control_System.slx)与[实验 PL 总模型](simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx) |
 | 正式生成 R5F C 与 PL HDL | 按[构建说明](simulation/MotorControl/README.md)调用 [generate_motor.m](simulation/MotorControl/generate_motor.m) | 同一 R5F 主模型与 [Motor_PL](simulation/MotorControl/Motor_PL.slx)，依赖 [experiment](simulation/experiment) 的参数映射和生成脚本 |
 
+[日常参数](simulation/MotorControl/init_params.m) 经[参数映射](simulation/experiment/parameters/axu5ev_experiment_parameters.m)供实验模型使用，详见[实机模型说明](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)。
+
 正式生成会保存两份源模型。默认禁止功率启动。仅查看模型时使用查看入口。
 
 ## 目录导航

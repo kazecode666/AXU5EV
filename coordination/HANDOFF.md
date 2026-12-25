@@ -111,7 +111,8 @@ Studio 复用 [Python 客户端](../scripts/motor_control_client.py)与 [TCP 消
 | 用途 | 来源与入口 |
 | --- | --- |
 | 纯仿真 | [START_SIMULATION.m](../simulation/START_SIMULATION.m) · [仿真参数](../simulation/closed_loop/parameters/init_AXU5EV.m)。`START_HERE.m` 为兼容转发。 |
-| 实机算法 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m) · [AXU5EV_Motor_Control_System.slx](../simulation/experiment/AXU5EV_Motor_Control_System.slx) · [实机参数](../simulation/experiment/parameters/axu5ev_experiment_parameters.m) · [白盒说明](../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)。 |
+| 实验模型查看 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m) · [AXU5EV_Motor_Control_System.slx](../simulation/experiment/AXU5EV_Motor_Control_System.slx) · [参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m) · [白盒说明](../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)。 |
+| MBDL4_CONTROL 正式生成 | [日常参数](../simulation/MotorControl/init_params.m) · [generate_motor](../simulation/MotorControl/generate_motor.m) 使用 R5 主模型和 [Motor_PL](../simulation/MotorControl/Motor_PL.slx) · [独立保护配置与构建](../simulation/MotorControl/README.md)（默认禁止功率启动） |
 | R1 SELFTEST | `.runtime/experiment/ax04b/selftest_r1_02`，使用内部合成 ADC/ABZ。复用 `selftest_02/hardware` 的已布线 PL 成果。 |
 | R1 REAL | `.runtime/experiment/ax04b/real_r1_02`，用于真实输入和禁止态核对。复用 `real_02/hardware` 的已布线 PL 成果。 |
 | R1 构建与启动 | 两候选均使用模型 1.173 的 [R5 生成 C](../generated/experiment/ax04b_r1_01/r5)、应用 `ax04b_realtime`、身份 `0x41585203`、启动项 `ax04b_realtime_manual`。按[首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)配套使用 bit、ltx、XSA、R5 ELF、A53 FSBL 和启动项。 |
