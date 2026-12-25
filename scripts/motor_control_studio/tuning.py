@@ -119,7 +119,8 @@ def e4_values(w):
             "e4.ch5": "未标定" if not mask & 16 else f'{sample["vdc_v"]:.4f}' if bus
                       else "无效" if bus is False else "未知",
             "e4.foc": "有效" if foc else "无资格" if foc is False else "未知",
-            "e4.cal": f'{sample["cal_samples"]} / 1024',
+            "e4.cal": (f'旧值 {sample["cal_samples"]}' if sample["cal_samples"] and not w.an706_panel.applied
+                       else f'{sample["cal_samples"]} / 1024'),
         })
     return values
 
@@ -332,6 +333,8 @@ class Tuning(QFrame):
         if self.e4 and not query:
             # ADC and bus readbacks already have live keys. Keep old aliases searchable.
             found -= {"adc_ch5_raw", "adc_ch5_input_v", "e4.ch5"}
+        if query.casefold() == "udc":
+            found.update(("udc", "vdc_v"))
         if self.e3 and query:
             # Continue accepting E2 chart symbols next to the Chinese labels.
             aliases = matches(query, FIELDS)

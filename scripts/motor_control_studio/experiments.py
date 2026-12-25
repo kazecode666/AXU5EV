@@ -234,7 +234,11 @@ class Experiments(QSplitter):
         self.addWidget(sidebar)
         left = QVBoxLayout(sidebar)
         title = QHBoxLayout()
-        title.addWidget(QLabel("实验记录", objectName="sectionTitle"))
+        self.title_label = QLabel("实验记录", objectName="sectionTitle")
+        title.addWidget(self.title_label)
+        self.new_record = QCheckBox("新实验")
+        title.addWidget(self.new_record)
+        self.new_record.toggled.connect(self.adapt)
         title.addStretch()
         self.library = Library(self)
         w.records.open_file.setText("导入文件…")
@@ -265,7 +269,11 @@ class Experiments(QSplitter):
         info.addWidget(self.name)
         info.addWidget(self.note)
         row = QHBoxLayout()
-        row.addWidget(button("保存信息", self.save))
+        self.edit_info = QCheckBox("编辑")
+        self.edit_info.toggled.connect(self.adapt)
+        row.addWidget(self.edit_info)
+        self.save_info = button("保存信息", self.save)
+        row.addWidget(self.save_info)
         row.addWidget(button("打开记录", self.open_entry, "primary"))
         info.addLayout(row)
         self.details = QPlainTextEdit(readOnly=True)
@@ -351,6 +359,24 @@ class Experiments(QSplitter):
         for path in self.index:
             self.insert(path)
         self.list.setCurrentRow(0)
+        self.splitterMoved.connect(self.adapt)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.adapt()
+
+    def adapt(self):
+        short = self.height() < 530
+        self.title_label.setVisible(not short)
+        self.new_record.setVisible(short)
+        self.library.setVisible(not short or self.new_record.isChecked())
+        self.edit_info.setVisible(short)
+        for item in (self.name, self.note, self.save_info):
+            item.setVisible(not short or self.edit_info.isChecked())
+        for i, title in enumerate(("实验概要", "实验参数", "事件记录", "数据分析", "技术详情")):
+            brief = ("概要", "参数", "事件", "分析", "详情")[i]
+            self.notes.setTabText(i, brief if self.sidebar.width() < 394 else title)
+            self.notes.setTabToolTip(i, title)
 
     def show_e3(self, selected=None):
         root = self.w.worker.e3.root if self.w.e3.enabled and self.w.worker else self.library.root / "E3"
@@ -384,7 +410,7 @@ class Experiments(QSplitter):
         menu = QMenu(self)
         if self.selected() in self.index:
             for text, field in (("重命名", self.name), ("备注", self.note)):
-                menu.addAction(text, lambda checked=False, edit=field: (edit.setFocus(), edit.selectAll()))
+                menu.addAction(text, lambda checked=False, edit=field: (self.edit_info.setChecked(True), edit.setFocus(), edit.selectAll()))
         menu.addAction("打开所在目录", self.library.reveal)
         menu.popup(self.list.viewport().mapToGlobal(pos))
 
@@ -441,6 +467,7 @@ class Experiments(QSplitter):
             self.show_heading()
         if not data:
             return
+        self.list.scrollToItem(self.list.currentItem())
         self.name.setText(data["name"])
         self.note.setText(data["note"])
         self.overview.setPlainText(record_view.overview(data))

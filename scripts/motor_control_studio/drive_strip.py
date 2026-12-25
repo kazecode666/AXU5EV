@@ -50,6 +50,7 @@ class DriveStrip(QWidget):
         bar.addLayout(grid)
         errors = QVBoxLayout()
         pair = QHBoxLayout()
+        pair.setSpacing(8)
         for pin in self.pins:
             pair.addWidget(pin)
         errors.addLayout(pair)

@@ -128,7 +128,7 @@ class Workspace(QWidget):
         self.auto_expand = False
 
     def adapt_height(self):
-        self.columns.widget(0).set_compact(self.height() < 625 or self.columns.sizes()[0] < 310)
+        self.columns.widget(0).set_compact(self.height() < 625)
         if self.height() < 680 and not self.short:
             self.short = True
             self.w.sections[1].setChecked(False)

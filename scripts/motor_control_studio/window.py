@@ -1020,7 +1020,7 @@ class Studio(QMainWindow):
             "连接后核对候选、构建与参数，软件无法确认实物状态。\n" +
             ("REAL R03 校准要求 J16 空置、实际零流及实测增益。" if profile == 2 else
              "AN706 · 核对 J15 采样与 J16 控制线隔离。反馈与控制输出共用缓冲。" if profile == 3 else
-             "按实验准备中匹配的工程资料核对接线。"))
+             "按匹配的工程资料核对接线。"))
         if self.e3.enabled:
             self.checklist.setText("接口测试 · 26 针直通排线整口接入。确认母线与电机动力物理隔离，禁止 PWM、对齐与运动。"
                                    "未确认停机时独立断能。")
@@ -1198,7 +1198,7 @@ class Studio(QMainWindow):
         trip = drive and not config_for(self.identity)["values"]["trip_ready"]
         alarm = sample.get("fault")
         protection = ("阈值未配置" if trip else "未知" if alarm is None else
-                      "聚合禁止" if alarm & 4 else "不可判定" if not alarm & 8 else "未禁止")
+                      "聚合禁止" if alarm & 4 else "不可判定" if not alarm & 8 else "未触发")
         alignment = ("未知" if flags is None else "待确认零点" if not flags & 1 else
                      "待对齐" if mode in (Mode.POSITION, Mode.SPEED) and flags != 3 else "已满足")
         checks = (("电流校准", "未知" if bits is None else "已完成" if calibrated else "待校准"),

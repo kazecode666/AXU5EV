@@ -161,6 +161,13 @@ class Device(QSplitter):
         grid.setVerticalSpacing(12)
         grid.setColumnStretch(1, 1)
         area.addLayout(grid)
+        self.show_ids = QCheckBox("显示启动代号、协议和参数指纹")
+        self.ids = label()
+        self.ids.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.ids.hide()
+        self.show_ids.toggled.connect(self.ids.setVisible)
+        area.addWidget(self.show_ids)
+        area.addWidget(self.ids)
         area.addWidget(button("查看参数来源与指纹", lambda: self.w.open_tool(self.w.params), "link"),
                        alignment=Qt.AlignmentFlag.AlignLeft)
 
@@ -179,6 +186,8 @@ class Device(QSplitter):
                   for k in ("application_id", "pl_interface_id")], revision, power,
                   "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),
                   "控制 10 kHz · 发布约 1 kHz · PC 趋势约 10 Hz" if w.e4.active else "—")
+        keys = ("boot", "net_boot", "protocol", "schema", "e4_schema", "params", "pl_hash", "protection_source")
+        self.ids.setText("\n".join(f"{k}   {info[k]}" for k in keys if k in info) or "—")
         for label_, text in zip(self.system, fields):
             label_.setText(text)
 
@@ -245,7 +254,10 @@ class Device(QSplitter):
         self.sample_status = label()
         page.addWidget(self.sample_status)
         self.adc = QWidget()
+        self.adc.setMaximumWidth(1000)
+        self.w.an706_panel.setMaximumWidth(1000)
         grid = QGridLayout(self.adc)
+        grid.setHorizontalSpacing(22)
         grid.setContentsMargins(0, 0, 0, 0)
         for i, text in enumerate(("通道", "原码 / count", "当前零偏 / count", "换算值", "状态")):
             heading = QLabel(text, objectName="metricName")
@@ -282,6 +294,7 @@ class Device(QSplitter):
     def encoder(self):
         page = self.pages[2]
         self.direction = label("", "sectionTitle")
+        self.direction.setWordWrap(False)
         status = QHBoxLayout()
         status.addWidget(self.direction)
         self.monitor_button = button("调整监视栏", lambda: self.w.open_tool(self.w.watch))
@@ -305,6 +318,7 @@ class Device(QSplitter):
             line.addWidget(card, 1)
         page.addLayout(line)
         self.delta = label("", "sectionTitle")
+        self.delta.setWordWrap(False)
         self.ruler = Ruler()
         self.mark_button = button("标记当前位置", self.mark_here)
         comparison = QFrame(objectName="comparison")
@@ -381,11 +395,7 @@ class Device(QSplitter):
         page.addWidget(self.raw_logic)
         page.addWidget(w.drive_line)
         self.raw_logic.toggled.connect(self.refresh)
-        self.drive_actions = QWidget()
-        layout = QHBoxLayout(self.drive_actions)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(label("硬件请求见窗口左上方，实物状态须独立测量。"))
-        layout.addStretch()
+        self.drive_actions = label("硬件请求见窗口左上方，触点和端子状态须独立核实。")
         page.addWidget(self.drive_actions)
         self.drive_reason = label()
         page.addWidget(self.drive_reason)
@@ -437,7 +447,7 @@ class Device(QSplitter):
         labels = (w.connection_state.text(), cal, enc, w.workspace.drive.fault.text(), align,
                   "历史" if d.historical else "已冻结" if d.freeze.isChecked() else "查看详情")
         for item, name, status in zip(self.buttons, TASKS, labels):
-            item.setText(f"{name}\n{status}" if w.identity or d.historical else name)
+            item.setText(f"{name}\n{status}" if (w.identity or d.historical) and self.height() >= 510 else name)
         self.copy.setEnabled(bool(d.snapshot))
         self.age.setText(d.stamp.text())
         details = []
@@ -458,7 +468,7 @@ class Device(QSplitter):
         self.protection.setText("实测电流、速度保护未配置，禁止启动。可继续查看有资格的反馈。" if trip else
                                 "控制器保护以当前回读为准 · 物理状态未测")
         fault = sample.get("measurement_fault" if w.e4.active else "fault")
-        valid = fault is not None and (bool(requested and fault & 8) if w.is_an706() else bool(sample.get("groups", 0) & 1))
+        valid = fault is not None and (bool(requested and fault in (8, 13, 14, 15)) if w.is_an706() else bool(sample.get("groups", 0) & 1))
         def line(bit):
             return result(fault & bit, "低", "高") if valid else "无效"
         reason = stop_reason(sample["stop_reason"]) if "stop_reason" in sample else "未知"
@@ -485,8 +495,8 @@ class Device(QSplitter):
         self.request_heading.setText("控制器请求" if w.e4.active else "控制请求（快照）")
         self.raw_logic.setVisible(drive)
         w.drive_line.setVisible(drive and self.raw_logic.isChecked() and bits is not None)
-        self.drive_reason.setText("只读配置 · 不允许写入" if readonly else
-                                  "需运行许可，并依次核对各步独立回读。逻辑有效不能证明触点、端子或灯态。" if drive else
+        self.drive_reason.setText("只读配置 · 不允许写入" if readonly else "" if trip else
+                                  "需运行许可，并依次核对各步独立回读。" if drive else
                                   "仅显示当前工程支持的操作。")
         zero = result(None if flags is None else flags & 1, "已确认", "未确认")
         limits = config_for(w.identity)["values"]
@@ -514,8 +524,9 @@ class Device(QSplitter):
             status = w.fresh_status().get("e4", {})
             charge = result(status["flags"] & 32 if status else None, "已人工确认", "未确认")
             self.voltage.setText(f"CH5 ADC 端名义电压 {voltage}   ·   FOC 电压{foc}   ·   预充{charge}   ·   PL 时间 {sample['tick']/50_000_000:.6f} s")
-            versions = " / ".join(str(lane.get("active_version", "—")) for lane in sample["adc_lanes"])
-            self.source.setText(f"采样 tick {sample['tick']} · 掩码 {active} · 活动版本 {versions}\n"
+            versions = "   ".join(f"{lane.get('active_version', '—')}/{lane.get('sample_version', '—')}"
+                                  for lane in sample["adc_lanes"])
+            self.source.setText(f"采样 tick {sample['tick']} · 掩码 {active} · 活动/采样版本 {versions}\n"
                                 f"增益来源 {sample.get('gain_source', '未知')} · 精确增益与 Q16 零偏见悬停")
         for index, (cells, key) in enumerate(zip(self.cells, ("ia_a", "ib_a", "ic_a", "idc_a", "vdc_v"))):
             lanes = sample.get("adc_lanes", ())
@@ -529,7 +540,7 @@ class Device(QSplitter):
                     converted = "—"
             cells[1].setText(str(lane.get("raw", "—")) if sample.get("raw_valid") else "—")
             cells[2].setText(f"{lane['bias_q16']/65536:.4f}" if "bias_q16" in lane and active & (1<<index) else "—")
-            cells[3].setText(converted + (" V" if index == 4 else " A"))
+            cells[3].setText(converted if converted == "—" else converted + (" V" if index == 4 else " A"))
             cells[4].setText("未知" if not sample else "未换算" if not active & (1<<index) else
                              "有效" if converted != "—" else "无效")
             if w.e4.active and sample:
@@ -551,7 +562,7 @@ class Device(QSplitter):
         speed = sample.get("speed_mm_s") if qualified and requested and sample.get("speed_valid") else None
         direction = "未知" if speed is None else "正向" if speed > 0 else "反向" if speed < 0 else "零速"
         self.direction.setVisible(bool(w.identity))
-        self.direction.setText(f"实时反馈   /   {enc}       速度方向   {direction}")
+        self.direction.setText(f"{enc}    ·    速度方向 {direction}")
         self.mark_button.setEnabled(position is not None)
         epoch = sample.get("qep_feedback_epoch")
         count = sample.get("qep_count") if qualified and requested else None
@@ -646,8 +657,6 @@ class Device(QSplitter):
         for widget in (self.encoder_actions, self.feedback,
                        self.drive_actions, self.diag.period, self.diag.freeze, self.diag.read):
             widget.setVisible(not active)
-        self.direction.setWordWrap(not active)
-        self.delta.setWordWrap(not active)
         self.request_heading.setText("上次软件请求" if active else "控制请求（快照）")
         for cell in self.reset_cells:
             cell.setVisible(active)

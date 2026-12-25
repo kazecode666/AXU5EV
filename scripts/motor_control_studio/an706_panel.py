@@ -188,7 +188,8 @@ class An706Panel(QGroupBox):
                 if mbdl4:
                     unit = "mV" if index == 4 else "mA"
                     view.widget(1).setText(f"{scale*1000:.6f} {unit}/count")
-                    view.widget(1).setToolTip(f"{gain.text()} {'V' if index == 4 else 'A'}/count · 本地名义值")
+                    view.widget(1).setToolTip(f"{gain.text()} {'V' if index == 4 else 'A'}/count · 本地名义值"
+                                             f" · Q24 {fixed_value(gain.text(), 24)}")
                 view.setCurrentIndex(int(bool(mbdl4)))
 
     def confirm_for(self, source, title, text):

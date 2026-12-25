@@ -393,7 +393,8 @@ class E4Panel:
             if verb == "qep-feedback":
                 self.gate.open(bool(panel.stop_check and panel.stop_check.result == "passed"))
                 panel.stop_check = None
-                self.w.report("已请求开启反馈 · 本轮须重新核实反馈与采样资格。")
+                # Live guidance now follows the current round in hint().
+                self.w.notice.hide()
             if verb in ("an706-config", "an706-zero"):
                 op = panel.operation
                 sample, s = self.fresh_sample(), self.w.fresh_status()
@@ -495,6 +496,7 @@ class E4Panel:
             meter.setValue(0)
         self.confirmation.show()
         self.refresh()
+        w.workspace.drive.refresh("未知")
         w.columns.widget(0).ensureWidgetVisible(self.confirm)
 
     def fresh_sample(self):
@@ -678,6 +680,6 @@ class E4Panel:
         w.reason.setVisible(not self.pending or phase == 11)
         w.drive_line.setText(f"请求阶段 {e.get('target','—')} · PL 阶段 {s['drive_status'] & 7}\n"
                              f"PWM_EN {s['drive_status'] >> 3 & 1} · 触点及引脚待现场确认" if s else "回读未知")
-        w.checklist.setText("E4 · 核对 J16 整口、动力隔离、独立急停和真实零流。母线可能带电。")
+        w.checklist.setText("核对 J16 整口、动力隔离、独立急停和真实零流。母线可能带电。")
         w.sample_line.setToolTip("控制 10 kHz · R5F 发布约 1 kHz · PC 趋势轮询约 10 Hz，短时序见控制帧")
         set_alert(w.reason, phase == 11 or self.gate.blocked)
