@@ -1,4 +1,4 @@
-"""App3, real Qt controls and both C endpoints. In-process PL stimuli, localhost only."""
+"""Unified E4, real Qt controls and both C endpoints. In-process PL stimuli, localhost only."""
 import json
 from pathlib import Path
 import unittest

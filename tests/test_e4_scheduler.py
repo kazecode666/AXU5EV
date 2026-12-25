@@ -59,7 +59,7 @@ class SlowWire(Wire):
 
 class Scheduler(unittest.TestCase):
     def test_slow_round_trip(self):
-        cfg = parameters.load_config(ROOT / ".runtime/e4/ert175/formal_test/motor.json")
+        cfg = parameters.load_config(ROOT / "scripts/motor_control_studio/e4_motor.json")
         worker = Connection("127.0.0.1", 5002)
         wire = SlowWire(cfg, worker)
         with patch.object(parameters, "E4_CONFIG", cfg), patch("socket.create_connection", side_effect=wire.connect):
