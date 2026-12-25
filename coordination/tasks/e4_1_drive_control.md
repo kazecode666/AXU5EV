@@ -6,7 +6,7 @@
 
 ## 操作约定
 
-一次预充、一次吸合。控制器接收单次请求后自行核对各阶段，Studio 显示进度并保留立即 STOP。对齐成功后等待手动启动，日常可从 RUN 直接结束实验。
+[首轮审查六项修订](../../verification/experiment/e4/review1/README.md)以 `b67448a` 为基线，使用 `app2` 和同版 Studio。预充须人工确认，确认后不依旧读数、稳定窗口和预充计时重新否决，保留独立保护。继电器须单独请求并另行确认触点。控制器接收单次请求后自行核对各阶段，Studio 显示进度并保留立即 STOP。对齐成功后等待手动启动，日常可从 RUN 直接结束实验。
 
 | 操作 | PL 阶段目标 | 关键条件 |
 |---|---|---|
@@ -27,7 +27,7 @@
 
 ## 实现与验收
 
-[离线报告与复跑](../../verification/experiment/e4/README.md) · [工程清单](../../verification/experiment/e4/manifest.json) · [控制帧与角差评估](../../verification/experiment/e4/control/README.md) · [RTL 波形](../../verification/experiment/e4/rtl/wave.svg) · [Studio 截图与导出](../../verification/experiment/e4/studio/README.md) · [E4-2 操作卡](../../verification/experiment/e4/E4_2_ZH.md)
+[离线报告与复跑](../../verification/experiment/e4/README.md) · [工程清单](../../verification/experiment/e4/review1/manifest.json) · [控制帧与角差评估](../../verification/experiment/e4/control/README.md) · [RTL 波形](../../verification/experiment/e4/rtl/wave.svg) · [Studio 截图与导出](../../verification/experiment/e4/studio/README.md) · [E4-2 操作卡](../../verification/experiment/e4/E4_2_ZH.md)
 
 默认候选只供后续无母线复核，未配置保护，拒绝 CLEAR 和 ARM。离线对齐大初差会达到超速门限，部分小初差在理想无摩擦模型中无法按时停稳。功率包 `NOT_GENERATED`，待实测及单独评审。
 
@@ -41,3 +41,6 @@
 | [6cb5068](https://github.com/kazecode666/AXU5EV/commit/6cb5068b21fa0ba8d9673779085e8f6dbdce404c) | 单独构建禁驱动工程并校验硬件参数、双核映像和启动清单 |
 | [06566b2](https://github.com/kazecode666/AXU5EV/commit/06566b2513994b09b4c463dd57772077066ba652) | 留存双路径 XSim 逐帧波形与快速禁止证据 |
 | [7d35df3](https://github.com/kazecode666/AXU5EV/commit/7d35df39637a5e9e6ee0a58175f11cf04c4969b1) | 核对 ADC 与总线时序并留存禁驱动双核成套清单 |
+| [598756d](https://github.com/kazecode666/AXU5EV/commit/598756dfaea3f2ce8f1ec2bdb8ef3f137b88f16d) | 修复启动取消、退级复核、复位绑定、速度标记和校准时限，更新双核接口 |
+| [ba66961](https://github.com/kazecode666/AXU5EV/commit/ba66961bb0a031283ef94598d2db707a05ef3db9) | 修复慢回执下的调度、复位人工确认和首故障速度显示及导出 |
+| [dfec1a8](https://github.com/kazecode666/AXU5EV/commit/dfec1a8afe038f232d13d796516c4c522b513e85) | 用 XSim 验证启动取消时的 PWM_EN 和六路引脚 |

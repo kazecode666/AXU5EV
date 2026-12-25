@@ -2,9 +2,9 @@
 
 ## PR #107 · E4-1 离线控制与无母线候选
 
-[Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) 在 `codex/e4-1-drive-control`，基线为 #106 合并点。使用现有 t11 工作树，保留原主目录的本地模型和原始记录。R5F 控制状态机、PL 同帧保护与显式退级、A53 双核转发和桌面 Studio 3 已接入。见[任务与实现提交](tasks/e4_1_drive_control.md)、[离线报告与回退](../verification/experiment/e4/README.md)、[成套清单](../verification/experiment/e4/manifest.json)和 [E4-2 操作卡](../verification/experiment/e4/E4_2_ZH.md)。
+[Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) 在 `codex/e4-1-drive-control`，基线为 #106 合并点。使用现有 t11 工作树，保留原主目录的本地模型和原始记录。R5F 控制状态机、PL 同帧保护与显式退级、A53 双核转发和桌面 Studio 3 已接入。见[任务与实现提交](tasks/e4_1_drive_control.md)、[离线报告与回退](../verification/experiment/e4/README.md)、[成套清单](../verification/experiment/e4/review1/manifest.json)和 [E4-2 操作卡](../verification/experiment/e4/E4_2_ZH.md)。
 
-默认包 `D:/Project/AXU5EV/.runtime/e4/d1/app1`，手动项 `MBDL4_E4_Manual`，`trip_ready=false`，禁驱动。离线对齐存在超速和卸流超时场景，尚不能据此放行台架。正式功率包 `NOT_GENERATED`。等待用户 Review，E4-2 至 E4-5 均未授权，实机 `NOT_RUN`。后续不得将模拟阈值、旧 XSA 或单项脉冲工程混入本套。
+[首轮六项修订与复核](../verification/experiment/e4/review1/README.md)已完成，当前默认包 `D:/Project/AXU5EV/.runtime/e4/d1/app2`，App `0x45344102`，`e4_schema=2`，原 `app1` 仅供整套回退。当前手动项 `MBDL4_E4_Manual`，`trip_ready=false`，禁驱动。离线对齐存在超速和卸流超时场景，尚不能据此放行台架。正式功率包 `NOT_GENERATED`。等待用户 Review，E4-2 至 E4-5 均未授权，实机 `NOT_RUN`。后续不得将模拟阈值、旧 XSA 或单项脉冲工程混入本套。
 
 ## PR #106 · E3 已合并
 

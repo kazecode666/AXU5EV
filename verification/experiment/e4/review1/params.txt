@@ -1,0 +1,5 @@
+REJECT wrong zero length E4 requires 1024 zero samples
+REJECT single settle frame Invalid E4 time budgets
+REJECT exit <= settle Invalid E4 time budgets
+REJECT heartbeat disabled Invalid E4 time budgets
+PASS E4 timing policy, 1000 exit frames with 1024 zero samples

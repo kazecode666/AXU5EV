@@ -1,10 +1,12 @@
 # E4-1 双核控制与禁驱动工程
 
-[kazecode666/AXU5EV · Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) · [提交与任务](../../../coordination/tasks/e4_1_drive_control.md) · [E4-2 无母线操作卡](E4_2_ZH.md) · [成套清单](manifest.json)
+[kazecode666/AXU5EV · Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) · [提交与任务](../../../coordination/tasks/e4_1_drive_control.md) · [E4-2 无母线操作卡](E4_2_ZH.md) · [当前清单](review1/manifest.json) · [首轮复审证据](review1/README.md)
 
 交付对象是 **E4-2 无母线禁驱动包**。实板接入、JTAG、下载、引脚、功率和运动均为 `NOT_RUN`。没有生成带模拟阈值的可上板工程。正式功率包 `NOT_GENERATED`，需台架证据和独立评审。旧 [E2 双核](../../../coordination/reports/e2_dual_control.md)与 [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106)继续作为分工和接口依据。
 
-| 核对项 | 本轮结果与复核入口 |
+**首轮修订**　使用 `d1/app2`。六项修改、预充约定和复跑命令见[定向结果](review1/README.md)。PL、平台和参数沿用初版，两个 ELF、手动启动项和 Studio 成套更新。下表保留审查基线 `b67448a` 的历史证据，原 `app1` 仅供整套回退。
+
+| 核对项 | 初版结果与复核入口 |
 |---|---|
 | 模型与参数 | [实机模型](../../../simulation/experiment/AXU5EV_Motor_Control_System.slx) 1.175、[生成清单](../../../generated/experiment/e4_01/generation.json)、[ERT 摘要](ert.json)、[参数拒绝日志](parameters.txt)。每日参数不变，12 个拒绝检查及 3 个离线头文件编译防护通过。 |
 | 连续实验 | [23 项主机验证与四路输出表](control/README.md) · [关键帧](control/evidence.txt)。真实中断处理及生成 C 加主机寄存器激励。一次预充、一次吸合、对齐、READY、速度暂停、位置重入和运行中一次结束。 |
@@ -12,7 +14,7 @@
 | 双核和界面 | [7 项双核服务检查](dual.txt) · [Studio 截图、导出与复跑](studio/README.md) · [操作说明](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md)。另查 E1 只读及 E2/E3 共用布局，两项通过。 |
 | 构建 | [Vivado 与 Vitis 摘录](build.txt) · [本地工程相对路径及 SHA-256](manifest.json)。只记录本套产物，原厂工程和大文件留在本地。 |
 
-**配套版本**　Vivado / Vitis 2026.1，器件 `xczu5ev-sfvc784-2-i`。交付根 `D:/Project/AXU5EV/.runtime/e4/d1`，手动启动项 `MBDL4_E4_Manual`。FSBL 来自本次导出的 dual 平台。R5F_0 和 A53_0 分别核对 8、4 个编译单元，ELF 入口 0x3c 与 0x10000000，装载段无重叠，启动时均停在入口且不自动编程 PL。成套清单的 SHA-256 为 `7b01707ef1532e8f3e7e638c15e6b47334ef2452b205cd5310e1335600a45f01`。平台生成有厂商 BSP 旧头文件、PHY 支持函数未用等编译警告，保留在本地 `../app1.log`。
+**配套版本**　Vivado / Vitis 2026.1，器件 `xczu5ev-sfvc784-2-i`。交付根 `D:/Project/AXU5EV/.runtime/e4/d1`，手动启动项 `MBDL4_E4_Manual`。FSBL 沿用初版 dual 平台。R5F_0 和 A53_0 分别核对 8、4 个编译单元，ELF 入口 0x3c 与 0x10000000，装载段无重叠，启动时均停在入口且不自动编程 PL。成套清单的 SHA-256 为 `b321c786d502da5ebc5e6161c7e0d00ce5e3a7d70ddc2a1fc7b5790b4e459c46`。平台生成有厂商 BSP 旧头文件、PHY 支持函数未用等编译警告，保留在本地 `../app1.log`。
 
 ## 控制与复核重点
 
@@ -20,9 +22,9 @@ AXU5EVB-E、AN706、J16 V0.3、26 针整口、MBDL4、AQM30-B2 并联、ABI-51X 
 
 - PL 按[接口增量](../../../integration/ps_pl/AX04B_INTERFACE.md)完成同帧采样、FOC、PWM、阶段许可和快速联锁。ERRI/ERRU 独立低有效。对有效三相取绝对峰值，达到阈值立即封锁。锁存电流首因和原采样号，后续失去 ARM 或 STOP 不覆盖。离线激励从生成核有效 P274 到 P276 最终禁止约 40 ns，从 P275 登记到禁止约 20 ns。外部采样、走线、驱动器关断与电流衰减未计入。
 - [R5F](../../../firmware/r5/motor_control/ax04b/e4_control.h)保持逐帧保护。只在资格连续时由 7→3→1 回到 READY，保持 RELCON，无位置保持力。运动前须重新选模、确认、使能和人工启动。结束实验由一次 END 触发，R5F 在完成减速、卸流、PWM 禁止、驱动退出和衰减确认后退至 0，再关闭缓冲。STOP 或故障直接撤权。等待的是 PL 实际采用的目标、版本、阶段和最终 PWM_EN。触点和驱动板响应另需实测。
-- 受控退出分别处理速度、位置和未完成对齐，详见[退出条件](control/README.md#停机条件)。实机模型 `Motor_Control_ISR/Qualified_Runtime/Host_New_Frame/Host_Core` 在撤权时取消旧目标、以实测位置重建轨迹状态。READY 漂移 70 µm 后重启，起点 0.070 mm、Iq 给定 0，未采用的移动目标回执为取消。没有发出回原点指令。
-- [A53](../../../firmware/a53_ro/reader.inc)负责单连接 GEM3，沿用 E2 的抢占 STOP、双启动代号、序号和邮箱机制。E4 ABI `0x45340001`，请求 128 B、快照 1856 B、邮箱 2112 B。线协议 1 扩展 `e4_schema=1`。App `0x45344101`、PL `0x45345001`、`mbdl4-e4-1`。两个 ELF 与 Studio 核对整套指纹，R5F 另读实际 PL 身份、限幅及阈值。错配拒绝握手或初始化。
-- 新指令 18 为预充人工确认，复用两个数值槽传入电源和电容侧电压，单位 V。19 为触点人工确认，20 为结束实验，21 仅在操作者确认故障原因排除后请求一次 F_Reset，22 仅确认软件故障锁存。控制器 CLEAR、驱动板 F_Reset、PI_Reset、Init_Reset 互相独立。F_Reset 空闲高、受限低脉冲 5000 拍约 100 µs，STOP 可打断，外部脉宽待测。R5F 对持续低故障的这项操作与正常动作必须双高的条件分开。
+- 阶段 7 已排队或已采用而 PWM_EN 尚低时，END 立即经 STOP 通路取消启动。已输出时按最新采样复核退级条件，失效则立即禁止并保留原因 22。受控退出分别处理速度、位置和未完成对齐，详见[退出条件](control/README.md#停机条件)。实机模型 `Motor_Control_ISR/Qualified_Runtime/Host_New_Frame/Host_Core` 在撤权时取消旧目标、以实测位置重建轨迹状态。READY 漂移 70 µm 后重启，起点 0.070 mm、Iq 给定 0，未采用的移动目标回执为取消。没有发出回原点指令。
+- [A53](../../../firmware/a53_ro/reader.inc)负责单连接 GEM3，沿用 E2 的抢占 STOP、双启动代号、序号和邮箱机制。E4 ABI `0x45340002`，请求 128 B、快照 1864 B、邮箱 2112 B。线协议 1 扩展 `e4_schema=2`。App `0x45344102`、PL `0x45345001`、`mbdl4-e4-1-r1`。两个 ELF 与 Studio 核对整套指纹，R5F 另读实际 PL 身份、限幅及阈值。错配拒绝握手或初始化。
+- 新指令 18 为预充人工确认，复用两个数值槽传入电源和电容侧电压，单位 V。19 为触点人工确认，20 为结束实验，21 仅在操作者确认故障原因排除后请求一次 F_Reset，22 仅确认软件故障锁存。控制器 CLEAR、驱动板 F_Reset、PI_Reset、Init_Reset 互相独立。F_Reset 空闲高、受限低脉冲 5000 拍约 100 µs，STOP 可打断，外部脉宽待测。默认包禁止 F_Reset。具备许可时，指令 21 随附低故障码及本次连续低电平编号，必须与执行时一致。确认预充后保留独立电压与采样保护，旧读数和预充计时不再参与吸合判断，继电器仍须人工单独请求。
 - 常规发布每 10 个控制帧一次，紧急回执另行发布。Studio 展示请求、采用、首因和退出进度，STATUS、Trace 不续期。ACK 或趋势图不能证明电平或触点响应。7 项双核测试调用真实两端 C 服务、主机模拟 MMIO。Studio 默认包测试走本机 TCP，其余界面序列使用隔离模拟状态。各层的独立帧号不能串接为一次实机记录。
 
 ## 三条参数路径
@@ -42,7 +44,7 @@ AXU5EVB-E、AN706、J16 V0.3、26 针整口、MBDL4、AQM30-B2 并联、ABI-51X 
 | 对齐与测速 | 称量包括滑台和负载的运动总质量，测摩擦，用独立位移参考核对双向速度误差和 5 ms 差分窗。分初始角记录峰值、保持末位置、释放位移、dq 电流和切角瞬态。[五组理想工况](control/README.md#对齐与-30-mms-候选)仅以 1.9 kg 线圈估算。+45° 和 −90° 触发超速，+5°、+15° 在 DONE 后卸流超时。0.2 mm/s 分辨率及约 2.5 ms 窗中心滞后不能忽略。可另评审较低对齐电流或更慢升流，未改阈值或整定。 |
 | 失联与行程 | 测满载通信下心跳间隔、抖动、丢包、双核处理、停止到禁止延迟、双向最大滑行和两端净空。按每端实际净空分别扣除位置误差、失联期间位移、测速与关断延迟位移、制动或滑行及安全余量。保留 ±110 mm 软件限位、±120 mm 软件停机和对齐行程检查，独立机械限位和急停另验。 |
 
-旧 `host_ms` 2500 对应 25000 帧，20/30 mm/s 下单是检测静默就会经过 50/75 mm。E4 使用独立 `heartbeat_n`，从 ARM 至退出包含 READY 和 STOPPING。Studio 目标 80 ms，离线 41 个间隔中位 81.761 ms、最大 354.921 ms，含截图开销。R5F 离线候选 5000 帧约 500 ms，在相同速度下仍会经过 10/15 mm，已耗尽或超过 10 mm 软件边界差。建议先实测最坏心跳间隔和丢包预算作为超时下界，以两端扣减后可用距离除以最坏速度作为上界。若不能同时满足，需降低试验速度、缩小可用行程或改进独立联锁，不能靠延长超时或普通查询续期解决。
+旧 `host_ms` 2500 对应 25000 帧，20/30 mm/s 下单是检测静默就会经过 50/75 mm。E4 使用独立 `heartbeat_n`，从 ARM 至退出包含 READY 和 STOPPING。Studio 目标 80 ms，首轮修订的[持续慢回执记录](review1/scheduler.txt)独立列出。初版离线 41 个间隔中位 81.761 ms、最大 354.921 ms，含截图开销。R5F 离线候选 5000 帧约 500 ms，在相同速度下仍会经过 10/15 mm，已耗尽或超过 10 mm 软件边界差。建议先实测最坏心跳间隔和丢包预算作为超时下界，以两端扣减后可用距离除以最坏速度作为上界。若不能同时满足，需降低试验速度、缩小可用行程或改进独立联锁，不能靠延长超时或普通查询续期解决。
 
 ## 工程与复跑
 
@@ -54,8 +56,8 @@ AXU5EVB-E、AN706、J16 V0.3、26 针整口、MBDL4、AQM30-B2 并联、ABI-51X 
 $base = 'D:/Project/AXU5EV'
 $built = "$base/.runtime/e4/d1"
 python scripts/e4_params.py verify "$built/package"
-python scripts/check_a53_ro.py --e4 $built app1
-Get-FileHash "$built/app1/manifest.json", 'verification/experiment/e4/manifest.json'
+python scripts/check_a53_ro.py --e4 $built app2
+Get-FileHash "$built/app2/manifest.json", 'verification/experiment/e4/review1/manifest.json'
 ~~~
 
 实际工程以 `d1/package` 为准。Vivado 启动时使用 `d1/params` 的冻结 FOC 输入，与位置重入修正及 ERT 生成并行。旧临时目录的 ERT 和整套指纹不用于交付。[校验器](../../../scripts/e4_pair.py)从综合清单及观察器的 OOC Tcl 逐个比对全部 29 份 FOC 文件，验证实际输入与新包的参数值、PL 摘要一致，并检查观察器和实时端点两个综合脚本的 `MC_ID=8388608`、`MC_IQ=20132659`、`MC_HASH=1590645093`、`E4_CONTROL`、`E4_I_TRIP_Q24=0`。新构建直接使用 `package`。保留原工程目录和绝对路径，方便复查 IP 脚本及 Vitis 启动项。
@@ -90,7 +92,7 @@ $frozen = "$base/.runtime/t06_96/run3/formal"
 $new = "$base/.runtime/e4/review1"
 python scripts/e4_hw.py $new --base $base --frozen $frozen
 if ($LASTEXITCODE) { throw 'Vivado failed' }
-./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $new -Run app1 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
+./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $new -Run app2 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
 ~~~
 
 `scripts/check_a53_ro.py` 先核对 XSA 内 BIT、HWH、实际引脚、布线和时序，再核查平台、FSBL、编译源、参数头、ELF 架构与加载区、双核分工、符号和启动项。首次通过时写本地清单，复核时只比对。新的运行有自己的清单，不能借用本轮二进制哈希。
@@ -101,6 +103,7 @@ if ($LASTEXITCODE) { throw 'Vivado failed' }
 
 | 版本 | 历史工作区 | 启动项 |
 |---|---|---|
+| E4 初版 `b67448a` | [原清单](manifest.json)对应 `D:/Project/AXU5EV/.runtime/e4/d1/app1`，须配同提交 Studio | `MBDL4_E4_Manual` |
 | E3 整口 | `D:/Project/AXU5EV/.runtime/e3/full1/app2` | `MBDL4_E3_CONTROL_Manual` |
 | E2 双核 | `D:/Project/AXU5EV-e2/.runtime/e2/pair3` | `MBDL4_E2_Manual` |
 | E1 只读 | `D:/Project/AXU5EV/.runtime/a99/ro8` | `MBDL4_A53_RO_Manual` |
