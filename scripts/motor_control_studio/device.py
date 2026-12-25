@@ -373,7 +373,7 @@ class Device(QSplitter):
         cal = result(bits & 32 if bits is not None else sample.get("adc_quality", 0) & (1 << 17),
                      "零点已校准", "待校准") if sample else "等待读数"
         if w.e4.active:
-            cal = result(control["e4"]["flags"] & 2, "三相已校准", "待校准") if sample and control else "等待读数"
+            cal = result(w.e4.calibrated(control, sample), "三相已校准", "待校准") if sample and control else "等待读数"
         enc = result(requested, "反馈有效" if qualified else "等待有效帧", "反馈未开启")
         flags = control.get("position_flags")
         align = result(None if flags is None else flags & 2, "已对齐", "未对齐")

@@ -187,13 +187,13 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             return "等待有效稳定反馈 · 持续异常请 STOP 并排查。"
         if not trip and not lamp_checked:
             if gate and gate.reopen:
-                return "重开双高 · 核实同次 24 V 持续供电及本次灯灭。\n存疑请 STOP 核查，禁止补发脉冲。"
+                return "核实同次 24 V 持续供电及本次灯灭。\n存疑请 STOP 核查，禁止补发脉冲。"
             return "反馈已连续双高 · 请现场核实 Fault_I 灭。\n灯态异常请 STOP，禁止继续。"
         if not sample.get("qep_feedback_qualified"):
             return "等待 QEP 就绪 · 未就绪禁止配置与校准。"
         if not trip:
             if applied and applied.cal_version:
-                return "三相已校准 · 核对零偏、三相和及输出禁止。\n记录后 STOP。再次校准须先重新应用参数。"
+                return "三相已校准 · 重校须重新应用参数。\n核对零偏、三相和及输出禁止后 STOP。"
             if applied:
                 return "三相已启用 · 确认实际零流后校准。\n关闭功率，不需要确认行程零点。"
             return "请应用本轮采样参数 · PL 旧值仅供核对。\nCH5 可只记录原码，禁止 CLEAR 与 ARM。"
@@ -419,6 +419,12 @@ class E4Panel:
                     return False
         return True
 
+    def calibrated(self, status, sample):
+        if not status.get("e4", {}).get("flags", 0) & CALIBRATED:
+            return False
+        cfg = self.w.an706_panel.applied
+        return self.w.identity["trip_ready"] or bool(cfg and cfg.cal_version and cfg.matches(sample))
+
     def can_apply(self, status, sample):
         return bool(healthy_feedback(status, sample) and sample.get("qep_feedback_qualified")
                     and not sample["adc_quality"] & CAL_BUSY and not status["e4"]["flags"] & 4
@@ -582,6 +588,7 @@ class E4Panel:
         w.actions[Action.STOP].setText("立即停止 STOP" if self.active else "■ STOP")
         w.actions[Action.STOP].setFixedWidth(130 if self.active else 76)
         if not self.active:
+            w.reason.setMinimumHeight(0)
             return
         s = w.fresh_status()
         sample = self.fresh_sample()
@@ -659,6 +666,10 @@ class E4Panel:
         elif phase == 0 and panel.stop_check and not s["stop_pending"]:
             reason = "STOP 逻辑核对通过 · 现场实物待核实。\n保留诊断与趋势后独立核对断能。"
         w.reason.setText(reason)
+        # The left column may shrink wrapped instructions to one line when
+        # the confirmation panel opens. Keep all safety text scrollable.
+        if w.reason.width() > 100:
+            w.reason.setMinimumHeight(max(0, w.reason.heightForWidth(w.reason.width())))
         for action in (Action.START, Action.ARM):
             w.actions[action].setToolTip(w.reason.text())
         w.reason.show()

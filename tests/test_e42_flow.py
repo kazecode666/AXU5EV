@@ -191,6 +191,7 @@ class Flow(unittest.TestCase):
                         print("PASS STOP before lamp, reopen, operator checks continuity/lamp, reset writes=1", flush=True)
                         break
                     if number == 2:
+                        self.assertFalse(e.calibrated(w.fresh_status(), e.fresh_sample()))
                         self.assertIn("PL 回读", a.active.text())
                         labels = " ".join(event for _, _, event in w.charts.event_lines)
                         self.assertNotIn("PL复位", labels)
@@ -223,6 +224,7 @@ class Flow(unittest.TestCase):
                     self.assertEqual(w.latest["current_sum_a"], 0)
                     self.assertFalse(w.actions[Action.ARM].isEnabled() or w.actions[Action.CLEAR].isEnabled())
                     self.assertFalse(a.zero.isEnabled() or w.quick_prep["三相零点校准"].isEnabled())
+                    self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
                     self.assertTrue(a.apply.isEnabled())
                     self.assertIn("重新应用", w.reason.text())
                     w.nav[1].click()

@@ -1205,7 +1205,7 @@ class Studio(QMainWindow):
         required = bool(drive) and mode in (Mode.SPEED, Mode.POSITION, Mode.ALIGNMENT)
         calibrated = bits is not None and bits & 32
         if self.e4.active:
-            calibrated = bool(self.fresh_status().get("e4", {}).get("flags", 0) & 2)
+            calibrated = self.e4.calibrated(self.fresh_status(), self.e4.fresh_sample())
         enc = sample.get("qep_feedback_qualified")
         trip = drive and not config_for(self.identity)["values"]["trip_ready"]
         alarm = sample.get("fault")
@@ -1256,8 +1256,9 @@ class Studio(QMainWindow):
             reason = "请核对给定和现场条件，再独立启动。"
         else:
             reason = "请检查驱动保护、清故障回执和运行许可。"
-        self.reason.setText(reason)
-        self.reason.setVisible(bool(reason))
+        if not self.e4.active:
+            self.reason.setText(reason)
+            self.reason.setVisible(bool(reason))
         self.prep_summary.parentWidget().setVisible(self.is_an706() and not readonly)
         adc_status = ("待采样" if not sample else "已校准" if calibrated else
                       "已启用" if sample.get("active_enable", 0) & 7 == 7 else "待配置")
