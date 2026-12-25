@@ -8,6 +8,12 @@
 - E4-2 允许在 CH5 未标定时独立完成三相零偏校准。保留 CH5 原码，母线换算与控制资格分开记录。禁驱动包保持禁止 ARM、吸合、使能及 PWM 输出。
 - [E4-2 操作卡](../../verification/experiment/e4/E4_2_ZH.md)与新版工程须成套交付。旧 app2 仍执行原限制，不能用作新版操作验收。
 
+## 第 9 节 · 首轮审查修改
+
+[逐项说明、提交 SHA 与复核方法](../../verification/experiment/e4/app3/review1/README.md) · [核灯前停机](../../verification/experiment/e4/app3/review1/stop_before_lamp.json) · [两轮趋势](../../verification/experiment/e4/app3/review1/trend.csv) · [第二轮归档](../../verification/experiment/e4/app3/review1/round_2.json)
+
+在 [b8e7a04](https://github.com/kazecode666/AXU5EV/commit/b8e7a0446e1b63fb0b0ce6f35aa01cb43aedfe77) 上修订 Studio 和操作卡。每轮核灯、同次供电重开人工核实、本轮配置与校准回读、历史基线、STOP 新状态和新采样均有离线用例。补全白盒仿真首段和 E4 当前包入口。四组 27 项通过。未改动 app3 固件、PL 或模型，保留首轮原报告。现场 NOT_RUN，等待 ChatGPT 复审。
+
 ## 交付记录
 
 本轮在 `codex/e4-2-preparation` 从 3465d15 接续，按第 1–7 节离线交付。现场 NOT_RUN，功率包 NOT_GENERATED。保留 Draft 等待复审。最后的交付索引提交 SHA 见 [#108 会话](https://github.com/kazecode666/AXU5EV/pull/108)。

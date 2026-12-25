@@ -1,0 +1,29 @@
+Output .runtime\e4\app3\8b14ef887a844c3592af685dd24fe2e1
+AX04B WAIT app=45344103 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 .runtime\e4\app3\8b14ef887a844c3592af685dd24fe2e1\records\01_编码器反馈\20261225_134500_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS STOP before lamp, reopen, operator checks continuity/lamp, reset writes=1
+Output .runtime\e4\app3\06253c2d243d4f7daef65520c947747f
+AX04B WAIT app=45344103 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 .runtime\e4\app3\06253c2d243d4f7daef65520c947747f\records\01_编码器反馈\20261225_134538_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'receipt', 'pl_reset_ack', 'feedback', 'healthy_after_reset', 'feedback', 'operator_note', 'receipt', 'feedback', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'stop_request', 'receipt', 'post_stop', 'feedback']
+STOP 137 29782 pending True -> 29792 False sample 29802 passed
+PASS STOP status + sample, reopened/exported 49 samples 118 columns, config / zero 1 2 reset events 1
+Round 2 .runtime\e4\app3\06253c2d243d4f7daef65520c947747f\records\01_编码器反馈\20261225_134546_E4-2 离线模拟 · 第二轮_002\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'operator_note', 'receipt', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'stop_request', 'receipt', 'feedback', 'post_stop']
+STOP 279 61852 pending True -> 62342 False sample 61862 passed
+PASS STOP status + sample, reopened/exported 43 samples 118 columns, config / zero 3 4 reset events 0
+..
+----------------------------------------------------------------------
+Ran 2 tests in 79.131s
+
+OK
