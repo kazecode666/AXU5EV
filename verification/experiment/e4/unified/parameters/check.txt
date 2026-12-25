@@ -1,0 +1,15 @@
+E4 fingerprint a849e18d11a4a2ce345abb987a13147187c0461e9778af76e1bf4d5d9b29dcce PL 2046389379
+REJECT wrong zero length E4 requires 1024 zero samples
+REJECT single settle frame Invalid E4 time budgets
+REJECT exit <= settle Invalid E4 time budgets
+REJECT heartbeat disabled Invalid E4 time budgets
+PASS E4 timing policy, 1000 exit frames with 1024 zero samples
+Q24 reference 21810381 first admissible code 21810382
+REJECT equal vector Invalid E4 thresholds or margin
+REJECT outside envelope Invalid E4 thresholds or margin
+REJECT round up Invalid E4 thresholds or margin
+REJECT zero margin Invalid E4 thresholds or margin
+REJECT speed gap Invalid E4 thresholds or margin
+REJECT false disable Invalid E4 thresholds or margin
+REJECT mixed header Mismatched export: motor_params.h
+PASS E4 parameters, field NOT_RUN

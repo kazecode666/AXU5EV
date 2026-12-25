@@ -1,12 +1,8 @@
-# E4 双核控制与禁驱动工程
+# E4 统一工程
 
-## 当前入口 · E4-2 app3
+[当前交付 app4](unified/README.md) · [迁移表与保护](unified/control.md) · [CH5 标定](unified/CH5_ZH.md) · [无母线操作卡](E4_2_ZH.md) · [构建入口](../../../simulation/MotorControl/README.md)。新 PL 与两核同套，现场 `NOT_RUN`，无台架放行。仅反馈结束走 STOP，后续功率流程另由用户决定。
 
-[当前 Studio 界面与回环](app3/ui/README.md) · [app3 交付报告](app3/README.md) · [首轮审查修改与两轮回环](app3/review1/README.md) · [app3 配套清单](app3/manifest.json) · [E4-2 无母线操作卡](E4_2_ZH.md) · [交付与复审索引](../../../coordination/tasks/e4_2_preparation.md)
-
-[#108](https://github.com/kazecode666/AXU5EV/pull/108) 交付 `D:/Project/AXU5EV/.runtime/e4/d1/app3`，手动启动项 `MBDL4_E4_2_Manual`，App `0x45344103`，构建 `mbdl4-e4-2`。仅完成离线准备，现场 `NOT_RUN`。禁驱动包允许受限的人工单次 F_Reset，默认只启用 CH1–3 换算，CH5 未标定时保留原码。
-
-[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)。`d1/app2` 是历史基线和整套回退版本，手动启动项 `MBDL4_E4_Manual`，App `0x45344102`，构建 `mbdl4-e4-1-r1`。回退时应按 [app2 清单](review1/manifest.json)配齐双核应用、原启动项、同版 Studio 和[原操作卡](https://github.com/kazecode666/AXU5EV/blob/640c6ddaf3b2694df65ce81558fc8a320230f417/verification/experiment/e4/E4_2_ZH.md)。该包在禁驱动时不开放 F_Reset，配置要求启用 CH5，不能混用 app3 流程。
+[历史 app3](app3/README.md) · [首轮修订](app3/review1/README.md) · [旧版界面](app3/ui/README.md)。下文为旧版实验与复跑记录，现行统一工程不使用旧的参数分包命令。
 
 ## 历史报告 · E4-1 双核控制与禁驱动工程
 

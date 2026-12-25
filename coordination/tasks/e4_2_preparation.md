@@ -1,14 +1,22 @@
-# E4-2 实机前准备与交付索引
+# E4 工程统一与 E4-2 准备 · 交付索引
 
 [执行任务书与审查意见](https://github.com/kazecode666/AXU5EV/pull/108) · [E4-1 合并基线](https://github.com/kazecode666/AXU5EV/commit/640c6ddaf3b2694df65ce81558fc8a320230f417) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [app2 回退清单](../../verification/experiment/e4/review1/manifest.json)
+
+## 第 12 节与第 11.2 节 · 当前口径
+
+[本轮交付与分层证据](../../verification/experiment/e4/unified/README.md) · [参数审计与迁移表](../../verification/experiment/e4/unified/control.md) · [统一构建](../../simulation/MotorControl/README.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [CH5 表单与复核](../../verification/experiment/e4/unified/CH5_ZH.md)
+
+`d2/app4` 为同套工程，从反馈、独立校准到分级控制。保护初值 1.5 Apeak、30 mm/s、10 mm/s，台架审核和现场均 `NOT_RUN`。本次只做离线构建及定向验证。第 11.2 节的列表、导航、诊断和双高进度见[界面证据](../../verification/experiment/e4/unified/README.md#studio)。第 11.1 节仅反馈结束入口保留 STOP。第 8 节继续排期。
 
 ## 操作约定
 
 - 本台架每次 24 V 上电后 Fault_I 亮。开启共享缓冲，收到有效的 ERRI 低、ERRU 高后，按任务书在输出禁止、动力隔离且已核查故障原因的条件下人工请求一次 F_Reset。复查灯灭及连续有效双高后才进入校准。
-- E4-2 允许在 CH5 未标定时独立完成三相零偏校准。保留 CH5 原码，母线换算与控制资格分开记录。禁驱动包保持禁止 ARM、吸合、使能及 PWM 输出。
+- CH5 留空可先校三相。无母线阶段不发功率请求，结束点 STOP 并核对新状态和新采样。其余阶段需另行决定，不按阶段更换参数或工程。
 - [E4-2 操作卡](../../verification/experiment/e4/E4_2_ZH.md)与新版工程须成套交付。旧 app2 仍执行原限制，不能用作新版操作验收。
 
-## 第 10 节 · 上位机界面与功能优化
+## 历史交付 · 以下为 app3 及更早范围
+
+### 第 10 节 · 上位机界面与功能优化
 
 [当前实窗对照、分项验证与日志](../../verification/experiment/e4/app3/ui/README.md) · [Studio 使用说明](../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
 

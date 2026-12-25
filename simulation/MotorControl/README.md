@@ -2,26 +2,24 @@
 
 ## E4 当前入口与构建范围
 
-[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，[#108](../../coordination/tasks/e4_2_preparation.md) 的 app3 只完成无母线禁驱动准备。实机 NOT_RUN。[白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)。
+[统一交付](../../verification/experiment/e4/unified/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
 
-| 目的 | 输入与入口 | 输出和副作用 |
-|---|---|---|
-| 看模型 | 分别用 [START_SIMULATION](../START_SIMULATION.m) 和 [START_EXPERIMENT](../START_EXPERIMENT.m) | 两套路径独立，初始化或打开对应模型，先核实 FileName / Dirty。实验 PL 总模型包括多条验证边界，正式 [Motor_PL](Motor_PL.slx) 取 FOC/FOC_DUT。仅查看不要生成 |
-| 正式重新生成 | [init_params](init_params.m) → [motor_config](motor_config.m) → [参数映射](../experiment/parameters/axu5ev_experiment_parameters.m) → [generate_motor](generate_motor.m) | 选全新本地目录。**会保存** experiment 下的 AXU5EV_Motor_Control_System.slx 和此处 Motor_PL.slx，并关闭生成用 Motor_PL。输出参数快照、R5F C、FOC HDL 与来源摘要。先保护未保存工作，禁止直接改生成 C/SV |
-| E4 组合和构建 | [e4_params.py](../../scripts/e4_params.py) 从已核对的 [T06](T06.md) 取 HDL 和日常参数，与 [E4 1.175 ERT](../../generated/experiment/e4_01/r5)组合。手写联锁、AXI、两核固件另由构建脚本集成 | [e4_hw.py](../../scripts/e4_hw.py) 在新候选目录经 Vivado 生成硬件并导出 XSA。[firmware.ps1](../../verification/experiment/e4/firmware.ps1) 在没有平台时先建平台，已有合格平台时只构建两核应用，校验后留独立清单。新模型不能自动混入冻结输入 |
-| 直接使用 | [app3 成套交付](../../verification/experiment/e4/app3/README.md) 和同版桌面入口 | 不重新生成。只核对清单不会连接板卡。另获现场许可后使用 MBDL4_E4_2_Manual。旧 app2 和 MBDL4_E4_Manual 按原提交整体回退 |
+实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
 
-从本分支仓库根核对现有 app3。仅需复建两核时将 Run 换成未使用的英文数字目录，使用本机已核对的同一平台和新编译清单。脚本遇已存在的 Run 会退出。应用构建需先提交固件来源以便写入版本标识。
+在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验手动项。全程离线。
 
-~~~powershell
+```powershell
 $base = 'D:/Project/AXU5EV'
-$d1 = "$base/.runtime/e4/d1"
-python scripts/check_a53_ro.py --e4 $d1 app3
-# 以下是另建两核应用的示例，不属于使用现成包的步骤
-./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $d1 -Run next01 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
-~~~
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d2" app4
 
-E4 使用下方日常参数表，心跳取 [E4 专用](../../scripts/e4_params.py) heartbeat_n=5000 控制帧。禁驱动开放单次人工复位和掩码 7/15 的三相校准，23/31 保留给具备标定依据的配置。功率版仍须独立评审与标定，本轮不生成。以下单核工程和手动启动项属于历史 MBDL4_CONTROL，勿照旧操作章节执行 E4。
+# 复建示例。输出目录须不存在
+$d = "$base/.runtime/e4/next"
+python scripts/e4_hw.py $d --frozen "$base/.runtime/t06_96/run3/formal"
+if ($LASTEXITCODE -ne 0) { throw 'E4 hardware failed' }
+./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $d -Run next1 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
+```
+
+`e4_hw.py` 为正常实机硬件构建入口。修改初值或策略先复核 MATLAB 与 Python 的参数一致性，再从新 `package/motor.json` 发布同版 `scripts/motor_control_studio/e4_motor.json`，配套检查会拒绝不一致。电流门限、PL 摘要、RTL、时基或端口变化重建 PL、平台和两核。仅 R5F / A53 逻辑、速度策略变更也需重验参数、配套、两核和 Studio，复用 PL 的前提是综合输入、摘要和接口全部一致。控制算法只改模型源，复核生成封存后更新相应层。只推进实验阶段无需换包。正式控制整定不变，[策略、现场缺项与证据格式](../../verification/experiment/e4/unified/control.md)。
 
 ## 历史 MBDL4_CONTROL 与共用参数
 

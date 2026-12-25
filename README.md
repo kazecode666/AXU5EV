@@ -1,8 +1,8 @@
 # AXU5EV · 双核与 PL 永磁直线电机研究平台
 
-**当前阶段为 [E4-2 实机前准备 · Draft #108](https://github.com/kazecode666/AXU5EV/pull/108)。** [#107](https://github.com/kazecode666/AXU5EV/pull/107) 已合并。新版 `app3` 用于无母线、禁驱动的反馈检查，支持人工单次 F_Reset、三相独立零偏和 CH5 原码记录。功率包未生成，E4-2 现场验收为 `NOT_RUN`。复审前不连板、不上电。
+**当前为 [#108 · E4 统一工程，Draft 待复审](https://github.com/kazecode666/AXU5EV/pull/108)。** 一套 app4 从辅助供电下的反馈、复位、三相校准延续至 CH5、预充和闭环。保护初值已配置，现场放行及实机验收均为 `NOT_RUN`。复审前不连接、不上电。此后 E4-2 仍仅限另获授权的无母线准备。
 
-[当前交接](coordination/HANDOFF.md) · [本轮交付与验证](coordination/tasks/e4_2_preparation.md) · [现场操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio 使用说明](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [当前界面与离线验证](verification/experiment/e4/app3/ui/README.md) · [工程白盒说明](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
+[当前交接](coordination/HANDOFF.md) · [交付索引](coordination/tasks/e4_2_preparation.md) · [状态与参数](verification/experiment/e4/unified/control.md) · [配套与验证](verification/experiment/e4/unified/README.md) · [操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
 
 ## 系统架构
 
@@ -15,7 +15,7 @@ flowchart LR
     ADC["J15 · AN706 / AD7606<br/>三相电流 · Idc · CH5"] --> PL
     J["J16 · 接口板<br/>ABI-51X · ERRI / ERRU"] --> PL
     PL -->|"共享缓冲 · 人工 F_Reset"| J
-    PL -.->|"app3 禁止吸合、使能与 PWM"| D["MBDL4 · AQM30-B2 并联"]
+    PL -.->|"分级联锁，现场未放行"| D["MBDL4 · AQM30-B2 并联"]
 ```
 
 - [AXU5EVB-E](hardware/axu5ev/ALINX_BOARD_FACTS.md) 上的 PL 处理同步采样、电角度、定点电流环和快速联锁。[J15 采样板](hardware/axu5ev/an706/README.md)与 J16 接口板走不同信号链。CTRL_EN 同时影响输出和故障反馈缓冲，关闭时不能判断两路故障电平。
@@ -29,7 +29,7 @@ flowchart LR
 | 查看和仿真 | [纯仿真](simulation/START_SIMULATION.m) 或 [实机分区](simulation/START_EXPERIMENT.m) | Hybrid 默认 AUM3。实机查看打开 R5 模型和实验 PL 总模型。两者按各自参数初始化，不调用正式生成器。[运行说明](simulation/README_运行说明.md) |
 | 重新生成算法 | [generate_motor.m](simulation/MotorControl/generate_motor.m) | 读取实机参数，**保存 R5 源模型和 Motor_PL 两份 SLX**，向全新目录导出 C、FOC HDL 和参数。只查资料时不运行。 |
 | 离线构建 E4 | [构建说明](simulation/MotorControl/README.md) | 核对冻结 T06 FOC、E4 模型 1.175 的 ERT、手写两核固件和 PL 联锁。按改动范围选用同套硬件平台，在新目录构建和核对两个 ELF。 |
-| 使用已配套工程 | [app3 证据与清单](verification/experiment/e4/app3/README.md) | 交付根 `D:/Project/AXU5EV/.runtime/e4/d1`，应用 `app3`，手动启动项 `MBDL4_E4_2_Manual`。经另行授权后按操作卡进入桌面 Studio，保存当次记录。 |
+| 使用已配套工程 | [app4 证据与清单](verification/experiment/e4/unified/README.md) | `D:/Project/AXU5EV/.runtime/e4/d2`，应用 `app4`，手动项 `MBDL4_E4_Unified_Manual`。启动资格与现场授权分开核实。 |
 
 ## 阶段与证据
 

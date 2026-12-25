@@ -1,0 +1,40 @@
+#-----------------------------------------------------------
+# xsim v2026.1 (64-bit)
+# SW Build 6511674 on Tue Jun 16 11:02:23 MDT 2026
+# IP Build 6504888 on Tue Jun 09 09:05:25 MDT 2026
+# SharedData Build 6501428 on Mon Jun 08 17:34:18 MDT 2026
+# Start of session at: Fri Dec 25 18:18:51 2026
+# Process ID         : 34912
+# Current directory  : C:/Users/lww/.codex/worktrees/t11/AXU5EV/.runtime/e4/urt5
+# Command line       : xsim.exe -mode tcl -source {xsim.dir/b2_interface/xsim_script.tcl}
+# Log file           : C:/Users/lww/.codex/worktrees/t11/AXU5EV/.runtime/e4/urt5/xsim.log
+# Journal file       : C:/Users/lww/.codex/worktrees/t11/AXU5EV/.runtime/e4/urt5\xsim.jou
+# Running On         : DependOnOMEN16
+# Platform           : Windows 11
+# Operating System   : 26300
+# Processor Detail   : 13th Gen Intel(R) Core(TM) i9-13900HX
+# CPU Frequency      : 2419 MHz
+# CPU Physical cores : 24
+# CPU Logical cores  : 32
+# Host memory        : 16858 MB
+# Swap memory        : 22548 MB
+# Total Virtual      : 39407 MB
+# Available Virtual  : 11269 MB
+#-----------------------------------------------------------
+source xsim.dir/b2_interface/xsim_script.tcl
+# xsim {b2_interface} -testplusarg E4_ZERO_REPLAY -testplusarg E4_CANCEL -autoloadwcfg -runall
+Time resolution is 1 ps
+run -all
+PEAK_PASS lanes=3 signed_limits=18 overflow=1 invalid=1
+E4_ZERO_REPLAY PASS synchronized=1 replayed=1023
+BUS seq=20 mask=31 phases=19/19 bias=0 count=1024
+BUS seq=21 mask=15 phases=19/19 bias=0 count=1024
+BUS seq=22 mask=31 phases=19/19 bias=0 count=1024
+E4_DEADLINE PASS accepted=4984 rejected=4985
+E4_CANCEL PASS queued=2 adopted=2 starts=0
+AN706_E4 PASS trip_q24=25165824 hash=2046389379 checks=2095205 starts=0 held_drops=0
+$finish called at time : 3806400 ns : File "C:/Users/lww/.codex/worktrees/t11/AXU5EV/verification/experiment/e4/rtl/e4_control_tb.sv" Line 349
+run: Time (s): cpu = 00:00:00 ; elapsed = 00:00:17 . Memory (MB): peak = 251.078 ; gain = 0.000
+exit
+INFO: xsimkernel Simulation Memory Usage: 34964 KB (Peak: 34964 KB), Simulation CPU Usage: 16843 ms
+INFO: [Common 17-206] Exiting xsim at Fri Dec 25 18:19:10 2026...
