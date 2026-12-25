@@ -46,6 +46,13 @@ def check(name, tool, machine, entry, regions, required, forbidden):
         va, pa, size = (int(segment[i], 16) for i in (2, 3, 5))
         assert va == pa == lo and 0 < size <= hi-lo and hi <= 0x20000000
         print(name, hex(lo), hex(pa+size))
+    if e4:
+        from e4_pair import source_commit
+        revision = source_commit(run).encode()
+        binary = elf.read_bytes()
+        assert any(revision in binary[int(row[1], 16):int(row[1], 16) + int(row[4], 16)]
+                   for row in loads), f"{name} lacks E4 revision in LOAD segments"
+        print(name, "loaded commit", revision.decode())
     mapping = (folder/(name+'.map')).read_text(errors='replace')
     symbols = inspect(tool, 'nm', elf, '-S')
     names = {line.split()[-1] for line in symbols.splitlines() if line.strip()}
@@ -59,7 +66,7 @@ def check(name, tool, machine, entry, regions, required, forbidden):
         assert not any(n.startswith(('XEmacPs_', 'lwip_', 'tcp_')) for n in names)
         if e3 or e4:
             address = int(re.search(r'^(\w+) 0*4 R ax04b_application_id$', symbols, re.M)[1], 16)
-            app_bytes = (0x45344104 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
+            app_bytes = (0x45344105 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
             found = False
             for segment in loads:
                 off, va, _, size = (int(value, 16) for value in segment[1:5])

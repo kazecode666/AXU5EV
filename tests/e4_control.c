@@ -8,6 +8,7 @@
 
 static bool verbose, relay_required, no_bus, missing_cal, bad_sum, bad_mask;
 static uint32_t revision;
+static bool recovering, retry, deny_start, reject_config, crossing;
 static Ax05aMode mode;
 
 static void advance_frames(unsigned n)
@@ -78,6 +79,7 @@ static void adc_snapshot(uint32_t config, uint32_t zero)
     observation[3] = pl.feedback.id;
     observation[4] = (uint32_t)pl.feedback.tick;
     observation[5] = (uint32_t)(pl.feedback.tick >> 32);
+    observation[38] = drive.bus_bias;
     observation[23] = zero ? 1024u : 0;
     observation[26] = drive.expected_enable << 15;
     for (unsigned i = 0; i < AN706_LANES; ++i)
@@ -115,17 +117,46 @@ static void calibrate(void)
     if (no_bus) gains[3] = 0;
     assert(!ax05a_an706_configure(24, channels, biases, gains));
     ok(AX05A_LAMP);
-    assert(ax05a_an706_configure(24, channels, biases, gains));
+    const uint32_t cfg = retry ? 34 : 24;
+    assert(ax05a_an706_configure(cfg, channels, biases, gains));
+    if (retry) {
+        simulated_e4.aux ^= 2;  /* unacknowledged IRQ from previous transaction */
+        simulated_e4.flags = 0x100u;
+        advance_frames(1);
+        assert(drive.config_pending && !e4.first_reason);
+        simulated_e4.aux ^= 2;
+    }
+    if (reject_config) {
+        simulated_e4.flags = 0x200u;
+        advance_frames(1);
+        return;
+    }
     assert(!ax05a_an706_configure(29, channels, biases, gains));
     assert(!ax05a_an706_calibration(8, 0));
     simulated_e4.flags = base_flags | 7u;
-    pl.feedback.calibration_version = 24;
+    pl.feedback.calibration_version = cfg;
     advance_frames(2);
-    adc_snapshot(24, 0);
-    assert(ax05a_an706_calibration(2, 25));
+    adc_snapshot(cfg, 0);
+    for (unsigned i = 12; i <= 16; ++i) {
+        observation[2] |= 1u << i;
+        assert(!ax05a_an706_calibration(2, cfg + 1));
+        observation[2] &= ~(1u << i);
+    }
+    assert(ax05a_an706_calibration(2, cfg + 1));
+    if (deny_start) {
+        simulated_e4.flags = base_flags | 0x100u;
+        advance_frames(1);
+        return;
+    }
     simulated_e4.flags = base_flags | 16u;
     advance_frames(1024);
     assert(e4.state == E4_CALIBRATION && drive.cal_age == 1024);
+    if (recovering && !retry) {
+        advance_frames(E4_CAL_WINDOW - 1025);
+        simulated_e4.flags = base_flags | 0x100u;  /* PL timeout at slot 2048 */
+        advance_frames(1);
+        return;
+    }
     if (missing_cal) {
         advance_frames(E4_CAL_WINDOW - 1024);
         assert(e4.state == E4_CALIBRATION && drive.cal_age == E4_CAL_WINDOW);
@@ -135,7 +166,7 @@ static void calibrate(void)
         return;
     }
     simulated_e4.flags = (1024u << 16) | base_flags | 0x27u;
-    pl.feedback.calibration_version = 25;
+    pl.feedback.calibration_version = cfg + 1;
     simulated_drive |= 32;
     if (bad_mask || bad_sum) {
         if (bad_mask) simulated_e4.flags ^= 8u << 10;
@@ -147,6 +178,11 @@ static void calibrate(void)
     }
     advance_frames(2);
     assert(e4.flags & E4_CALIBRATED);
+    if (retry) {
+        adc_snapshot(cfg, cfg+1);
+        assert(e4.cal_version == cfg+1 && e4_snapshot_matches(true) && !e4.first_reason);
+        return;
+    }
     adc_snapshot(24, 26);
     assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
     adc_snapshot(24, 25);
@@ -156,12 +192,15 @@ static void calibrate(void)
     assert(e4.state == E4_FEEDBACK && !drive.precharge_age);
     assert(act(AX05A_PREPARE, 0, 0).decision != AX05A_ACCEPTED);
     if (no_bus) return;
-    assert(!ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24 + 1));
+    const unsigned other = MC_U_Q24 == 51200 ? 51201 : 51200;
+    assert(!ax05a_an706_bus(26, channels | 16u, 0, other));
     assert(!ax05a_an706_bus(25, channels | 16u, 0, MC_U_Q24));
     observation[34]++;
     assert(!ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24));
     observation[34]--;
-    assert(ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24));
+    assert(ax05a_an706_bus(26, channels | 16u, crossing ? 0x648000 : 0, MC_U_Q24));
+    if (crossing) simulated_e4.bus = MC_U_Q24 / 2;
+    printf("CH5 accepted=%u rejected=%u\n", MC_U_Q24, other);
     assert(!ax05a_an706_calibration(8, 0));
     assert(!ax05a_an706_bus(27, channels, 0, 0));
     pl.feedback.config_version = 26;
@@ -406,6 +445,65 @@ static void startup_interlock(const char *name)
            e4.first_reason, e4.first_fault, e4.first_sample);
 }
 
+static void report_bus(int raw)
+{
+    assert(!safety.armed && !pl.arms && !pl.clears && !(simulated_drive & 15u));
+    printf("raw=%d bias=100.5 valid=%u half=%u stable=%u age=%u output=0 reason=%u\n", raw,
+        !!(simulated_e4.flags & 8u), simulated_e4.aux & 1u, e4.stable, drive.precharge_age, e4.first_reason);
+}
+
+static void zero_crossing(const char *name)
+{
+    advance_frames(1);
+    assert((e4.flags & E4_BUS_VALID) && !e4.stable && drive.bus_bias == 0x648000);
+    report_bus(101);
+    simulated_e4.flags &= ~8u;
+    simulated_e4.bus = 0;
+    if (strcmp(name, "zero-invalid")) simulated_e4.aux |= 1;
+    if (!strcmp(name,"zero-version")) ++pl.feedback.config_version;
+    advance_frames(1);
+    report_bus(simulated_e4.aux & 1 ? 100 : 99);
+    if (!strcmp(name, "zero-invalid") || !strcmp(name, "zero-version")) {
+        assert(e4.state == E4_FAULT && e4.first_reason ==
+            (!strcmp(name, "zero-invalid") ? AX04B_STOP_BUS : AX04B_STOP_CAL));
+    } else {
+        assert(e4.state == E4_PRECHARGE && !(e4.flags & (E4_BUS_VALID | E4_STABLE)) && !e4.stable);
+        assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+        if (!strcmp(name,"zero-timeout")) {
+            advance_frames(MC_PRECHARGE_TIMEOUT-drive.precharge_age);
+            assert(!e4.first_reason && drive.precharge_age == MC_PRECHARGE_TIMEOUT);
+            report_bus(100);
+            advance_frames(1);
+            assert(e4.first_reason == AX04B_STOP_TIMEOUT);
+        } else {
+            for (int i=0; i<2; ++i) {
+                simulated_e4.aux &= ~1u;
+                simulated_e4.flags |= 8u;
+                simulated_e4.bus = (15829*MC_U_Q24) + MC_U_Q24/2;
+                pl.feedback.quality = 0x8fu;
+                pl.status &= ~AX04B_LIVE_INVALID;
+                advance_frames(MC_PRECHARGE_N);
+                assert(e4.stable == MC_PRECHARGE_N && (e4.flags & E4_STABLE));
+                report_bus(15930);
+                if (i) assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+                simulated_e4.flags &= ~8u;
+                simulated_e4.aux |= 1;
+                simulated_e4.bus = 0;
+                pl.feedback.quality = 0x81u;
+                pl.status |= AX04B_LIVE_INVALID;
+                advance_frames(1);
+                if (!i) {
+                    assert(!e4.first_reason && !e4.stable && !(e4.flags & E4_STABLE));
+                    report_bus(100);
+                }
+            }
+            assert(e4.first_reason == AX04B_STOP_BUS);
+        }
+        report_bus(100);
+    }
+    printf("PASS %s\n", name);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -417,14 +515,50 @@ int main(int argc, char **argv)
     simulated_e4.bad_threshold = 1;
     assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
     simulated_e4.bad_threshold = 0;
+    simulated_e4.bad_gain = 1;
+    assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
+    simulated_e4.bad_gain = 0;
     boot();
     if (!strncmp(name, "reset-", 6)) {
         startup_interlock(name);
         return 0;
     }
+    crossing = !strncmp(name, "zero-", 5) && strcmp(name, "zero-exact");
+    deny_start = !strcmp(name, "deny-cal");
+    reject_config = !strcmp(name, "reject-config");
+    recovering = !strcmp(name, "retry-cal") || deny_start;
     bad_sum = !strcmp(name, "cal-sum");
     bad_mask = !strcmp(name, "cal-mask");
     calibrate();
+    if (recovering || reject_config) {
+        unsigned first = e4.first_sample;
+        assert(first && e4.state == E4_FAULT && !pl.io_enable && !safety.armed && !pl.arms && !pl.clears);
+        advance_frames(4);
+        assert(e4.first_reason == AX04B_STOP_CAL && e4.first_sample == first);
+        printf("%s latched=%u sample=%u slots=%u CTRL=0\n", name, e4.first_reason, first,
+               reject_config || deny_start ? 1u : E4_CAL_WINDOW);
+        if (recovering) {
+            ok(AX05A_ACK_FAULT);
+            retry = true;
+            deny_start = false;
+            calibrate();
+            assert(!safety.armed && !pl.arms && !pl.clears && simulated_e4.reset_writes==2);
+            printf("PASS %s ACK->fresh startup->lamp->34 old_irq=1 cal=%u count=1024 no_power\n", name, e4.cal_version);
+        } else printf("PASS %s current tag rejected\n",name);
+        return 0;
+    }
+    if (!strcmp(name, "zero-exact")) {
+        advance_frames(1);
+        assert(e4.state == E4_PRECHARGE && (e4.flags & E4_BUS_VALID) &&
+               !drive.bus_bias && drive.bus_mv == 0 && !e4.stable && drive.precharge_age == 1 &&
+               !e4.first_reason && !safety.armed && !pl.arms && !pl.clears);
+        printf("PASS zero-exact raw=0 bias=0 valid=1 half=0 stable=0 age=1 output=0 reason=0\n");
+        return 0;
+    }
+    if (crossing) {
+        zero_crossing(name);
+        return 0;
+    }
     if (bad_sum || bad_mask) {
         printf("PASS %s reason=%u outputs=0\n", name, e4.first_reason);
         return 0;

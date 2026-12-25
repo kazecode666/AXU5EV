@@ -6,7 +6,8 @@ _Static_assert(MC_SETTLE_N > 1 && MC_EXIT_N > MC_SETTLE_N && MC_HEARTBEAT_N > 0,
                "Invalid E4 time budgets");
 /* Match adc_observer_0.CAL_WINDOW_FRAMES in the paired XSA. */
 enum { E4_ZERO_SAMPLES = 1024, E4_CAL_WINDOW = 2048, E4_FEEDBACK_LIMIT = 5000 };
-_Static_assert(MC_TRIP_READY && MC_TRIP_Q24 > 21810381u && MC_U_Q24 == 51200u, "Missing E4 PL trip");
+_Static_assert(MC_TRIP_READY && MC_TRIP_Q24 > 21810381u, "Missing E4 PL trip");
+_Static_assert(MC_U_Q24 > 0 && MC_U_Q24 <= INT32_MAX, "Invalid CH5 slope");
 enum {
     E4_STOP, E4_FEEDBACK, E4_CALIBRATION, E4_PRECHARGE, E4_ARMED,
     E4_RELAY_ON, E4_DRIVE_ENABLED, E4_ALIGNMENT, E4_READY, E4_RUN, E4_STOPPING, E4_FAULT
@@ -32,7 +33,7 @@ static struct {
     bool expect, calibration_seen, first_pwm, speed_valid, feedback_seen, recovered;
     int32_t bus_bias, phase_bias[3];
     uint32_t bus_age;
-    bool phase_saved, config_pending;
+    bool phase_saved, config_pending, expected_tag;
     double speed, bus_mv;
 } drive;
 
@@ -274,10 +275,19 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
         e4.reset_epoch = reset_counter;
     }
     if (drive.config_pending) {
-        if (++drive.bus_age > 4 || (f & 0x310u)) return AX04B_STOP_CAL;
+        /* IRQ data can already be frozen when foreground writes APPLY. Its
+         * tag must advance before either success or sticky errors belong to
+         * this transaction. Busy and the original deadline always apply. */
+        if (++drive.bus_age > 4 || (f & 16u)) return AX04B_STOP_CAL;
+        if (!!(read_rt(E4_SAMPLE_AUX) & 2u) != drive.expected_tag)
+            return AX04B_STOP_NONE;
+        if (f & 0x300u) return AX04B_STOP_CAL;
         if (fb->calibration_version == drive.config && ((f >> 10) & 31u) == drive.expected_enable)
             drive.config_pending = false;
     }
+    /* A rejection pulse may follow the first tagged IRQ by one PL clock.
+     * A retained version from before STOP must never make it successful. */
+    if (preparing && drive.config && (f & 0x200u)) return AX04B_STOP_CAL;
     if (preparing) return AX04B_STOP_NONE;
     if (!healthy || !consecutive) return AX04B_STOP_FEEDBACK;
     if (!fb->qep_feedback_qualified || fb->illegal_count != last_feedback.illegal_count ||
@@ -304,7 +314,14 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
         e4_flag(E4_BUS_VALID, (drive.expected_enable & 16u) && (f & 8u));
     }
     if (e4.bus_version && !bus_match) return AX04B_STOP_CAL;
-    if (e4.state >= E4_PRECHARGE && !(e4.flags & E4_BUS_VALID)) return AX04B_STOP_BUS;
+    if (e4.state >= E4_PRECHARGE && !(e4.flags & E4_BUS_VALID)) {
+        /* No substitute voltage. The invalid frame resets stability below
+         * and consumes the ordinary timeout even at the ADC zero crossing. */
+        if (e4.state != E4_PRECHARGE || (e4.flags & E4_PRECHARGED) ||
+            !(e4.flags & E4_CALIBRATED) || !bus_match || !(drive.expected_enable & 16u) ||
+            (f & 8u) || !(read_rt(E4_SAMPLE_AUX) & 1u) || !e4_idle_outputs())
+            return AX04B_STOP_BUS;
+    }
     if ((f >> 16) != E4_ZERO_SAMPLES || (f & 0x337u) != 0x27u || ((f >> 10) & 31u) != drive.expected_enable ||
         fb->calibration_version != e4.cal_version || !(drive.phase & 0x80000000u) ||
         fabs((double)(int32_t)read_rt(E4_SUM_Q24)) * 0x1p-24 * 1000.0 > MC_SUM_MA)
@@ -428,7 +445,7 @@ static bool e4_snapshot_matches(bool calibrated)
 {
     Ax05aSample s;
     if (!ax05a_read_sample(&s) || !s.an706.present || !s.an706.raw_valid ||
-        !drive.config || s.an706.active_enable != drive.expected_enable) return false;
+        (s.adc_quality & 0x1f000u) || !drive.config || s.an706.active_enable != drive.expected_enable) return false;
     for (unsigned i = 0; i < AN706_LANES; ++i) {
         if (!(drive.expected_enable & (1u << i)) && !(i == 4 && e4.bus_version)) continue;
         uint32_t expected = calibrated && i < 3 ? e4.cal_version : i == 4 ? e4.bus_version : drive.config;
@@ -489,6 +506,7 @@ static bool e4_accept_config(uint32_t version, uint32_t enable, const int32_t *g
     drive.phase_saved = false;
     e4.bus_sample = e4.bus_version = 0;
     drive.config = version;
+    drive.expected_tag = !(read_rt(E4_SAMPLE_AUX) & 4u);
     drive.config_pending = true;
     drive.bus_age = 0;
     drive.expected_enable = enable;
@@ -566,7 +584,7 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
         trip_latch = AX04B_STOP_NONE;
         return AX05A_ACCEPTED;
     case AX05A_CAUSE_CLEARED: {
-        /* E4 schema 3 carries the confirmed low's epoch in revision and
+        /* Since E4 schema 3, the command carries the confirmed low's epoch in revision and
          * its raw fault word in the otherwise unused position slot. */
         if (!e4_idle_outputs() || e4.state != E4_FEEDBACK || (drive.sample_flags & 16u) ||
             (drive.fault != 13u || (e4.flags & E4_REOPEN)) ||

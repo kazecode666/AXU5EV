@@ -26,7 +26,7 @@ from scripts.motor_control_studio.trend_reader import PageStart, read_page
 
 def sample(frame, mask=7, calibrated=False, offset=0):
     ver = 4 if calibrated else 3
-    return dict(tick=frame*5000, sample_id=frame*500, r5_frame=frame, groups=7, raw_valid=True,
+    return dict(reference_permitted=False, tick=frame*5000, sample_id=frame*500, r5_frame=frame, groups=7, raw_valid=True,
                 active_enable=mask, valid_mask=55, measurement_fault=8, adc_schema=2, adc_quality=CAL_DONE if calibrated else 0,
                 qep_feedback_epoch=9, gain_source="nominal",
                 adc_lanes=[dict(active_version=ver, sample_version=ver, bias_q16=32768,
@@ -35,7 +35,7 @@ def sample(frame, mask=7, calibrated=False, offset=0):
                 qep_feedback_qualified=True, current_valid=True, position_valid=True,
                 speed_valid=True, ia_a=.1, ib_a=-.12, ic_a=.02, current_sum_a=0,
                 vdc_v=48, foc_vdc_valid=True, foc_vdc_v=48,
-                e4=dict(state=1, flags=4096 | 512 | (3 if calibrated else 1),
+                e4=dict(state=1, target=0, flags=4096 | 512 | (3 if calibrated else 1),
                         cal_version=ver if calibrated else 0, drive_status=0))
 
 
@@ -147,6 +147,82 @@ class Recording(unittest.TestCase):
         self.assertEqual(after["pc"]["ia_a"]["n"], 2)
         self.assertEqual(report["baseline"]["origin"], "本轮复位回执")
         json.dumps(report, allow_nan=False)
+
+    def test_feedback_windows_end_before_power(self):
+        evidence = Evidence(BOOTS)
+        path = self.root / "zero_to_run.csv"
+        writer = TrendCsv(path, e4=True)
+        try:
+            for i, state in enumerate((1, 1, 1, 1, 1, 1, 3, 7, 9, 10, 8, 10, 0), 1):
+                mask = 7 if i <= 4 else 23
+                config = AppliedConfig(mask, 3, (32768,)*5, 9, 4 if i>2 else 0, 5 if i>4 else 0)
+                row = sample(i, mask, i>2)
+                if i>4:
+                    row["adc_lanes"][4].update(active_version=5, sample_version=5)
+                    row["e4"]["bus_version"] = 5
+                drive = {1:16, 3:48, 7:63, 9:63, 8:49, 10:51, 0:0}[state]
+                row["e4"].update(state=state, drive_status=drive, target=drive & 7)
+                row.update(ia_a=(0.0625 if i%2 else -0.0625) if i<=6 else 1.25,
+                           reference_permitted=state in (7, 9))
+                if state not in (0, 1):
+                    self.assertTrue(config.matches(row))
+                evidence.observe("sample", row, config)
+                writer.append(row)
+                if i == 6:
+                    baseline = json.dumps(evidence.report["phase_windows"])
+        finally:
+            writer.close()
+        archive = path.with_name("experiment.json")
+        archive.write_text(json.dumps(dict(e42=evidence.report), allow_nan=False), encoding="utf8")
+        saved = json.loads(archive.read_bytes())
+        windows = saved["e42"]["phase_windows"]
+        self.assertEqual(json.dumps(windows), baseline)
+        self.assertEqual([w["origin"] for w in windows], ["配置生效", "校准生效", "CH5 更新"])
+        for i, w in enumerate(windows):
+            self.assertEqual((w["observations"], w["first_tick"], w["last_tick"]),
+                             (2, 5000+i*10000, 10000+i*10000))
+            stat = w["pc"]["ia_a"]
+            self.assertEqual((stat["n"], stat["mean"], stat["sigma"], stat["peak_to_peak"]), (2, 0, .0625, .125))
+        self.assertIn("PC 观测 2 帧", "\n".join(summary(saved)))
+        page = read_page(path, PageStart())[0]
+        self.assertEqual([x["e4"]["state"] for _, x in page[6:]], [3,7,9,10,8,10,0])
+        self.assertEqual(page[8][1]["ia_a"], 1.25)
+        print("PASS zero windows before/after/bus", [(w["first_tick"], w["last_tick"], w["pc"]["ia_a"])
+                                                       for w in windows], "RUN replay", page[8][1]["ia_a"])
+        for bad in (dict(drive_status=49), dict(target=1), dict(drive_status=80)):
+            row = sample(14, calibrated=True)
+            row["e4"].update(bad)
+            other = Evidence(BOOTS)
+            other.observe("sample", row, AppliedConfig(7,3,(32768,)*5,9,4))
+            self.assertFalse(other.report["phase_windows"])
+
+    def test_first_current_in_legacy_records(self):
+        from scripts.motor_control_studio.e4 import first_fault
+        from scripts.motor_control_studio.telemetry import first_peak_q24
+        e = dict(first_peak_q24=0, first_sample=500, first_reason=22, first_i_limit_q24=25165824,
+                 first_v_limit_um_s=30000, first_speed_valid=0)
+        self.assertIn("峰值 / 阈值 未知 /", first_fault(e))
+        for bad in (-1, True, 0.5, 2**27, None):
+            self.assertIsNone(first_peak_q24(dict(e, first_current_valid=1, first_peak_q24=bad)))
+        path = self.root / "legacy.csv"
+        writer = TrendCsv(path, e4=True)
+        row = sample(1)
+        row["e4"].update(e)
+        writer.append(row)
+        writer.close()
+        with path.open(encoding="utf-8-sig") as f:
+            old = next(csv.DictReader(f))
+        for key in ("e4_first_current_valid", "e4_first_peak_raw_q24"):
+            old.pop(key)
+        old["e4_first_peak_q24"] = "0"
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(f, old)
+            writer.writeheader()
+            writer.writerow(old)
+        restored = read_page(path, PageStart())[0][0][1]["e4"]
+        self.assertEqual(restored["first_peak_raw_q24"], 0)
+        self.assertIsNone(restored["first_peak_q24"])
+        self.assertIn("峰值 / 阈值 未知 /", first_fault(restored))
 
     def test_short_recovery_between_pc_samples(self):
         low = dict(state=1, flags=0, healthy=0, reset_fault=13, reset_epoch=37)

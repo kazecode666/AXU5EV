@@ -748,12 +748,9 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #else
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
 #ifdef E4_CONTROL
-#ifdef E4_SOURCE_GIT
-#define E4_STRINGIFY_INNER(x) #x
-#define E4_STRINGIFY(x) E4_STRINGIFY_INNER(x)
-        append(response, ",\"firmware_commit\":\"" E4_STRINGIFY(E4_SOURCE_GIT) "\"");
-#endif
-        append(response, ",\"e4_schema\":3,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
+            "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
+        append(response, ",\"e4_schema\":4,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -874,6 +871,12 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     if (!e2_ordered(pc_id) && !stop) return "STALE_REQUEST";
     if (!stop) {
         bool valid = ro_read(&view, version);
+#ifdef E4_CONTROL
+        if (r5_build_error) {
+            mbdl4_disconnected();
+            return r5_build_error;
+        }
+#endif
 #ifdef E3_PROFILE
         const uint32_t expected_app = E3_APP_ID;
 #elif defined(E4_CONTROL)

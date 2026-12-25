@@ -46,7 +46,7 @@ class AppliedConfig:
         quality = sample.get("adc_quality", CAL_BUSY)
         if (not self.version or self.mask not in (7, 15, 23, 31) or len(lanes) != 5
                 or sample.get("active_enable") != self.mask or sample.get("gain_source") != "nominal"
-                or not sample.get("raw_valid") or quality & (CAL_BUSY | (1 << 13))
+                or not sample.get("raw_valid") or quality & (CAL_BUSY | CAL_DENIED | CAL_FAILED | CAL_TIMEOUT | (1 << 13))
                 or sample.get("qep_buffer_requested") is not True or not sample.get("qep_feedback_qualified")
                 or self.epoch is None or self.epoch != sample.get("qep_feedback_epoch")
                 or sample.get("measurement_fault") != 8 or e.get("state") not in (1, 3, 4, 5, 6, 7, 8, 9, 10) or not flags & 1

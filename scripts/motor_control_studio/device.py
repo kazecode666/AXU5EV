@@ -161,7 +161,7 @@ class Device(QSplitter):
         grid.setVerticalSpacing(12)
         grid.setColumnStretch(1, 1)
         area.addLayout(grid)
-        self.show_ids = QCheckBox("显示启动代号、协议和参数指纹")
+        self.show_ids = QCheckBox("显示启动代号、协议、固件版本和参数指纹")
         self.ids = label()
         self.ids.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.ids.hide()
@@ -189,7 +189,7 @@ class Device(QSplitter):
                   "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),
                   "控制 10 kHz · 发布约 1 kHz · PC 趋势约 10 Hz" if w.e4.active else "—")
         keys = ("boot", "net_boot", "protocol", "schema", "e4_schema", "params", "pl_hash", "protection_source",
-                "firmware_commit", "trip_q24")
+                "a53_commit", "r5_commit", "e4_abi", "u_q24", "trip_q24")
         self.ids.setText("\n".join(f"{k}   {info[k]}" for k in keys if k in info) or "—")
         for label_, text in zip(self.system, fields):
             label_.setText(text)

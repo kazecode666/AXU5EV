@@ -10,7 +10,7 @@ from time import monotonic
 
 from .e42_stop import RESULTS, observe_stop
 from .diagnostic_values import COUNTERS, counter_deltas
-from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_speed_um_s, foc_bus_valid, measured
+from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, foc_bus_valid, measured
 
 
 def studio_revision():
@@ -73,6 +73,14 @@ COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MB
             "an706-clear": "清配置", "an706-abort": "取消"}
 
 
+def zero_feedback(e):
+    # CTRL_EN, CAL history and reset toggle may remain high. No PWM,
+    # RELCON, ENCON, reset pulse or pending power target is permissible.
+    drive = e.get("drive_status")
+    return (e.get("state") == 1 and e.get("target") == 0 and type(drive) is int
+            and 0 <= drive < 256 and not drive & 0x4f and e.get("flags", 0) & 1)
+
+
 def summary(data):
     if not data.get("device", {}).get("e4_schema") and "e42" not in data:
         return []
@@ -86,7 +94,10 @@ def summary(data):
     if not report:
         return out + ["复位、灯态、校准、STOP 后新帧及诊断增量 · 未知"]
     out.append(report.get("fault_i_observation") or "现场 Fault_I 灯态 · 未知")
-    out.append("固件源码版本 · " + (report.get("firmware_commit") or "未知"))
+    for core in ("a53", "r5"):
+        out.append(("A53" if core == "a53" else "R5F") + " 固件提交 · " + (report.get(core + "_commit") or "未知"))
+    if fault := report.get("first_fault"):
+        out.append(f"首故障 #{fault.get('first_sample', '未知')} · 电流峰值 {first_peak_text(fault)} A")
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
     for event in report.get("events", ()):
         if event.get("kind") != "receipt" or event.get("operation") not in ("PREPARE", "PRECHARGE", "CONTACT", "END"):
@@ -102,6 +113,8 @@ def summary(data):
         slot = "校准后" if window["stage"] == "after" else "校准前"
         out.append(f"{slot} · {window.get('origin', '来源未知')} · 掩码 {window['mask']} · 本轮配置 {window.get('config_version', '未知')}"
                    f" · PL 点数 {window['cal_samples']}")
+        out.append(f"PC 观测 {window.get('observations', '未知')} 帧 · tick {window.get('first_tick', '未知')}–"
+                   f"{window.get('last_tick', '未知')} · {window.get('condition', '旧记录，工况未分离')}")
         out.append(f"三相版本 {window['versions']} · 零偏 {window['bias_count']} count")
         if window.get("bus_version"):
             ch5 = window.get("ch5") or {}
@@ -113,7 +126,7 @@ def summary(data):
         out.append("三相窗口 · 未知")
     for stop in report.get("stop_checks") or [{}]:
         result = RESULTS.get(stop.get("result"), "未知")
-        out.append("STOP 逻辑核对 · " + result + " · 引脚及触点实物待现场核实")
+        out.append(stop.get("operation", "STOP") + " 逻辑核对 · " + result + " · 引脚及触点实物待现场核实")
         out.append(json.dumps(stop or "未知", ensure_ascii=False, indent=2))
     out.append("诊断累计与增量 · " + json.dumps(report["diagnostics"] or "未知", ensure_ascii=False, indent=2))
     return out
@@ -136,6 +149,7 @@ class Evidence:
         self.last_applied = None
         self.boots = pick(identity, "boot net_boot")
         self.report = dict(boot_ids=self.boots, firmware_commit=identity.get("firmware_commit"),
+                           a53_commit=identity.get("a53_commit"), r5_commit=identity.get("r5_commit"),
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
         self.pending = []
@@ -175,13 +189,15 @@ class Evidence:
             if flags & 1 and (first or not self.flags & 1):
                 self.event("healthy_after_reset", "双高", r5_frame=frame, healthy=e.get("healthy"))
         self.frame = frame
-        if state not in range(1, 11) or not flags & 1:
+        if not zero_feedback(e):
             self.window = None
         if e.get("first_reason") and not self.report["first_fault"]:
             fault = {k: v for k, v in e.items() if k.startswith("first_")}
+            fault["first_peak_raw_q24"] = e.get("first_peak_q24")
+            fault["first_peak_q24"] = first_peak_q24(e)
             fault["first_speed_um_s"] = first_speed_um_s(e)
             self.report["first_fault"] = fault
-            self.event("first_fault", f"故障{e['first_reason']}", r5_frame=frame, **fault)
+            self.event("first_fault", f"故障{e['first_reason']} · 峰值 {first_peak_text(e)} A", r5_frame=frame, **fault)
         self.flags = flags
 
     def receipt(self, operation, row, **request):
@@ -195,7 +211,7 @@ class Evidence:
 
     def stop_result(self, check):
         if check and check.result != "pending" and self.last_stop != (check, check.result):
-            self.event("post_stop", "停机" + check.text, result=check.result,
+            self.event("post_stop", check.label + " 停机" + check.text, result=check.result, operation=check.label,
                        request_id=check.record["request"].get("id"))
             self.last_stop = (check, check.result)
 
@@ -205,7 +221,7 @@ class Evidence:
             self.stop_result(self.stop)
 
     def finish(self):
-        self.interrupt_stop("记录结束，缺少完整 STOP 回读")
+        self.interrupt_stop("记录结束，缺少完整停机回读")
 
     def observe(self, topic, data, applied=None):
         previous = self.stop
@@ -213,7 +229,7 @@ class Evidence:
         if self.stop is not previous:
             self.stop_result(previous)
             self.report["stop_checks"].append(self.stop.record)
-            self.event("stop_request", "停机待确认", request_id=data.get("id"))
+            self.event("stop_request", self.stop.label + " 停机待确认", operation=self.stop.label, request_id=data.get("id"))
         self.stop_result(self.stop)
         if topic == "traffic":
             verb = data["verb"]
@@ -301,7 +317,8 @@ class Evidence:
 
     def phase(self, sample, applied):
         # Include the very first matching readback, even if STOP is next.
-        if not applied or not applied.matches(sample):
+        if (not zero_feedback(sample["e4"]) or sample.get("reference_permitted") is not False
+                or not applied or not applied.matches(sample)):
             self.window = None
             return
         lanes = sample["adc_lanes"][:3]
@@ -319,6 +336,7 @@ class Evidence:
             self.last_applied = applied
             self.phase_stats = {k: Moments() for k in (*CHANNELS, *PHASES)}
             self.report["phase_windows"].append(dict(
+                condition="仅反馈、输出禁止，零流稳定性须人工核实", observations=0,
                 stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
                 bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
@@ -330,4 +348,5 @@ class Evidence:
             self.phase_stats[field].add(adc_value(sample, field))
         for key, line in PHASES.items():
             self.phase_stats[key].add(measured(sample, line))
+        self.report["phase_windows"][-1]["observations"] += 1
         self.report["phase_windows"][-1].update(last_tick=sample["tick"], pc={k: v.result() for k, v in self.phase_stats.items()})

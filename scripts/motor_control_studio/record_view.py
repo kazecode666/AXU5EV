@@ -45,6 +45,7 @@ def overview(entry):
     windows = evidence.get("phase_windows", [])
     checks = evidence.get("stop_checks") or [{}]
     fault = evidence.get("first_fault") or {}
+    operation = checks[-1].get("operation", "STOP")
     stop = RESULTS.get(checks[-1].get("result"), "未知")
     zero = "未知"
     if windows:
@@ -59,7 +60,7 @@ def overview(entry):
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",
                       entry.get("sampling") or "采样信息未知", f"电机  {motor}    ·    模式  {mode.split(' · ')[-1]}",
                       "已确认给定  " + (refs or "未知"), f"零偏  {zero}",
-                      f"首故障  {cause}    ·    STOP 逻辑核对  {stop}", "备注  " + (entry.get("note") or "—")))
+                      f"首故障  {cause}    ·    {operation} 逻辑核对  {stop}", "备注  " + (entry.get("note") or "—")))
 
 
 def time_span(rows, scope):

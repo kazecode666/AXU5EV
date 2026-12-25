@@ -62,7 +62,7 @@ class Flow(unittest.TestCase):
         root.mkdir(parents=True)
         print("Output", root, flush=True)
         lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=ROOT / ".runtime/e4/unified/formal")
+                            run=ROOT / ".runtime/e4/r13/profiles/formal")
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -130,7 +130,7 @@ class Flow(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest)
-                self.assertEqual(w.identity["application_id"], 0x45344104)
+                self.assertEqual(w.identity["application_id"], 0x45344105)
                 self.assertTrue(w.identity["trip_ready"])
                 self.assertFalse(e.review)
                 w.library.name.setText("E4-2 离线模拟 · 无实板")
@@ -144,6 +144,7 @@ class Flow(unittest.TestCase):
                         w.profile_badge, w.record_button, w.quick_prep["开启编码器反馈"])
                 w.nav[1].click()
                 w.device.select(0)
+                w.device.show_ids.setChecked(True)
                 capture(w, root/"system.png", "设备概览 · 系统信息", w.device.system[0])
                 w.nav[0].click()
                 w.start_trend_button.click()

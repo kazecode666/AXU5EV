@@ -15,6 +15,7 @@ from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
 from .parameters import E4_BUILD, CONFIG, config_for, matched
+from .telemetry import first_peak_text
 from .e4 import RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
 
 
@@ -45,11 +46,11 @@ E4_FIELDS = {
     "step": "退出步骤", "source": "保护来源",
     "i_trip": "相电流保护", "v_trip": "速度保护", "v_margin": "构建余量",
     "heartbeat": "心跳剩余", "first": "首故障采样号",
-    "first_speed": "首故障速度", "record": "保护记录",
+    "first_current": "首故障电流峰值", "first_speed": "首故障速度", "record": "保护记录",
 }
 E4_NAMES = {"e4." + key: title for key, title in E4_FIELDS.items()}
 E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧",
-            "e4.first_speed": "mm/s", "e4.raw": "count", "e4.adc": "V", "e4.ch5": "V"}
+            "e4.first_current": "A", "e4.first_speed": "mm/s", "e4.raw": "count", "e4.adc": "V", "e4.ch5": "V"}
 NAMES = COMMON | INTERLOCKS | {"udc": PARAMS["udc"][0]}
 E3_NAMES = {k: MEANINGS.get(k, name) for k, name in NAMES.items() if k not in EDIT and not k.startswith("diag.")}
 E3_NAMES["vdc_v"] = "实测母线电压 Udc"
@@ -98,6 +99,7 @@ def e4_values(w):
                    "e4.charge": "已人工确认" if f & 32 else "待现场确认",
                    "e4.contact": "已人工确认" if f & 64 else "待现场确认",
                    "e4.first": str(e["first_sample"]) if e["first_reason"] else "无",
+                   "e4.first_current": first_peak_text(e) if e["first_reason"] else "—",
                    "e4.first_speed": first_speed_text(e) if e["first_reason"] else "—",
                    "e4.heartbeat": str(e["heartbeat"]) if status["armed"] else "—"})
     for i, key in enumerate(("relay", "enable", "pwm")):
@@ -306,13 +308,19 @@ class Tuning(QFrame):
         self.favorites = set(data["favorites"]) & NAMES.keys()
         if "experiment" in data:
             self.experiment = canonical(data["experiment"])
-        else:
-            # app3 preloaded all parameters and interlocks. Recover just its
-            # visible defaults, favorites and non-stock additions in user order.
+        elif any(k.startswith("e4.") for k in self.keys):
+            # app3 shared the stock list. A missing member of the E4
+            # defaults is a deletion, including before the first move.
+            keys = canonical(self.keys)
+            keep = set(keys)
+            favorites = set(canonical(self.favorites))
             stock = set(DEFAULTS) | INTERLOCKS.keys() | E4_NAMES.keys()
-            order = self.keys if data["manual"] else [*MONITORING, *self.keys]
+            order = keys if data["manual"] else [*(k for k in MONITORING if k in keep), *keys]
             self.experiment = canonical(k for k in order if k in MONITORING or
-                                        k in self.favorites or k not in stock)
+                                        k in favorites or k not in stock)
+        else:
+            # First E4 visit from a layout belonging to a different profile.
+            self.experiment = list(MONITORING)
 
     def by_mode(self):
         if self.e3 and not INTERLOCKS.keys() & self.keys:

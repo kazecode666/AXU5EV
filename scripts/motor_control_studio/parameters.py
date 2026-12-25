@@ -4,10 +4,11 @@ import json
 import re
 from pathlib import Path
 
+from scripts.motor_control_client import e4_firmware_matches
 
-E4_BUILD = "mbdl4-e4-unified-1"
-E4_APP = 0x45344104
-E4_PL = 0x45345002
+E4_BUILD = "mbdl4-e4-unified-2"
+E4_APP = 0x45344105
+E4_PL = 0x45345003
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -38,7 +39,8 @@ def matched(info):
     cfg = config_for(info)
     if info.get("build_id") == E4_BUILD:
         c = cfg["values"]
-        if (any(info.get(k) != c[k] for k in ("i_trip", "v_trip", "v_margin"))
+        if (not e4_firmware_matches(info) or info.get("u_q24") != c["u_q24"]
+                or any(info.get(k) != c[k] for k in ("i_trip", "v_trip", "v_margin"))
                 or c.get("protection_source") != "e4-design-v1" or not c.get("e4") or info.get("trip_ready") is not c["trip_ready"]
                 or info.get("trip_q24") != c["trip_q24"]
                 or info.get("protection_source") != c.get("protection_source", "disabled")
@@ -62,10 +64,10 @@ def bench_review(info):
         digest = hashlib.sha256(json.dumps(daily, indent=2).encode()).hexdigest()
         if not (review["source"] == "bench-v1" and review["approved"] is True and
                 re.fullmatch(r"reviewed:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", review["record"]) and
-                info["application_id"] == E4_APP and info["pl_interface_id"] == E4_PL and info["e4_schema"] == 3 and
+                info["application_id"] == E4_APP and info["pl_interface_id"] == E4_PL and info["e4_schema"] == 4 and
                 re.fullmatch(r"[a-f0-9]{40}", info["firmware_commit"]) and
                 review["reviewer"].strip() and review["board"] == "AXU5EV-MBDL4-AN706-AQM30B2-parallel-ABI51X-v1" and
-                review["firmware_commit"] == info["firmware_commit"] and
+                all(review[k] == info[k] for k in ("firmware_commit", "a53_commit", "r5_commit", "u_q24", "e4_abi")) and
                 review["params_sha256"] == digest and review["fingerprint"] == cfg["fingerprint"] and review["pl_sha256"] == cfg["pl_sha256"] and
                 review["policy"] == cfg["values"]["e4"] and isinstance(review["evidence"], dict) and review["evidence"]):
             return None

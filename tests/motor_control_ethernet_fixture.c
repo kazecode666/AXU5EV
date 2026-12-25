@@ -39,9 +39,9 @@ EXPORT uint32_t fixture_e4_power_requests(void) { return pl.clears + pl.arms; }
  * The separate Qt calibration fixture supplies its own zero window. */
 static uint32_t ch5_raw = 3656u;
 EXPORT void fixture_e4_bus(uint32_t mv) {
-    const uint32_t counts = (((uint64_t)mv << 24) + 500u * 51200u) / (1000u * 51200u);
+    const uint32_t counts = (((uint64_t)mv << 24) + 500u * MC_U_Q24) / (1000u * MC_U_Q24);
     ch5_raw = 2048u + counts;
-    simulated_e4.bus = counts * 51200u;
+    simulated_e4.bus = counts * MC_U_Q24;
 }
 
 static void adc_step(void)

@@ -13,7 +13,7 @@ from .diagnostic_values import stop_reason
 from .panels import button, label
 from .parameters import E4_BUILD, bench_review, config_for, matched
 from .style import set_alert
-from .telemetry import first_speed_um_s, bus_valid
+from .telemetry import first_peak_text, first_speed_um_s, bus_valid
 
 
 HEALTHY, CALIBRATED = 1, 2
@@ -49,7 +49,7 @@ def first_fault(e):
     if not e.get("first_reason"):
         return "无首故障记录"
     return (f"首故障 #{e['first_sample']} · {stop_reason(e['first_reason'])}\n"
-            f"电流峰值 / 阈值 {e['first_peak_q24']/2**24:g} / {e['first_i_limit_q24']/2**24:g} A\n"
+            f"电流峰值 / 阈值 {first_peak_text(e)} / {e['first_i_limit_q24']/2**24:g} A\n"
             f"速度 / 阈值 {first_speed_text(e)} / ±{e['first_v_limit_um_s']/1000:g} mm/s")
 
 
@@ -456,7 +456,21 @@ class E4Panel:
     def on_packet(self, topic, data):
         panel = self.w.an706_panel
         stop = panel.operation
+        was_pending = panel.stop_check and panel.stop_check.result == "pending"
         panel.observe_stop(self.w.identity, topic, data)
+        check = panel.stop_check
+        if check and check.action == Action.END:
+            if check.result in ("conflict", "unknown"):
+                self.interrupt()
+            elif topic == "reply" and data[0] == Action.END and check.record["receipt"]:
+                # Keep only recovery history. Neither a command receipt nor
+                # the first off frame authorizes another feedback session.
+                self.gate.stop()
+            elif topic in ("sample", "status") and check.result == "passed" and self.gate.stopping:
+                if data.get("e4", {}).get("state") != 0 or data["e4"].get("first_reason") != 0:
+                    self.interrupt()
+                elif was_pending:
+                    self.w.report("控制器已退出 · 母线可能仍带电，实物待核实。")
         if stop and stop.verb == "stop" and panel.operation is None:
             self.w.report(panel.summary.text())
             self.w.experiments.log(f"stop #{stop.ticket} · {panel.summary.text()}")
@@ -598,10 +612,6 @@ class E4Panel:
                 self.w.experiments.log("F_Reset · PL 复位请求已确认 · 外部脉宽未测")
             if e["state"] == 1 and e["flags"] & HEALTHY and not previous[7] & HEALTHY:
                 self.w.experiments.log("F_Reset 后反馈 · ERRI / ERRU 已连续双高 · 灯态待现场核实")
-        if (previous and previous[0] == 10 and key[0] == 0 and not s["armed"]
-                and not self.gate.stopping
-                and not s["stop_pending"] and not s["drive_status"] & 31):
-            self.w.report("控制器已退出 · 母线可能仍带电，实物待核实。")
         if previous and previous[0] != key[0] and key[0] in (0, 8, 10, 11):
             self.w.accepted_selection = None
             self.w.edits.reset()
@@ -669,6 +679,8 @@ class E4Panel:
             allowed.difference_update((Action.PREPARE, Action.REFERENCE))
         if phase in range(3, 10) and not (trip and self.calibrated(s, sample) and bus_valid(sample)):
             allowed.intersection_update({Action.END, Action.PAUSE})
+        if panel.stop_check and panel.stop_check.action == Action.END and not panel.stop_check.closed:
+            allowed.discard(Action.END)
         if self.pending:
             action, token, ticket = self.pending
             if (token != self.token() or action not in allowed
@@ -723,14 +735,19 @@ class E4Panel:
         align = "已对齐" if e.get("flags", 0) & 128 else "已定基准 · 待对齐" if e.get("flags", 0) & 4 else "待定基准"
         w.conditions[3].setText(f"行程与对齐        {align}    ›")
         reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
-        if panel.operation and panel.operation.verb == "stop" and not panel.stop_check:
+        exit_check = panel.stop_check
+        ending = bool(exit_check and exit_check.action == Action.END)
+        if ending and exit_check.result == "pending":
+            if phase != 10:
+                reason = "END 待确认 · 等待正常退出及新的状态和采样回读。"
+        elif panel.operation and panel.operation.verb == "stop" and not panel.stop_check:
             reason = "STOP 待确认 · 等待本次回执和两项新回读。"
         elif panel.stop_check and panel.stop_check.result != "passed":
-            reason = f"STOP 核对{panel.stop_check.text} · 请独立核对断能。"
+            reason = f"{exit_check.label} 核对{panel.stop_check.text} · 请独立核对断能。"
         elif phase == 0 and panel.stop_check and not s["stop_pending"]:
-            reason = "STOP 逻辑核对通过 · 现场实物待核实。\n保留诊断与趋势后独立核对断能。"
+            reason = f"{exit_check.label} 逻辑核对通过 · 现场实物待核实。\n保留诊断与趋势后独立核对断能。"
         if s.get("stop_pending") or panel.operation and panel.operation.verb == "stop" or (
-                panel.stop_check and panel.stop_check.result != "passed"):
+                exit_check and exit_check.result != "passed" and not (ending and phase == 10)):
             w.global_state.setText("停机核对" + (panel.stop_check.text if panel.stop_check else "中"))
         w.reason.setText(reason)
         # The left column may shrink wrapped instructions to one line when

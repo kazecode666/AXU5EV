@@ -3,7 +3,7 @@ import argparse
 import ctypes
 import json
 from pathlib import Path
-from test_motor_control_ethernet import build_fixture
+from test_motor_control_ethernet import build_fixture, fixture_commit
 from test_e3_control import Direct
 
 
@@ -19,7 +19,7 @@ class E4(Direct):
             self.events.append(dict(request=line.decode(), **{k: row.get(k) for k in
                 ("boot", "net_boot", "r5_frame", "e4", "error", "decision", "receipt_tick", "armed",
                  "build_id", "application_id", "pl_interface_id", "params", "pl_hash", "trip_q24",
-                 "i_trip", "v_trip", "v_margin", "sample") if k in row}))
+                 "a53_commit", "r5_commit", "e4_abi", "u_q24", "i_trip", "v_trip", "v_margin", "sample") if k in row}))
         assert row["id"] == self.n and row.get("error") == error, row
         return row
 
@@ -36,9 +36,12 @@ class E4(Direct):
         cfg = json.loads((run / "motor.json").read_bytes())
         assert v["params"] == cfg["fingerprint"] and v["pl_hash"] == cfg["pl_hash"]
         assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24"))
-        assert v["pl_interface_id"] == 0x45345002
-        assert v["e4_schema"] == 3 and v["application_id"] == 0x45344104
-        assert v["build_id"] == "mbdl4-e4-unified-1" and v["trip_ready"] is cfg["values"]["trip_ready"]
+        assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == fixture_commit()
+        print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340004
+        assert v["pl_interface_id"] == 0x45345003
+        assert v["e4_schema"] == 4 and v["application_id"] == 0x45344105
+        assert v["build_id"] == "mbdl4-e4-unified-2" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)
         c.fixture_e4_fault(13 if not getattr(self, "reopen", False) else 8)
@@ -77,11 +80,13 @@ class E4(Direct):
             assert e["cal_version"] == 25 and e["state"] == 1 and e["bus_version"] == rev
             assert not e["bus_pending"] and (s["vdc_v"] is not None) == bool(enable & 16)
             assert s["adc_lanes"][:3] == a["sample"]["adc_lanes"][:3]
+            assert s["valid_mask"] & 39 == a["sample"]["valid_mask"] & 39 == 39
+            assert s["current_valid"] and e["flags"] & 2
             lane = s["adc_lanes"][4]
             assert lane["active_version"] == lane["sample_version"] == rev
             assert lane["raw"] == 2048 and lane["bias_q16"] == bias
             assert s["vdc_v"] == (0 if enable & 16 else None) and not s["foc_vdc_valid"]
-            print("BUS",v["params"],v["boot"],v["net_boot"],e["bus_sample"],enable,rev,s["cal_samples"],s["adc_lanes"])
+            print("BUS",v["params"],v["boot"],v["net_boot"],e["bus_sample"],enable,rev,s["cal_samples"],s["valid_mask"],s["adc_lanes"])
         self.revision = rev
         self.cmd(24)
         self.revision = self.cmd(0)["accepted_revision"]
@@ -231,6 +236,20 @@ def main():
         d.handshake()
         assert d.request("status")["e4"]["state"] == 0
         print("PASS A53 reboot revoked relay")
+        for missing, error in enumerate(("R5_COMMIT_MISMATCH", "R5_COMMIT_MISSING")):
+            c.fixture_r5_commit(missing)
+            d.request("status", error=error)
+            d.request("version", error=error)
+            d.request("qep-feedback", "enable", error="R5_INVALID")
+            assert not d.cmd(4)["armed"]
+            c.fixture_e2_restart()
+            c.fixture_r5_commit(missing)
+            assert not d.request("version")["data_valid"]
+            d.request("version", error=error)
+            c.fixture_e2_restart()
+            v = d.handshake()
+            assert v["a53_commit"] == v["r5_commit"] == fixture_commit()
+            print("PASS", error, "STOP effective, mixed reboot blocked, correct reconnect", v["params"], v["e4_abi"])
         c.fixture_bad_pair()
         d.request("status", error="R5_IDENTITY")
         print("PASS mismatched R5 rejected")

@@ -49,7 +49,8 @@ def snapshot(w):
     if w.e4.active:
         device.update({k: w.identity[k] for k in ("params", "pl_hash", "trip_ready", "trip_q24",
                                                  "protection_source", "protection_record")})
-        device.update({k: w.identity.get(k) for k in ("e4_schema", "firmware_commit", "i_trip", "v_trip", "v_margin")})
+        device.update({k: w.identity.get(k) for k in ("e4_schema", "e4_abi", "a53_commit", "r5_commit",
+                                                        "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin")})
         device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
         device["bench_review"] = w.e4.review

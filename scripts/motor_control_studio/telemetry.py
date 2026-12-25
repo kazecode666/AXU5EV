@@ -81,7 +81,7 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
              "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
              "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
-             "first_target", "bus_version", "bus_pending", "bus_sample")
+             "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -160,6 +160,21 @@ def foc_bus_valid(sample):
     return flag if type(flag) is bool else None
 
 
+def first_peak_q24(e):
+    # The PL peak is an unsigned 27-bit magnitude. Keep unavailable raw
+    # words for diagnostics but never interpret them as real measurements.
+    peak = e.get("first_peak_q24")
+    valid = e.get("first_current_valid")
+    if type(valid) is int and valid == 1 and type(peak) is int and 0 <= peak < 1 << 27:
+        return peak
+    return None
+
+
+def first_peak_text(e):
+    peak = first_peak_q24(e)
+    return "未知" if peak is None else f"{peak/2**24:g}"
+
+
 def first_speed_um_s(e):
     # Invalid speed is encoded as zero on the wire. Older records have no validity bit.
     speed = e.get("first_speed_um_s")
@@ -177,6 +192,8 @@ def measured(sample, series):
             if type(bits) is int:
                 return bits & 7 if field == "e4_stage" else bits >> 3 & 1
             return None
+        if field == "e4_first_peak_q24":
+            return first_peak_q24(e)
         if field == "e4_first_speed_um_s":
             return first_speed_um_s(e)
         result = e.get(field[3:])
@@ -229,6 +246,8 @@ def display_value(sample, series):
 
 def e4_csv(sample):
     values = dict(sample.get("e4", {}), r5_frame=sample.get("r5_frame"))
+    values.setdefault("first_peak_raw_q24", values.get("first_peak_q24"))
+    values["first_peak_q24"] = first_peak_q24(values)
     values["first_speed_um_s"] = first_speed_um_s(values)
     # ABI-51X at 20x is 1 µm/count. Preserve raw words as well as the
     # signed displacement across counter wrap, only after angle adoption.

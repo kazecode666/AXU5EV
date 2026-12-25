@@ -28,6 +28,35 @@ def acknowledged(**overrides):
 
 
 class StopTest(unittest.TestCase):
+    def test_end_downgrade_and_fail_closed(self):
+        request = dict(REQUEST, action=Action.END)
+        receipt = dict(ACK, armed=True, drive_status=63, e4=dict(STOP, state=10))
+        def ending():
+            check = observe_stop(None, BOOTS, "traffic", request)
+            return observe_stop(check, BOOTS, "reply", (Action.END, receipt))
+        check = ending()
+        for stage in (7, 3, 1):
+            check.status(dict(STATUS, armed=True, drive_status=stage, e4=dict(STOP, state=10, drive_status=stage)))
+            self.assertFalse(check.record["fresh_status"])
+        check.sample(SAMPLE)
+        observe_stop(check, BOOTS, "status", dict(STATUS, heartbeat_reply=True))
+        self.assertEqual(check.result, "pending")
+        check.status(STATUS)
+        self.assertEqual(check.result, "passed")
+        for row in (dict(STATUS, e4=FAULT), dict(STATUS, boot=222), dict(STATUS, drive_status=1)):
+            check = ending()
+            check.status(row)
+            check.sample(SAMPLE)
+            self.assertNotIn(check.result, ("pending", "passed"))
+        check = ending()
+        check.sample(SAMPLE)
+        check.interrupt()
+        check.status(STATUS)
+        self.assertEqual(check.result, "unknown")
+        check = observe_stop(None, BOOTS, "traffic", request)
+        check.receipt(dict(receipt, decision=1))
+        self.assertEqual(check.result, "conflict")
+
     def test_new_status_and_sample_required_in_either_order(self):
         for e4 in (STOP, FAULT):
             for first, second in (("status", "sample"), ("sample", "status")):

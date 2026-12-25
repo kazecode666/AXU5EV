@@ -2823,7 +2823,7 @@ int main(void)
         read_rt(0x60u) != MC_PL_HASH || read_rt(0x64u) != MC_IQ_Q24 ||
         read_rt(0x68u) != MC_ID_Q24 ||
 #ifdef E4_CONTROL
-        read_rt(E4_TRIP_Q24) != MC_TRIP_Q24 ||
+        read_rt(E4_TRIP_Q24) != MC_TRIP_Q24 || read_rt(E4_BUS_GAIN) != MC_U_Q24 ||
 #endif
 #endif
         read_rt(AX04B_MODE) != ax04b_build_mode ||

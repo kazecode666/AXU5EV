@@ -116,7 +116,7 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344104U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x45344105U"))
     return target
 
 
@@ -129,7 +129,8 @@ def source_commit(run):
             identities.add(match[1])
     assert len(identities) == 1, "Mixed E4 commits"
     sha = identities.pop()
-    assert sha.encode() in (run / "network/build/network.elf").read_bytes()
+    for app in ("network", "control"):
+        assert sha.encode() + b"\0" in (run / app / "build" / (app + ".elf")).read_bytes(), app
     return sha
 
 
@@ -140,8 +141,8 @@ def check_apps(base, run, profile, launch):
     assert json.loads((run / "binaries.json").read_text()) == binaries(base, run)
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
-    assert b"mbdl4-e4-unified-1" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344104U" in (run / "control/ax04b_bsp.h").read_text()
+    assert b"mbdl4-e4-unified-2" in (run / "network/build/network.elf").read_bytes()
+    assert "AX04B_APPLICATION_ID 0x45344105U" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -169,8 +170,10 @@ def manifest(base, run, profile):
                                           "adc_output_min.rpt", "adc_output_max.rpt",
                                           "mbdl4_drivers.txt" if profile["values"]["trip_ready"]
                                           else "e4_outputs.txt")]
-    value = dict(launch="MBDL4_E4_Unified_Manual", app="0x45344104", interface="0x45345002",
-                 build="mbdl4-e4-unified-1", firmware_commit=source_commit(run), schema=3, abi="0x45340003", model="1.175", hardware_test="NOT_RUN",
+    source = source_commit(run)
+    value = dict(launch="MBDL4_E4_Unified_Manual", app="0x45344105", interface="0x45345003",
+                 build="mbdl4-e4-unified-2", firmware_commit=source, a53_commit=source, r5_commit=source,
+                 u_q24=profile["values"]["u_q24"], schema=4, abi="0x45340004", model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  thresholds={k: profile["values"][k] for k in ("i_trip", "v_trip", "v_margin")},

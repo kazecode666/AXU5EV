@@ -29,10 +29,13 @@ class Wire:
         self.lamp = False
         self.reset_pair = (0, 0)
         self.reset_ack = False
+        self.reopen = False
+        self.config = 0
         self.startup_pair = None
         self.high_frames = 100
         self.qep_epoch = 1
         self.first_speed = -30000
+        self.first_peak = None
         self.clear = False
         self.charge = self.contact = False
         self.run = 0
@@ -51,11 +54,12 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        return dict(application_id=0x45344104, pl_interface_id=0x45345002, transport_core="A53_0", control_core="R5F_0",
-                    build_id="mbdl4-e4-unified-1", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
+        return dict(application_id=0x45344105, pl_interface_id=0x45345003, transport_core="A53_0", control_core="R5F_0",
+                    build_id="mbdl4-e4-unified-2", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=3, i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
+                    e4_schema=4, e4_abi=0x45340004, u_q24=c["u_q24"],
+                    firmware_commit="a"*40, a53_commit="a"*40, r5_commit="a"*40, i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
 
     def select(self, mode, revision):
@@ -88,6 +92,7 @@ class Wire:
         elif action in (Action.END, Action.PAUSE):
             self.phase, self.step = 10, 1
             self.hold = action == Action.PAUSE
+            self.reopen = action == Action.END and self.reset_ack
             self.select(Mode.IDLE, 0)
         elif action in (Action.STOP, Action.ACK_FAULT):
             if action == Action.ACK_FAULT:
@@ -110,6 +115,11 @@ class Wire:
         elif verb == "qep-feedback":
             assert self.phase == 0 and args == ["enable"] and self.startup_pair is not None
             self.phase, self.reset_pair, self.reset_ack = 1, self.startup_pair, False
+            self.lamp = False
+            self.qep_epoch += 1
+        elif verb == "an706-config":
+            assert self.phase == 1 and self.lamp and args[1:3] == ["7", "nominal"]
+            self.config = int(args[0])
         phase = self.phase
         reset_fault, reset_epoch = self.reset_pair
         if verb in ("command", "drive-heartbeat"):
@@ -125,7 +135,7 @@ class Wire:
         healthy = self.cfg["values"]["e4"]["settle_n"] if active else 0
         if phase == 1:
             healthy = 0 if reset_fault else self.high_frames
-            flags = int(healthy >= 100)
+            flags = int(healthy >= 100) | (16384 if self.reopen else 0)
         if self.lamp or 3 <= phase <= 10:
             flags |= 8192
         if self.reset_ack:
@@ -140,7 +150,8 @@ class Wire:
                  healthy=healthy, cal_version=2 if 3 <= phase <= 10 else 0, settled=0,
                  bus_version=3 if 3 <= phase <= 10 else 0, bus_pending=0, bus_sample=0,
                  heartbeat=4950 if armed else 0, stable=5000 if active and self.cfg["values"]["trip_ready"] else 0,
-                 first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=0,
+                 first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=self.first_peak or 0,
+                 first_current_valid=int(self.first_peak is not None),
                  first_i_limit_q24=25165824 if self.fault else 0, first_fault=8 if self.fault else 0,
                  reset_fault=reset_fault, reset_epoch=reset_epoch,
                  first_speed_valid=int(bool(self.fault) and self.first_speed is not None),
@@ -171,6 +182,12 @@ class Wire:
                                      alignment_state=0, ia_a=0, ib_a=0, ic_a=0, current_sum_a=0, id_a=0, iq_a=0,
                                      id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
                                      speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
+            if self.config and phase == 1:
+                reply["sample"].update(cal_samples=0, adc_quality=0)
+                for lane in reply["sample"]["adc_lanes"][:3]:
+                    lane.update(active_version=self.config, sample_version=self.config)
+        elif verb == "an706-config":
+            reply.update(submitted=True, version=self.config, gain_source="nominal", receipt_tick=self.frame * 5000)
         elif verb == "qep-feedback":
             reply.update(submitted=True, receipt_tick=self.frame * 5000)
         elif verb == "diagnostics":
@@ -214,7 +231,7 @@ class E4Studio(unittest.TestCase):
         print("Isolated Studio results", cls.root, flush=True)
 
     def setup_ui(self, offline):
-        cfg = parameters.load_config(ROOT / (".runtime/e4/unified/formal/motor.json" if offline else
+        cfg = parameters.load_config(ROOT / (".runtime/e4/r13/profiles/formal/motor.json" if offline else
                                             "scripts/motor_control_studio/e4_motor.json"))
         self.wire = wire = Wire(cfg)
         settings = QSettings(str(self.root / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
@@ -282,7 +299,7 @@ class E4Studio(unittest.TestCase):
         cc = native_compiler()
         self.assertTrue(cc)
         c = build_fixture(cc, self.root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                          run=ROOT / ".runtime/e4/unified/formal")
+                          run=ROOT / ".runtime/e4/r13/profiles/formal")
         settings = QSettings(str(self.root / "c.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(self.root / "c"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(c) as board:
@@ -294,8 +311,8 @@ class E4Studio(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
-                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-1", w.notice.text())
-                self.assertEqual(w.identity["e4_schema"], 3)
+                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-2", w.notice.text())
+                self.assertEqual(w.identity["e4_schema"], 4)
                 self.assertTrue(w.identity["trip_ready"])
                 for report in (w.control, w.latest):
                     for key in ("first_speed_valid", "reset_fault", "reset_epoch"):
@@ -339,6 +356,7 @@ class E4Studio(unittest.TestCase):
     def open_feedback(self, pair):
         # Go through the actual operator step. Direct phase injection skips
         # the new session boundary, including recovery from stale STOP data.
+        count = sum(verb == "qep-feedback" for verb, *_ in self.wire.requests)
         self.wire.startup_pair = pair
         w = self.w
         button = w.quick_prep["开启编码器反馈"]
@@ -348,7 +366,58 @@ class E4Studio(unittest.TestCase):
         w.e4.confirm.click()
         until(lambda: w.an706_panel.operation is None and w.control["e4"]["state"] == 1
               and w.latest.get("qep_buffer_requested"))
-        self.assertEqual(sum(verb == "qep-feedback" for verb, *_ in self.wire.requests), 1)
+        self.assertEqual(sum(verb == "qep-feedback" for verb, *_ in self.wire.requests), count + 1)
+
+    def lamp_and_config(self, reopening):
+        w = self.w
+        until(w.e4.lamp.isEnabled)
+        w.e4.lamp.click()
+        self.assertEqual("24 V" in w.e4.prompt.text(), reopening)
+        w.e4.confirm.click()
+        apply = w.quick_prep["应用采样参数"]
+        until(lambda: apply.isEnabled() and w.an706_panel.apply.isEnabled() and w.e4.fresh_sample()
+              and w.latest["e4"]["flags"] & 8192)
+        apply.click()
+        until(lambda: w.e4.pending and w.e4.confirm.isEnabled())
+        w.e4.confirm.click()
+        until(lambda: w.an706_panel.applied and not w.an706_panel.operation)
+        self.assertEqual(w.an706_panel.applied.version, self.wire.config)
+
+    def normal_end(self, phase):
+        w, wire = self.setup_ui(False)
+        self.open_feedback((13, 38))
+        self.action(Action.CAUSE_CLEARED)
+        self.lamp_and_config(False)
+        # Simulate the three source states at the wire boundary. No PREPARE
+        # command or bench review file. The entire exit and re-entry use Qt.
+        wire.phase = phase
+        self.phase(phase)
+        self.action(Action.END)
+        self.phase(10)
+        self.assertFalse(w.an706_panel.qep.isEnabled())
+        wire.phase, wire.step = 0, 0
+        self.phase(0)
+        check = w.an706_panel.stop_check
+        self.assertTrue(check and check.result == "passed", check and check.record)
+        self.assertFalse(w.e4.lamp_checked or w.an706_panel.applied)
+        wire.high_frames = 99
+        self.open_feedback((0, 0))
+        self.assertFalse(w.e4.lamp.isEnabled() or w.an706_panel.apply.isEnabled())
+        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
+        wire.high_frames = 100
+        self.lamp_and_config(True)
+        self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP, Action.END, Action.LAMP])
+        self.assertEqual(sum(v == "an706-config" for v, *_ in wire.requests), 2)
+        print("END_REOPEN", phase, "STOP=0 END=1 resets=1/0 configs=2", json.dumps(check.record), flush=True)
+
+    def test_precharge_end(self):
+        self.normal_end(3)
+
+    def test_ready_end(self):
+        self.normal_end(8)
+
+    def test_run_end(self):
+        self.normal_end(9)
 
     def assert_preparation_blocked(self):
         w = self.w
@@ -427,7 +496,8 @@ class E4Studio(unittest.TestCase):
     def test_default_denied_and_stop(self):
         w, wire = self.setup_ui(False)
         for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
-                         dict(params="foreign"), dict(e4_schema=1), dict(application_id=0x45344101),
+                         dict(r5_commit=None), dict(r5_commit="b"*40), dict(a53_commit=None),
+                         dict(u_q24=51201), dict(e4_abi=0x45340003), dict(params="foreign"), dict(e4_schema=1), dict(application_id=0x45344101),
                          dict(build_id="mbdl4-e4-1"), dict(application_id=0x4158520d),
                          dict(application_id=0x45344102), dict(build_id="mbdl4-e4-1-r1")):
             with self.assertRaises(RequestError):
@@ -542,29 +612,41 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for fault, speed, title in ((22, None, "不可用"), (13, 0, "0")):
+        for fault, speed, title, peak, current in ((22, None, "不可用", None, "未知"),
+                                                  (13, 0, "0", 0, "0"), (19, 0, "0", 1 << 24, "1")):
+            wire.first_peak = peak
             wire.first_speed, wire.fault, wire.phase = speed, fault, 11
             self.phase(11)
             self.assertIn(f"速度 / 阈值 {title} /", w.reason.text())
+            self.assertIn(f"电流峰值 / 阈值 {current} /", w.reason.text())
             t = w.workspace.tuning
             t.filter.setCurrentText("控制与联锁")
             until(lambda: t.table.item(t.rows["e4.first_speed"], 1).text() == title)
+            until(lambda: t.table.item(t.rows["e4.first_current"], 1).text() == current)
             if fault == 22:
                 self.assertIn("退出判据失效", w.reason.text())
                 self.capture("first_invalid")
             else:
-                self.capture("first_zero")
+                self.capture("first_zero" if peak == 0 else "first_peak")
             self.action(Action.ACK_FAULT)
             self.phase(0)
         w.stop_trend_button.click()
         until(lambda: not w.library.jobs.pending)
         rows = {(r["e4_first_reason"], r["e4_first_speed_valid"], r["e4_first_speed_um_s"])
                 for r in csv_rows(path) if r["e4_first_reason"] != "0"}
-        self.assertEqual(rows, {("22", "0", ""), ("13", "1", "0")})
+        self.assertEqual(rows, {("22", "0", ""), ("13", "1", "0"), ("19", "1", "0")})
         samples = [sample["e4"] for _, sample in read_page(path, PageStart())[0]]
         self.assertEqual({(e["first_reason"], e.get("first_speed_um_s")) for e in samples if e["first_reason"]},
-                         {(22, None), (13, 0)})
+                         {(22, None), (13, 0), (19, 0)})
+        currents = {(r["e4_first_reason"], r["e4_first_current_valid"], r["e4_first_peak_q24"], r["e4_first_peak_raw_q24"])
+                    for r in csv_rows(path) if r["e4_first_reason"] != "0"}
+        self.assertEqual(currents, {("22","0","","0"), ("13","1","0","0"), ("19","1","16777216","16777216")})
+        self.assertEqual({(e["first_reason"], e.get("first_peak_q24")) for e in samples if e["first_reason"]},
+                         {(22, None), (13, 0), (19, 16777216)})
+        print("Fault current export", sorted(currents), flush=True)
         events = w.experiments.index[str(path)]["events"]
+        for current in ("未知", "0", "1"):
+            self.assertTrue(any(f"电流峰值 / 阈值 {current} /" in row for row in events))
         for title in ("不可用", "0"):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
@@ -655,7 +737,8 @@ class E4Studio(unittest.TestCase):
         record = json.loads((path.parent / "experiment.json").read_bytes())
         from scripts.motor_control_studio.e42_recording import summary
         detail = "\n".join(summary(record))
-        self.assertIn("记录前已生效", detail)
+        self.assertFalse(record["e42"]["phase_windows"])
+        self.assertIn("END 逻辑核对 · 核对通过", detail)
         self.assertNotIn("CH5 更新", detail)
         self.assertFalse(any(item["kind"] == "diagnostic_error" for item in record["e42"]["events"]))
         self.assertIn("触点确认 · 受理", detail)

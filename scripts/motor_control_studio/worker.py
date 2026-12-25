@@ -31,7 +31,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and (info.get("e4_schema") != 3 or info.get("application_id") != E4_APP
+    if e4 and (info.get("e4_schema") != 4 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -75,7 +75,7 @@ class ObservedClient(MotorControlClient):
         finally:
             self.publish("traffic", dict(
                 id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
-                command_args=list(args) if verb == "command" and args[0] == Action.STOP else None,
+                command_args=list(args) if verb == "command" and args[0] in (Action.STOP, Action.END) else None,
                 queued=queued if queued is not None else started, started=started,
                 sent=self.sent_at, received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
@@ -323,7 +323,8 @@ class Connection(QThread):
                                 # the last confirmed exit. Polls and Trace never renew it.
                                 next_status = now + ((E4_HEARTBEAT if operator else .1) if e4 else 1)
                                 try:
-                                    state = client.request("drive-heartbeat" if operator else "status")
+                                    status_verb = "drive-heartbeat" if operator else "status"
+                                    state = client.request(status_verb)
                                 except RequestError as error:
                                     if verify_exit:
                                         raise ConnectionError("心跳被拒绝，驱动退出未确认") from error
@@ -346,6 +347,8 @@ class Connection(QThread):
                                         raise ConnectionError("心跳被拒绝，驱动退出未确认")
                                     verify_exit = False
                                 operator = operator and state["armed"]
+                                if e4 and "drive-heartbeat" == status_verb:
+                                    state["heartbeat_reply"] = True
                                 self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:

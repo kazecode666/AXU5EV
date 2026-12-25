@@ -4,8 +4,16 @@ import argparse
 from enum import IntEnum
 import json
 from pathlib import Path
+import re
 import socket
 import time
+
+
+def e4_firmware_matches(info):
+    commit = info.get("a53_commit")
+    return (info.get("e4_schema") == 4 and info.get("e4_abi") == 0x45340004
+            and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
+            and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
 
 class Action(IntEnum):
@@ -104,9 +112,13 @@ class MotorControlClient:
             response = json.loads(data)
             if response["id"] != self._request_id:
                 raise ConnectionError("reply ID does not match request")
-            if response.get("error") in ("R5_INVALID", "R5_IDENTITY", "STOP_UNCONFIRMED", "STALE_REQUEST"):
+            if response.get("error") in ("R5_INVALID", "R5_IDENTITY", "R5_COMMIT_MISSING",
+                                         "R5_COMMIT_MISMATCH", "STOP_UNCONFIRMED", "STALE_REQUEST"):
                 raise ConnectionError(response["error"])
             if "error" not in response:
+                if (verb == "version" and response.get("build_id") == "mbdl4-e4-unified-2"
+                        and response.get("data_valid") is True and not e4_firmware_matches(response)):
+                    raise ConnectionError("E4 双核固件版本缺失或不匹配")
                 boots = (response.get("net_boot"), response.get("boot"))
                 if self._boots is not None:
                     frame = response.get("r5_frame")
@@ -117,10 +129,10 @@ class MotorControlClient:
                                 not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
                             raise ConnectionError("R5 采样未推进，请重新连接")
                         self._sample_frame = frame
-                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-unified-1")
+                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-unified-2")
                       and response.get("data_valid") is True):
                     self._boots = boots
-                    if response["build_id"] == "mbdl4-e4-unified-1":
+                    if response["build_id"] == "mbdl4-e4-unified-2":
                         self._e4_identity = dict(response)
                         self._reply_size = 8192
         except (OSError, ValueError, KeyError):

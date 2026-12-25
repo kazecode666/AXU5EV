@@ -1,4 +1,4 @@
-"""One E4 STOP on the PC wire. Only independent, post-ack reads can verify it."""
+"""Independent, post-receipt checks for E4 STOP and normal END."""
 
 from scripts.motor_control_client import Action
 
@@ -74,14 +74,20 @@ def _idle(p, sample):
 class StopCheck:
     """Start at the observed STOP request. Never repair incomplete evidence by substitution."""
 
+    action = Action.STOP
+
+    @property
+    def label(self):
+        return self.action.name
+
     def __init__(self, identity, request):
         self.boots = {k: (identity or {}).get(k) for k in ("boot", "net_boot")}
-        self.record = dict(request=dict(request, **self.boots), receipt=None, fresh_status=None,
+        self.record = dict(operation=self.label, request=dict(request, **self.boots), receipt=None, fresh_status=None,
                            fresh_sample=None, result="pending", reasons=[], physical="NOT_RUN")
         self.closed = False
         if (not all(_uint(v) and v for v in (*self.boots.values(), request.get("id")))
-                or request.get("action") != Action.STOP):
-            self.interrupt("STOP 请求号、操作或启动号无效")
+                or request.get("action") != self.action):
+            self.interrupt(self.label + " 请求号、操作或启动号无效")
         if request.get("error"):
             self.interrupt(str(request["error"]))
 
@@ -124,7 +130,12 @@ class StopCheck:
         elif self._valid(reply, "回执", "decision", "receipt_tick", "ipc_request_id",
                          "firmware_request_id", "drive_status"):
             if reply["id"] != self.record["request"]["id"] or not reply["ipc_request_id"]:
-                self.interrupt("STOP 回执请求号不匹配")
+                self.interrupt(self.label + " 回执请求号不匹配")
+            elif self.action == Action.END:
+                state = reply.get("e4") or {}
+                if reply["decision"] or state.get("state") not in (0, 10) or state.get("first_reason") != 0:
+                    self._problem("END 未获受理或退出异常", True)
+                    self.closed = True
             elif reply["decision"] or reply.get("armed") is True or reply["drive_status"] & 31:
                 self._problem("STOP 被拒绝或回执仍有驱动许可", True)
                 self.closed = True
@@ -154,6 +165,18 @@ class StopCheck:
             self.record.setdefault("stale_" + source, point)
             return
 
+        if self.action == Action.END:
+            # Neither the command reply nor an unloading slot can prove exit.
+            # A return to STOPPING after terminal evidence is contradictory.
+            if (point["state"] == 10 and point["first_reason"] == 0
+                    and not self.record["fresh_sample"] and not self.record["fresh_status"]):
+                self.record["last_stopping"] = point
+                return
+            if point["state"] != 0 or point["first_reason"] != 0:
+                self.record.setdefault("conflict_" + source, point)
+                self._problem("END 退出异常 · " + source, True)
+                self.closed = True
+                return
         missing, conflicts = _idle(point, sample)
         point["idle_readback"] = False if conflicts else None if missing else True
         key = "fresh_" + source
@@ -181,16 +204,21 @@ class StopCheck:
             self.closed = True
 
 
+class EndCheck(StopCheck):
+    """Re-use the same idle checks only after a locally accepted END."""
+    action = Action.END
+
+
 def observe_stop(current, identity, topic, data):
     """Consume worker events once. Ignore the AN706 copy of a STOP receipt."""
-    if topic == "traffic" and data.get("verb") == "command" and data.get("action") == Action.STOP:
+    if topic == "traffic" and data.get("verb") == "command" and data.get("action") in (Action.STOP, Action.END):
         if current is not None:
-            current.interrupt("后续 STOP")
-        return StopCheck(identity, data)
+            current.interrupt("后续停机请求")
+        return (EndCheck if data["action"] == Action.END else StopCheck)(identity, data)
     if current is not None:
-        if topic == "reply" and data[0] == Action.STOP:
+        if topic == "reply" and data[0] == current.action:
             current.receipt(data[1])
-        elif topic == "status":
+        elif topic == "status" and not data.get("heartbeat_reply"):
             current.status(data)
         elif topic == "sample":
             current.sample(data)

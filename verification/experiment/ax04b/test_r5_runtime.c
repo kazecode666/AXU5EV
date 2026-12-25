@@ -87,7 +87,7 @@ static void assert_no_control_advance(const ModelProgress *before)
 static uint32_t simulated_drive, simulated_zero;
 #ifdef E4_HOST_TEST
 static struct {
-    uint32_t flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
+    uint32_t aux, bad_gain, flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
 } simulated_e4;
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
@@ -167,6 +167,8 @@ uint32_t Xil_In32(UINTPTR address)
 #endif
 #ifdef MBDL4_CONTROL
 #ifdef E4_HOST_TEST
+    case E4_BUS_GAIN: return MC_U_Q24 ^ simulated_e4.bad_gain;
+    case E4_SAMPLE_AUX: return simulated_e4.aux;
     case E4_TRIP_Q24: return MC_TRIP_Q24 ^ simulated_e4.bad_threshold;
     case E4_TRIP_REASON: return simulated_e4.trip;
     case E4_TRIP_ID: return simulated_e4.trip_id;
@@ -239,6 +241,9 @@ void Xil_Out32(UINTPTR address, uint32_t value)
     }
 #endif
     if (address >= AX04B_DIAG_BASE + 0x100u && address <= AX04B_DIAG_BASE + 0x130u) {
+#ifdef E4_HOST_TEST
+        if (address == AX04B_DIAG_BASE + 0x130u && value == 1u) simulated_e4.aux ^= 6u;
+#endif
         an706_shadow[(address - AX04B_DIAG_BASE - 0x100u) / 4u] = value;
         return;
     }

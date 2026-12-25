@@ -1,6 +1,17 @@
 static Request request;
 static Progress progress;
 static bool negotiated;
+#ifdef E4_CONTROL
+const char *r5_build_error;
+static bool compatible_build(const Snapshot *s)
+{
+    if (!s->r5_commit[0]) r5_build_error = "R5_COMMIT_MISSING";
+    else if (memcmp(s->r5_commit, E4_COMMIT, sizeof(s->r5_commit)))
+        r5_build_error = "R5_COMMIT_MISMATCH";
+    else return true;
+    return false;
+}
+#endif
 #ifdef E2_DUAL
 static uint32_t last_pc;
 static bool owns_drive;
@@ -15,6 +26,9 @@ bool e2_ordered(uint32_t id)
 
 bool ro_read(Snapshot *s, bool version)
 {
+#ifdef E4_CONTROL
+    r5_build_error = NULL;
+#endif
     if (!version && !negotiated) return false;
     for (unsigned i = 0; i < 8; ++i) {
         if (!get_snapshot(BOX, s)) continue;
@@ -28,6 +42,9 @@ bool ro_read(Snapshot *s, bool version)
             put_request(BOX, &request);
             break;
         }
+#ifdef E4_CONTROL
+        if (!compatible_build(s)) break;
+#endif
         if (s->peer != request.boot || !s->ready) break;
 #ifdef E4_CONTROL
         if (!s->status.armed) owns_drive = false;
@@ -80,6 +97,9 @@ bool e2_exchange(Snapshot *s, Call call)
     do {
         if (!get_snapshot(BOX, s)) continue;
         if (s->boot != request.peer || s->peer != request.boot) break;
+#ifdef E4_CONTROL
+        if (!stop && !compatible_build(s)) break;
+#endif
         if (s->result.serial != call.serial || s->result.pc != call.pc ||
             s->ack != request.stop) continue;
         if (stop) {
