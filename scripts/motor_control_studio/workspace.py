@@ -9,10 +9,10 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit
 from scripts.motor_control_client import Action
 from .panels import button
 from .monitor import FIELDS
-from .tuning import NAMES, Tuning
+from .tuning import LEGACY_GROUPS, NAMES, Tuning
 
 RATIOS = {"标准布局": (18, 62, 20), "波形优先": (15, 85, 0), "控制优先": (28, 52, 20),
-          "调参优先": (15, 55, 30), "全屏观测": (0, 100, 0)}
+          "参数优先": (15, 55, 30), "全屏观测": (0, 100, 0)}
 
 
 class Handle(QSplitterHandle):
@@ -60,6 +60,8 @@ class Workspace(QWidget):
         self.layouts.setMinimumWidth(127)
         self.layouts.setMaximumWidth(185)
         self.layouts.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.layouts.setToolTip("工作区布局 · 三栏宽度和显示偏好")
+        self.layouts.setAccessibleName("工作区布局")
         self.layouts.addItems([*RATIOS, *self.custom])
         self.layouts.setPlaceholderText("自定义")
         self.layouts.textActivated.connect(self.activate)
@@ -169,16 +171,24 @@ class Workspace(QWidget):
     def adapt_columns(self):
         sizes = self.columns.sizes()
         self.columns.widget(0).set_wide(sizes[0] >= 514)
-        compact = sizes[1] < 850
+        compact = sizes[1] < 955
+        self.w.channel_menu.setProperty("compact", compact)
+        self.w.charts.update_titles()
+        self.w.plot_config.setText("布局" if compact else "波形布局")
+        self.w.plot_config.setAccessibleName("波形布局")
+        self.w.full_plot.setVisible(sizes[1] >= 675)
+        for item in (self.w.pause_draw, self.w.fit, self.w.charts.mode_button):
+            item.setVisible(sizes[1] >= 565)
+        self.w.charts.more.setVisible(sizes[1] >= 565)
+
         if compact != self.compact:
             self.compact = compact
             self.w.fit.setText("缩放" if compact else "自动缩放")
-            self.w.pause_draw.setText("绘图已暂停" if self.w.pause_draw.isChecked() else "暂停绘图")
+            self.w.pause_draw.setText("继续刷新" if self.w.pause_draw.isChecked() else "暂停刷新")
             self.w.trend_window.setFixedWidth(92 if compact else 108)
             for item in (self.w.fit, self.w.charts.mode_button, self.w.pause_draw, self.w.plot_config,
                          self.w.record_button, self.w.trend_window, self.w.channel_menu):
                 item.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
-            self.w.full_plot.setVisible(not compact)
 
     def dragged(self, *_):
         sizes = self.columns.sizes()
@@ -220,6 +230,7 @@ class Workspace(QWidget):
     def activate(self, name):
         self.w.e3.cancel()
         self.w.e4.cancel()
+        name = "参数优先" if name == "调参优先" and name not in self.custom else name
         self.layouts.setCurrentText(name)
         self.before_zoom = None
         if name in RATIOS:
@@ -283,7 +294,8 @@ class Workspace(QWidget):
         t.favorites = set(data["favorites"]) & NAMES.keys()
         t.order_manual = data["manual"]
         if "group_name" in data:
-            t.filter.setCurrentText(data["group_name"])
+            name = data["group_name"]
+            t.filter.setCurrentIndex(LEGACY_GROUPS.get(name, max(0, t.filter.findText(name))))
         else:
             t.filter.setCurrentIndex((0, 0, 2, 7, 3, 8)[data["group"]])
         t.query.clear()
@@ -292,7 +304,8 @@ class Workspace(QWidget):
             button_widget.setChecked(checked and not (self.short and i in (1, 2)
                                                       and data.get("height", 0) > self.height()+100))
         self.restore_pins(data)
-        self.layouts.setCurrentIndex(self.layouts.findText(data["name"]))
+        name = data["name"]
+        self.layouts.setCurrentText("参数优先" if name == "调参优先" and name not in self.custom else name)
 
     def restore_pins(self, data):
         pins = data.get("pins", [])
@@ -349,6 +362,9 @@ class Workspace(QWidget):
         menu, c = self.plot_menu, self.charts
         menu.clear()
         menu.addAction("最大化波形 / 还原", self.maximize)
+        for item in (self.w.pause_draw, self.w.fit, self.w.charts.mode_button):
+            if item.isHidden():
+                menu.addAction(item.text(), item.click)
         menu.addAction(c.stats_action)
         for pos, i in enumerate(c.indices):
             sub = menu.addMenu(f"图 {pos+1} · {PLOT_PANELS[i][0]}")

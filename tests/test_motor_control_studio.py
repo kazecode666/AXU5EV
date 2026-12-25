@@ -1564,7 +1564,7 @@ class StudioTests(unittest.TestCase):
         controls = window.workspace.tuning
         chart = window.charts
         self.assertEqual(window.connection_state.text(), "未连接")
-        self.assertFalse(chart.hints[0].toPlainText())
+        self.assertEqual(chart.hints[0].toPlainText(), "未连接")
         self.assertEqual(chart.stats.text(), "—")
         labels = [x.text() for x in window.findChildren(QLabel) if x.isVisible()]
         self.assertEqual(sum("未连接" in x for x in labels), 1)
@@ -1591,7 +1591,7 @@ class StudioTests(unittest.TestCase):
             buttons = (window.connect_button, window.settings_button, window.actions[Action.STOP])
             for btn in buttons:
                 self.assertTrue(btn.isVisible())
-                self.assertEqual((btn.width(), btn.height()), (76, 36))
+                self.assertEqual((btn.width(), btn.height()), (134 if btn is buttons[-1] else 76, 36))
             self.assertEqual([b.x()-a.x()-a.width() for a, b in zip(buttons, buttons[1:])], [8, 8])
             self.assertEqual(window.disconnect_button.size(), buttons[0].size())
 
@@ -1789,7 +1789,9 @@ class StudioTests(unittest.TestCase):
         from scripts.motor_control_studio.telemetry import REFERENCE_FIELDS
         for ref, key in REFERENCE_FIELDS.items():
             self.assertEqual(t.rows[ref]+1, t.rows[key])
-        self.assertEqual(t.table.item(t.rows["iq_limit"], 0).text(), "iq 上限")
+        self.assertNotIn("kp_acr", t.rows)
+        t.filter.setCurrentText("全部变量")
+        self.assertEqual(t.table.item(t.rows["iq_limit"], 0).text(), "iq 给定限幅")
         for key in ("kp_acr", "v_limit", "rs"):
             self.assertTrue(t.table.item(t.rows[key], 0).data(Qt.ItemDataRole.UserRole + 1))
         c = w.charts
@@ -1812,7 +1814,8 @@ class StudioTests(unittest.TestCase):
                 self.assertGreaterEqual(label.height(), label.sizeHint().height())
             self.assertIn("均值 -1.9", c.stats.text())
             self.assertIn("Δy  +0 mm/s", c.cursor.text())
-            self.assertTrue(w.mode.isVisible())
+            self.assertFalse(w.mode.isVisible())
+            self.assertTrue(w.welcome.isVisible())
         from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
         c.choose((9, 10))
         QApplication.processEvents()

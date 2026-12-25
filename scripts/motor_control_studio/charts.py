@@ -14,12 +14,14 @@ from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, R
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
-           ("速度响应", (3,)), ("位置响应", (2,)), ("位移与速度", (2, 3)))
+           ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", (3,)), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)))
 # Keep the original combined views for legacy records. Move the actual curves
 # between plots instead of maintaining two copies of each sample stream.
 PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
-    ("三相和", "A", ()), ("q 轴电流", "A", ()),
-) + E4_PANELS
+    ("三相电流和", "A", ()), ("q 轴电流", "A", ()),
+) + E4_PANELS + (
+    ("位置误差 · x_ref − x_rel", "mm", (("x_err", "position_error_mm", 1, None, "#007B74"),)),
+)
 
 
 class ValueAxis(pg.AxisItem):
@@ -252,7 +254,7 @@ class Charts(ScopeTools, QWidget):
         self.targets.clear()
         for i in indices:
             for _, key, *_ in PLOT_PANELS[i][2]:
-                self.channels[key].setChecked(key != "current_sum_a")
+                self.channels[key].setChecked(key != "current_sum_a" or 11 in indices)
         self.set_preset(indices)
 
     def set_preset(self, indices):
@@ -313,10 +315,10 @@ class Charts(ScopeTools, QWidget):
     def update_titles(self):
         if hasattr(self, "signal_button"):
             matched = self.presets.get(self.indices)
-            custom = self.targets or any(self.curves[line[1]].isVisible() == (line[1] == "current_sum_a")
+            custom = self.targets or any(self.curves[line[1]].isVisible() == (line[1] == "current_sum_a" and 11 not in self.indices)
                                          for i in self.indices for line in self.series[i])
             title = matched.text() if matched and not custom else "自定义"
-            self.signal_button.setText("信号 · " + title)
+            self.signal_button.setText("信号" if self.signal_button.property("compact") else "信号 · " + title)
         for i, chart in enumerate(self.plots):
             title = PLOT_PANELS[i][0]
             if i == 1 and 12 in self.indices:
@@ -338,12 +340,13 @@ class Charts(ScopeTools, QWidget):
         button.clicked.connect(lambda: self.picker.setVisible(self.picker.isHidden()))
         menu = QMenu(button)
         menu.addSection("常用组合")
+        menu.addAction("PWM 占空比 · 当前采样无此字段").setEnabled(False)
         presets = QActionGroup(menu)
         adc_presets, channel_actions = {}, {}
         self.channels = channel_actions
         self.presets = {}
         for title, indices in (*PRESETS, ("电流监视", (0, 1)), ("母线电流与电压", (5, 6)),
-                               ("E4 状态与电流", (13, 0)), ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
+                               ("控制状态与电流", (13, 0)), ("五图总览", tuple(range(5))), ("AN706 ADC 原码", (7,)), ("AN706 ADC 名义输入电压", (8,))):
             action = menu.addAction(title)
             presets.addAction(action)
             self.presets[indices] = action
@@ -579,7 +582,7 @@ class Charts(ScopeTools, QWidget):
             hint = self.hints[i]
             hint.setVisible(not has_data)
             if not has_data:
-                hint.setText(self.hint(i) if self.hint else "")
+                hint.setText(self.hint(i) if self.hint else "暂无有效采样")
                 self.center(i)
 
     def restore(self):

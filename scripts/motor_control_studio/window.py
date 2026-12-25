@@ -155,7 +155,7 @@ class Studio(QMainWindow):
         self.back_page = self.live
         self.pages = {}
         for title, widget in (("连接详情", self.connection),
-                              ("控制参数", self.params), ("实验准备", self.prepare),
+                              ("控制器参数", self.params), ("实验准备", self.prepare),
                               ("变量监视", self.watch)):
             self.add_tool(title, widget)
         self.tabs.currentChanged.connect(self.page_changed)
@@ -224,7 +224,7 @@ class Studio(QMainWindow):
             if not self.workspace.weights[2]:
                 self.workspace.fold(2)
             self.workspace.tuning.query.clear()
-            self.workspace.tuning.filter.setCurrentText("控制参数")
+            self.workspace.tuning.filter.setCurrentText("控制器参数")
             return
         if widget is self.records:
             self.pages[self.watch].hide()
@@ -363,7 +363,7 @@ class Studio(QMainWindow):
         tools = QHBoxLayout()
         self.prepare_button = button("实验准备", lambda: self.open_tool(self.prepare))
         tools.addWidget(self.prepare_button)
-        tools.addWidget(button("控制参数", lambda: self.open_tool(self.params)))
+        tools.addWidget(button("控制器参数", lambda: self.open_tool(self.params)))
         tools.addStretch()
         tools.addWidget(button("刷新本次事件与通信明细", self.show_log))
         inner.addLayout(tools)
@@ -594,7 +594,7 @@ class Studio(QMainWindow):
         prepare.setSpacing(3)
         self.welcome = QFrame(objectName="paper")
         intro = QVBoxLayout(self.welcome)
-        intro.addWidget(label("未连接", "sectionTitle"))
+        intro.addWidget(label("开始监测", "sectionTitle"))
         intro.addWidget(label("右上角连接设备后，按当前设备能力显示可用操作。"))
         intro.addWidget(button("离线打开记录", lambda: self.navigate(2)))
         self.prep_summary = fold_button("实验准备")
@@ -616,6 +616,7 @@ class Studio(QMainWindow):
                 self.shortcuts.append((proxy, original))
             self.quick_prep[name] = proxy
             quick.addWidget(proxy, n//2, n%2)
+        self.quick_prep["三相零点校准"].setText("三相零偏校准")
         self.prep_result = label()
         quick.addWidget(self.prep_result, 2, 0, 1, 2)
         prepare.addWidget(block)
@@ -667,7 +668,7 @@ class Studio(QMainWindow):
         self.trend_window.setCurrentIndex(self.trend_window.findData(20))
         self.pause_draw = QToolButton()
         self.pause_draw.setCheckable(True)
-        self.pause_draw.setText("暂停绘图")
+        self.pause_draw.setText("暂停刷新")
         icon_button(self.pause_draw, "pause", "暂停或继续显示，采集保持运行")
         self.pause_draw.toggled.connect(self.resume_drawing)
         self.charts = Charts()
@@ -678,8 +679,8 @@ class Studio(QMainWindow):
         self.channel_menu = self.charts.channel_button()
         trend_bar.addWidget(self.channel_menu)
         self.plot_config = QToolButton()
-        self.plot_config.setText("布局")
-        self.plot_config.setToolTip("子图顺序、高度与颜色")
+        self.plot_config.setText("波形布局")
+        self.plot_config.setToolTip("波形布局 · 子图顺序、高度与颜色")
         self.plot_config.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         trend_bar.addWidget(self.plot_config)
         trend_bar.addStretch()
@@ -1016,7 +1017,7 @@ class Studio(QMainWindow):
              "AN706 · 核对 J15 采样与 J16 控制线隔离。反馈与控制输出共用缓冲。" if profile == 3 else
              "按实验准备中匹配的工程资料核对接线。"))
         if self.e3.enabled:
-            self.checklist.setText("E3 · 26 针直通排线整口接入。确认母线与电机动力物理隔离，禁止 PWM、对齐与运动。"
+            self.checklist.setText("接口测试 · 26 针直通排线整口接入。确认母线与电机动力物理隔离，禁止 PWM、对齐与运动。"
                                    "未确认停机时独立断能。")
         self.actions[Action.SELECT].setEnabled(ready and draft != Mode.IDLE)
         selected = bool(self.control.get("selected_revision"))
@@ -1095,19 +1096,19 @@ class Studio(QMainWindow):
             return "未连接"
         if self.e3.enabled:
             if not self.e3.fresh:
-                return "E3 · 等待有效采样"
+                return "接口测试 · 等待有效采样"
             if index in (2, 3, 9, 10) and not self.latest.get("qep_feedback_qualified"):
-                return "E3 · 共享缓冲关闭，反馈无效" if not self.latest.get("qep_buffer_requested") else "E3 · 等待有效编码器反馈"
+                return "接口测试 · 共享缓冲关闭，反馈无效" if not self.latest.get("qep_buffer_requested") else "接口测试 · 等待有效编码器反馈"
             if index in (0, 11) and not self.latest.get("current_valid"):
-                return "E3 · 电流尚未有效，当前固件不支持标定"
-            return "E3 · 所选通道暂无有效采样"
+                return "接口测试 · 电流尚未有效，当前固件不支持标定"
+            return "接口测试 · 所选通道暂无有效采样"
         if index in (2, 3, 9, 10) and self.is_an706():
             if self.latest.get("qep_buffer_requested") is False:
                 return "反馈未开启   ·   查看编码器反馈"
             return "等待有效反馈"
         if index in (0, 11) and self.is_an706() and not self.latest.get("current_valid"):
-            return "电流待校准   ·   查看采样与校准"
-        return "等待有效采样"
+            return "等待校准"
+        return "暂无有效采样"
 
     def return_live(self):
         self.pause_draw.setChecked(False)
@@ -1447,7 +1448,7 @@ class Studio(QMainWindow):
         elif topic == "waiting":
             if data == E3_BUILD:
                 self.show_connection("等待 R5F")
-                self.report("E3 · 等待双核身份与有效采样，尚未开放操作")
+                self.report("接口测试 · 等待双核身份与有效采样，尚未开放操作")
                 return
             self.profile_badge.setText("等待反馈" if data == E4_BUILD else
                                        "E2 · 等待反馈" if data == "mbdl4-e2-1" else "E1 · 只读")
@@ -1811,7 +1812,7 @@ class Studio(QMainWindow):
         self.frame_receipt.setToolTip("PL 接收依据 COMMIT 应答。当前使用依据 P0 生效记录。")
 
     def resume_drawing(self, paused):
-        self.pause_draw.setText("绘图已暂停" if paused else "暂停绘图")
+        self.pause_draw.setText("继续刷新" if paused else "暂停刷新")
         if not paused:
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()

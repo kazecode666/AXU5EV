@@ -19,7 +19,7 @@ REFERENCE_FIELDS = {"speed_ref_mm_s": "speed_mm_s", "position_ref_mm": "position
 MEANINGS = {
     "speed_ref_mm_s": "速度参考", "speed_mm_s": "实际速度",
     "position_ref_mm": "位置参考", "position_mm": "相对位置",
-    "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相和",
+    "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相电流和",
     "id_ref_a": "d 轴电流参考", "id_a": "d 轴电流", "iq_ref_a": "q 轴电流参考", "iq_a": "q 轴电流",
     "vdc_v": "母线采集电压", "foc_vdc_v": "母线电压 · FOC 使用值", "idc_a": "母线电流",
     "qep_count": "累计计数", "encoder_angle_rad": "编码器电角度",
@@ -69,7 +69,7 @@ ENCODER_PANELS = (
     ("编码器电角度", "rad", (("θe", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
 )
 # Separate panel at the end of the existing list to preserve saved panel indices.
-E4_PANELS = (("E4 控制状态 · PC 抽样", "编号", tuple(
+E4_PANELS = (("控制状态 · PC 抽样", "编号", tuple(
     (title, "e4_" + key, 0, None, color)
     for (title, key), color in zip((("状态", "state"), ("退出步骤", "step"),
                                     ("请求阶段", "target"), ("PL 阶段", "stage"),
@@ -207,6 +207,10 @@ def measured(sample, series):
 def display_value(sample, series):
     """A placeholder zero in an inactive loop is not an applied reference."""
     key = series[1]
+    if key == "position_error_mm":
+        # Derived display only. Keep the wire format and the raw CSV schema unchanged.
+        actual, reference = (display_value(sample, line) for line in PANELS[2][2])
+        return reference - actual if reference is not None and actual is not None else None
     if sample and key in REFERENCE_FIELDS:
         if sample.get("reference_permitted") is not True:
             return None
