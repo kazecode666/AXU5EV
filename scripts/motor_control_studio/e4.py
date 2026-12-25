@@ -20,9 +20,11 @@ HEALTHY, CALIBRATED = 1, 2
 RESET_LOW, RESET_SPENT, RESET_PL = 256, 512, 4096
 STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
           "DRIVE_ENABLED", "ALIGNMENT", "READY", "RUN", "STOPPING", "FAULT")
+DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
+                  "驱动使能", "对齐中", "待运行", "运行中", "停机中", "故障停机")
 STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤驱动并核对电流", "释放继电器")
-ACTIONS = {Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "结束实验",
-           Action.CAUSE_CLEARED: "驱动复位 F_Reset", Action.ACK_FAULT: "清软件锁存"}
+ACTIONS = {Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
+           Action.CAUSE_CLEARED: "F_Reset", Action.ACK_FAULT: "清锁存"}
 CHECKS = {
     Action.ACK_FAULT: "已核对首故障记录并排除原因？此操作只清软件锁存。",
     Action.CAUSE_CLEARED: "故障原因已排除、动力已隔离？\n允许单次 F_Reset 低脉冲？\n之后须复查双高反馈。",
@@ -182,7 +184,7 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             if flags & RESET_PL:
                 return "PL 已响应复位请求 · 等待连续双高。\n未恢复或反馈丢失请 STOP，禁止重试。"
             if reset_ticket(s, sample, trip):
-                return ("核实上电锁存及隔离 · 人工复位一次。\n禁止 CLEAR、ARM 及功率输出。"
+                return ("核实上电锁存及隔离后，单次 F_Reset。禁止 CLEAR。"
                         if not trip else "故障输入持续低 · 查明原因并核实隔离后才可人工复位。")
             return "等待有效稳定反馈 · 持续异常请 STOP 并排查。"
         if not trip and not lamp_checked:
@@ -193,15 +195,15 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             return "等待 QEP 就绪 · 未就绪禁止配置与校准。"
         if not trip:
             if applied and applied.cal_version:
-                return "三相已校准 · 重校须重新应用参数。\n核对零偏、三相和及输出禁止后 STOP。"
+                return "核对零偏和三相电流和，重校须重新应用参数。"
             if applied:
-                return "三相已启用 · 确认实际零流后校准。\n关闭功率，不需要确认行程零点。"
-            return "请应用本轮采样参数 · PL 旧值仅供核对。\nCH5 可只记录原码，禁止 CLEAR 与 ARM。"
+                return "确认动力隔离和实际零流后校准。"
+            return "请应用本轮采样参数，旧值仅供核对。"
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
     if not trip:
-        return ("禁驱动 · 禁止 CLEAR、ARM 及功率输出。\n"
-                + ("确认隔离后开启编码器反馈。" if phase == 0 else "核对禁止态后 STOP。"))
+        return ("禁止 CLEAR 和功率输出。"
+                + ("确认隔离后申请 CTRL_EN。" if phase == 0 else "核对禁止态后 STOP。"))
     if e["wait"]:
         return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
     if phase == 8:
@@ -317,28 +319,17 @@ class E4Panel:
         self.gate = FeedbackGate()
         w.an706_panel.confirm_e4 = self.confirm_feedback
         layout = w.reason.parentWidget().layout()
-        self.controls = QWidget()
-        grid = QGridLayout(self.controls)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(4)
-        layout.insertWidget(layout.indexOf(w.reason) + 1, self.controls)
-        self.new = {}
-        for i, (action, title) in enumerate(ACTIONS.items()):
-            item = w.action_button(action)
-            self.new[action] = item
-            if action == Action.END:
-                layout.addWidget(item)
-                item.setObjectName("primary")
-            else:
-                grid.addWidget(item, 0 if i < 2 else 1, i % 2)
-        self.proxies = {}
-        for i, (action, text) in enumerate(((Action.CLEAR, "控制器 CLEAR"), (Action.RELAY, "请求继电器"),
-                                           (Action.ENABLE, "驱动使能"), (Action.ALIGN_START, "开始对齐"))):
-            proxy = button(text, w.actions[action].click)
-            self.proxies[action] = proxy
-            grid.addWidget(proxy, 2 + i//2, i % 2)
-        self.lamp = button("核实 Fault_I 灭", self.ask_lamp)
+        self.new = {action: w.action_button(action) for action in ACTIONS}
+        layout.addWidget(self.new[Action.END])
+        layout.addWidget(self.new[Action.ACK_FAULT])
+        grid = w.prep_block.layout()
+        grid.addWidget(self.new[Action.PRECHARGE], 4, 0)
+        grid.addWidget(self.new[Action.CONTACT], 4, 1)
+        self.lamp = button("确认灯灭", self.ask_lamp, "primary")
         grid.addWidget(self.lamp, 0, 0, 1, 2)
+        grid.addWidget(w.quick_prep["应用采样参数"], 1, 0)
+        grid.addWidget(w.quick_prep["三相零点校准"], 1, 1)
+        grid.addWidget(w.quick_prep["确认行程零点"], 5, 0, 1, 2)
         self.lamp.hide()
         self.confirmation = QWidget()
         form = QVBoxLayout(self.confirmation)
@@ -362,9 +353,8 @@ class E4Panel:
         box.addWidget(self.confirm)
         box.addWidget(button("取消", self.cancel))
         form.addLayout(box)
-        layout.insertWidget(layout.indexOf(w.reason) + 1, self.confirmation)
+        layout.insertWidget(0, self.confirmation)
         self.confirmation.hide()
-        self.controls.hide()
 
     @property
     def active(self):
@@ -578,16 +568,16 @@ class E4Panel:
 
     def refresh(self):
         w = self.w
-        self.controls.setVisible(self.active)
         for action, item in self.new.items():
-            item.setVisible(self.active)
-            item.setEnabled(False)
-        w.actions[Action.PAUSE].setText("暂停（可选）" if self.active else "暂停驱动并保留反馈")
-        for item in (w.actions[Action.CLEAR], w.workspace.quick[Action.CLEAR][0]):
-            item.setText("控制器 CLEAR" if self.active else "清除故障")
-        w.actions[Action.STOP].setText("立即停止 STOP" if self.active else "■ STOP")
-        w.actions[Action.STOP].setFixedWidth(130 if self.active else 76)
+            if not self.active:
+                item.hide()
+                item.setEnabled(False)
+        w.actions[Action.PAUSE].setText("暂停运行" if self.active else "暂停驱动并保留反馈")
         if not self.active:
+            w.run_title.setVisible(bool(w.identity and not w.identity.get("read_only")))
+            self.lamp.hide()
+            for title in ("应用采样参数", "三相零点校准"):
+                w.quick_prep[title].show()
             w.reason.setMinimumHeight(0)
             return
         s = w.fresh_status()
@@ -601,8 +591,7 @@ class E4Panel:
         trip = w.identity["trip_ready"]
         for action in (Action.PRECHARGE, Action.CONTACT):
             self.new[action].setVisible(trip)
-        self.lamp.setVisible(not trip)
-        self.lamp.setText("已核实 Fault_I 灭" if self.lamp_checked else "核实 Fault_I 灭")
+        self.lamp.setVisible(not trip and not self.lamp_checked and phase == 1 and self.gate.can_confirm(s, sample))
         allowed = permissions(s, sample, mode, same, trip)
         if mode == Mode.POSITION and w.refs["position_mm"].value() != 0:
             allowed.discard(Action.SELECT)
@@ -640,12 +629,23 @@ class E4Panel:
         for action, item in w.actions.items():
             if action != Action.STOP:
                 item.setEnabled(action in allowed)
-        for action, item in self.proxies.items():
-            item.setEnabled(action in allowed)
+        self.new[Action.ACK_FAULT].setVisible(phase == 11)
+        self.new[Action.END].setVisible(phase not in (None, 0, 11))
+        w.actions[Action.ALIGN_START].setVisible(trip and mode == Mode.ALIGNMENT and phase in (3, 4, 5, 6))
+        w.run_title.setVisible(trip or phase not in (None, 0))
+        w.quick_prep["确认行程零点"].setVisible(trip and phase == 1)
+        for title in ("应用采样参数", "三相零点校准"):
+            w.quick_prep[title].setVisible(trip or self.lamp_checked and phase in (1, 2))
+        w.prep_summary.parentWidget().setVisible(trip or not self.lamp.isHidden()
+                                                or self.lamp_checked and phase in (1, 2))
+        w.prep_summary.setText("实验准备")
+        w.prep_result.setVisible(bool(panel.operation and panel.operation.verb not in ("stop", "qep-feedback")))
+        for item in w.conditions:
+            item.setVisible(w.sections[1].isChecked() and not self.pending and (trip or item is not w.conditions[3]))
         for action in (Action.ARM, Action.START, Action.PAUSE, Action.SETPOINT):
-            w.actions[action].setVisible(action in allowed or
+            w.actions[action].setVisible(trip and (action in allowed or
                                          action == Action.ARM and phase in (0, 1, 2, 3) or
-                                         action == Action.START and phase in (6, 8))
+                                         action == Action.START and phase in (6, 8)))
         w.actions[Action.SELECT].setVisible(phase in (1, 2, 3, 8))
         w.actions[Action.CONFIRM].setVisible(phase in (1, 2, 3, 8))
         w.mode.setEnabled(not self.pending and not taking and phase in (1, 2, 3, 8))
@@ -655,7 +655,7 @@ class E4Panel:
         panel.setEnabled(prepare and not self.pending and phase in (0, 1, 2))
         panel.e4_allowed = allowed
         panel.update_controls()
-        w.global_state.setText(name(STATES, phase))
+        w.global_state.setText(name(DISPLAY_STATES, phase))
         align = "已对齐" if e.get("flags", 0) & 128 else "已定基准 · 待对齐" if e.get("flags", 0) & 4 else "待定基准"
         w.conditions[3].setText(f"行程与对齐        {align}    ›")
         reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
@@ -665,6 +665,9 @@ class E4Panel:
             reason = f"STOP 核对{panel.stop_check.text} · 请独立核对断能。"
         elif phase == 0 and panel.stop_check and not s["stop_pending"]:
             reason = "STOP 逻辑核对通过 · 现场实物待核实。\n保留诊断与趋势后独立核对断能。"
+        if s.get("stop_pending") or panel.operation and panel.operation.verb == "stop" or (
+                panel.stop_check and panel.stop_check.result != "passed"):
+            w.global_state.setText("停机核对" + (panel.stop_check.text if panel.stop_check else "中"))
         w.reason.setText(reason)
         # The left column may shrink wrapped instructions to one line when
         # the confirmation panel opens. Keep all safety text scrollable.
@@ -672,9 +675,9 @@ class E4Panel:
             w.reason.setMinimumHeight(max(0, w.reason.heightForWidth(w.reason.width())))
         for action in (Action.START, Action.ARM):
             w.actions[action].setToolTip(w.reason.text())
-        w.reason.show()
+        w.reason.setVisible(not self.pending or phase == 11)
         w.drive_line.setText(f"请求阶段 {e.get('target','—')} · PL 阶段 {s['drive_status'] & 7}\n"
                              f"PWM_EN {s['drive_status'] >> 3 & 1} · 触点及引脚待现场确认" if s else "回读未知")
         w.checklist.setText("E4 · 核对 J16 整口、动力隔离、独立急停和真实零流。母线可能带电。")
         w.sample_line.setToolTip("控制 10 kHz · R5F 发布约 1 kHz · PC 趋势轮询约 10 Hz，短时序见控制帧")
-        set_alert(w.reason, phase == 11 or not trip)
+        set_alert(w.reason, phase == 11 or self.gate.blocked)

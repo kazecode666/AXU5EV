@@ -290,7 +290,6 @@ class Device(QSplitter):
         self.encoder_actions = QWidget()
         layout = QHBoxLayout(self.encoder_actions)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.w.an706_panel.qep)
         layout.addWidget(self.feedback_result)
         page.addWidget(self.encoder_actions)
 
@@ -337,8 +336,7 @@ class Device(QSplitter):
         self.drive_actions = QWidget()
         layout = QHBoxLayout(self.drive_actions)
         layout.setContentsMargins(0, 0, 0, 0)
-        for action in (Action.CLEAR, Action.RELAY, Action.ENABLE):
-            layout.addWidget(actions[action])
+        layout.addWidget(label("硬件请求见窗口左上方，实物状态须独立测量。"))
         layout.addStretch()
         page.addWidget(self.drive_actions)
         self.drive_reason = label()
@@ -348,7 +346,7 @@ class Device(QSplitter):
         self.travel = label("", "sectionTitle")
         travel.addWidget(self.travel)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
-        row(travel, actions[Action.REFERENCE], actions[Action.ALIGN_START], compact=True)
+        row(travel, actions[Action.REFERENCE], compact=True)
         row(travel, button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)), compact=True)
         reset = self.pages[4]
         reset.addWidget(label("电流环 PI 复位只请求重置积分状态。对齐复位单独重置对齐流程，需重新核对电角度基准。两者均不代替停止或清除故障。"))
@@ -378,7 +376,7 @@ class Device(QSplitter):
         flags = control.get("position_flags")
         align = result(None if flags is None else flags & 2, "已对齐", "未对齐")
         trip = drive and not config_for(w.identity)["values"]["trip_ready"]
-        labels = (cal, enc, "保护未配置" if trip else w.indicators[-1][0].text(),
+        labels = (cal, enc, "保护未配置" if trip else w.workspace.drive.fault.text(),
                   align, "仅查看" if readonly else "按需操作",
                   "历史" if d.historical else "已冻结" if d.freeze.isChecked() else "查看详情")
         for item, name, status in zip(self.buttons, TASKS, labels):
@@ -407,7 +405,7 @@ class Device(QSplitter):
         def line(bit):
             return result(fault & bit, "判故障", "未判故障") if valid else "不可判定"
         reason = stop_reason(sample["stop_reason"]) if "stop_reason" in sample else "未知"
-        self.inputs.setText(f"ERRI  {line(1)}      ERRU  {line(2)}      {w.indicators[-1][0].text()}\n最近停机原因    {reason}")
+        self.inputs.setText(f"ERRI  {line(1)}      ERRU  {line(2)}      {w.workspace.drive.fault.text()}\n最近停机原因    {reason}")
         for cells, (flag, mask) in zip(self.outputs, ((16, 1), (32, 2), (2, 8))):
             req = d.snapshot["rt_drive_flags"] & flag if d.snapshot and d.snapshot["status"] & 64 else None
             cells[1].setText(result(req, "请求", "关闭"))

@@ -2256,7 +2256,7 @@ class StudioTests(unittest.TestCase):
             board.c.fixture_e2_stream(1)
             window = self.setup_window(board)
             try:
-                self.assertIn("E2", window.profile_badge.text())
+                self.assertIn("实机控制", window.profile_badge.text())
                 self.assertEqual(window.identity["build_id"], "mbdl4-e2-1")
                 self.assertTrue(window.records.start.isEnabled())
                 self.assertFalse(window.actions[Action.ARM].isEnabled())

@@ -94,14 +94,18 @@ class E3Panel:
         self.cancel(refresh=False)
         self.mode.setCurrentIndex(0)
         self.show_controls(w.show_mode.isChecked())
-        w.show_mode.setText("实验控制" if active else "给定参考")
+        w.show_mode.setText("实验控制" if active else "控制给定")
         w.sections[2].setVisible(not active)
         w.legacy_state.setVisible(not active and w.sections[2].isChecked())
         self.outcome.setVisible(active)
         self.review.setVisible(active)
         w.prepare_button.setVisible(not active)
-        w.workspace.folds[2].setText("变量" if active else "调参")
-        w.workspace.dividers[-1].setVisible(not active)
+        w.workspace.folds[2].setText("变量" if active else "参数")
+        w.welcome.setVisible(not active)
+        w.legacy_commands.setVisible(active)
+        w.check_group.setVisible(active)
+        w.run_title.hide()
+        w.actions[Action.ALIGN_START].hide()
         for op, (btn, result) in w.workspace.quick.items():
             btn.setVisible(not active or op in SHORTCUTS)
             btn.setEnabled(False)
@@ -117,7 +121,7 @@ class E3Panel:
         if not active:
             return
 
-        w.profile_badge.setText(BADGE)
+        w.profile_badge.setText("接口测试 · PWM 禁止")
         w.profile_badge.setProperty("online", True)
         w.profile_badge.style().unpolish(w.profile_badge)
         w.profile_badge.style().polish(w.profile_badge)
@@ -259,6 +263,8 @@ class E3Panel:
         message = ("操作中 · 可随时 STOP" if self.busy else
                    UNKNOWN if not fresh and self.last else "等待采样推进" if not fresh else
                    self.block or ("等待人工确认" if self.pending else "禁止态已核对 · 可选择单项"))
+        w.actions[Action.ALIGN_START].hide()
+        w.run_title.hide()
         self.permission.setText(message)
         set_alert(self.permission, bool(self.block or (self.last and not fresh and not self.busy)))
         w.global_state.setText("核对中" if self.busy else "未知" if not fresh else "初态异常" if self.block else "禁止态")
@@ -266,7 +272,6 @@ class E3Panel:
         w.live_state.setVisible(bool(w.live_state.text()))
         set_alert(w.live_state, bool(self.block or (not fresh and not self.busy)))
         w.alert_line.hide()
-        w.device_strip.show()
         readings = values(self, w.control)
         for (caption, number), title, key in zip(w.live_pair, ("CTRL_EN 请求", "PWM_EN 许可"),
                                                  ("e3.ctrl_en", "e3.pwm_en")):
@@ -280,16 +285,16 @@ class E3Panel:
             result.setText("逻辑 " + readings["e3." + key.lower()])
             result.setToolTip("PL 逻辑电平，驱动响应须独立确认")
             result.show()
-        feedback = readings["e3.erri"]
-        if feedback not in ("未知", "反馈无效"):
-            feedback = INPUTS.get(self.row["feedback"], "待核对")
-        qep = "未知" if not fresh else "有效" if w.latest.get("qep_feedback_qualified") else "未就绪"
-        for i, ((item, title), state) in enumerate(zip(w.indicators, (
-                qep, readings["e3.relcon"], readings["e3.encon"], readings["e3.pwm_en"], feedback))):
-            item.setText(("联锁" if i == 4 else title) + "  " + state)
-            item.setVisible(i not in (1, 2) or w.tabs.currentWidget() is not w.live)
-            item.setToolTip("查看设备状态 · 逻辑读回")
-        set_alert(w.indicators[-1][0], bool(self.block))
+        strip = w.workspace.drive
+        strip.power.setText("PWM 禁止")
+        strip.pwm.setText("PWM_EN " + readings["e3.pwm_en"])
+        for pin, key in zip(strip.pins, ("erri", "erru")):
+            pin.setText(key.upper() + " " + readings["e3." + key])
+        strip.fault.setText("联锁异常" if self.block else "接口测试")
+        w.workspace.quick[Action.CLEAR][0].setText("F_Reset")
+        w.workspace.quick[Action.CLEAR][1].setVisible(True)
+        for op in SHORTCUTS:
+            w.workspace.quick[op][0].show()
         for item, (name, value) in zip(w.conditions, (
                 ("双核采样", "推进" if fresh else "未知"),
                 ("电流反馈", "未知" if not fresh else "有效" if w.latest.get("current_valid") else "未就绪"),

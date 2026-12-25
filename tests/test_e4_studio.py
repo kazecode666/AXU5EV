@@ -232,7 +232,7 @@ class E4Studio(unittest.TestCase):
 
     def action(self, action):
         w, wire = self.w, self.wire
-        btn = w.e4.proxies.get(action, w.actions[action])
+        btn = w.actions[action]
         until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
               monotonic() - w.monitor.received < .2)
         self.assertTrue(btn.isVisible(), action)

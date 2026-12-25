@@ -33,6 +33,14 @@ QLabel#muted, QLabel#detail { color: #486177; }
 QLabel#diagValue { color: #173f4c; font-weight: 600; }
 QLabel#badge { padding: 4px 10px; color: #526275; background: #eaf0f4; border-radius: 8px; }
 QLabel#badge[online="true"] { color: #00695d; background: #ddf4ec; }
+QWidget#driveStrip QPushButton { padding: 4px 9px; min-height: 22px; font-weight: 600; }
+QWidget#driveStrip QPushButton:enabled { color: #00675f; border: 1px solid #64b4a8; background: #e5f6f2; }
+QWidget#driveStrip QPushButton:hover { background: #cef0e9; }
+QWidget#driveStrip QPushButton:focus { border: 2px solid #00695d; padding: 3px 8px; }
+QLabel#pin { color: #526675; font-size: 13px; font-weight: 600; }
+QLabel#pin[tone="on"] { color: #00715c; }
+QLabel#pin[tone="fault"] { color: #b11e32; }
+QLabel#pin[tone="wait"] { color: #925300; }
 QLabel#response { color: #116450; padding: 6px 0; }
 QLabel#response[alert="true"] { color: #9a2d3f; font-weight: 600; }
 QGroupBox { background: #ffffff; border: 1px solid #d6e1e7; border-radius: 12px;

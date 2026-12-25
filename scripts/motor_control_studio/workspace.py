@@ -1,7 +1,7 @@
 """Persist view preferences only. No operation, permission or setpoint is serialized."""
 
 import json
-from time import monotonic
+from .drive_strip import DriveStrip
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QSizePolicy, QSplitter,
@@ -35,7 +35,7 @@ class Workspace(QWidget):
         self.columns = columns
         self.charts = w.charts
         self.tuning = Tuning(w)
-        self.tuning.setMinimumWidth(372)
+        self.tuning.setMinimumWidth(310)
         self.tuning.setMaximumWidth(1000)
         columns.addWidget(self.tuning)
         columns.home = self.home
@@ -48,31 +48,14 @@ class Workspace(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(8)
         self.band = QWidget()
-        self.band.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.band.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         bar = QHBoxLayout(self.band)
         bar.setContentsMargins(0, 1, 0, 0)
         bar.setSpacing(8)
-        self.quick = {}
-        self.dividers = []
-        for op, text in ((Action.CLEAR, "清除故障"), (Action.RELAY, "请求继电器吸合"),
-                         (Action.ENABLE, "请求驱动使能"), (Action.ALIGN_START, "开始对齐")):
-            if self.quick:
-                divider = QFrame(objectName="divider")
-                divider.setFixedSize(1, 21)
-                bar.addWidget(divider)
-                self.dividers.append(divider)
-            block = QHBoxLayout()
-            block.setSpacing(8)
-            btn = button(text, lambda _, action=op: self.quick_action(action))
-            result = QLabel("", objectName="metricName")
-            result.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-            result.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.quick[op] = (btn, result)
-            block.addWidget(btn)
-            block.addWidget(result)
-            bar.addLayout(block)
-            bar.addSpacing(3)
-        bar.addStretch()
+        self.drive = DriveStrip(w)
+        self.quick = self.drive.quick
+        w.header_tools.addWidget(self.drive)
+        w.header_tools.addStretch()
         self.layouts = QComboBox()
         self.layouts.setMinimumWidth(127)
         self.layouts.setMaximumWidth(185)
@@ -85,13 +68,19 @@ class Workspace(QWidget):
         self.manage.setToolTip("保存、更新或恢复标准工作区")
         bar.addWidget(self.manage)
         self.folds = {}
-        for side, name in ((0, "控制"), (2, "调参")):
+        for side, name in ((0, "控制"), (2, "参数")):
             item = button(name, lambda checked=False, i=side: self.fold(i))
             item.setCheckable(True)
             bar.addWidget(item)
             self.folds[side] = item
         self.zoom = w.full_plot
-        w.header_tools.addWidget(self.band, 1)
+        self.more = QToolButton()
+        self.more.setText("工作区")
+        self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.more.setMenu(QMenu(self.more))
+        self.more.menu().aboutToShow.connect(self.workspace_menu)
+        bar.addWidget(self.more)
+        w.header_tools.addWidget(self.band)
 
         self.editor = QWidget()
         line = QHBoxLayout(self.editor)
@@ -117,11 +106,21 @@ class Workspace(QWidget):
         for section in w.sections[1:3]:
             section.clicked.connect(self.manual_sections)
 
-    def quick_action(self, action):
-        if self.w.e3.enabled:
-            self.w.e3.shortcut(action)
-        else:
-            self.w.actions[action].click()
+    def arrange_header(self):
+        compact = self.w.width() < 1370
+        self.more.setVisible(compact)
+        for item in (self.layouts, self.manage, *self.folds.values()):
+            item.setVisible(not compact)
+
+    def workspace_menu(self):
+        menu = self.more.menu()
+        menu.clear()
+        for name in (*RATIOS, *self.custom):
+            menu.addAction(name, lambda checked=False, key=name: self.activate(key))
+        menu.addSeparator()
+        for item in self.folds.values():
+            menu.addAction(item.text(), item.click)
+        menu.addAction("管理工作区布局", self.manage_layouts)
 
     def manual_sections(self):
         self.auto_expand = False
@@ -135,7 +134,7 @@ class Workspace(QWidget):
         elif self.height() >= 680:
             self.short = False
         if self.auto_expand:
-            self.w.sections[1].setChecked(self.height() >= 750)
+            self.w.sections[1].setChecked(False)
             self.w.sections[2].setChecked(False)
 
     def showEvent(self, event):
@@ -153,9 +152,11 @@ class Workspace(QWidget):
             self.apply_sizes()
 
     def apply_sizes(self):
+        # Compact windows show one side at a time without overwriting saved ratios.
         for i in self.folds:
-            self.columns.widget(i).setVisible(self.weights[i] > 0)
-            self.folds[i].setChecked(self.weights[i] > 0)
+            visible = self.weights[i] > 0 and not (self.width() < 1120 and i == 2 and self.weights[0])
+            self.columns.widget(i).setVisible(visible)
+            self.folds[i].setChecked(visible)
         if not self.weights[0]:
             self.w.e3.cancel()
             self.w.e4.cancel()
@@ -197,7 +198,10 @@ class Workspace(QWidget):
             self.maximize()
             if self.weights[side]:
                 return
-        if self.weights[side]:
+        if self.width() < 1120 and self.columns.widget(side).isHidden():
+            self.weights[side] = self.previous[side]
+            self.weights[2-side] = 0
+        elif self.weights[side]:
             self.previous[side] = self.weights[side]
             self.weights[side] = 0
         else:
@@ -367,53 +371,7 @@ class Workspace(QWidget):
 
     def refresh(self, relay_request):
         w = self.w
-        state = w.fresh_status()
-        for op, (btn, result) in self.quick.items():
-            source = w.actions[op]
-            btn.setEnabled(source.isEnabled() and not source.isHidden())
-            if op in (Action.ENABLE, Action.RELAY):
-                btn.setText(source.text() if w.identity.get("t11_preview") else
-                            "请求驱动使能" if op == Action.ENABLE else "请求继电器吸合")
-            if not w.identity:
-                reason = ""
-            elif w.identity.get("read_only"):
-                reason = "只读"
-            elif not state:
-                reason = "等待状态"
-            elif op in w.results and monotonic()-w.results[op][0] < 5:
-                reason = w.results[op][1].split("，")[0]
-            elif op == Action.CLEAR and state.get("clear_confirmed"):
-                reason = "已确认"
-            elif source.isEnabled() and not source.isHidden():
-                reason = "可请求"
-            elif not w.identity.get("mbdl4_control") and not w.identity.get("t11_preview"):
-                reason = "当前配置受限"
-            elif op == Action.ALIGN_START and state.get("selected_mode") != 4:
-                reason = "未选对齐模式"
-            elif (state.get("drive_status") or 0) & {Action.RELAY: 1, Action.ENABLE: 2}.get(op, 0):
-                reason = "逻辑已开启"
-            elif not state.get("armed"):
-                reason = "无运行许可"
-            else:
-                reason = "等待逻辑读回"
-            tooltip = source.toolTip() or reason
-            if op in (Action.RELAY, Action.ENABLE) and w.identity:
-                mask = 1 if op == Action.RELAY else 2
-                bits = state.get("drive_status")
-                logic = "逻辑未知" if bits is None else "逻辑开" if bits & mask else "逻辑关"
-                if op == Action.RELAY:
-                    request = {"是*": "已请求*", "否*": "未请求*"}.get(relay_request, "请求未知")
-                    if w.e4.active:
-                        request = {"是": "已请求", "否": "未请求"}.get(relay_request, "请求未知")
-                    logic = f"{request} · {logic}"
-                    tooltip = w.indicators[1][0].toolTip() + "\n" + tooltip
-                tooltip = f"{logic} · 物理状态未测\n{tooltip}"
-                if not w.e4.active and reason not in ("逻辑已开启", "等待逻辑读回", "等待状态"):
-                    logic += " · " + reason
-                reason = logic
-            result.setVisible(bool(reason))
-            result.setText(reason)
-            result.setToolTip(tooltip)
+        self.drive.refresh(relay_request)
         for proxy, source in w.shortcuts:
             proxy.setEnabled(source.isEnabled() and not source.isHidden())
             proxy.setToolTip(source.toolTip())
