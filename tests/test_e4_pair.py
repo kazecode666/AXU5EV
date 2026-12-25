@@ -69,7 +69,8 @@ class E4(Direct):
         for action in (11, 15, 13, 14, 6, 3, 18, 24):
             self.cmd(action, accept=False)
         for rev, enable in ((26, mask+16), (27, mask), (28, mask+16)):
-            self.request("an706-bus", rev, enable, 0, 51200 if enable & 16 else 0)
+            bias = 2048 << 16 if enable & 16 else 0
+            self.request("an706-bus", rev, enable, bias, 51200 if enable & 16 else 0)
             b = self.request("sample")
             s, e = b["sample"], b["e4"]
             assert s["active_enable"] == enable and s["cal_samples"] == 1024
@@ -78,13 +79,23 @@ class E4(Direct):
             assert s["adc_lanes"][:3] == a["sample"]["adc_lanes"][:3]
             lane = s["adc_lanes"][4]
             assert lane["active_version"] == lane["sample_version"] == rev
+            assert lane["raw"] == 2048 and lane["bias_q16"] == bias
+            assert s["vdc_v"] == (0 if enable & 16 else None) and not s["foc_vdc_valid"]
             print("BUS",v["params"],v["boot"],v["net_boot"],e["bus_sample"],enable,rev,s["cal_samples"],s["adc_lanes"])
         self.revision = rev
         self.cmd(24)
         self.revision = self.cmd(0)["accepted_revision"]
         self.cmd(2)
         self.c.fixture_e4_bus(48000)
-        self.c.fixture_advance(5010, 0)
+        self.c.fixture_advance(5000, 0)
+        live = self.request("sample")["sample"]
+        ch5 = live["adc_lanes"][4]
+        # This host fixture has ADC/PS inputs but no matching FOC diagnostic
+        # capture. A valid bus must not fabricate one from the DC reading.
+        assert not live["foc_vdc_valid"] and live["foc_vdc_v"] is None
+        assert live["valid_mask"] & 16 and ch5["active_version"] == ch5["sample_version"] == rev
+        assert live["adc_lanes"][:3] == a["sample"]["adc_lanes"][:3]
+        assert abs(live["vdc_v"] - (ch5["raw"] - ch5["bias_q16"] / 65536) * 51200 / 2**24) < .00001
         self.cmd(18, 48, 48)
         self.cmd(11)
         assert self.request("status")["clear_confirmed"]

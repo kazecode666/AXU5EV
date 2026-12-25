@@ -35,8 +35,13 @@ static uint32_t e4_fault_code = 8u;
 EXPORT void fixture_e4_fault(uint32_t code) { e4_fault_code = code; }
 EXPORT uint32_t fixture_e4_resets(void) { return simulated_e4.reset_writes; }
 EXPORT uint32_t fixture_e4_power_requests(void) { return pl.clears + pl.arms; }
+/* The direct dual-core sequence has a known synthetic transfer curve.
+ * The separate Qt calibration fixture supplies its own zero window. */
+static uint32_t ch5_raw = 3656u;
 EXPORT void fixture_e4_bus(uint32_t mv) {
-    simulated_e4.bus = (uint32_t)(((uint64_t)mv << 24)/1000);
+    const uint32_t counts = (((uint64_t)mv << 24) + 500u * 51200u) / (1000u * 51200u);
+    ch5_raw = 2048u + counts;
+    simulated_e4.bus = counts * 51200u;
 }
 
 static void adc_step(void)
@@ -113,7 +118,7 @@ static void observe(void)
         (config_version && !zero_frames ? 39u : 0u);
     observation[6] = (10812u << 16) | 10813u;
     observation[7] = 10814u;
-    observation[8] = 3656u;
+    observation[8] = ch5_raw;
     observation[15] = 0;
     for (unsigned i = 0; i < 3; ++i) {
         const int32_t raw = i == 0 ? 10813 : i == 1 ? 10812 : 10814;
