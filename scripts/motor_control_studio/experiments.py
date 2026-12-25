@@ -551,7 +551,7 @@ class Experiments(QSplitter):
     def begin_pc(self, cap):
         self.pc = cap
         if self.w.e4.active:
-            cap.evidence = Evidence(self.w.identity)
+            cap.evidence = Evidence(self.w.identity, existing=self.w.an706_panel.applied)
             # Preserve the rolling waveform but only label the current recording.
             self.w.charts.event_session = cap.time
             self.w.charts.show_events()

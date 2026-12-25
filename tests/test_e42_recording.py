@@ -200,6 +200,34 @@ class Recording(unittest.TestCase):
         e.report["stop_checks"] = [dict(fresh_sample=dict(idle_readback=True))]
         self.assertIn("STOP 逻辑核对 · 未知", "\n".join(summary(dict(e42=e.report))))
 
+    def test_reopen_trend_does_not_reapply_or_recalibrate(self):
+        for calibrated in (False, True):
+            config = AppliedConfig(7, 3, (32768,) * 5, 9, 4 if calibrated else 0)
+            e = Evidence(BOOTS, existing=config)
+            for frame in (1, 2, 3):
+                s = sample(frame, calibrated=calibrated)
+                if frame == 1:
+                    s["raw_valid"] = False
+                e.observe("sample", s, config)
+                if frame == 1:
+                    self.assertFalse(e.report["phase_windows"])
+                elif frame == 2:
+                    self.assertIn("记录前已生效", s["e4_events"])
+                    e.observe("sample_gap", None)
+                else:
+                    self.assertIn("恢复统计", s["e4_events"])
+                self.assertNotIn("配置生效", s.get("e4_events", ""))
+                self.assertNotIn("校准生效", s.get("e4_events", ""))
+            windows = e.report["phase_windows"]
+            self.assertEqual([(x["origin"], x["first_tick"]) for x in windows],
+                             [("记录前已生效", 10000), ("恢复统计", 15000)])
+            self.assertEqual(windows[0]["pc"]["ia_a"]["n"], 1)
+            if not calibrated:
+                s = sample(4, calibrated=True)
+                e.observe("sample", s, AppliedConfig(7, 3, config.biases, 9, 4))
+                self.assertIn("校准生效", s["e4_events"])
+                self.assertEqual(windows[-1]["first_tick"], s["tick"])
+
     def test_first_eligible_frame_immediately_followed_by_next_operation(self):
         a = An706Panel(lambda *args: None)
         self.addCleanup(a.close)

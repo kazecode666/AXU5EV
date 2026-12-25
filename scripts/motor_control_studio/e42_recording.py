@@ -91,7 +91,7 @@ def summary(data):
     out.append("复位与双高基线 · " + json.dumps(baseline or "未知", ensure_ascii=False))
     for window in report["phase_windows"]:
         slot = "校准后" if window["stage"] == "after" else "校准前"
-        out.append(f"{slot} · 掩码 {window['mask']} · 本轮配置 {window.get('config_version', '未知')}"
+        out.append(f"{slot} · {window.get('origin', '来源未知')} · 掩码 {window['mask']} · 本轮配置 {window.get('config_version', '未知')}"
                    f" · PL 点数 {window['cal_samples']}")
         out.append(f"三相版本 {window['versions']} · 零偏 {window['bias_count']} count")
         for key in (*CHANNELS, *PHASES):
@@ -116,7 +116,11 @@ def readings(stats):
 class Evidence:
     """Each session belongs to one pair of boot IDs. No communication or control authority."""
 
-    def __init__(self, identity):
+    def __init__(self, identity, *, existing=None):
+        # An immutable snapshot of this feedback interval's verified configuration.
+        # A gap may split statistics without producing another operation.
+        self.existing = existing
+        self.last_applied = None
         self.boots = pick(identity, "boot net_boot")
         self.report = dict(boot_ids=self.boots, firmware_commit=identity.get("firmware_commit"),
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
@@ -291,14 +295,18 @@ class Evidence:
         key = (sample["active_enable"], applied)
         if self.window != key:
             self.window = key
+            origin = ("恢复统计" if applied == self.last_applied else
+                      "记录前已生效" if applied == self.existing else
+                      "校准生效" if calibrated else "配置生效")
+            self.last_applied = applied
             self.phase_stats = {k: Moments() for k in (*CHANNELS, *PHASES)}
             self.report["phase_windows"].append(dict(
-                stage="after" if calibrated else "before", first_tick=sample["tick"],
+                stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,
                 bias_count=[b/65536 if type(b) is int else None for b in biases],
                 cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))
-            self.event("phase_window", "校准生效" if calibrated else "配置生效", tick=sample["tick"])
+            self.event("phase_window", origin, origin=origin, tick=sample["tick"])
         for field in CHANNELS:
             self.phase_stats[field].add(adc_value(sample, field))
         for key, line in PHASES.items():
