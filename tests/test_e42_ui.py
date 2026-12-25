@@ -17,7 +17,7 @@ from scripts.motor_control_studio.telemetry import TrendCsv, display_value
 class Interface(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.root = ROOT / ".runtime/e4/app3" / uuid.uuid4().hex
+        cls.root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
         cls.root.mkdir(parents=True)
         print("Output", cls.root)
         settings = QSettings(str(cls.root / "scale.ini"), QSettings.Format.IniFormat)
@@ -90,6 +90,154 @@ class Interface(unittest.TestCase):
         w.settings.setValue("task", 1)
         self.assertEqual(w.device.saved_task(), 2)
 
+    def test_review_list(self):
+        from PySide6.QtWidgets import QPushButton
+        from scripts.motor_control_studio.tuning import DEFAULTS, E4_NAMES, MONITORING
+        w = self.window(loop=True)
+        def connect():
+            w.connect_button.click()
+            until(lambda: w.fresh_status() and w.e4.fresh_sample())
+            return w.workspace.tuning
+        t = connect()
+        def tool(tip):
+            btn = next(b for b in t.findChildren(QPushButton) if b.toolTip() == tip)
+            self.assertTrue(btn.isEnabled())
+            btn.click()
+        raw = "adc_ch1_raw"
+        self.assertEqual(list(t.rows), list(MONITORING))
+        t.query.setText(raw)
+        t.table.selectRow(t.rows[raw])
+        tool("添加选中变量")
+        self.assertEqual(t.selected(), raw)
+        self.assertNotIn(raw, t.favorites)
+        tool("上移")
+        moved = list(t.rows)
+        self.assertEqual(moved[-2], raw)
+        tool("切换收藏")
+        self.assertIn(raw, t.favorites)
+        tool("切换收藏")
+        self.assertEqual(moved, list(t.rows))
+        t.table.selectRow(t.rows["ib_a"])
+        tool("从监视表移除")
+        expected = [k for k in moved if k != "ib_a"]
+        self.assertEqual(expected, list(t.rows))
+        w.workspace.name.setText("统一 E4 监视")
+        w.workspace.save_as()
+        w.disconnect_button.click()
+        until(lambda: w.worker is None)
+        t = connect()
+        self.assertEqual(expected, list(t.rows))
+        w.close()
+        until(lambda: w.worker is None)
+        w = self.window(loop=True)
+        t = connect()
+        w.workspace.activate("统一 E4 监视")
+        self.assertEqual(expected, list(t.rows))
+        t.table.selectRow(t.rows[raw])
+        self.check("list")
+        tool("从监视表移除")
+        self.assertNotIn(raw,t.rows)
+        t.query.setText(raw)
+        self.assertIn(raw,t.rows)
+        old = w.workspace.snapshot()
+        old.pop("experiment")
+        old.update(keys=[*DEFAULTS, *MONITORING, *E4_NAMES, raw, "adc_ch5_raw", "e4.ch5"],
+                   favorites=["adc_ch5_raw", raw], manual=True, group_name="本次实验")
+        w.workspace.restore(old)
+        self.assertEqual(set(t.rows), set(MONITORING) | {raw})
+        self.assertEqual(len(t.experiment), len(set(t.experiment)))
+        self.assertFalse(t.editors)
+        print("PASS +/- star ordering reconnect restart named layout and old aliases",expected)
+
+    def test_review_navigation(self):
+        w = self.window(loop=True)
+        w.connect_button.click()
+        until(lambda: w.fresh_status() and w.e4.fresh_sample())
+        before = self.wire.actions()
+        for active in (True,False):
+            w.e3.switch(active)
+            if not active:
+                w.refresh_controls()
+            for i, item in enumerate(w.conditions):
+                w.nav[0].click()
+                self.app.processEvents()
+                if not w.sections[1].isChecked():
+                    w.sections[1].click()
+                self.assertTrue(item.isVisible(), item.text())
+                item.click()
+                n = i if active else i+1
+                d = w.device
+                self.assertTrue(d.buttons[n].isChecked())
+                self.assertIs(d.stack.currentWidget(), d.views[d.e3_sections[n]] if active else d.stack.widget(n))
+                print("PASS", "E3" if active else "E4", i, n, d.buttons[n].text().splitlines()[0])
+        self.assertEqual(before, self.wire.actions())
+
+    def test_review_diagnostic(self):
+        from time import monotonic
+        w = self.window()
+        d = w.diagnostics
+        w.go_task(5)
+        def legacy(expected):
+            self.assertTrue(d.legacy_adc_widgets)
+            self.assertTrue(all(x.isHidden() != expected for x in d.legacy_adc_widgets))
+        legacy(False)
+        self.check("offline_diag")
+        d.set_identity({"hardware_profile":3})
+        legacy(False)
+        self.assertFalse(d.fields["an706_adc"].isHidden())
+        d.clear_session()
+        legacy(False)
+        d.set_identity({"hardware_profile":2})
+        legacy(True)
+        d.snapshot, d.source = {}, d.identity
+        d.received, d.captured_session, d.clock_time = monotonic(), d.session, "12:00"
+        d.clear_session()
+        legacy(True)
+        self.assertIn("历史", d.stamp.text())
+        d.set_identity({"hardware_profile":3})
+        legacy(True)
+        d.snapshot = None
+        d.set_identity({"hardware_profile":3})
+        legacy(False)
+        self.assertFalse(self.wire.actions())
+
+    def test_review_counter(self):
+        w = self.window(loop=True)
+        w.connect_button.click()
+        until(lambda: w.fresh_status() and w.e4.fresh_sample())
+        t = w.workspace.tuning
+        t.filter.setCurrentText("控制与联锁")
+        def counter():
+            t.refresh()
+            return t.table.item(t.rows["e4.healthy"], 1).text()
+        self.assertEqual(counter(), "未知")
+        self.wire.startup_pair = (13, 9)
+        w.workspace.drive.ctrl.click()
+        w.e4.confirm.click()
+        until(w.workspace.drive.reset.isEnabled)
+        self.assertEqual(counter(), "0 / 100 帧")
+        self.wire.high_frames = 99
+        w.workspace.drive.reset.click()
+        w.e4.confirm.click()
+        until(lambda: counter() == "99 / 100 帧" and w.latest["measurement_fault"] == 8)
+        self.assertFalse(w.e4.lamp.isEnabled())
+        self.check("healthy99")
+        self.wire.high_frames = 100
+        until(lambda: counter() == "100 / 100 帧" and w.e4.lamp.isEnabled())
+        self.assertNotIn("e4.healthy", t.editors)
+        self.check("healthy")
+        stamp = w.status_time
+        w.status_time -= 2
+        self.assertEqual(counter(), "未知")
+        w.status_time = stamp
+        with patch.dict(w.identity, params="mismatch"):
+            self.assertEqual(counter(), "未知")
+        w.actions[Action.STOP].click()
+        self.assertEqual(counter(), "未知")
+        until(lambda: w.control["e4"]["state"] == 0)
+        self.assertEqual(counter(), "未知")
+        print("PASS fresh 0/99/100, stale, mismatch and STOP")
+
     def test_controls(self):
         w = self.window(loop=True)
         w.connect_button.click()
@@ -121,9 +269,9 @@ class Interface(unittest.TestCase):
             self.check("task" + str(i))
             self.assertEqual(w.device.stack.currentIndex(), i)
         self.assertEqual([s.text() for s in w.device.system[:4]],
-                         ["mbdl4-e4-2", "0x45344103", "0x45345001", "版本匹配"])
-        self.assertIn("禁止驱动", w.device.system[4].text())
-        self.assertIn("e4_schema   2", w.device.ids.text())
+                         ["mbdl4-e4-unified-1", "0x45344104", "0x45345002", "版本匹配"])
+        self.assertIn("保护已配置", w.device.system[4].text())
+        self.assertIn("e4_schema   3", w.device.ids.text())
         w.device.select(1)
         w.device.bus.setChecked(True)
         self.check("gains")

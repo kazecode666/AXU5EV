@@ -32,6 +32,8 @@ class Action(IntEnum):
     END = 20
     CAUSE_CLEARED = 21
     ACK_FAULT = 22
+    LAMP = 23
+    PREPARE = 24
 
 
 class Mode(IntEnum):
@@ -69,6 +71,10 @@ class MotorControlClient:
         self._socket.close()
 
     def request(self, verb, *args):
+        if verb == "command" and args and int(args[0]) == Action.PREPARE:
+            from scripts.motor_control_studio.parameters import bench_review
+            if not bench_review(getattr(self, "_e4_identity", {})):
+                raise RequestError("E4 现场放行依据缺失或不匹配")
         self._request_id = self._request_id % 0xFFFFFFFF + 1
         line = " ".join(map(str, (self._request_id, verb, *args))) + "\n"
         try:
@@ -111,10 +117,11 @@ class MotorControlClient:
                                 not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
                             raise ConnectionError("R5 采样未推进，请重新连接")
                         self._sample_frame = frame
-                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-2")
+                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-unified-1")
                       and response.get("data_valid") is True):
                     self._boots = boots
-                    if response["build_id"] == "mbdl4-e4-2":
+                    if response["build_id"] == "mbdl4-e4-unified-1":
+                        self._e4_identity = dict(response)
                         self._reply_size = 8192
         except (OSError, ValueError, KeyError):
             self.close()

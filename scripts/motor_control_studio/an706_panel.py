@@ -7,6 +7,7 @@ from time import monotonic
 
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
+from .ch5 import BusForm
 from .e42_stop import observe_stop
 from .panels import button, label
 from .style import set_alert
@@ -35,6 +36,8 @@ class AppliedConfig:
     biases: tuple
     epoch: int
     cal_version: int = 0
+    bus_version: int = 0
+    evidence: dict | None = None
 
     def matches(self, sample):
         e = sample.get("e4", {})
@@ -46,12 +49,14 @@ class AppliedConfig:
                 or not sample.get("raw_valid") or quality & (CAL_BUSY | (1 << 13))
                 or sample.get("qep_buffer_requested") is not True or not sample.get("qep_feedback_qualified")
                 or self.epoch is None or self.epoch != sample.get("qep_feedback_epoch")
-                or sample.get("measurement_fault") != 8 or e.get("state") != 1 or not flags & 1
+                or sample.get("measurement_fault") != 8 or e.get("state") not in (1, 3, 4, 5, 6, 7, 8, 9, 10) or not flags & 1
                 or flags & 256 or e.get("first_reason") or bool(flags & 2) != bool(self.cal_version) or e.get("cal_version") != self.cal_version):
             return False
+        if e.get("bus_pending") or self.bus_version != e.get("bus_version", 0):
+            return False
         for i, lane in enumerate(lanes):
-            if self.mask & (1 << i):
-                version = self.cal_version if self.cal_version and i < 3 else self.version
+            if self.mask & (1 << i) or i == 4 and self.bus_version:
+                version = self.cal_version if self.cal_version and i < 3 else self.bus_version if i == 4 else self.version
                 if (lane.get("active_version") != version or lane.get("sample_version") != version
                         or lane.get("bias_q16") != self.biases[i]):
                     return False
@@ -86,7 +91,7 @@ class An706Panel(QGroupBox):
         self.writable = False
         self.send = send
         self.t11 = False
-        self.mbdl4 = self.e4 = self.power_profile = False
+        self.mbdl4 = self.e4 = False
         self.e4_allowed = set()
         self.nominal = False
         self.unified = False
@@ -153,16 +158,19 @@ class An706Panel(QGroupBox):
         grid.addWidget(self.active, 13, 0, 1, 4)
         self.sync_bias = button("同步生效零偏", self.sync_phase_biases)
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
+        self.bus = BusForm(self)
+        grid.addWidget(self.bus, 15, 0, 1, 4)
+        self.bus.hide()
         self.update_controls()
 
     def set_nominal(self, enabled, unified=False, t11=False, mbdl4=False, e4=False):
         self.e4 = e4
         self.e4_allowed.clear()
-        self.power_profile = False
+        self.bus.setVisible(e4)
+        self.bus.reset()
         if mbdl4:
             from .parameters import E4_BUILD, config_for
             c = config_for(dict(build_id=E4_BUILD) if e4 else {})["values"]
-            self.power_profile = e4 and c["trip_ready"]
         self.mbdl4 = mbdl4
         self.t11 = t11
         was_unified, self.unified = self.unified, unified
@@ -171,7 +179,7 @@ class An706Panel(QGroupBox):
         if enabled or was_nominal:
             for index, (use, bias, gain) in enumerate(self.columns):
                 phase = enabled and index < 3
-                use.setChecked(phase or self.power_profile and index == 4)
+                use.setChecked(phase)
                 bias.setPlaceholderText("count")
                 bias.setText(("10851.358", "10846.756", "10862.156")[index] if phase else "")
                 if not (phase and was_unified and unified):
@@ -219,8 +227,8 @@ class An706Panel(QGroupBox):
                 invalid.append(LANES[index])
         message = ("请检查 " + "、".join(invalid) if invalid else
                    f"{count} 路已填写 · 悬停可查看换算值" if count else "填写需要启用的通道。")
-        if self.e4 and not self.columns[4][0].isChecked():
-            message += " · CH5 只记录原码，母线未标定"
+        if self.e4:
+            message += " · CH5 单独标定"
         elif self.unified:
             message += " · 增益为本地草稿，生效极性未回读"
         self.preview_text.setText(message)
@@ -243,7 +251,12 @@ class An706Panel(QGroupBox):
         for index, (use, _, _) in enumerate(self.columns):
             use.setEnabled(not pending and (not self.nominal or (self.t11 and index >= 3)))
         if self.e4:
-            self.columns[4][0].setEnabled(not self.power_profile and not pending)
+            self.columns[4][0].setEnabled(False)
+            self.columns[3][0].setEnabled(not pending)
+            self.bus.apply.setEnabled(bool(available and not pending and self.bus.draft and
+                                           self.bus.apply in self.e4_allowed))
+            self.bus.revoke.setEnabled(bool(available and not pending and self.applied and
+                                            self.applied.mask & 16 and self.bus.revoke in self.e4_allowed))
             for item in (self.apply, self.zero, self.clear, self.qep):
                 item.setEnabled(item.isEnabled() and item in self.e4_allowed)
         self.preview()
@@ -265,6 +278,10 @@ class An706Panel(QGroupBox):
                 op.config = AppliedConfig(mask, version, biases, self.sample.get("qep_feedback_epoch"))
             elif verb == "an706-zero":
                 op.config = self.applied
+            elif verb == "an706-bus":
+                old = self.applied
+                op.config = AppliedConfig(mask, old.version, biases, old.epoch, old.cal_version,
+                                          version, self.bus.draft if mask & 16 else None)
             self.applied = None
         self.operation = op
         self.summary.setText(status)
@@ -314,8 +331,8 @@ class An706Panel(QGroupBox):
             question += f"\n母线草稿 (零偏 Q16, 增益 Q24)  Idc {pairs[6:8]}  Vdc {pairs[8:10]}。"
             question += "CH5 用于实际控制，CH4 仅观测。" if self.mbdl4 else "仅内部预演。"
         if self.e4:
-            if mask not in ((23, 31) if self.power_profile else (7, 15, 23, 31)):
-                self.finish("请启用 CH1–3。功率配置还须启用已标定的 CH5。", True)
+            if mask not in (7, 15):
+                self.finish("请启用 CH1–3，CH5 在三相校准后单独应用。", True)
                 return
             dc = f"CH4 仅观测，零偏 {pairs[6]} Q16。" if mask & 8 else ""
             bus = (f"CH5 零偏 {pairs[8]} Q16，增益 {pairs[9]} Q24，已核对标定依据？"
@@ -327,6 +344,22 @@ class An706Panel(QGroupBox):
             source = "nominal" if self.nominal else "measured"
             self.begin("an706-config", "正在应用参数…", version, mask, source, *pairs,
                        version=version, mask=mask, biases=tuple(pairs[::2]))
+
+    def submit_bus(self, enable):
+        old, draft = self.applied, self.bus.draft
+        source = self.bus.apply if enable else self.bus.revoke
+        if not (source.isEnabled() and old and old.cal_version and old.matches(self.sample or {})):
+            return
+        if enable and not draft:
+            return
+        bias, gain = (draft["bias_q16"], draft["gain_q24"]) if enable else (0, 0)
+        mask = (old.mask & 15) | (16 if enable else 0)
+        question = ("已独立复核三组同窗记录、仪表误差、极性及无削顶？" if enable else "撤销本轮母线换算？")
+        if not self.confirm_for(source, "CH5", f"{question}\n仅改 CH5 · Q16 {bias} · Q24 {gain} · 掩码 {mask}"):
+            return
+        version = self.next_version()
+        self.begin("an706-bus", "CH5 已请求 · 等待新采样", version, mask, bias, gain,
+                   version=version, mask=mask, biases=(*old.biases[:4], bias))
 
     def invalidate_config(self):
         self.applied = None
@@ -431,6 +464,10 @@ class An706Panel(QGroupBox):
                 return
             self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True)
             return
+        if verb == "an706-bus" and (response.get("version") != op.version or
+                response.get("mask") != op.mask or response.get("submitted") is not True):
+            self.finish("CH5 回执不符 · 请核查", True)
+            return
         if verb == "an706-config" and self.nominal and (
                 response.get("gain_source") != "nominal" or response.get("version") != op.version or
                 response.get("submitted") is not True):
@@ -447,6 +484,7 @@ class An706Panel(QGroupBox):
         if not op.timed_out:
             self.summary.setText({
                 "stop": "STOP 已接受 · 正在确认停机",
+                "an706-bus": "CH5 已受理 · 核对独立版本和三相偏置",
                 "an706-config": "参数请求已接受 · 正在确认生效",
                 "an706-zero": "标定请求已接受 · 等待有效样本",
                 "an706-abort": "取消请求已接受 · 正在确认标定停止",
@@ -519,7 +557,13 @@ class An706Panel(QGroupBox):
         phases_committed = (op.version != 0 and sample["active_enable"] & 7 == 7 and
                             quality & CAL_DONE and not quality & CAL_BUSY and
                             all(lane["active_version"] == op.version for lane in active[:3]))
-        if op.verb == "an706-config":
+        if op.verb == "an706-bus":
+            self.applied = self.verified_for(sample)
+            if quality & (1 << 13):
+                self.finish("CH5 未生效 · 配置拒绝", True)
+            elif self.applied:
+                self.finish(f"CH5 #{op.version} 已{'应用' if op.mask & 16 else '撤销'} · 三相校准保持")
+        elif op.verb == "an706-config":
             if quality & (1 << 13):
                 self.finish("参数未生效，控制器拒绝了配置。", True)
                 return
@@ -613,6 +657,7 @@ class An706Panel(QGroupBox):
         self.update_controls()
 
     def reset(self, message):
+        self.bus.reset()
         self.stop_check = None
         self.invalidate_config()
         self.sample = None

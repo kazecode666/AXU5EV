@@ -37,7 +37,7 @@ PARAMS["udc"] = ("标称母线电压 Udc", "V")
 COMMON = FIELDS | {k: v[0] for k, v in PARAMS.items()}
 E4_FIELDS = {
     "state": "控制状态", "trip": "保护有效性", "ctrl": "CTRL_EN 请求", "err": "ERRI / ERRU",
-    "reset": "F_Reset 低有效", "reset_ack": "PL 复位请求", "relay": "RELCON 请求 / 逻辑",
+    "reset": "F_Reset 低有效", "reset_ack": "PL 复位请求", "healthy": "连续双高", "relay": "RELCON 请求 / 逻辑",
     "enable": "ENCON 请求 / 逻辑", "pwm": "PWM 请求 / PWM_EN", "cause": "首故障原因",
     "ch123": "CH1 / 2 / 3 资格", "cal": "三相校准点数", "ch4": "CH4 资格",
     "raw": "CH5 有效原码", "adc": "CH5 ADC 端名义", "ch5": "CH5 母线换算",
@@ -65,6 +65,13 @@ LEGACY_GROUPS = dict(zip(("全部分组", "给定参考", "控制参数", "保�
 MONITORING = ("ia_a", "ib_a", "ic_a", "current_sum_a", "e4.cal", "e4.raw", "e4.adc", "vdc_v",
               "qep_count", "encoder_angle_rad", "speed_mm_s", "position_mm")
 INTERLOCK_GROUP = GROUPS.index("控制与联锁")
+
+
+ALIASES = {"adc_ch5_raw": "e4.raw", "adc_ch5_input_v": "e4.adc", "e4.ch5": "vdc_v"}
+
+
+def canonical(keys):
+    return list(dict.fromkeys(ALIASES.get(k, k) for k in keys if k in NAMES))
 
 
 def e4_values(w):
@@ -101,6 +108,13 @@ def e4_values(w):
         values["e4.ctrl"] = "开" if ctrl else "关" if ctrl is False else "未知"
         values["e4.err"] = (" / ".join("低" if err & bit else "高" for bit in (1, 2))
                             if ctrl and err in (8, 13, 14, 15) else "反馈无效")
+        count = e.get("healthy")
+        limit = c["e4"]["settle_n"]
+        if (ctrl and err in (8, 13, 14, 15) and 1 <= e.get("state", 0) <= 10
+                and not status.get("stop_pending") and matched(w.identity)
+                and type(count) is int and 0 <= count <= limit
+                and not w.e4.gate.stopping and not w.e4.gate.blocked):
+            values["e4.healthy"] = f"{count} / {limit} 帧"
         mask, valid = sample["active_enable"], sample["valid_mask"]
         def channel(i):
             if not mask & (1 << i):
@@ -193,6 +207,7 @@ class Tuning(QFrame):
         super().__init__(objectName="paper")
         self.w = window
         self.keys = list(DEFAULTS)
+        self.experiment = list(MONITORING)
         self.editable_state = ()
         self.e3 = self.e4 = False
         self.names = COMMON
@@ -282,6 +297,23 @@ class Tuning(QFrame):
         for i, width in enumerate(widths, 1):
             self.table.setColumnWidth(i, width)
 
+    @property
+    def members(self):
+        return self.experiment if self.e4 else self.keys
+
+    def restore_lists(self, data):
+        self.keys = list(dict.fromkeys(k for k in data["keys"] if k in NAMES))
+        self.favorites = set(data["favorites"]) & NAMES.keys()
+        if "experiment" in data:
+            self.experiment = canonical(data["experiment"])
+        else:
+            # app3 preloaded all parameters and interlocks. Recover just its
+            # visible defaults, favorites and non-stock additions in user order.
+            stock = set(DEFAULTS) | INTERLOCKS.keys() | E4_NAMES.keys()
+            order = self.keys if data["manual"] else [*MONITORING, *self.keys]
+            self.experiment = canonical(k for k in order if k in MONITORING or
+                                        k in self.favorites or k not in stock)
+
     def by_mode(self):
         if self.e3 and not INTERLOCKS.keys() & self.keys:
             self.keys[:0] = INTERLOCKS
@@ -313,8 +345,8 @@ class Tuning(QFrame):
                 for group_id in (1, 7):
                     self.filter.view().setRowHidden(group_id, active)
                 if active or e4:
-                    additions = E4_NAMES if e4 else INTERLOCKS
-                    self.keys.extend(key for key in (*MONITORING, *additions) if key in self.names and key not in self.keys)
+                    if active:
+                        self.keys.extend(key for key in INTERLOCKS if key not in self.keys)
                     self.previous_filter = self.filter.currentIndex(), self.query.text()
                     self.filter.setCurrentIndex(INTERLOCK_GROUP if active else 0)
                     self.query.clear()
@@ -330,9 +362,8 @@ class Tuning(QFrame):
         focus = focus or self.selected()
         query = self.query.text().strip()
         found = matches(query, self.names)
-        if self.e4 and not query:
-            # ADC and bus readbacks already have live keys. Keep old aliases searchable.
-            found -= {"adc_ch5_raw", "adc_ch5_input_v", "e4.ch5"}
+        if self.e4:
+            found = set(canonical(found))
         if query.casefold() == "udc":
             found.update(("udc", "vdc_v"))
         if self.e3 and query:
@@ -350,14 +381,12 @@ class Tuning(QFrame):
         self.table.setRowCount(0)
         self.rows.clear()
         self.editors.clear()
-        source = list(dict.fromkeys([*self.keys, *self.names]))
+        source = list(dict.fromkeys([*self.members, *self.names]))
         if not query and not section:
             if self.e3:
                 source = self.keys
-            elif self.e4 and not self.w.identity["trip_ready"]:
-                order = self.keys if self.order_manual else MONITORING
-                source = [k for k in order if k in self.keys and (k in MONITORING or k in self.favorites)]
-                source += [k for k in self.keys if k in self.favorites and k not in source]
+            elif self.e4:
+                source = self.experiment
             else:
                 source = [k for k in self.keys if k in LIVE or k in self.favorites]
         prior_section = None
@@ -370,7 +399,7 @@ class Tuning(QFrame):
             if key not in self.names or key not in found:
                 continue
             if section == 8:
-                if key not in self.favorites:
+                if key not in (canonical(self.favorites) if self.e4 else self.favorites):
                     continue
             elif section == 10:
                 if key not in E4_NAMES and key not in INTERLOCKS and key not in ("udc_min", "udc_max", "x_hard", "host_ms"):
@@ -386,7 +415,8 @@ class Tuning(QFrame):
             unit = PARAMS[key][1] if key in PARAMS else LIVE[key][1] if key in LIVE else "快照"
             if key in INTERLOCKS or key in E4_NAMES:
                 unit = E4_UNITS.get(key, "—")
-            prefix = "＋" if key not in self.keys else "★ " if key in self.favorites else ""
+            starred = key in (canonical(self.favorites) if self.e4 else self.favorites)
+            prefix = ("★ " if starred else "") + ("＋" if key not in self.members else "")
             section_id = max(2, group(key))  # references and feedback share one section
             boundary = prior_section is not None and prior_section != section_id
             prior_section = section_id
@@ -410,7 +440,7 @@ class Tuning(QFrame):
                     item.setFont(font)
                 self.table.setItem(i, col, item)
             if key in EDIT and self.w.identity and not self.w.identity.get("read_only") and (
-                    not self.e4 or self.w.identity["trip_ready"]):
+                    not self.e4 or self.w.fresh_status().get("e4", {}).get("state") in (8, 9)):
                 origin = self.w.refs[EDIT[key]]
                 spin = DraftSpin(self.w, EDIT[key])
                 spin.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -515,35 +545,44 @@ class Tuning(QFrame):
         key = key or self.selected()
         if not key:
             return
-        if key not in self.keys:
-            self.keys.append(key)
+        if self.e4:
+            key = ALIASES.get(key, key)
+        if key not in self.members:
+            self.members.append(key)
         self.query.clear()
         self.filter.setCurrentIndex(0)
         self.rebuild(key)
 
     def remove(self):
         key = self.selected()
-        if key in self.keys:
-            self.keys.remove(key)
-            self.favorites.discard(key)
+        if key in self.members:
+            self.members.remove(key)
             self.rebuild()
 
     def star(self):
         key = self.selected()
         if key:
-            self.favorites.symmetric_difference_update({key})
-            self.add(key)
+            if self.e4:
+                aliases = {k for k, v in ALIASES.items() if v == key} | {key}
+                if aliases & self.favorites:
+                    self.favorites.difference_update(aliases)
+                else:
+                    self.favorites.add(key)
+                self.rebuild(key)
+            else:
+                self.favorites.symmetric_difference_update({key})
+                self.add(key)
 
     def move(self, delta):
         key = self.selected()
-        if key in self.keys:
-            shown = [i for i, k in enumerate(self.keys) if k in self.rows]
-            i = self.keys.index(key)
+        if key in self.members:
+            shown = [i for i, k in enumerate(self.members) if k in self.rows]
+            i = self.members.index(key)
             target = shown.index(i) + delta
             if 0 <= target < len(shown):
                 self.order_manual = True
                 j = shown[target]
-                self.keys[i], self.keys[j] = self.keys[j], self.keys[i]
+                self.members[i], self.members[j] = self.members[j], self.members[i]
                 self.rebuild(key)
 
     def sort(self, col):
@@ -559,9 +598,9 @@ class Tuning(QFrame):
             return group(key), self.names[key]
 
         self.order_manual = True
-        visible = sorted((k for k in self.keys if k in self.rows), key=order, reverse=self.reverse)
+        visible = sorted((k for k in self.members if k in self.rows), key=order, reverse=self.reverse)
         ordered = iter(visible)
-        self.keys = [next(ordered) if key in self.rows else key for key in self.keys]
+        self.members[:] = [next(ordered) if key in self.rows else key for key in self.members]
         self.rebuild()
 
     def plot(self):

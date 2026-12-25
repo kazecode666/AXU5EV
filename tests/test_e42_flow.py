@@ -42,24 +42,27 @@ def capture(w, path, caption, *targets):
 
 class Flow(unittest.TestCase):
     def test_stop_before_lamp(self):
-        self.run_app3(stop_before_lamp=True)
+        self.run_unified(stop_before_lamp=True)
 
     def test_two_recordings(self):
-        self.run_app3(stop_before_lamp=False)
+        self.run_unified(stop_before_lamp=False)
 
     def test_trend_only_restart(self):
-        self.run_app3(stop_before_lamp=False, restart=True)
+        self.run_unified(stop_before_lamp=False, restart=True)
 
-    def run_app3(self, stop_before_lamp, restart=False):
+    def test_independent_bus(self):
+        self.run_unified(False, bus=True)
+
+    def run_unified(self, stop_before_lamp, restart=False, bus=False):
         app = QApplication.instance() or QApplication([])
         if Path("C:/Windows/Fonts/msyh.ttc").is_file():
             QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
         style(app)
-        root = ROOT / ".runtime/e4/app3" / uuid.uuid4().hex
+        root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
         lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=ROOT / ".runtime/e4/ert175/formal")
+                            run=ROOT / ".runtime/e4/unified/formal")
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -127,8 +130,9 @@ class Flow(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest)
-                self.assertEqual(w.identity["application_id"], 0x45344103)
-                self.assertFalse(w.identity["trip_ready"])
+                self.assertEqual(w.identity["application_id"], 0x45344104)
+                self.assertTrue(w.identity["trip_ready"])
+                self.assertFalse(e.review)
                 w.library.name.setText("E4-2 离线模拟 · 无实板")
                 w.trend_flat_adc.setChecked(True)
                 w.trend_window.setCurrentIndex(w.trend_window.findData(10))
@@ -189,7 +193,7 @@ class Flow(unittest.TestCase):
                         refresh()
                         self.assertEqual(w.latest["active_enable"], 7)
                         self.assertEqual(w.latest["cal_samples"], 1024)
-                        self.assertEqual(w.latest["e4"]["flags"], 4608)
+                        self.assertIn(w.latest["e4"]["flags"], (0, 4608))
                     print("Round", number, path, flush=True)
                     if number == 1 and not stop_before_lamp:
                         confirm(e.lamp)
@@ -260,7 +264,57 @@ class Flow(unittest.TestCase):
                     self.assertFalse(a.zero.isEnabled() or w.quick_prep["三相零点校准"].isEnabled())
                     self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
                     self.assertTrue(a.apply.isEnabled())
-                    self.assertIn("重新应用", w.reason.text())
+                    self.assertIn("CH5", w.reason.text())
+                    if bus:
+                        self.assertTrue(w.actions[Action.END].isHidden())
+                        before = a.applied
+                        form = a.bus
+                        e.bus_link.click()
+                        form.zero.setChecked(True)
+                        form.source.setText("模拟测量 · OFFLINE")
+                        for pair, values in zip(form.inputs, (("0","3656"), ("25","11848"), ("48","19384.64"))):
+                            for edit, value in zip(pair, values):
+                                edit.setText(value)
+                        form.compute.click()
+                        self.assertEqual(form.draft["gain_q24"], 51200)
+                        for active in (True, False, True):
+                            w.nav[1].click()
+                            w.device.select(1)
+                            samples(2)
+                            confirm(form.apply if active else form.revoke)
+                            until(lambda: a.operation is None and a.applied and a.applied.mask == (23 if active else 7))
+                            samples()
+                            self.assertEqual(a.applied.biases[:3], before.biases[:3])
+                            self.assertEqual(a.applied.cal_version, before.cal_version)
+                            self.assertEqual(w.latest["cal_samples"], 1024)
+                            self.assertEqual(w.latest["vdc_v"], 0.0 if active else None)
+                            self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                            print("PASS CH5", a.applied.mask, a.applied.bus_version, a.applied.biases, flush=True)
+                        w.nav[1].click()
+                        w.device.select(1)
+                        from PySide6.QtWidgets import QScrollArea
+                        area = form.parentWidget()
+                        while area and not isinstance(area, QScrollArea):
+                            area = area.parentWidget()
+                        if area:
+                            area.ensureWidgetVisible(form.apply)
+                        samples(2)
+                        capture(w, root/"bus.png", "CH5 独立标定 · 模拟零窗与第三点 · 三相资格保留", form.readback, form.apply)
+                        w.nav[0].click()
+                        confirm(w.quick_prep["确认行程零点"])
+                        until(lambda: w.fresh_status() and w.control["e4"]["flags"] & 4)
+                        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                        self.assertTrue(w.actions[Action.END].isHidden())
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        record = json.loads((path.parent/"experiment.json").read_bytes())
+                        origins = [m["origin"] for m in record["e42"]["phase_windows"]]
+                        self.assertEqual(origins, ["配置生效","校准生效","CH5 更新","CH5 撤销","CH5 更新"])
+                        self.assertEqual(record["e42"]["phase_windows"][-1]["ch5"]["gain_q24"],51200)
+                        print("PASS CH5 events", origins)
+                        break
                     if restart:
                         after_path = new_trend("仅重开趋势 · 校准后")
                         self.assertFalse(a.zero.isEnabled())

@@ -11,9 +11,9 @@ from scripts.motor_control_client import Action, Mode
 from .an706_panel import CAL_BUSY
 from .diagnostic_values import stop_reason
 from .panels import button, label
-from .parameters import E4_BUILD
+from .parameters import E4_BUILD, bench_review, config_for, matched
 from .style import set_alert
-from .telemetry import first_speed_um_s
+from .telemetry import first_speed_um_s, bus_valid
 
 
 HEALTHY, CALIBRATED = 1, 2
@@ -23,9 +23,10 @@ STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
 DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
                   "驱动使能", "对齐中", "待运行", "运行中", "停机中", "故障停机")
 STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤驱动并核对电流", "释放继电器")
-ACTIONS = {Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
+ACTIONS = {Action.PREPARE: "准备预充", Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
            Action.CAUSE_CLEARED: "F_Reset", Action.ACK_FAULT: "清锁存"}
 CHECKS = {
+    Action.PREPARE: "已核实现场放行、方向、行程、净空与独立保护？本次仅启动预充等待，RELCON 仍关。",
     Action.ACK_FAULT: "已核对首故障记录并排除原因？此操作只清软件锁存。",
     Action.CAUSE_CLEARED: "故障原因已排除、动力已隔离？\n允许单次 F_Reset 低脉冲？\n之后须复查双高反馈。",
     Action.PRECHARGE: "已独立核实电源侧和电容侧电压、采样点、压差和稳定窗口，允许确认预充？",
@@ -66,12 +67,12 @@ def position_ready(s, sample):
             and s.get("dispatched_revision") and sample.get("command_revision") == s["dispatched_revision"])
 
 
-def reset_ticket(s, sample, trip):
+def reset_ticket(s, sample):
     """Only the same continuous low fault in both fresh reports can be confirmed."""
     status, feedback = s.get("e4", {}), sample.get("e4", {})
     fault, epoch = status.get("reset_fault"), status.get("reset_epoch")
     blocked = HEALTHY | CALIBRATED | RESET_LOW | RESET_SPENT | RESET_PL
-    if (type(fault) is int and fault in ((13, 14, 15) if trip else (13,))
+    if (type(fault) is int and fault == 13
             and type(epoch) is int and 0 < epoch < 2**32
             and status.get("state") == feedback.get("state") == 1
             and not (status["flags"] | feedback["flags"]) & blocked
@@ -111,10 +112,10 @@ def permissions(s, sample, mode, same_selection, trip):
         return set()
     if phase == 10 and not flags & 2048:
         return set()
-    allowed = {Action.END}
+    allowed = {Action.END} if phase in range(3, 11) or s["armed"] else set()
     if not sample or phase == 10 or e["wait"] or flags & 256:
         return allowed
-    if reset_ticket(s, sample, trip):
+    if reset_ticket(s, sample):
         allowed.add(Action.CAUSE_CLEARED)
     if phase == 1 and off:
         allowed.update((Action.PI_RESET, Action.ALIGN_RESET))
@@ -122,6 +123,8 @@ def permissions(s, sample, mode, same_selection, trip):
         return allowed
     if phase == 1 and off and flags & 2 and not flags & 4:
         allowed.add(Action.REFERENCE)
+    if phase == 1 and off and trip and flags & 14 == 14 and not e.get("bus_pending") and bus_valid(sample):
+        allowed.add(Action.PREPARE)
     alignment = mode == Mode.ALIGNMENT and phase == 3 and off
     motion = mode in (Mode.SPEED, Mode.POSITION)
     if flags & 6 == 6 and (alignment or standby and motion):
@@ -174,35 +177,41 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not sample:
             return "反馈过期 · 请 STOP 并核对连接。"
         fault = sample.get("measurement_fault")
-        if not trip and fault in (14, 15):
+        if fault in (14, 15):
             return "ERRU 异常 · 请 STOP、保留首因并排查。"
-        if not trip and gate and gate.blocked:
+        if gate and gate.blocked:
             return "初态或反馈中断 · 请 STOP 留证核查。\n首次直接双高或自行恢复均禁止继续。"
         if flags & RESET_SPENT and not flags & RESET_PL:
             return "PL 复位请求未确认 · 请 STOP 并排查，禁止重试。"
         if not healthy_feedback(s, sample):
             if flags & RESET_PL:
                 return "PL 已响应复位请求 · 等待连续双高。\n未恢复或反馈丢失请 STOP，禁止重试。"
-            if reset_ticket(s, sample, trip):
-                return ("核实上电锁存及隔离后，单次 F_Reset。禁止 CLEAR。"
-                        if not trip else "故障输入持续低 · 查明原因并核实隔离后才可人工复位。")
+            if reset_ticket(s, sample):
+                return "核实上电锁存及隔离后，单次 F_Reset。禁止 CLEAR。"
             return "等待有效稳定反馈 · 持续异常请 STOP 并排查。"
-        if not trip and not lamp_checked:
+        if not lamp_checked:
             if gate and gate.reopen:
                 return "核实同次 24 V 持续供电及本次灯灭。\n存疑请 STOP 核查，禁止补发脉冲。"
             return "反馈已连续双高 · 请现场核实 Fault_I 灭。\n灯态异常请 STOP，禁止继续。"
         if not sample.get("qep_feedback_qualified"):
             return "等待 QEP 就绪 · 未就绪禁止配置与校准。"
-        if not trip:
-            if applied and applied.cal_version:
-                return "核对零偏和三相电流和，重校须重新应用参数。"
-            if applied:
-                return "确认动力隔离和实际零流后校准。"
+        if not applied:
+            if e.get("bus_pending"):
+                return "CH5 等待新帧及版本回读。"
             return "请应用本轮采样参数，旧值仅供核对。"
+        if not applied.cal_version:
+            return "确认动力隔离和实际零流后校准。"
+        if not applied.mask & 16:
+            return "三相已校准 · 仅反馈可按 STOP 结束。继续前请单独标定 CH5。"
+        if not bus_valid(sample):
+            return "CH5 当前无效 · 请核查测量。"
+        if not flags & 4:
+            return "请核实方向与余量，确认行程零点。"
+        return "条件已核对 · 人工准备预充。" if trip else "现场未放行 · 仅反馈可按 STOP 结束。"
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
     if not trip:
-        return ("禁止 CLEAR 和功率输出。"
+        return ("保护已配置 · 现场未放行。"
                 + ("确认隔离后申请 CTRL_EN。" if phase == 0 else "核对禁止态后 STOP。"))
     if e["wait"]:
         return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
@@ -309,7 +318,7 @@ class FeedbackGate:
         flags = status["e4"]["flags"]
         if self.reset_accepted:
             return flags & (RESET_SPENT | RESET_PL) == RESET_SPENT | RESET_PL
-        return self.reopen and not flags & (RESET_SPENT | RESET_PL)
+        return bool(self.reopen and flags & sample["e4"]["flags"] & 16384 and not flags & (RESET_SPENT | RESET_PL))
 
 
 class E4Panel:
@@ -317,12 +326,17 @@ class E4Panel:
         self.w = w
         self.pending = self.busy = self.last = self.approval = None
         self.gate = FeedbackGate()
+        self.review = self.review_identity = None
         w.an706_panel.confirm_e4 = self.confirm_feedback
         layout = w.reason.parentWidget().layout()
         self.new = {action: w.action_button(action) for action in ACTIONS}
         layout.addWidget(self.new[Action.END])
         layout.addWidget(self.new[Action.ACK_FAULT])
         grid = w.prep_block.layout()
+        grid.addWidget(self.new[Action.PREPARE], 3, 0, 1, 2)
+        self.bus_link = button("CH5 标定  ›", self.open_bus)
+        grid.addWidget(self.bus_link, 2, 0, 1, 2)
+        self.bus_link.hide()
         grid.addWidget(self.new[Action.PRECHARGE], 4, 0)
         grid.addWidget(self.new[Action.CONTACT], 4, 1)
         self.lamp = button("确认灯灭", self.ask_lamp, "primary")
@@ -344,7 +358,9 @@ class E4Panel:
             meter = QDoubleSpinBox()
             meter.setRange(0, 60)
             meter.setDecimals(3)
+            meter.setSpecialValueText("待实测")
             meter.setSuffix(" V")
+            meter.valueChanged.connect(self.check_meters)
             inputs.addRow(text, meter)
             self.meters.append(meter)
         form.addWidget(self.voltages)
@@ -359,6 +375,12 @@ class E4Panel:
     @property
     def active(self):
         return self.w.identity.get("build_id") == E4_BUILD
+
+    def open_bus(self):
+        self.w.go_task(1)
+        form = self.w.an706_panel.bus
+        form.details.setChecked(True)
+        form.inputs[0][0].setFocus()
 
     def cancel(self):
         self.pending = None
@@ -391,14 +413,17 @@ class E4Panel:
         elif kind == "an706-operation":
             ticket, verb = args[:2]
             if verb == "qep-feedback":
+                panel.bus.reset()
                 self.gate.open(bool(panel.stop_check and panel.stop_check.result == "passed"))
                 panel.stop_check = None
                 # Live guidance now follows the current round in hint().
                 self.w.notice.hide()
-            if verb in ("an706-config", "an706-zero"):
+            if verb in ("an706-config", "an706-zero", "an706-bus"):
                 op = panel.operation
                 sample, s = self.fresh_sample(), self.w.fresh_status()
                 button = panel.apply if verb == "an706-config" else panel.zero
+                if verb == "an706-bus" and op:
+                    button = panel.bus.apply if op.mask & 16 else panel.bus.revoke
                 if (not op or (op.ticket, op.verb) != (ticket, verb) or not op.config
                         or not self.approval or self.approval[0] is not button
                         or not self.can_apply(s, sample) or op.config.epoch != sample.get("qep_feedback_epoch")
@@ -414,12 +439,14 @@ class E4Panel:
         if not status.get("e4", {}).get("flags", 0) & CALIBRATED:
             return False
         cfg = self.w.an706_panel.applied
-        return self.w.identity["trip_ready"] or bool(cfg and cfg.cal_version and cfg.matches(sample))
+        e = status["e4"]
+        return bool(cfg and cfg.cal_version and cfg.matches(sample) and not e.get("bus_pending")
+                    and e.get("cal_version") == cfg.cal_version and e.get("bus_version") == cfg.bus_version)
 
     def can_apply(self, status, sample):
         return bool(healthy_feedback(status, sample) and sample.get("qep_feedback_qualified")
-                    and not sample["adc_quality"] & CAL_BUSY and not status["e4"]["flags"] & 4
-                    and (self.w.identity["trip_ready"] or self.lamp_checked and self.gate.can_confirm(status, sample)))
+                    and not sample["adc_quality"] & CAL_BUSY and not status["e4"].get("bus_pending")
+                    and status["e4"]["flags"] & 8192 and self.lamp_checked and self.gate.can_confirm(status, sample))
 
     def interrupt(self):
         self.gate.invalidate()
@@ -438,6 +465,11 @@ class E4Panel:
             return
         if topic == "reply":
             action, row = data[:2]
+            if action == Action.LAMP and not self.gate.stopping and not self.gate.blocked:
+                self.gate.lamp = row.get("decision") == 0 and bool(row.get("e4", {}).get("flags", 0) & 8192)
+                if self.gate.lamp:
+                    note = "人工核实同次 24 V 连续供电 · " if self.gate.reopen else ""
+                    self.w.experiments.confirm_lamp(note + f"人工确认 Fault_I 已灭 · R5F #{row['r5_frame']}")
             if action == Action.CAUSE_CLEARED and self.gate.reset_sent:
                 if row.get("decision") == 0:
                     self.gate.reset_accepted = True
@@ -447,8 +479,7 @@ class E4Panel:
             row = data
         else:
             return
-        if not self.w.identity["trip_ready"]:
-            self.gate.observe(row, topic == "sample")
+        self.gate.observe(row, topic == "sample")
         e = row.get("e4", {})
         if (e.get("state") in (0, 11) or self.gate.blocked
                 or e.get("state") in (1, 2) and not e.get("flags", 0) & HEALTHY):
@@ -471,7 +502,7 @@ class E4Panel:
         if self.gate.reopen:
             self.ask(self.lamp, "已独立核实自上次复位起 24 V 持续供电，期间未重上电，且本次 Fault_I 熄灭？\n存疑请 STOP 留证核查，禁止补发脉冲。")
             return
-        self.ask(self.lamp, "已在现场单独核实 Fault_I 熄灭且反馈连续双高？\n此项仅记录人工核实，不发控制命令。")
+        self.ask(self.lamp, "已在现场单独核实 Fault_I 熄灭且反馈连续双高？\n仅登记人工核实，不触发下一步。")
 
     def ask(self, action, text):
         w = self.w
@@ -485,8 +516,7 @@ class E4Panel:
                 return
             fault, epoch = ticket
             pins = {13: "ERRI 低", 14: "ERRU 低", 15: "ERRI、ERRU 均低"}[fault]
-            if not w.identity["trip_ready"]:
-                text = ("确认本次为 24 V 新上电，Fault_I 亮为已知锁存，已排除持续故障，"
+            text = ("确认本次为 24 V 新上电，Fault_I 亮为已知锁存，已排除持续故障，"
                         "动力隔离且输出禁止？\n只请求一次 F_Reset。同次供电复发请 STOP。")
             text = f"{pins} · 本次故障 #{epoch}\n{text}"
         self.pending = action, self.token(), ticket
@@ -504,9 +534,9 @@ class E4Panel:
         return w.latest if w.monitor.received and monotonic() - w.monitor.received < .35 else {}
 
     def current_reset_ticket(self):
-        if not self.w.identity["trip_ready"] and (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
+        if (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
             return None
-        return reset_ticket(self.w.fresh_status(), self.fresh_sample(), self.w.identity["trip_ready"])
+        return reset_ticket(self.w.fresh_status(), self.fresh_sample())
 
     def token(self):
         w = self.w
@@ -514,7 +544,21 @@ class E4Panel:
         return (w.worker, s.get("e4", {}).get("state"), s.get("selected_revision"),
                 s.get("confirmed_revision"), w.mode.currentData(), w.draft_values(w.mode.currentData()),
                 w.latest.get("measurement_fault"), w.latest.get("qep_feedback_epoch"),
-                self.gate.reopen, self.lamp_checked, w.an706_panel.applied)
+                self.gate.reopen, self.lamp_checked, w.an706_panel.applied, w.an706_panel.bus.draft)
+
+    def meters_match(self):
+        sample = self.fresh_sample()
+        if not bus_valid(sample):
+            return False
+        policy = config_for(self.w.identity)["values"]["e4"]
+        supply, capacitor = (round(m.value() * 1000) for m in self.meters)
+        return (all(policy["vdc_lo_mv"] <= mv <= policy["vdc_hi_mv"] for mv in (supply, capacitor))
+                and abs(supply - capacitor) <= policy["vdc_diff_mv"]
+                and abs(capacitor - sample["vdc_v"] * 1000) <= policy["vdc_diff_mv"])
+
+    def check_meters(self):
+        if self.pending and self.pending[0] == Action.PRECHARGE:
+            self.refresh()
 
     def execute(self):
         if not self.pending:
@@ -527,10 +571,8 @@ class E4Panel:
             self.w.report("确认已过期，请复查当前状态。")
             return
         if action is self.lamp:
-            self.gate.lamp = True
-            frame = self.w.fresh_status()["r5_frame"]
-            note = "人工核实同次 24 V 连续供电 · " if self.gate.reopen else ""
-            self.w.experiments.confirm_lamp(note + f"人工确认 Fault_I 已灭 · 现场灯态与连续双高已独立核实 · R5F #{frame}")
+            self.busy = Action.LAMP
+            self.w.send("command", Action.LAMP, Mode.IDLE, 0, {})
             self.refresh()
         elif isinstance(action, Action):
             self.w.send_action(action, approved=True, reset_ticket=ticket)
@@ -578,6 +620,7 @@ class E4Panel:
         if not self.active:
             w.run_title.setVisible(bool(w.identity and not w.identity.get("read_only")))
             self.lamp.hide()
+            self.bus_link.hide()
             for title in ("应用采样参数", "三相零点校准"):
                 w.quick_prep[title].show()
             w.reason.setMinimumHeight(0)
@@ -590,21 +633,25 @@ class E4Panel:
         selection = w.accepted_selection
         same = bool(selection and mode == selection.mode and selection.revision == s.get("selected_revision")
                     and selection.values == w.draft_values(mode))
-        trip = w.identity["trip_ready"]
-        for action in (Action.PRECHARGE, Action.CONTACT):
-            self.new[action].setVisible(trip)
-        self.lamp.setVisible(not trip and not self.lamp_checked and phase == 1 and self.gate.can_confirm(s, sample))
+        if w.identity is not self.review_identity:
+            self.review_identity = w.identity
+            self.review = bench_review(w.identity)
+        trip = bool(self.review and matched(w.identity))
+        self.new[Action.PREPARE].setVisible(phase == 1 and e["flags"] & 14 == 14)
+        self.new[Action.PRECHARGE].setVisible(phase == 3 and not e["flags"] & 32)
+        self.new[Action.CONTACT].setVisible(phase == 5 and not e["flags"] & 64)
+        self.lamp.setVisible(not self.lamp_checked and phase == 1 and self.gate.can_confirm(s, sample))
         allowed = permissions(s, sample, mode, same, trip)
         if mode == Mode.POSITION and w.refs["position_mm"].value() != 0:
             allowed.discard(Action.SELECT)
         panel = w.an706_panel
         prepare = bool(s and sample and not s["armed"] and not s["stop_pending"] and
-                       not e["flags"] & 4 and self.busy is None)
-        if not trip and (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
+                       not e.get("bus_pending") and self.busy is None)
+        if (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
             allowed.discard(Action.CAUSE_CLEARED)
         if prepare and phase == 0 and (not panel.stop_check or panel.stop_check.result == "passed"):
             allowed.add(panel.qep)
-        if prepare and not trip and self.gate.can_confirm(s, sample):
+        if prepare and self.gate.can_confirm(s, sample):
             self.gate.recovered = True
             if sample.get("qep_feedback_qualified"):
                 self.gate.epoch = sample.get("qep_feedback_epoch")
@@ -612,19 +659,32 @@ class E4Panel:
                 allowed.add(self.lamp)
         if prepare and self.can_apply(s, sample):
             allowed.add(panel.apply)
+            if self.calibrated(s, sample):
+                allowed.update((panel.bus.apply, panel.bus.revoke))
             if sample.get("active_enable"):
                 allowed.add(panel.clear)
             if not e["flags"] & CALIBRATED and e.get("cal_version") == 0 and panel.can_zero(sample):
                 allowed.add(panel.zero)
+        if phase == 1 and not (self.calibrated(s, sample) and self.can_apply(s, sample)):
+            allowed.difference_update((Action.PREPARE, Action.REFERENCE))
+        if phase in range(3, 10) and not (trip and self.calibrated(s, sample) and bus_valid(sample)):
+            allowed.intersection_update({Action.END, Action.PAUSE})
         if self.pending:
             action, token, ticket = self.pending
             if (token != self.token() or action not in allowed
-                    or ticket and ticket != reset_ticket(s, sample, trip)):
+                    or ticket and ticket != reset_ticket(s, sample)):
                 self.cancel()
         taking = self.busy is not None or w.an706_panel.operation is not None
         if taking:
             allowed.intersection_update({Action.END} if self.busy is None else set())
-        self.confirm.setEnabled(bool(self.pending and self.pending[0] in allowed))
+        can_confirm = bool(self.pending and self.pending[0] in allowed)
+        if can_confirm and self.pending[0] == Action.PRECHARGE:
+            can_confirm = self.meters_match()
+            p = config_for(w.identity)["values"]["e4"]
+            self.prompt.setText(CHECKS[Action.PRECHARGE] if can_confirm else
+                                f"请独立实测两侧电压 · {p['vdc_lo_mv']/1000:g}–{p['vdc_hi_mv']/1000:g} V\n"
+                                f"两侧压差、电容侧与 CH5 偏差均须 ≤ {p['vdc_diff_mv']/1000:g} V")
+        self.confirm.setEnabled(can_confirm)
         if self.pending:
             allowed.intersection_update({Action.END})
         self.lamp.setEnabled(self.lamp in allowed)
@@ -632,25 +692,27 @@ class E4Panel:
             if action != Action.STOP:
                 item.setEnabled(action in allowed)
         self.new[Action.ACK_FAULT].setVisible(phase == 11)
-        self.new[Action.END].setVisible(phase not in (None, 0, 11))
+        self.new[Action.END].setVisible(phase in range(3, 11) or bool(s.get("armed")))
         w.actions[Action.ALIGN_START].setVisible(trip and mode == Mode.ALIGNMENT and phase in (3, 4, 5, 6))
-        w.run_title.setVisible(trip or phase not in (None, 0))
-        w.quick_prep["确认行程零点"].setVisible(trip and phase == 1)
+        w.run_title.setVisible(phase in range(3, 11))
+        done = bool(e.get("flags", 0) & CALIBRATED)
+        self.bus_link.setVisible(phase == 1 and done)
+        w.quick_prep["确认行程零点"].setVisible(phase == 1 and done and not e["flags"] & 4)
         for title in ("应用采样参数", "三相零点校准"):
-            w.quick_prep[title].setVisible(trip or self.lamp_checked and phase in (1, 2))
-        w.prep_summary.parentWidget().setVisible(trip or not self.lamp.isHidden()
+            w.quick_prep[title].setVisible(self.lamp_checked and phase in (1, 2) and not done)
+        w.prep_summary.parentWidget().setVisible(phase in (3, 5) or not self.lamp.isHidden()
                                                 or self.lamp_checked and phase in (1, 2))
         w.prep_summary.setText("实验准备")
         w.prep_result.setVisible(bool(panel.operation and panel.operation.verb not in ("stop", "qep-feedback")))
         for item in w.conditions:
-            item.setVisible(w.sections[1].isChecked() and not self.pending and (trip or item is not w.conditions[3]))
+            item.setVisible(w.sections[1].isChecked() and not self.pending)
         for action in (Action.ARM, Action.START, Action.PAUSE, Action.SETPOINT):
             w.actions[action].setVisible(trip and (action in allowed or
-                                         action == Action.ARM and phase in (0, 1, 2, 3) or
+                                         action == Action.ARM and phase == 3 and bool(e["flags"] & 32) or
                                          action == Action.START and phase in (6, 8)))
-        w.actions[Action.SELECT].setVisible(phase in (1, 2, 3, 8))
-        w.actions[Action.CONFIRM].setVisible(phase in (1, 2, 3, 8))
-        w.mode.setEnabled(not self.pending and not taking and phase in (1, 2, 3, 8))
+        w.actions[Action.SELECT].setVisible(phase in (3, 8))
+        w.actions[Action.CONFIRM].setVisible(phase in (3, 8))
+        w.mode.setEnabled(not self.pending and not taking and phase in (3, 8))
         for field, spin in w.refs.items():
             spin.setEnabled(not self.pending and not taking and
                             (phase == 9 and Action.SETPOINT in allowed or phase == 8 and field != "position_mm"))

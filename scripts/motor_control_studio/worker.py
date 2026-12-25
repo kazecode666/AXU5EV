@@ -31,7 +31,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and (info.get("e4_schema") != 2 or info.get("application_id") != E4_APP
+    if e4 and (info.get("e4_schema") != 3 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly

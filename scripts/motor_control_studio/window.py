@@ -536,7 +536,7 @@ class Studio(QMainWindow):
         self.sections.append(details)
         self.conditions = []
         for i in range(4):
-            item = button("", lambda _, n=i: self.go_task(n + 1), "check")
+            item = button("", lambda _, n=i: self.go_task(n if self.e3.enabled else n + 1), "check")
             self.conditions.append(item)
             checks.addWidget(item)
             item.hide()
@@ -1133,7 +1133,7 @@ class Studio(QMainWindow):
         self.check_group.setVisible(bool(self.identity))
         self.legacy_commands.setVisible(bool(self.identity and not readonly and
                                                (not self.is_an706() or drive or self.identity.get("t11_preview"))
-                                               and (not self.e4.active or self.identity["trip_ready"] or state.get("e4", {}).get("state") == 3)))
+                                               and (not self.e4.active or state.get("e4", {}).get("state") in range(3, 11))))
         if not self.e4.active:
             self.actions[Action.ALIGN_START].setVisible(self.mode.currentData() == Mode.ALIGNMENT and not readonly)
         self.sections[2].setVisible(not self.legacy_commands.isHidden())
@@ -1313,6 +1313,8 @@ class Studio(QMainWindow):
             self.worker.submit(kind, *args)
 
     def action_name(self, action):
+        if action == Action.LAMP:
+            return "人工确认灯灭"
         if self.e4.active and action in (Action.CLEAR, Action.PAUSE):
             return "控制器 CLEAR" if action == Action.CLEAR else "暂停至带电待机"
         if self.identity.get("mbdl4_control") and action in DRIVE_ACTIONS:
@@ -1332,6 +1334,8 @@ class Studio(QMainWindow):
         if self.e4.active:
             if action in (Action.STOP, Action.END):
                 self.e4.cancel()
+            if action != Action.STOP:
+                self.e4.refresh()
             if action != Action.STOP and not self.actions[action].isEnabled():
                 return
         elif action in E4_ACTIONS:
@@ -1360,7 +1364,16 @@ class Studio(QMainWindow):
                 return
             if action in E4_ACTIONS:
                 mode, revision = Mode.IDLE, 0
-            if action == Action.PRECHARGE:
+            if action == Action.PREPARE:
+                from .parameters import bench_review
+                if not bench_review(self.identity) or not self.e4.calibrated(self.fresh_status(), self.e4.fresh_sample()):
+                    self.report("预充资格或现场审核已失效")
+                    return
+                revision = self.an706_panel.applied.bus_version
+            elif action == Action.PRECHARGE:
+                if not self.e4.meters_match():
+                    self.report("电压或压差未通过本帧核对")
+                    return
                 # E4 command ABI reuses two scalar slots for the independent meter readings.
                 supply, capacitor = (meter.value() for meter in self.e4.meters)
                 values = dict(position_mm=supply, speed_mm_s=capacitor)
@@ -1534,9 +1547,7 @@ class Studio(QMainWindow):
                 self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif self.e4.active:
-                source = data["protection_source"]
-                badge = {"disabled": "禁止驱动", "offline-only": "离线模拟", "bench-v1": "台架保护"}[source]
-                self.profile_badge.setText("监测与校准" if not data["trip_ready"] else "实机控制 · " + badge)
+                self.profile_badge.setText("E4 · 保护已配置")
                 self.identity_line.setText("10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif data.get("transport_core") == "A53_0":

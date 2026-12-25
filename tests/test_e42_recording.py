@@ -43,9 +43,48 @@ class Recording(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
-        cls.root = ROOT / ".runtime/e4/app3/records" / uuid.uuid4().hex
+        cls.root = ROOT / ".runtime/e4/unified_records" / uuid.uuid4().hex
         cls.root.mkdir(parents=True)
         print("E4 simulated PC trend", cls.root)
+
+    def test_ch5_fit(self):
+        from decimal import Decimal
+        from scripts.motor_control_studio.ch5 import fit, quantize
+        for n in (-3, -2, 2, 3):
+            self.assertEqual(quantize((Decimal(n)+Decimal(".5")) / 65536, 16), n + n % 2)
+        points = [["5", "1738.4"], ["30", "9930.4"], ["49", "16156.32"]]
+        result = fit(points, False, "simulated", 51200)
+        self.assertEqual((result["gain_q24"], result["bias_q16"]), (51200, 100 << 16))
+        self.assertEqual(Decimal(result["check_error_v"]), 0)
+        for bad in (points[:2]+[points[1]], points[:2]+[["49","17156.16"]],
+                    [["0","100"]]+points[1:], [["5","1800"]]+points[1:],
+                    [["5","-32768"]]+points[1:]):
+            with self.assertRaises(ValueError):
+                fit(bad, False, "simulated", 51200)
+
+    def test_sidecar(self):
+        from types import SimpleNamespace
+        from scripts.motor_control_studio.experiments import Experiments
+        def capture():
+            return SimpleNamespace(time=7, duration=None, evidence=Evidence(BOOTS))
+        pc, trace = capture(), capture()
+        view = SimpleNamespace(pc=pc, trace=trace, w=SimpleNamespace(
+            an706_panel=SimpleNamespace(verified_for=lambda _: None)))
+        for action in (Action.PREPARE, Action.PRECHARGE, Action.CONTACT):
+            Experiments.observe_packet(view, "reply", (action, dict(decision=0, r5_frame=20),
+                                       0, 5, dict(position_mm=48, speed_mm_s=48)))
+        row = sample(25)
+        Experiments.observe_packet(view, "sample", row)
+        self.assertEqual(row["e4_events"].count("确认预充"), 1)
+        for cap in (pc, trace):
+            data = cap.evidence.report
+            self.assertEqual(len([e for e in data["events"] if e["kind"] == "receipt"]), 3)
+            detail = "\n".join(summary(dict(e42=data)))
+            self.assertIn("电源侧 48 V · 电容侧 48 V", detail)
+            self.assertIn("触点确认 · 受理", detail)
+        trace.duration = 2
+        Experiments.observe_packet(view, "sample_gap", None)
+        self.assertEqual(len(pc.evidence.report["events"]), 1 + len(trace.evidence.report["events"]))
 
     def test_conversion_and_markers(self):
         path = self.root / "trend.csv"
@@ -85,7 +124,7 @@ class Recording(unittest.TestCase):
         charts.show_rows(())
         self.assertFalse(charts.event_lines)
         self.assertIsNone(bus_valid({}))
-        self.assertIn("未知", "\n".join(summary(dict(device=dict(e4_schema=2)))))
+        self.assertIn("未知", "\n".join(summary(dict(device=dict(e4_schema=3)))))
 
     def test_phases_and_reset_receipt_first(self):
         e = Evidence(dict(boot=7, net_boot=9))
@@ -151,31 +190,31 @@ class Recording(unittest.TestCase):
         a = An706Panel(lambda *args: None)
         self.addCleanup(a.close)
         a.e4 = a.nominal = True
-        a.sample = sample(9, 23)
+        a.sample = sample(9, 7)
         def request():
-            return a.new_operation("an706-config", "test", 3, 23, (32768,)*5)
+            return a.new_operation("an706-config", "test", 3, 7, (32768,)*5)
         ack = dict(gain_source="nominal", version=3, submitted=True, receipt_tick=50000)
         a.receipt(request(), "an706-config", dict(ack, version=4))
-        a.update_sample(sample(12, 23))
+        a.update_sample(sample(12, 7))
         self.assertIsNone(a.applied)
         a.receipt(request(), "an706-config", ack)
-        a.update_sample(sample(11, 23))  # within two-slot watermark
+        a.update_sample(sample(11, 7))  # within two-slot watermark
         self.assertIsNone(a.applied)
         for key in ("active_version", "sample_version", "bias_q16"):
-            row = sample(12, 23)
-            row["adc_lanes"][4][key] += 1
+            row = sample(12, 7)
+            row["adc_lanes"][2][key] += 1
             a.update_sample(row)
             self.assertIsNone(a.applied)
-        row = sample(13, 23)
+        row = sample(13, 7)
         row["adc_lanes"][3]["sample_version"] = 0  # disabled CH4
         a.update_sample(row)
         self.assertTrue(a.can_zero(row))
-        a.update_sample(sample(14, 31))
-        a.update_sample(sample(15, 23))
+        a.update_sample(sample(14, 15))
+        a.update_sample(sample(15, 7))
         self.assertFalse(a.can_zero(a.sample))
         self.assertIsNone(a.applied)
         a.receipt(request(), "an706-config", ack)
-        a.update_sample(sample(16, 23))
+        a.update_sample(sample(16, 7))
         self.assertTrue(a.applied)
         ticket = a.new_operation("an706-zero", "test", 4)
         a.receipt(ticket, "an706-zero", dict(submitted=True, version=5, receipt_tick=90000))
@@ -184,13 +223,14 @@ class Recording(unittest.TestCase):
 
     def test_window_requires_current_readback(self):
         e = Evidence(dict(boot=7, net_boot=9))
-        config = AppliedConfig(31, 3, (32768,) * 5, 9, 4)
+        config = AppliedConfig(31, 3, (32768,) * 5, 9, 4, 5)
         for i, changes in enumerate((dict(cal_samples=1023), dict(valid_mask=7),
                                      dict(current_valid=False), dict(adc_quality=0),
                                      dict(qep_feedback_epoch=10), dict(raw_valid=False), {}), 1):
             row = sample(i, 31, True)
-            for lane in row["adc_lanes"][3:]:
-                lane.update(active_version=3, sample_version=3)
+            row["adc_lanes"][3].update(active_version=3, sample_version=3)
+            row["adc_lanes"][4].update(active_version=5, sample_version=5)
+            row["e4"]["bus_version"] = 5
             row.update(changes)
             e.observe("sample", row, config)
             self.assertEqual(len(e.report["phase_windows"]), int(not changes))

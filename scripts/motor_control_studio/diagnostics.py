@@ -267,7 +267,7 @@ class Diagnostics(QWidget):
         display = self.source if self.snapshot is not None else identity
         an706 = display.get("hardware_profile") == 3
         for widget in self.legacy_adc_widgets:
-            widget.setVisible(not an706)
+            widget.setVisible(display.get("hardware_profile") in (1, 2))
         self.fields["an706_adc"].setVisible(an706)
         self.fields["an706_raw"].setVisible(an706)
         for row, (key, _, _) in enumerate(DRIVE_FIELDS):

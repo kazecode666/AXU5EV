@@ -68,7 +68,8 @@ PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a"
 COUNTER_NAMES = [k for k, *_ in COUNTERS]
 COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MBDL4": "ARM",
             "ALIGN_START": "对齐", "START": "启动", "PAUSE": "暂停", "END": "结束",
-            "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
+            "PREPARE": "准备预充", "PRECHARGE": "确认预充", "CONTACT": "触点确认",
+            "an706-bus": "CH5 请求", "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
             "an706-clear": "清配置", "an706-abort": "取消"}
 
 
@@ -87,6 +88,14 @@ def summary(data):
     out.append(report.get("fault_i_observation") or "现场 Fault_I 灯态 · 未知")
     out.append("固件源码版本 · " + (report.get("firmware_commit") or "未知"))
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
+    for event in report.get("events", ()):
+        if event.get("kind") != "receipt" or event.get("operation") not in ("PREPARE", "PRECHARGE", "CONTACT", "END"):
+            continue
+        decision = "受理" if event.get("decision") == 0 and not event.get("error") else "未确认"
+        values = event.get("request", {}).get("values") or {}
+        meters = (f" · 电源侧 {values.get('position_mm', '未知')} V · 电容侧 {values.get('speed_mm_s', '未知')} V"
+                  if event["operation"] == "PRECHARGE" else "")
+        out.append(f"{COMMANDS[event['operation']]} · {decision} · R5F #{event.get('r5_frame', '未知')}{meters}")
     baseline = report.get("baseline")
     out.append("复位与双高基线 · " + json.dumps(baseline or "未知", ensure_ascii=False))
     for window in report["phase_windows"]:
@@ -94,6 +103,10 @@ def summary(data):
         out.append(f"{slot} · {window.get('origin', '来源未知')} · 掩码 {window['mask']} · 本轮配置 {window.get('config_version', '未知')}"
                    f" · PL 点数 {window['cal_samples']}")
         out.append(f"三相版本 {window['versions']} · 零偏 {window['bias_count']} count")
+        if window.get("bus_version"):
+            ch5 = window.get("ch5") or {}
+            out.append(f"CH5 #{window['bus_version']} · {ch5.get('source', '已撤销' if not window['mask'] & 16 else '来源未知')}"
+                       f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}")
         for key in (*CHANNELS, *PHASES):
             out.append(key + " · " + readings(window["pc"][key]))
     if not report["phase_windows"]:
@@ -162,7 +175,7 @@ class Evidence:
             if flags & 1 and (first or not self.flags & 1):
                 self.event("healthy_after_reset", "双高", r5_frame=frame, healthy=e.get("healthy"))
         self.frame = frame
-        if state != 1 or not flags & 1:
+        if state not in range(1, 11) or not flags & 1:
             self.window = None
         if e.get("first_reason") and not self.report["first_fault"]:
             fault = {k: v for k, v in e.items() if k.startswith("first_")}
@@ -265,7 +278,9 @@ class Evidence:
         self.status(s)
         point = pick(s, "tick sample_id r5_frame qep_buffer_requested qep_feedback_qualified measurement_fault "
                         "raw_valid active_enable valid_mask cal_samples")
-        point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason"))
+        point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason "
+                             "bus_version bus_sample bus_pending supply_mv capacitor_mv target step"))
+        point.update(adc_lanes=s.get("adc_lanes"), vdc_v=s.get("vdc_v") if bus_valid(s) else None)
         raw = adc_value(s, "adc_ch5_raw")
         point.update(ch5_raw=raw, ch5_converted=bus_valid(s), ch5_foc=foc_bus_valid(s))
         fresh = self.stop and self.stop.record["fresh_sample"]
@@ -274,7 +289,8 @@ class Evidence:
         self.raw.add(raw)
         self.report["ch5_raw_count"] = self.raw.result()
         key = tuple(point[k] for k in ("state", "flags", "reset_epoch", "reset_fault", "measurement_fault",
-                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version"))
+                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version", "bus_version", "bus_pending", "target", "step",
+                                      "drive_status", "ch5_converted", "ch5_foc"))
         if key != self.feedback:
             self.event("feedback", **point)
             self.feedback = key
@@ -297,12 +313,15 @@ class Evidence:
             self.window = key
             origin = ("恢复统计" if applied == self.last_applied else
                       "记录前已生效" if applied == self.existing else
+                      "CH5 更新" if applied.bus_version and applied.mask & 16 else
+                      "CH5 撤销" if applied.bus_version else
                       "校准生效" if calibrated else "配置生效")
             self.last_applied = applied
             self.phase_stats = {k: Moments() for k in (*CHANNELS, *PHASES)}
             self.report["phase_windows"].append(dict(
                 stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
+                bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,
                 bias_count=[b/65536 if type(b) is int else None for b in biases],
                 cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))

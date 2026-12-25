@@ -1,12 +1,13 @@
 """Read-only build parameters, checked against R5 on connection."""
 import hashlib
 import json
+import re
 from pathlib import Path
 
 
-E4_BUILD = "mbdl4-e4-2"
-E4_APP = 0x45344103
-E4_PL = 0x45345001
+E4_BUILD = "mbdl4-e4-unified-1"
+E4_APP = 0x45344104
+E4_PL = 0x45345002
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -37,12 +38,45 @@ def matched(info):
     cfg = config_for(info)
     if info.get("build_id") == E4_BUILD:
         c = cfg["values"]
-        if (not c.get("e4") or info.get("trip_ready") is not c["trip_ready"]
+        if (any(info.get(k) != c[k] for k in ("i_trip", "v_trip", "v_margin"))
+                or c.get("protection_source") != "e4-design-v1" or not c.get("e4") or info.get("trip_ready") is not c["trip_ready"]
                 or info.get("trip_q24") != c["trip_q24"]
                 or info.get("protection_source") != c.get("protection_source", "disabled")
                 or info.get("protection_record") != c.get("protection_record", "")):
             return False
     return all(info.get(k) == cfg[v] for k, v in (("params", "fingerprint"), ("pl_hash", "pl_hash")))
+
+
+def bench_review(info):
+    """No path from a command-line option, settings or operator controls."""
+    if not matched(info) or info.get("build_id") != E4_BUILD:
+        return None
+    cfg = config_for(info)
+    root = Path(__file__).resolve().parents[2] / "coordination/reports/e4_bench"
+    path = root / (cfg["fingerprint"] + ".json")
+    if not path.is_file():
+        return None
+    try:
+        review = json.loads(path.read_bytes())
+        daily = {k: v for k, v in cfg["values"].items() if k != "e4"}
+        digest = hashlib.sha256(json.dumps(daily, indent=2).encode()).hexdigest()
+        if not (review["source"] == "bench-v1" and review["approved"] is True and
+                re.fullmatch(r"reviewed:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", review["record"]) and
+                info["application_id"] == E4_APP and info["pl_interface_id"] == E4_PL and info["e4_schema"] == 3 and
+                re.fullmatch(r"[a-f0-9]{40}", info["firmware_commit"]) and
+                review["reviewer"].strip() and review["board"] == "AXU5EV-MBDL4-AN706-AQM30B2-parallel-ABI51X-v1" and
+                review["firmware_commit"] == info["firmware_commit"] and
+                review["params_sha256"] == digest and review["fingerprint"] == cfg["fingerprint"] and review["pl_sha256"] == cfg["pl_sha256"] and
+                review["policy"] == cfg["values"]["e4"] and isinstance(review["evidence"], dict) and review["evidence"]):
+            return None
+        for name, digest in review["evidence"].items():
+            evidence = (root / name).resolve()
+            if not evidence.is_relative_to(root.resolve()) or not evidence.stat().st_size or (
+                    hashlib.sha256(evidence.read_bytes()).hexdigest() != digest):
+                return None
+        return review["record"]
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        return None
 
 
 # Labels describe build constants. Live calibration belongs to diagnostics.
@@ -61,6 +95,8 @@ def describe(confirmed, cfg=CONFIG):
              "simulation/MotorControl/init_params.m  ·  电流按峰值标示",
              "增益是名义值，实际通道和零偏请查设备状态。", cfg["fingerprint"]]
     values = cfg["values"]
+    if values.get("protection_source") == "e4-design-v1":
+        lines.append("simulation/MotorControl/e4.json · 工程初值，现场放行另核 bench-v1")
     if values.get("protection_source") == "offline-only":
         lines.append("仅限离线模拟，禁止实机使用")
     elif values.get("protection_source") == "bench-v1":

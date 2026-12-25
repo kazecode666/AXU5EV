@@ -289,7 +289,7 @@ class Device(QSplitter):
         form = self.w.an706_panel.layout()
         for i in (4, 5):
             for j in range(4):
-                form.itemAtPosition(i, j).widget().setVisible(show)
+                form.itemAtPosition(i, j).widget().setVisible(show and not (self.w.an706_panel.e4 and i == 5))
 
     def encoder(self):
         page = self.pages[2]
@@ -511,6 +511,16 @@ class Device(QSplitter):
         self.adc.setVisible(w.is_an706())
         self.bus.setVisible(w.is_an706())
         self.voltage.setVisible(w.e4.active and bool(sample))
+        if w.e4.active:
+            self.show_bus(self.bus.isChecked())
+            lane = (sample.get("adc_lanes") or [{}]*5)[4]
+            valid = bus_valid(sample)
+            policy = config_for(w.identity)["values"]["e4"]
+            in_range = valid and policy["vdc_lo_mv"] <= 1000 * sample["vdc_v"] <= policy["vdc_hi_mv"]
+            value = ("未知" if not sample else "未标定" if not active & 16 else "当前无效" if not valid
+                     else f"{sample['vdc_v']:.5f} V · " + ("工作范围内" if in_range else "未在工作范围"))
+            w.an706_panel.bus.readback.setText(f"{value}    ·    活动 / 采样 #{lane.get('active_version','—')} / "
+                                               f"{lane.get('sample_version','—')}    ·    采样号 {sample.get('sample_id','—')}")
         self.source.setVisible(w.is_an706() and self.bus.isChecked())
         self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"

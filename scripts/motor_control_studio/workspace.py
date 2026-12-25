@@ -261,7 +261,7 @@ class Workspace(QWidget):
                     visible=[key for key, a in c.channels.items() if a.isChecked()],
                     seconds=self.w.trend_window.currentData(), absolute=c.absolute,
                     stats=c.stats_action.isChecked(), more=c.more.isChecked(), stat=c.selection.currentData(),
-                    keys=list(t.keys), favorites=sorted(t.favorites), manual=t.order_manual,
+                    keys=list(t.keys), experiment=list(t.experiment), favorites=sorted(t.favorites), manual=t.order_manual,
                     group=t.filter.currentIndex(), group_name=t.filter.currentText(), sections=[x.isChecked() for x in self.w.sections],
                     pins=list(self.w.monitor.keys), name=self.layouts.currentText())
 
@@ -290,8 +290,7 @@ class Workspace(QWidget):
         c.select_stat(data["stat"])
         if data.get("solo") in c.indices:
             c.maximize(data["solo"])
-        t.keys = [k for k in data["keys"] if k in NAMES]
-        t.favorites = set(data["favorites"]) & NAMES.keys()
+        t.restore_lists(data)
         t.order_manual = data["manual"]
         if "group_name" in data:
             name = data["group_name"]

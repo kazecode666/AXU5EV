@@ -49,7 +49,10 @@ def snapshot(w):
     if w.e4.active:
         device.update({k: w.identity[k] for k in ("params", "pl_hash", "trip_ready", "trip_q24",
                                                  "protection_source", "protection_record")})
+        device.update({k: w.identity.get(k) for k in ("e4_schema", "firmware_commit", "i_trip", "v_trip", "v_margin")})
+        device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
+        device["bench_review"] = w.e4.review
         local.update({k: c[k] for k in ("i_trip", "v_trip", "v_margin", "e4")})
         local["host_ms [ms]"] = c["e4"]["heartbeat_n"] / 10
     match = "标识匹配" if matched(w.identity) else "未核对"
@@ -65,7 +68,7 @@ class Capture:
         self.time = stamp()
         self.start = monotonic()
         self.params = snapshot(w)
-        self.evidence = None
+        self.evidence = Evidence(w.identity, existing=w.an706_panel.applied) if w.e4.active else None
         self.events = []
         self.count = 0
         self.duration = None
@@ -652,23 +655,29 @@ class Experiments(QSplitter):
     def begin_pc(self, cap):
         self.pc = cap
         if self.w.e4.active:
-            cap.evidence = Evidence(self.w.identity, existing=self.w.an706_panel.applied)
             # Preserve the rolling waveform but only label the current recording.
             self.w.charts.event_session = cap.time
             self.w.charts.show_events()
 
     def observe_packet(self, topic, data):
-        if self.pc and self.pc.evidence:
+        for cap in (self.trace, self.pc):
+            if not cap or not cap.evidence or cap.duration is not None:
+                continue
             applied = None
             if topic == "sample":
-                data["e4_session"] = self.pc.time
                 applied = self.w.an706_panel.verified_for(data)
-            self.pc.evidence.observe(topic, data, applied)
+                if cap is self.pc:
+                    data["e4_session"] = cap.time
+            # High-rate Trace keeps a sidecar of PC observations. Do not
+            # inject its event labels into the independent trend stream.
+            packet = dict(data) if topic == "sample" and cap is self.trace else data
+            cap.evidence.observe(topic, packet, applied)
 
     def confirm_lamp(self, message):
         self.w.events.append(f"{stamp()[11:]}  {message}")
-        if self.pc and self.pc.evidence:
-            self.pc.evidence.lamp(message)
+        for cap in (self.pc, self.trace):
+            if cap and cap.evidence and cap.duration is None:
+                cap.evidence.lamp(message)
         self.log(message)
 
     def log(self, message):

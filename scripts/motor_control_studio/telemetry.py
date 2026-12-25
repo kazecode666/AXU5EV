@@ -80,7 +80,8 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_v_limit_um_s", "first_fault", "align_frames", "hold_count", "drop_count", "drop_delta_um",
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
              "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
-             "first_speed_valid", "reset_fault", "reset_epoch")
+             "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
+             "first_target", "bus_version", "bus_pending", "bus_sample")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -142,6 +143,9 @@ def bus_valid(sample):
     active, version = lanes[4].get("active_version"), lanes[4].get("sample_version")
     if type(active) is not int or type(version) is not int:
         return None
+    e = sample.get("e4") or {}
+    if e.get("bus_pending") or e.get("bus_version", active) != active:
+        return False
     vdc = sample.get("vdc_v")
     return bool(mask & 16 and active > 0 and active == version and
                 adc_value(sample, "adc_ch5_raw") is not None and
