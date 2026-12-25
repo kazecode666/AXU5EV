@@ -27,6 +27,7 @@ class Wire:
         self.fault = 0
         self.reset_pair = (0, 0)
         self.reset_ack = False
+        self.startup_pair = None
         self.high_frames = 100
         self.qep_epoch = 1
         self.first_speed = -30000
@@ -102,6 +103,9 @@ class Wire:
         self.frame += 200
         if verb == "command":
             self.command(*map(int, args[:3]))
+        elif verb == "qep-feedback":
+            assert self.phase == 0 and args == ["enable"] and self.startup_pair is not None
+            self.phase, self.reset_pair, self.reset_ack = 1, self.startup_pair, False
         phase = self.phase
         reset_fault, reset_epoch = self.reset_pair
         if verb in ("command", "drive-heartbeat"):
@@ -159,6 +163,8 @@ class Wire:
                                      alignment_state=0, ia_a=0, ib_a=0, ic_a=0, current_sum_a=0, id_a=0, iq_a=0,
                                      id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
                                      speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
+        elif verb == "qep-feedback":
+            reply.update(submitted=True, receipt_tick=self.frame * 5000)
         elif verb == "diagnostics":
             reply = dict(id=int(seq), error="NO_DIAGNOSTICS")
         elif verb == "drive-heartbeat" and not armed:
@@ -300,6 +306,20 @@ class E4Studio(unittest.TestCase):
             finally:
                 self.close_ui()
 
+    def open_feedback(self, pair):
+        # Go through the actual operator step. Direct phase injection skips
+        # the new session boundary, including recovery from stale STOP data.
+        self.wire.startup_pair = pair
+        w = self.w
+        button = w.quick_prep["开启编码器反馈"]
+        until(lambda: button.isEnabled() and w.fresh_status() and w.e4.fresh_sample())
+        button.click()
+        self.assertTrue(w.e4.pending and w.e4.confirm.isEnabled())
+        w.e4.confirm.click()
+        until(lambda: w.an706_panel.operation is None and w.control["e4"]["state"] == 1
+              and w.latest.get("qep_buffer_requested"))
+        self.assertEqual(sum(verb == "qep-feedback" for verb, *_ in self.wire.requests), 1)
+
     def assert_preparation_blocked(self):
         w = self.w
         for button in (w.an706_panel.apply, w.an706_panel.zero,
@@ -320,8 +340,7 @@ class E4Studio(unittest.TestCase):
 
     def test_default_direct_high_requires_stop(self):
         w, wire = self.setup_ui(False)
-        wire.phase = 1
-        self.phase(1)
+        self.open_feedback((0, 0))
         self.assertEqual(w.latest["measurement_fault"], 8)
         self.assertTrue(w.latest["qep_feedback_qualified"])
         self.assert_startup_stop()
@@ -330,7 +349,7 @@ class E4Studio(unittest.TestCase):
 
     def test_default_spontaneous_high_cancels_reset(self):
         w, wire = self.setup_ui(False)
-        wire.reset_pair, wire.phase = (13, 37), 1
+        self.open_feedback((13, 37))
         reset = w.actions[Action.CAUSE_CLEARED]
         until(reset.isEnabled)
         reset.click()
@@ -349,8 +368,7 @@ class E4Studio(unittest.TestCase):
 
     def test_default_erru_low_requires_stop(self):
         w, wire = self.setup_ui(False)
-        wire.reset_pair, wire.phase = (14, 37), 1
-        self.phase(1)
+        self.open_feedback((14, 37))
         self.assert_startup_stop()
         w.actions[Action.CAUSE_CLEARED].click()
         self.assertIsNone(w.e4.pending)
@@ -358,7 +376,7 @@ class E4Studio(unittest.TestCase):
 
     def test_default_feedback_restart_cancels_apply(self):
         w, wire = self.setup_ui(False)
-        wire.reset_pair, wire.phase = (13, 37), 1
+        self.open_feedback((13, 37))
         self.action(Action.CAUSE_CLEARED)
         until(w.e4.lamp.isEnabled)
         w.e4.lamp.click()
@@ -385,8 +403,7 @@ class E4Studio(unittest.TestCase):
             with self.assertRaises(RequestError):
                 candidate(dict(w.identity, **mismatch))
         # Only ERRI low is the known startup latch on this inhibited setup.
-        wire.reset_pair, wire.phase = (13, 38), 1
-        self.phase(1)
+        self.open_feedback((13, 38))
         panel = w.an706_panel
         self.assertEqual([use.isChecked() for use, *_ in panel.columns], [True, True, True, False, False])
         self.assertFalse(panel.columns[4][1].text())
