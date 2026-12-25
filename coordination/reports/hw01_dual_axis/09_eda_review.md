@@ -1,18 +1,34 @@
 # S09 · HW-01 原理图复核索引
 
+## R11 当前评审
+
+[原生重开记录、校验值和前后图](57_R11_review.md) · [默认 BOM 与装配](58_R11_assembly.md) · [底板](HW01_R11.pdf) · [独立 H1](HW01_R11_H1.pdf) · [整板取舍](08_decisions.md)
+
+413 位号、1852 脚、1548 已连、284 网，297 个显式 NC，七个 X3 待定脚保留唯一一组 ERC 警告，0 错误。默认 405 件。H1 不进 BOM。R82、R210 不装，逻辑有效并清零后禁止 PWM。返回待核，禁止据此制束。
+
+|核查范围|入口|
+|---|---|
+|原厂针位、直连、时序与电源压差|[主表](01_connector_map.md)、[S07](07_function_pins.md)、[ADC](51_R11_adc.md)|
+|外部误接、驱动、断线和撤权|[端口](52_R11_ports.md)、[带载与脉宽](53_R11_drive.md)、[控制与 FW-01](54_R11_control.md)|
+|各轨、入口、扇座、导向及 H1|[电源与快跌](55_R11_power.md)、[装配与返回](56_R11_fit.md)、[规划图](R11_fit.png)|
+
+## R10 历史记录
+
+[当时的目录和逐针表](https://github.com/kazecode666/AXU5EV/tree/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis) · [R10 装配](48_R10_fit.md)
+
 **R10 以[原生复核](49_R10_review.md)和[默认装配](50_R10_assembly.md)为准。** [底板 01–07](HW01_R10.pdf)与 [H1](HW01_R10_H1.pdf)分开阅读。H1 不计入底板网表和 BOM。返回待核，禁止据此制束。
 
 八页复原得到 434 个位号、1987 个引脚、309 个网络。1675 脚已连，312 脚未接，其中 305 脚有显式 NC，余七个 X3 待定脚沿用 R9 的同一组 ERC 警告。默认装配 426 件，排除六个裸测点和 R82、R210。**双轴 PWM 默认禁止。**
 
 | 要核对的内容 | 查阅位置 |
 |---|---|
-| 480 针、95 条功能映射、七个 X3 待定脚 | [主表](01_connector_map.md)、[四座分区](04_connector_zones.md)、[S07 逐针表](07_function_pins.md) |
-| PWM 光耦带载、电流、脉宽与故障截止 | [带载判据](43_R10_pwm.md)、[采样与保护](03_sampling_protection.md) |
-| JTAG、ERR/QEP、采样 7 出 18 入 | [分源与断线](44_R10_domains.md)、[启动与调试](05_boot_debug.md) |
-| 五路联锁、偏置自检、后续 FW-01、TF 和 PHY 单独复位 | [控制要求](45_R10_control.md)、[PS GEM3](06_ps_gem3.md) |
-| JAD.2、AVCC、模块 J14 与 JREF、轻载和快跌 | [电源树](02_power_tree.md)、[采样供电](46_R10_power.md) |
+| 480 针、95 条功能映射、七个 X3 待定脚 | [主表](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/01_connector_map.md)、[四座分区](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/04_connector_zones.md)、[S07 逐针表](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/07_function_pins.md) |
+| PWM 光耦带载、电流、脉宽与故障截止 | [带载判据](43_R10_pwm.md)、[采样与保护](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/03_sampling_protection.md) |
+| JTAG、ERR/QEP、采样 7 出 18 入 | [分源与断线](44_R10_domains.md)、[启动与调试](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/05_boot_debug.md) |
+| 五路联锁、偏置自检、后续 FW-01、TF 和 PHY 单独复位 | [控制要求](45_R10_control.md)、[PS GEM3](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/06_ps_gem3.md) |
+| JAD.2、AVCC、模块 J14 与 JREF、轻载和快跌 | [电源树](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/02_power_tree.md)、[采样供电](46_R10_power.md) |
 | 入口、散热、JFAN、C 案尺寸及 H1 十二个返回端 | [入口预算](47_R10_input.md)、[装配核查](48_R10_fit.md)、[原尺寸图](R10_fit.png) |
-| 原厂硬件依据与裁剪影响 | [逐页研究](17_R7_board.md)、[R10 取舍](08_decisions.md) |
+| 原厂硬件依据与裁剪影响 | [逐页研究](17_R7_board.md)、[R10 取舍](https://github.com/kazecode666/AXU5EV/blob/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis/08_decisions.md) |
 
 ## 版本追溯
 
