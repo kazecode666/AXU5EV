@@ -1,0 +1,976 @@
+{
+  "time": "2026-12-25 23:17:58.063",
+  "snapshot": {
+    "开始时已确认的给定": "未知 · 无有效确认",
+    "设备回读 · null 表示未知": {
+      "application_id": 1161052421,
+      "build_id": "mbdl4-e4-unified-2",
+      "pl_interface_id": 1161056259,
+      "boot": 101,
+      "net_boot": 202,
+      "selected_mode": 0,
+      "selected_revision": 0,
+      "confirmed_revision": 0,
+      "dispatched_revision": 0,
+      "armed": false,
+      "position_flags": 0,
+      "tick": 38000000,
+      "mode": 0,
+      "command_revision": 0,
+      "reference_permitted": false,
+      "qep_feedback_epoch": 1,
+      "gain_source": "nominal",
+      "adc_lanes": [
+        {
+          "raw": 0,
+          "active_version": 2,
+          "bias_q16": 0,
+          "sample_version": 2
+        },
+        {
+          "raw": 0,
+          "active_version": 2,
+          "bias_q16": 0,
+          "sample_version": 2
+        },
+        {
+          "raw": 0,
+          "active_version": 2,
+          "bias_q16": 0,
+          "sample_version": 2
+        },
+        {
+          "raw": 0,
+          "active_version": 1,
+          "bias_q16": 0,
+          "sample_version": 1
+        },
+        {
+          "raw": 0,
+          "active_version": 3,
+          "bias_q16": 0,
+          "sample_version": 3
+        }
+      ],
+      "id_ref_a [A]": null,
+      "iq_ref_a [A]": null,
+      "position_ref_mm [mm]": null,
+      "speed_ref_mm_s [mm/s]": null,
+      "params": "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede",
+      "pl_hash": 803490539,
+      "trip_ready": true,
+      "trip_q24": 25165824,
+      "protection_source": "e4-design-v1",
+      "protection_record": "",
+      "e4_schema": 4,
+      "e4_abi": 1161035780,
+      "a53_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "r5_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "u_q24": 51200,
+      "firmware_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "i_trip": 1.5,
+      "v_trip": 30,
+      "v_margin": 10,
+      "active_enable": 7,
+      "valid_mask": 39,
+      "cal_samples": 1024,
+      "e4": {
+        "state": 0,
+        "step": 0,
+        "drive_status": 0,
+        "target": 0,
+        "flags": 0,
+        "wait": 0,
+        "healthy": 0,
+        "cal_version": 0,
+        "settled": 0,
+        "bus_version": 0,
+        "bus_pending": 0,
+        "bus_sample": 0,
+        "heartbeat": 0,
+        "stable": 0,
+        "first_reason": 0,
+        "first_sample": 0,
+        "first_peak_q24": 0,
+        "first_current_valid": 0,
+        "first_i_limit_q24": 0,
+        "first_fault": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "first_speed_valid": 0,
+        "first_speed_um_s": 0,
+        "first_v_limit_um_s": 0,
+        "exit_sample": 0,
+        "pwm_off_sample": 0,
+        "en_off_sample": 0,
+        "relay_off_sample": 0,
+        "align_frames": 0,
+        "hold_count": 0,
+        "drop_count": 0,
+        "hold_speed_um_s": 0,
+        "drop_speed_um_s": 0,
+        "angle_switched": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0
+      },
+      "bench_review": null
+    },
+    "本机构建 · 标识匹配": {
+      "kp_acr [V/A]": 59.000000000000014,
+      "ki_acr [V/(A·s)]": 7250.000000000001,
+      "kp_asr [A·s/mm]": 0.03,
+      "ki_asr [A/mm]": 0.05,
+      "kp_pos [1/s]": 5,
+      "v_limit [mm/s]": 20,
+      "iq_limit [A]": 1.2,
+      "x_soft [mm]": 110,
+      "rs [Ω]": 1.45,
+      "ld [H]": 0.0118,
+      "lq [H]": 0.0118,
+      "tau [mm]": 30,
+      "kf [N/A]": 21.49604614807104,
+      "psi [Wb]": 0.06842404002794004,
+      "ts_acr [s]": 0.0001,
+      "ts_asr [s]": 0.001,
+      "ts_pos [s]": 0.01,
+      "pwm_hz [Hz]": 10000,
+      "udc_min [V]": 12,
+      "udc_max [V]": 60,
+      "x_hard [mm]": 120,
+      "host_ms [ms]": 500.0,
+      "udc [V]": 48,
+      "i_trip": 1.5,
+      "v_trip": 30,
+      "v_margin": 10,
+      "e4": {
+        "zero_ma": 100,
+        "zero_um_s": 1000,
+        "settle_n": 100,
+        "exit_n": 10000,
+        "vdc_lo_mv": 44000,
+        "vdc_hi_mv": 50000,
+        "precharge_n": 5000,
+        "precharge_timeout": 100000,
+        "heartbeat_n": 5000,
+        "sum_ma": 100,
+        "vdc_diff_mv": 1000
+      }
+    }
+  },
+  "events": [
+    "23:17:58.225  采样回读 · 模式 0 · 给定 #0 · 未许可",
+    "23:17:58.278  R5F #8600 · FAULT · 步骤 0 · 请求 0 / PL 0 · PWM_EN 0 · 退出/PWM关/EN关/继电器关 采样号 0/0/0/0 · 首故障 #117000 · 退出判据失效\n电流峰值 / 阈值 未知 / 1.5 A\n速度 / 阈值 不可用 / ±30 mm/s",
+    "23:17:59.011  本机提交 · 清锁存 · IDLE · 停止 · 请求所用版本 #0",
+    "23:17:59.050  清锁存 · 已接受 · 给定 #0",
+    "23:17:59.081  R5F #10800 · STOP · 步骤 0 · 请求 0 / PL 0 · PWM_EN 0 · 退出/PWM关/EN关/继电器关 采样号 0/0/0/0 · 无首故障记录",
+    "23:17:59.326  R5F #12000 · FAULT · 步骤 0 · 请求 0 / PL 0 · PWM_EN 0 · 退出/PWM关/EN关/继电器关 采样号 0/0/0/0 · 首故障 #117000 · 实测相电流超限\n电流峰值 / 阈值 0 / 1.5 A\n速度 / 阈值 0 / ±30 mm/s",
+    "23:17:59.998  本机提交 · 清锁存 · IDLE · 停止 · 请求所用版本 #0",
+    "23:18:00.024  清锁存 · 已接受 · 给定 #0",
+    "23:18:00.027  R5F #14000 · STOP · 步骤 0 · 请求 0 / PL 0 · PWM_EN 0 · 退出/PWM关/EN关/继电器关 采样号 0/0/0/0 · 无首故障记录",
+    "23:18:00.189  R5F #14800 · FAULT · 步骤 0 · 请求 0 / PL 0 · PWM_EN 0 · 退出/PWM关/EN关/继电器关 采样号 0/0/0/0 · 首故障 #117000 · 母线异常\n电流峰值 / 阈值 1 / 1.5 A\n速度 / 阈值 0 / ±30 mm/s",
+    "23:18:00.831  本机提交 · 清锁存 · IDLE · 停止 · 请求所用版本 #0",
+    "23:18:00.869  清锁存 · 已接受 · 给定 #0",
+    "23:18:00.872  R5F #16600 · STOP · 步骤 0 · 请求 0 / PL 0 · PWM_EN 0 · 退出/PWM关/EN关/继电器关 采样号 0/0/0/0 · 无首故障记录"
+  ],
+  "sampling": "PC 轮询 · PL 时基 50 MHz · PC 计时 2.92 s · 21 新帧",
+  "device": {
+    "id": 1,
+    "boot": 101,
+    "net_boot": 202,
+    "r5_frame": 1200,
+    "e4": {
+      "state": 0,
+      "step": 0,
+      "drive_status": 0,
+      "target": 0,
+      "flags": 0,
+      "wait": 0,
+      "healthy": 0,
+      "cal_version": 0,
+      "settled": 0,
+      "bus_version": 0,
+      "bus_pending": 0,
+      "bus_sample": 0,
+      "heartbeat": 0,
+      "stable": 0,
+      "first_reason": 0,
+      "first_sample": 0,
+      "first_peak_q24": 0,
+      "first_current_valid": 0,
+      "first_i_limit_q24": 0,
+      "first_fault": 0,
+      "reset_fault": 0,
+      "reset_epoch": 0,
+      "first_speed_valid": 0,
+      "first_speed_um_s": 0,
+      "first_v_limit_um_s": 0,
+      "exit_sample": 0,
+      "pwm_off_sample": 0,
+      "en_off_sample": 0,
+      "relay_off_sample": 0,
+      "align_frames": 0,
+      "hold_count": 0,
+      "drop_count": 0,
+      "hold_speed_um_s": 0,
+      "drop_speed_um_s": 0,
+      "angle_switched": 0,
+      "supply_mv": 0,
+      "capacitor_mv": 0
+    },
+    "application_id": 1161052421,
+    "pl_interface_id": 1161056259,
+    "transport_core": "A53_0",
+    "control_core": "R5F_0",
+    "build_id": "mbdl4-e4-unified-2",
+    "protocol": 1,
+    "schema": 1,
+    "hardware_profile": 3,
+    "link_mbps": 1000,
+    "adc_schema": 2,
+    "dq_extension_id": 1096299777,
+    "read_only": false,
+    "data_valid": true,
+    "external_outputs": true,
+    "mbdl4_control": true,
+    "an706_nominal": true,
+    "qep_feedback": true,
+    "params": "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede",
+    "pl_hash": 803490539,
+    "e4_schema": 4,
+    "e4_abi": 1161035780,
+    "u_q24": 51200,
+    "firmware_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "a53_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "r5_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "i_trip": 1.5,
+    "v_trip": 30,
+    "v_margin": 10,
+    "trip_ready": true,
+    "trip_q24": 25165824,
+    "protection_source": "e4-design-v1",
+    "protection_record": ""
+  },
+  "studio_revision": {
+    "head": "b4d17da11791fe952e33f39401316df386b42719",
+    "local_edits": false
+  },
+  "schema": 1,
+  "source": "PC 趋势",
+  "category": "编码器反馈",
+  "name": "E4 首故障测速",
+  "note": "",
+  "analyses": [],
+  "exports": [],
+  "raw": "trend.csv",
+  "state": "已保存",
+  "e42": {
+    "boot_ids": {
+      "boot": 101,
+      "net_boot": 202
+    },
+    "firmware_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "a53_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "r5_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "events": [
+      {
+        "time": "2026-12-25T23:17:58.225+08:00",
+        "kind": "feedback",
+        "tick": 40000000,
+        "sample_id": 4000000,
+        "r5_frame": 8000,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 0,
+        "flags": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T23:17:58.269+08:00",
+        "kind": "first_fault",
+        "r5_frame": 8400,
+        "first_reason": 22,
+        "first_sample": 117000,
+        "first_peak_q24": null,
+        "first_current_valid": 0,
+        "first_i_limit_q24": 25165824,
+        "first_fault": 8,
+        "first_speed_valid": 0,
+        "first_speed_um_s": null,
+        "first_v_limit_um_s": 30000,
+        "first_peak_raw_q24": 0
+      },
+      {
+        "time": "2026-12-25T23:17:58.269+08:00",
+        "kind": "feedback",
+        "tick": 42000000,
+        "sample_id": 4200000,
+        "r5_frame": 8400,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 11,
+        "flags": 1024,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 22,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T23:17:59.048+08:00",
+        "kind": "receipt",
+        "operation": "ACK_FAULT",
+        "request": {
+          "action": 22,
+          "mode": 0,
+          "revision": 0,
+          "values": {}
+        },
+        "id": 49,
+        "ipc_request_id": 10800,
+        "firmware_request_id": 49,
+        "decision": 0,
+        "receipt_tick": 54000000,
+        "error": null,
+        "r5_frame": 10800,
+        "version": null,
+        "submitted": null,
+        "armed": false,
+        "stop_pending": false,
+        "drive_status": 0
+      },
+      {
+        "time": "2026-12-25T23:17:59.211+08:00",
+        "kind": "feedback",
+        "tick": 55000000,
+        "sample_id": 5500000,
+        "r5_frame": 11000,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 0,
+        "flags": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T23:17:59.317+08:00",
+        "kind": "feedback",
+        "tick": 59000000,
+        "sample_id": 5900000,
+        "r5_frame": 11800,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 11,
+        "flags": 1024,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 13,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T23:18:00.022+08:00",
+        "kind": "receipt",
+        "operation": "ACK_FAULT",
+        "request": {
+          "action": 22,
+          "mode": 0,
+          "revision": 0,
+          "values": {}
+        },
+        "id": 65,
+        "ipc_request_id": 14000,
+        "firmware_request_id": 65,
+        "decision": 0,
+        "receipt_tick": 70000000,
+        "error": null,
+        "r5_frame": 14000,
+        "version": null,
+        "submitted": null,
+        "armed": false,
+        "stop_pending": false,
+        "drive_status": 0
+      },
+      {
+        "time": "2026-12-25T23:18:00.075+08:00",
+        "kind": "feedback",
+        "tick": 71000000,
+        "sample_id": 7100000,
+        "r5_frame": 14200,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 0,
+        "flags": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T23:18:00.180+08:00",
+        "kind": "feedback",
+        "tick": 73000000,
+        "sample_id": 7300000,
+        "r5_frame": 14600,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 11,
+        "flags": 1024,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 19,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T23:18:00.867+08:00",
+        "kind": "receipt",
+        "operation": "ACK_FAULT",
+        "request": {
+          "action": 22,
+          "mode": 0,
+          "revision": 0,
+          "values": {}
+        },
+        "id": 78,
+        "ipc_request_id": 16600,
+        "firmware_request_id": 78,
+        "decision": 0,
+        "receipt_tick": 83000000,
+        "error": null,
+        "r5_frame": 16600,
+        "version": null,
+        "submitted": null,
+        "armed": false,
+        "stop_pending": false,
+        "drive_status": 0
+      },
+      {
+        "time": "2026-12-25T23:18:00.897+08:00",
+        "kind": "feedback",
+        "tick": 84000000,
+        "sample_id": 8400000,
+        "r5_frame": 16800,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 0,
+        "flags": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "bus_version": 0,
+        "bus_sample": 0,
+        "bus_pending": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "target": 0,
+        "step": 0,
+        "adc_lanes": [
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 2,
+            "bias_q16": 0,
+            "sample_version": 2
+          },
+          {
+            "raw": 0,
+            "active_version": 1,
+            "bias_q16": 0,
+            "sample_version": 1
+          },
+          {
+            "raw": 0,
+            "active_version": 3,
+            "bias_q16": 0,
+            "sample_version": 3
+          }
+        ],
+        "vdc_v": null,
+        "ch5_raw": 0,
+        "ch5_converted": false,
+        "ch5_foc": false
+      }
+    ],
+    "diagnostics": [
+      {
+        "boot": 101,
+        "net_boot": 202,
+        "r5_frame": 13000,
+        "rt_sample_id": 6500000,
+        "rt_tick": 65000000,
+        "rt_ctrl_enable": false,
+        "rt_drive_flags": 0,
+        "rt_fault": 0,
+        "status": 64,
+        "stop_reason": 13,
+        "time": "2026-12-25T23:17:59.929+08:00",
+        "totals": {
+          "irq_frames": 13000,
+          "exact_ack_count": 13000,
+          "commits": 0,
+          "overruns": 0,
+          "rejects": 0
+        },
+        "delta": null,
+        "same_session": true
+      }
+    ],
+    "phase_windows": [],
+    "stop_checks": [],
+    "first_fault": {
+      "first_reason": 22,
+      "first_sample": 117000,
+      "first_peak_q24": null,
+      "first_current_valid": 0,
+      "first_i_limit_q24": 25165824,
+      "first_fault": 8,
+      "first_speed_valid": 0,
+      "first_speed_um_s": null,
+      "first_v_limit_um_s": 30000,
+      "first_peak_raw_q24": 0
+    },
+    "fault_i_observation": null,
+    "pc_latency_ms": {
+      "sample": {
+        "queue": {
+          "n": 21,
+          "mean": 25.443690475878523,
+          "min": 0.05759999930887716,
+          "max": 205.2570999994714,
+          "sigma": 52.86294679455896,
+          "peak_to_peak": 205.19950000016252
+        },
+        "round_trip": {
+          "n": 21,
+          "mean": 0.02083809513784391,
+          "min": 0.00940000063565094,
+          "max": 0.031800000215298496,
+          "sigma": 0.00518307463813607,
+          "peak_to_peak": 0.022399999579647556
+        },
+        "ui": {
+          "n": 21,
+          "mean": 75.98206666664606,
+          "min": 10.52239999989979,
+          "max": 309.367600000769,
+          "sigma": 85.80187910222905,
+          "peak_to_peak": 298.8452000008692
+        }
+      },
+      "status": {
+        "queue": {
+          "n": 21,
+          "mean": 36.754642856846786,
+          "min": 0.6241000000954955,
+          "max": 254.24329999987094,
+          "sigma": 71.83449834603248,
+          "peak_to_peak": 253.61919999977545
+        },
+        "round_trip": {
+          "n": 21,
+          "mean": 0.012857143008746096,
+          "min": 0.004000000444648322,
+          "max": 0.028899999961140566,
+          "sigma": 0.005815543275080664,
+          "peak_to_peak": 0.024899999516492244
+        },
+        "ui": {
+          "n": 21,
+          "mean": 76.9650952382411,
+          "min": 18.541600000389735,
+          "max": 335.4776000005586,
+          "sigma": 84.08046829812257,
+          "peak_to_peak": 316.93600000016886
+        }
+      },
+      "command": {
+        "queue": {
+          "n": 3,
+          "mean": 0.8508666669513332,
+          "min": 0.3507000001263805,
+          "max": 1.8036000001302455,
+          "sigma": 0.6739644120791838,
+          "peak_to_peak": 1.452900000003865
+        },
+        "round_trip": {
+          "n": 3,
+          "mean": 0.01743333329310796,
+          "min": 0.009899999895424116,
+          "max": 0.025099999220401514,
+          "sigma": 0.006206089914614377,
+          "peak_to_peak": 0.015199999324977398
+        },
+        "ui": {
+          "n": 3,
+          "mean": 29.617299999699753,
+          "min": 21.436599999105965,
+          "max": 35.254100000202016,
+          "sigma": 5.9208331045510585,
+          "peak_to_peak": 13.81750000109605
+        }
+      },
+      "diagnostics": {
+        "queue": {
+          "n": 1,
+          "mean": 4.2867000001933775,
+          "min": 4.2867000001933775,
+          "max": 4.2867000001933775,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "round_trip": {
+          "n": 1,
+          "mean": 0.02719999974942766,
+          "min": 0.02719999974942766,
+          "max": 0.02719999974942766,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "ui": {
+          "n": 1,
+          "mean": 94.62100000018836,
+          "min": 94.62100000018836,
+          "max": 94.62100000018836,
+          "sigma": null,
+          "peak_to_peak": null
+        }
+      }
+    },
+    "baseline": {
+      "r5_frame": 8000,
+      "state": 0,
+      "flags": 0,
+      "healthy": 0,
+      "reset_fault": 0,
+      "reset_epoch": 0,
+      "origin": "记录开始前已存在"
+    },
+    "ch5_raw_count": {
+      "n": 21,
+      "mean": 0.0,
+      "min": 0,
+      "max": 0,
+      "sigma": 0.0,
+      "peak_to_peak": 0
+    }
+  },
+  "capture_id": null,
+  "file": [
+    15539,
+    1798211880898721700
+  ]
+}

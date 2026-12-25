@@ -2,15 +2,17 @@
 
 ## E4 当前入口与构建范围
 
-[统一交付](../../verification/experiment/e4/unified/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
+[统一交付](../../verification/experiment/e4/review13/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
 
 实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
+
+E4 的 CH5 认可斜率仅由 `e4.json` 的 `u_gain` 指定，电压增益由正有符号 Q24 就近取偶生成。日常冻结输入保留。审核更新须按[标定说明](../../verification/experiment/e4/review13/CH5_ZH.md)重新生成快照，重建 PL、平台、FSBL 与两份 ELF，复核 Studio、清单及独立双核版本。归档提交与固件来源可不同。
 
 在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验手动项。全程离线。
 
 ```powershell
 $base = 'D:/Project/AXU5EV'
-python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d2" app4
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d3" app5
 
 # 复建示例。输出目录须不存在
 $d = "$base/.runtime/e4/next"
@@ -19,7 +21,7 @@ if ($LASTEXITCODE -ne 0) { throw 'E4 hardware failed' }
 ./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $d -Run next1 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
 ```
 
-`e4_hw.py` 为正常实机硬件构建入口。修改初值或策略先复核 MATLAB 与 Python 的参数一致性，再从新 `package/motor.json` 发布同版 `scripts/motor_control_studio/e4_motor.json`，配套检查会拒绝不一致。电流门限、PL 摘要、RTL、时基或端口变化重建 PL、平台和两核。仅 R5F / A53 逻辑、速度策略变更也需重验参数、配套、两核和 Studio，复用 PL 的前提是综合输入、摘要和接口全部一致。控制算法只改模型源，复核生成封存后更新相应层。只推进实验阶段无需换包。正式控制整定不变，[策略、现场缺项与证据格式](../../verification/experiment/e4/unified/control.md)。
+`e4_hw.py` 为正常实机硬件构建入口。修改初值或策略先复核 MATLAB 与 Python 的参数一致性，再从新 `package/motor.json` 发布同版 `scripts/motor_control_studio/e4_motor.json`，配套检查会拒绝不一致。电流门限、PL 摘要、RTL、时基或端口变化重建 PL、平台和两核。仅 R5F / A53 逻辑、速度策略变更也需重验参数、配套、两核和 Studio，复用 PL 的前提是综合输入、摘要和接口全部一致。控制算法只改模型源，复核生成封存后更新相应层。只推进实验阶段无需换包。正式控制整定不变，[策略、现场缺项与证据格式](../../verification/experiment/e4/review13/control.md)。
 
 ## 历史 MBDL4_CONTROL 与共用参数
 

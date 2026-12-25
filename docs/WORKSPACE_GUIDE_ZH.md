@@ -8,12 +8,13 @@
 |---|---|
 | `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | 分支 `codex/e4-2-preparation` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
-| `D:/Project/AXU5EV/.runtime/e4/d2` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
-| `d2/app4` | 现用 [统一配套](../verification/experiment/e4/unified/README.md)。手动项 `MBDL4_E4_Unified_Manual`，A53_0 `network/build/network.elf`，R5F_0 `control/build/control.elf`，配置 `network/_ide/launch.json`。平台和硬件在 d2 下。 |
+| `D:/Project/AXU5EV/.runtime/e4/d3` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
+| `d3/app5` | 现用 [统一配套](../verification/experiment/e4/review13/README.md)。手动项 `MBDL4_E4_Unified_Manual`，A53_0 `network/build/network.elf`，R5F_0 `control/build/control.elf`，配置 `network/_ide/launch.json`。平台和硬件在 d3 下。 |
+| `d2/app4` | [第 12 节旧包](../verification/experiment/e4/unified/manifest.json)连同同目录硬件、平台和启动项整套回退。原解释器和模块参数不变，工作目录选 `D:/Project/AXU5EV/.runtime/e4/app4-studio-4b824f1`。app4 的 PL、邮箱和审核依据与 app5 不兼容。 |
 | `d1/app3` | [旧版](../verification/experiment/e4/app3/README.md) `MBDL4_E4_2_Manual` 仅无母线禁驱动。回退整套 d1/app3，旧桌面入口可在 `D:/Project/AXU5EV/.runtime/e4/app3-studio-906bb30` 用同一解释器和参数启动。不要覆盖当前快捷方式。 |
 | `d1/app2` | [#107 整套回退清单](../verification/experiment/e4/review1/manifest.json)及其同版 Studio。旧手动项 `MBDL4_E4_Manual`，App `0x45344102`，禁用 F_Reset，要求 CH5，不能按 app3 卡操作。 |
 
-桌面 `Motor Control Studio.lnk` 用 `D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe` 执行 `-m scripts.motor_control_studio`。加载源码取决于快捷方式的起始目录。当前应命中 t11 下的 [Studio 包](../scripts/motor_control_studio)与 [E4 参数](../scripts/motor_control_studio/e4_motor.json)。迁回主线前先核实 #108 的合并提交已在目标工作树、保全本地编辑、对照应用及参数，再按[交付说明](../verification/experiment/e4/unified/README.md)核对快捷方式并离线复查。旧目录不能只因分支已合入就移除。
+桌面 `Motor Control Studio.lnk` 用 `D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe` 执行 `-m scripts.motor_control_studio`。加载源码取决于快捷方式的起始目录。当前应命中 t11 下的 [Studio 包](../scripts/motor_control_studio)与 [E4 参数](../scripts/motor_control_studio/e4_motor.json)。迁回主线前先核实 #108 的合并提交已在目标工作树、保全本地编辑、对照应用及参数，再按[交付说明](../verification/experiment/e4/review13/README.md)核对快捷方式并离线复查。旧目录不能只因分支已合入就移除。
 
 ## 日常入口
 

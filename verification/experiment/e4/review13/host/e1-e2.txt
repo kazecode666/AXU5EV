@@ -1,0 +1,9 @@
+test_a53_mailbox (__main__.MotorControlNetworkTests.test_a53_mailbox) ... ok
+test_e2_feedback_and_reconnect (__main__.MotorControlNetworkTests.test_e2_feedback_and_reconnect) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.741s
+
+OK
+AX04B WAIT app=4158520d mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace

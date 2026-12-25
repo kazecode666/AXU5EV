@@ -2,7 +2,13 @@
 
 [执行任务书与审查意见](https://github.com/kazecode666/AXU5EV/pull/108) · [E4-1 合并基线](https://github.com/kazecode666/AXU5EV/commit/640c6ddaf3b2694df65ce81558fc8a320230f417) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [app2 回退清单](../../verification/experiment/e4/review1/manifest.json)
 
-## 第 12 节与第 11.2 节 · 当前口径
+## 第 13 节 · 当前交付
+
+[app5 证据、复核及回退](../../verification/experiment/e4/review13/README.md) · [状态与接口变更](../../verification/experiment/e4/review13/control.md) · [CH5](../../verification/experiment/e4/review13/CH5_ZH.md) · [无母线卡](../../verification/experiment/e4/E4_2_ZH.md)
+
+保持 Draft 待复审。d3/app5 继承统一控制工程。END、STOP 分开核对，退出重开不复用确认。校准旧结果隔离，CH5 认可增益统一生成，负半码只用于未确认的预充等待。双核上报独立构建提交。旧布局、零流窗口和首故障电流有效性见本轮证据。现场、台架放行均 `NOT_RUN`。以下保留各轮历史。
+
+## 第 12 节与第 11.2 节 · 历史交付
 
 [本轮交付与分层证据](../../verification/experiment/e4/unified/README.md) · [参数审计与迁移表](../../verification/experiment/e4/unified/control.md) · [统一构建](../../simulation/MotorControl/README.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [CH5 表单与复核](../../verification/experiment/e4/unified/CH5_ZH.md)
 

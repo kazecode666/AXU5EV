@@ -1,0 +1,9 @@
+# xsim {b2_interface} -testplusarg E4_ZERO_REPLAY -testplusarg E4_CANCEL -autoloadwcfg -runall
+Time resolution is 1 ps
+run -all
+PEAK_PASS lanes=3 signed_limits=18 overflow=1 invalid=1
+Fatal: AN706_CHAIN_FAIL clear previous START denial stage=startup t=806440000 phase=315
+Time: 806440 ns  Iteration: 0  Process: /e4_control_tb/d/check  Scope: e4_control_tb.d.check  File: C:/Users/lww/.codex/worktrees/t11/AXU5EV/verification/experiment/an706_t4/an706_chain_tb.sv Line: 126
+$finish called at time : 806440 ns
+exit
+INFO: [Common 17-206] Exiting xsim at Fri Dec 25 22:33:19 2026...

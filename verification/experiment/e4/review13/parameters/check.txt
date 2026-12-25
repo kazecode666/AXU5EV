@@ -1,0 +1,24 @@
+E4 fingerprint ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539
+REJECT wrong zero length E4 requires 1024 zero samples
+REJECT single settle frame Invalid E4 time budgets
+REJECT exit <= settle Invalid E4 time budgets
+REJECT heartbeat disabled Invalid E4 time budgets
+PASS E4 timing policy, 1000 exit frames with 1024 zero samples
+REJECT bad gain Invalid CH5 slope
+REJECT bad gain Invalid CH5 slope
+REJECT bad gain CH5 slope outside signed Q24
+REJECT bad gain Invalid CH5 slope
+REJECT bad gain CH5 slope outside signed Q24
+REJECT bad gain Invalid CH5 slope
+REJECT mixed CH5 Inconsistent CH5 gain
+E4 fingerprint d6431cd045b46013cfd6af1cf5f1b8add1558f7edf0270a02c43d56837e72978 PL 484589603
+PASS CH5 51200 and isolated 51201 803490539 484589603
+Q24 reference 21810381 first admissible code 21810382
+REJECT equal vector Invalid E4 thresholds or margin
+REJECT outside envelope Invalid E4 thresholds or margin
+REJECT round up Invalid E4 thresholds or margin
+REJECT zero margin Invalid E4 thresholds or margin
+REJECT speed gap Invalid E4 thresholds or margin
+REJECT false disable Invalid E4 thresholds or margin
+REJECT mixed header Mismatched export: motor_params.h
+PASS E4 parameters, field NOT_RUN

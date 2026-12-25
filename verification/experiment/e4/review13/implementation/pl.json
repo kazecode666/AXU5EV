@@ -1,0 +1,341 @@
+{
+  "pl_commit": "7a2d7ac6333146ed6adf03653feaa643ddb07e6d",
+  "synthesis_units": 74,
+  "sources_sha256": {
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_AN706_Preprocess_pkg.sv": "1ca9da52bf08b63cc1f7590379e7bf7c36dec14481ac3d0be72adba3579be52e",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_AN706_Preprocess.sv": "6a74fbc80aeb1d95fdca9a7683772f2c4a4c8b456a104abc65b1216af53b663f",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Active_coefficients.sv": "05986cf236b50f7fd0353e26f0e6104a6508de0f21c555146419433b857cbf61",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_CH1_Ia.sv": "aca79dc2345ba6f6d0028b00be6b5c95618dc9067c3538939e78744777f55482",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_CH2_Ib.sv": "807c1667571848ce85be4065aed7c552d6dbb51c4c185793dfb63893598036d3",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_CH3_Ic.sv": "253be0e0eb1b1a1d1f407c8911d7588fdf8dd7226d36b8256f27991b57780875",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_CH4_Idc.sv": "d46c3da4af7e66dbbe92d2c973ad8fcbdb68337f3189f8d4dcf554b0f5a7b408",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_CH5_Vdc.sv": "d6e06bab2c16f0a5de6e62b4b8fee5b946c331b3410e7a90b6c2d7814e4cdc01",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Calibrate_Offsets.sv": "c4f5b950ae2ff8b3b86ebde8b78ed6e13ca58662e8a3ed5c529378b1f260b819",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Calibration_commands.sv": "7264954caeb03a2f5bd49280b06fb5cc71475ce09607b40436d8f9861d251217",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_DC_Bus_Measurements.sv": "07a3c15d917cb43852e5d04bcef26313810e3ed7047c8ae2041ff13f32666076",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_FOC_Qualification.sv": "35243b629c71a16b4897aa706153002398848582a52bbf02fe1e22ccdedbf0e0",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Frame_metadata.sv": "00dd35e6ce1b86c4527626b289deea46f86367508efe0a06d639d86c49e24e31",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Mean_of_1024_frames.sv": "1bd9d3ef711e06056b58f2e7bab262f0a13e0432155a955f5dc95cf9b72e640a",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Round_ties_even.sv": "c94a4c451fafa621697a3b0a14efad9dac3ed7e96e260253e4044defbc1776fa",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Round_ties_even_block.sv": "b3f0b7ddd403d014cb454f9cb5da8f649f0ba03ae0729dde5441ebd97b74cea1",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Round_ties_even_block1.sv": "7f8d16c10d0f4e2846b483e7d772882b3c1a60fc51e06fc08174e90a5e064e0e",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Round_ties_even_block2.sv": "77032f6749fc754e3816c3026d6481bfbc07b4468293ad5b7391570790ecd94b",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Round_ties_even_block3.sv": "1140a0a53e4deca3cad3c3268222ec7228cc776ba0a107c2086f75a86ee05655",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Scale_Channels.sv": "c7d9d21e4ac317a122a7bfa4395ac1ca6d64d23ea90b76ca7d499c55b2a40300",
+    "repo/generated/experiment/ax03c_t10_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Three_Phase_Currents.sv": "5213119cf6247864067524e31905ca6b06d084eb71e5ee1d1a2c879241794225",
+    "repo/generated/experiment/ax04b_01/pl/AXU5EV_Experiment_Control_Angle_HDL/AX04B_Angle_Control_Angle.sv": "033774a3d2af5324b39e96d6562ed2bbfcabdec4ab00d453d112d1ab1dbc9de2",
+    "repo/generated/experiment/ax04_01/pl/AXU5EV_Experiment_Angle_HDL/AX04_Angle_Electric_Angle_Core.sv": "be3eb390c57ad2193f5b0e34ec5f10ba1f0c75dc1f5ac95f36c6583996328313",
+    "repo/generated/experiment/ax04_01/pl/AXU5EV_Experiment_Angle_HDL/AX04_Angle_Encoder_Angle.sv": "486b76220fbc8879092408ef698755391f136df53de0043fbd595f1fc019df93",
+    "repo/generated/experiment/ax04_01/pl/AXU5EV_Experiment_Angle_HDL/AX04_Angle_Serial_Modulo_State.sv": "bff884a14bb7e2481ce071cb9c23ed2304b24b836a35b599c4e33f60fb6cf80d",
+    "repo/generated/experiment/ax04_01/pl/AXU5EV_Experiment_Angle_HDL/AX04_Angle_Shift_Q52_to_Q32.sv": "6d6b26a5c9b0cd301079a6f2d382f155778be62f44ac1ea79d9585e131747ba5",
+    "repo/generated/experiment/ax04_01/pl/AXU5EV_Experiment_Duty_HDL/AX04_Duty_Duty_Scale_Core.sv": "837d1d109749b2ffc4b41b195608f05e5cc938789986cc4ca152d77a392b8748",
+    "repo/generated/experiment/ax04_01/pl/AXU5EV_Experiment_Duty_HDL/AX04_Duty_Duty_To_Compare.sv": "4523eb6057ae3a446ce86047cbc51a7cb91af643bd9da8e692fc3b6cf9273643",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT_pkg.sv": "a6421352cbb5c265e8332300094075634692ff8260f4dc179c258b5b21b9c17b",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_B0.sv": "bb0e532098c2de442f744b3fd9ccb5971de39656b9cad11184f5b0c47fbcc9f7",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_B1.sv": "cf7357fc8401efce9828442e3ad0ba6b899017541f224380184c845770c08331",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_B2.sv": "8a49a722680dce7994dd7f51b92c380e5dc67b3f6c58c0c7bae8ea681033b688",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Clark.sv": "4e5fc5c7e8c36b31908cb70fe95a5fadfd9c85bce4f8359a893f5993824f0f25",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Defined_Quotient.sv": "f6c8ba51131d12eb2d8b3a3f66cfa203fa6194e1fe12ac9892e0523e1e3136cb",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Defined_Quotient_block.sv": "2002063b87400a28e61c5e6974cf41e53eb650971bb7fd99eec2faa04277fcab",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Divide.sv": "b306c3b0d67c5cb83d64dace38e17d23c3e2d4be13c77c056ac99ff219bb851c",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Duty_Calculate.sv": "70ba57b9831efa85ad068a669895d0d63ad365b61421638cac3602fac6d734ee",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT.sv": "cc9307ac820352e7aeb942a3c78c28b77c58d08b0a4195db29526469a1688227",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_FOC_DUT_tc.sv": "ffd28e9b469ad5cd4eab43ac5a56efa23d45f628be085f8a0e0b0244e842c0d4",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Fcn.sv": "da7ee2ba1659de8690d3dfe5a84e12927b6b22381640fa0a4b820b96abc1cb04",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Fcn1.sv": "61bed00cf6721028fb6fe09236be1ce7b3408e792342c53e23f2cee54faed721",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Fcn1_block.sv": "f204192161033a29b4f357a7c84a4a62090652666aec00466e816119d4f2847a",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Fcn2.sv": "6aa6cf8ea1434997d2a99d230dfd8d37b446cd2ffc7935ec234782f1279f65a3",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Fcn2_block.sv": "0fd6f319da230876bf9128202c89cc5c8cdb783e71241d08f0f65254aa03e11c",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Fcn_block.sv": "6e923bbc8fb0051c5429d589054616a42808e7767c9943ac5b9b294b5c5b6661",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Id.sv": "41c1352915a27dce8d28912a64125bbea73fb26729ef0ed0ae5c09d6dbc66c74",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_InversePark.sv": "0079bb0f6db5378cfe7d5e9ae04411a27fe6e3d1501304d24016b29d45000332",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Iq.sv": "3cdc58bd1b4aa6306958e968273a85a2f3d19ada5cdfa4d2d744b5f72a812e5d",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_N.sv": "eb8c9a2f228bb0ca46f9928715efa849eb671a98052355dbbf9bd4a8bc46581e",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Park.sv": "9b3e9d7fd51717416e81967340bcaa38d3d72400c191370a218f40d0d2c5e1b8",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_SVPWMG.sv": "9e51c7fdddd09f3e4c9a71e52a188177a6c6cb46cdcf8ab83a96a75eb850de61",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Sector_Caculate.sv": "b966ff11d053399ac6f1e7c911d69868a35b22d87cc687af574a085f817b35cd",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_Sqrt.sv": "a2436528cc9c2a2b32b18f8559c0610f02e31d946cb805bf43ebc4ae3d29e2d1",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_T1T2_Calculate.sv": "35f56199127d682a63260be03db695dd19b886709d74c98fbfd9475f7d667d5c",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_XYZ_Calculate.sv": "7129c8a6c908da7060c1a78fbcda0a77acfe1d539b11fcc2f7e96b4c40d55cf2",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_dq_voltage_limiter.sv": "3efe519f26264522cb283fe32b01dc72ead9566c2dd2c08464014acfea08995e",
+    "d3/package/hdl/AXU5EV_Experiment_FOC/AX04_FOC_reciprocal.sv": "e59d708460a86389ea39bbb2d2fff73573137164c5aedd52431a75116f2d22d2",
+    "repo/hardware/axu5ev/an706/rtl/an706_capture.sv": "88874e9f838706d82ffe47ebd261933f7d16c2acfe9baede1b2b87aac4079d4b",
+    "repo/integration/rtl/ax03b1/ax03b1_abz_receiver.sv": "e3cf103db75b44a7d13e0997bbb740cd72c00355803a46be287c3223464e0497",
+    "repo/hardware/axu5ev/motor_control/rtl/axi/ax03b1_snapshot_axi.sv": "0196e3e9ae8ede282ae25eb0cfdc0e7046a3f8851269a614ebb1003e996946b3",
+    "repo/integration/rtl/axu5ev_foc_frame_top.sv": "16e14a9639ba848f04ea7d6eaf1c42e13a8dfb79f6ff107de4d74c88a86459fb",
+    "repo/hardware/axu5ev/motor_control/rtl/control/motor_foc_control.sv": "4b163e9b45ccfe0f6f83958166c1892ddede8269111e525e137fec9aa9221f54",
+    "repo/hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv": "9067626c7927fd3623941708962e3a02e7a91597367127033c20221b2eaeb0ff",
+    "repo/hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv": "2d0725ade5931d680a859f632f4e3992c6f5f7f2779b5440c72082e8d4722ff0",
+    "repo/hardware/axu5ev/motor_control/rtl/pwm/pwm_timebase.sv": "0e36c2a532f20b8380992d444b7c56e627c56e7aab2602ab4e77736f45055fec",
+    "repo/hardware/axu5ev/motor_control/rtl/pwm/pwm_three_phase.sv": "3de76c98c04286a07693bad96fdd66100051342fa1bb1d512625e3bd26eaa372",
+    "repo/hardware/axu5ev/motor_control/rtl/axi/pwm_config_bridge.sv": "c6e53fa7372a01927927a60e5594081fc2178a890e76aafd77bd8cdc677069f8",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/ipshared/ff42/hdl/xlconstant_v1_1_rfs.v": "e977c39150a283ee2295cff3b275d5df62b62b808d6600d3a001df085eefa4c1",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/ip/design_1_zero_0/synth/design_1_zero_0.v": "1366b088c962682954221e493ec258192126039437ac0ad81ca38de145199391",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/ip/design_1_one_0/synth/design_1_one_0.v": "a2e72e38bb82f74206a635b90fd2564a727dbe81989cd101e3862f91db0ded4b",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/ipshared/9c1a/hdl/xlconcat_v2_1_rfs.v": "81296f139bbf05959172c666e24197d680ee6b14f0b59bb8b920f1cc044bed4c",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/ip/design_1_ax04b_probe_flags_0/synth/design_1_ax04b_probe_flags_0.v": "2bff68db8451dd2f9695e3e882d173b10a26d1a6d36473257559e470c8ce305d",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/synth/design_1.v": "3176630bcb857b5ca3e676a64ac4f49e1aa6c3fc64efb599e579991834ecd6c3",
+    "d3/hardware/project/ax02a_ps.gen/sources_1/bd/design_1/hdl/design_1_wrapper.v": "5954c16e27838840481fe62b7613c73b3e428b4662bfcbd3b3236fa5fbd263a9"
+  },
+  "ooc_tcl": {
+    "d3/hardware/project/ax02a_ps.runs/design_1_adc_observer_0_0_synth_1/design_1_adc_observer_0_0.tcl": {
+      "sha256": "13ce5fbefba0b9b159458a2a18bfd22553f1ef322b0b558e56a5c9add3820e03",
+      "verilog_define": [
+        "AX04B_EXPERIMENT AX05A_FOC_OBSERVATION MC_ID=8388608 MC_IQ=20132659 MC_HASH=803490539 E4_CONTROL E4_U_Q24=51200 E4_I_TRIP_Q24=25165824"
+      ]
+    },
+    "d3/hardware/project/ax02a_ps.runs/design_1_ax04b_realtime_0_0_synth_1/design_1_ax04b_realtime_0_0.tcl": {
+      "sha256": "e574c1c0c5be646000e3f1716f602a546df50cd11f551d777abe7ce4e5ffd48f",
+      "verilog_define": [
+        "AX04B_EXPERIMENT AX05A_FOC_OBSERVATION MC_ID=8388608 MC_IQ=20132659 MC_HASH=803490539 E4_CONTROL E4_U_Q24=51200 E4_I_TRIP_Q24=25165824"
+      ]
+    }
+  },
+  "xsa_bit_sha256": "b97ed7153aa5215985d39d88d93cb50433d18ccdbeed52bf558feaded07e2277",
+  "hwh": {
+    "adc_observer_0": {
+      "CAL_WINDOW_FRAMES": "2048",
+      "MBDL4": "1",
+      "T11_PREVIEW": "0",
+      "C_BASEADDR": "0x80000000",
+      "clk_hz": "49999500",
+      "port": {
+        "DIR": "O",
+        "LEFT": "97",
+        "NAME": "e4_frame_o",
+        "RIGHT": "0",
+        "SIGIS": "undef",
+        "SIGNAME": "adc_observer_0_e4_frame_o"
+      }
+    },
+    "ax04b_realtime_0": {
+      "AN706_PROFILE": "1",
+      "E3_PROFILE": "0",
+      "E4_BUS_GAIN": "51200",
+      "E4_HASH": "803490539",
+      "E4_THRESHOLD": "25165824",
+      "FRAME_CYCLES": "5000",
+      "MBDL4": "1",
+      "SELFTEST": "0",
+      "C_BASEADDR": "0x80002000",
+      "clk_hz": "49999500",
+      "port": {
+        "DIR": "I",
+        "LEFT": "97",
+        "NAME": "e4_frame_i",
+        "RIGHT": "0",
+        "SIGIS": "undef",
+        "SIGNAME": "adc_observer_0_e4_frame_o"
+      }
+    }
+  },
+  "frame_bits": 98,
+  "pins": {
+    "j16_relcon_o": [
+      "A11",
+      "LVCMOS33"
+    ],
+    "j16_encon_o": [
+      "A12",
+      "LVCMOS33"
+    ],
+    "j16_erri_n_i": [
+      "A13",
+      "LVCMOS33"
+    ],
+    "j16_pwm_enable_o": [
+      "A14",
+      "LVCMOS33"
+    ],
+    "adc_db_i[2]": [
+      "AA12",
+      "LVCMOS33"
+    ],
+    "adc_db_i[15]": [
+      "AB11",
+      "LVCMOS33"
+    ],
+    "adc_convst_o": [
+      "AB14",
+      "LVCMOS33"
+    ],
+    "adc_os_o[2]": [
+      "AB15",
+      "LVCMOS33"
+    ],
+    "adc_db_i[14]": [
+      "AC11",
+      "LVCMOS33"
+    ],
+    "adc_db_i[8]": [
+      "AC13",
+      "LVCMOS33"
+    ],
+    "adc_db_i[9]": [
+      "AC14",
+      "LVCMOS33"
+    ],
+    "adc_db_i[6]": [
+      "AD14",
+      "LVCMOS33"
+    ],
+    "adc_db_i[7]": [
+      "AD15",
+      "LVCMOS33"
+    ],
+    "adc_db_i[4]": [
+      "AE14",
+      "LVCMOS33"
+    ],
+    "adc_db_i[5]": [
+      "AE15",
+      "LVCMOS33"
+    ],
+    "adc_os_o[0]": [
+      "AF11",
+      "LVCMOS33"
+    ],
+    "adc_os_o[1]": [
+      "AG11",
+      "LVCMOS33"
+    ],
+    "adc_db_i[1]": [
+      "AG13",
+      "LVCMOS33"
+    ],
+    "adc_db_i[13]": [
+      "AG14",
+      "LVCMOS33"
+    ],
+    "adc_db_i[0]": [
+      "AH13",
+      "LVCMOS33"
+    ],
+    "adc_db_i[12]": [
+      "AH14",
+      "LVCMOS33"
+    ],
+    "j16_pwm_h_o[0]": [
+      "B10",
+      "LVCMOS33"
+    ],
+    "j16_erru_n_i": [
+      "B13",
+      "LVCMOS33"
+    ],
+    "j16_ctrl_enable_o": [
+      "B14",
+      "LVCMOS33"
+    ],
+    "j16_pwm_l_o[0]": [
+      "C11",
+      "LVCMOS33"
+    ],
+    "j16_pwm_h_o[2]": [
+      "C12",
+      "LVCMOS33"
+    ],
+    "j16_pwm_l_o[2]": [
+      "D12",
+      "LVCMOS33"
+    ],
+    "j16_qepb_i": [
+      "E13",
+      "LVCMOS33"
+    ],
+    "j16_qepz_i": [
+      "E14",
+      "LVCMOS33"
+    ],
+    "j16_pwm_h_o[1]": [
+      "F10",
+      "LVCMOS33"
+    ],
+    "j16_f_reset_n_o": [
+      "F11",
+      "LVCMOS33"
+    ],
+    "j16_qepa_i": [
+      "F12",
+      "LVCMOS33"
+    ],
+    "j16_pwm_l_o[1]": [
+      "G11",
+      "LVCMOS33"
+    ],
+    "adc_first_i": [
+      "W10",
+      "LVCMOS33"
+    ],
+    "adc_busy_i": [
+      "W11",
+      "LVCMOS33"
+    ],
+    "adc_cs_n_o": [
+      "W12",
+      "LVCMOS33"
+    ],
+    "adc_rd_n_o": [
+      "W13",
+      "LVCMOS33"
+    ],
+    "adc_reset_o": [
+      "W14",
+      "LVCMOS33"
+    ],
+    "adc_db_i[3]": [
+      "Y12",
+      "LVCMOS33"
+    ],
+    "adc_db_i[10]": [
+      "Y13",
+      "LVCMOS33"
+    ],
+    "adc_db_i[11]": [
+      "Y14",
+      "LVCMOS33"
+    ]
+  },
+  "j16_drivers": [
+    "j16_pwm_h_o[2] C12 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[2]_INST_0",
+    "j16_pwm_h_o[1] F10 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[1]_INST_0",
+    "j16_pwm_h_o[0] B10 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[0]_INST_0",
+    "j16_pwm_l_o[2] D12 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[2]_INST_0",
+    "j16_pwm_l_o[1] G11 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[1]_INST_0",
+    "j16_pwm_l_o[0] C11 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[0]_INST_0",
+    "j16_pwm_enable_o A14 LUT3 design_1_i/adc_observer_0/inst/controller/drive_status_o[3]_INST_0",
+    "j16_relcon_o A11 LUT2 design_1_i/adc_observer_0/inst/ax04b_relcon_o_INST_0",
+    "j16_encon_o A12 LUT2 design_1_i/adc_observer_0/inst/ax04b_encon_o_INST_0",
+    "j16_f_reset_n_o F11 LUT5 design_1_i/adc_observer_0/inst/ax04b_f_reset_n_o_INST_0",
+    "j16_ctrl_enable_o B14 LUT3 design_1_i/adc_observer_0/inst/ax04b_ctrl_enable_o_INST_0"
+  ],
+  "reports_sha256": {
+    "adc_input_max.rpt": "a25d5ef68430a732d522863028482200c7bb92f4a7e4e847005f52317f422082",
+    "adc_input_min.rpt": "2c6398a3a80f7b8f4d267538665a1a62692d0bfd55c98f64fc437fe9b027db52",
+    "adc_output_max.rpt": "f004061367e7faaa5ffed272964c267b08e0b22cb80ee0a9a5903fca7716acaa",
+    "adc_output_min.rpt": "e329fcfdbdaa154ec0c5b594bedc23ef08b73e556285b46799ec692d455d0219",
+    "bus_skew.rpt": "f5f260df8f9a43f5630d1ba50edfef120bda94bb2c23ecba92a39bb15286ddbe",
+    "cdc.rpt": "844a0f6b248e4c530f5c0340b209a0caec3749428ac0b634a2d8093dfb4649e9",
+    "check_timing.rpt": "68813825de3c015d8dcfc16b0545386a3c47079bd58de991a6b70afa7ccda909",
+    "clock_interaction.rpt": "5656b0961f25e8a6c71a738d0c1961646d04968598aebfd4e8804b52513d1781",
+    "clocks.rpt": "75f710a69d5cedebfd4abf1b7e29cb36ffd28f693913827f9e8ef34cc28e6ee3",
+    "drc.rpt": "d4c38ccaecdd7df48b6a4cef0d779365a3201dcc456781a3b9eb88874a44a073",
+    "exceptions.rpt": "7e630cf547a9818b4b900abfc8923c313f3758a77abe9977931d82e0cbc59c18",
+    "global_hold.rpt": "f8ffd7a242aa68c42d2c93363cc814975b6ecdbbb332130f4f30f652dbbc84cc",
+    "global_setup.rpt": "8ff9e4f4e2b735dcc7f9230aa806df78fe0612dc6454b62d347c6a3b302b6ddf",
+    "high_fanout.rpt": "816c073e147dfe22afb354310755a79744c17b7a638f8b2518a8bf5646b80c36",
+    "io.rpt": "20e5cd410ea6b5e6d417a4d05a5ebc166702c7715c069d439547bcd093f8ead9",
+    "j16_pin_audit.txt": "9285a66bdb283b16fd2b4112e3c4439af0329595d7643dd5cb44c716ff641a04",
+    "mbdl4_drivers.txt": "a4e9fadae07446573abe72c64e441670a54c990e624f57cf8b44a3323d418b56",
+    "methodology.rpt": "cae6e823bfa9eae04098c22baca21e93f1476b1ff580997ccd140da3e0a7dced",
+    "path_groups.rpt": "a79e7c1f0580afbd88ccb306c7ffa2a81b9584dc960a7d8a81472a75ab52524d",
+    "preprocess_max.rpt": "f7da50bfe7cfebbf1fcd9a1ac9be3ea3e443e5ded152a63846a2fb5fac4e9a09",
+    "preprocess_min.rpt": "12b3296cf2d9354a4fcf1cd2bd952f9f60d2aac4bf00d9440f7da56bc3013f2e",
+    "preprocess_product_setup.rpt": "ee85f117fc49bc8e6f76b149761d073618e49e84583da7f9c42e669802c684b9",
+    "ps_revoke_recovery.rpt": "e3358b926090411ef94ed201502f192b2155ff13953ddfb6a53037f66dc7c698",
+    "route_status.rpt": "77d7be41e0cfede3ead76070e0d44d3556e599f9a15baafebe805603c53ae9a6",
+    "synthesis_sources.txt": "f83cd6d576d6648946f3bf5ce3b3f3274e5a0c9dfc4e18d207bedaece8c990e5",
+    "timing_summary.rpt": "f28ece9ca10eb50bb61d12c34d385b169683ba824f3a8302f5ae7db29bab7b6e",
+    "utilization.rpt": "baa8ad6bd6f5e81b7eda814e4ce0f86b671fc94f87acbd30a008ff9039232175"
+  }
+}
