@@ -70,12 +70,38 @@ def rtl():
     print("Xsim slot phases, late commit and first-edge cancellation OK")
 
 
+def artifacts(cfg):
+    manifest = load("manifest.json")
+    pl = load("implementation/pl.json")
+    vitis = load("implementation/vitis.json")
+    assert vitis["manifest_sha256"] == sha256((HERE / "manifest.json").read_bytes()).hexdigest()
+    assert manifest["firmware_commit"] == vitis["firmware_commit"]
+    assert manifest["fingerprint"] == cfg["fingerprint"] and manifest["trip_q24"] == 25165824
+    rt = pl["hwh"]["ax04b_realtime_0"]
+    assert manifest["pl_hash"] == int(rt["E4_HASH"]) == cfg["pl_hash"]
+    assert int(rt["E4_THRESHOLD"]) == manifest["trip_q24"]
+    sha = manifest["sha256"]
+    assert sha["hardware/ax04b_an706.bit"] == pl["xsa_bit_sha256"] == vitis["sha256"]["app4/network/_ide/bitstream/ax04b_an706.bit"]
+    assert sha["hardware/ax04b_an706.xsa"] == vitis["sha256"]["platform/dual/export/dual/hw/ax04b_an706.xsa"]
+    assert sha["e4_motor.json"] == vitis["studio_sha256"] == sha256((HERE / "../../../../scripts/motor_control_studio/e4_motor.json").read_bytes()).hexdigest()
+    for filename in ("params.json", "motor_params.h", "generation.json"):
+        assert sha["package/" + filename] == sha256((HERE / "parameters" / filename).read_bytes()).hexdigest()
+    for core in ("control", "network"):
+        elf = f"app4/{core}/build/{core}.elf"
+        assert sha[elf] == vitis["sha256"][elf]
+        assert sha["package/motor_params.h"] == vitis["sha256"][f"app4/{core}/motor_params.h"]
+        for unit in vitis[core]["unit_defines"].values():
+            assert "-DE4_SOURCE_GIT=" + manifest["firmware_commit"] in unit and "-DE4_CONTROL=1" in unit
+    print("Manifest", vitis["manifest_sha256"], manifest["launch"])
+
+
 def main():
     cfg = load("../../../../scripts/motor_control_studio/e4_motor.json")
     daily = load("parameters/params.json")
     assert daily == load("parameters/MATLAB.json") == {k: v for k, v in cfg["values"].items() if k != "e4"}
     assert load("parameters/generation.json")["params.json"] == sha256((HERE / "parameters/params.json").read_bytes()).hexdigest()
     assert [daily[k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24")] == [1.5, 30, 10, 25165824]
+    artifacts(cfg)
     sequence(cfg)
     rtl()
     with ZipFile(HERE / "ui/offline.zip") as records:

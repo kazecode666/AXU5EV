@@ -1,6 +1,6 @@
 # E4 统一工程 · d2 / app4 离线交付
 
-[任务书第 12 与 11.2 节](https://github.com/kazecode666/AXU5EV/pull/108) · [参数审计与状态迁移表](control.md) · [接口](../../../../integration/ps_pl/AX04B_INTERFACE.md) · [配套清单](manifest.json) · [PL / STA 与 Vitis](build/README.md) · [Studio](#studio) · [无母线操作卡](../E4_2_ZH.md) · [CH5 空表](CH5_ZH.md)
+[任务书第 12 与 11.2 节](https://github.com/kazecode666/AXU5EV/pull/108) · [参数审计与状态迁移表](control.md) · [接口](../../../../integration/ps_pl/AX04B_INTERFACE.md) · [配套清单](manifest.json) · [PL / STA 与 Vitis](implementation/README.md) · [Studio](#studio) · [无母线操作卡](../E4_2_ZH.md) · [CH5 空表](CH5_ZH.md)
 
 **现场 NOT_RUN。** 本次未探测板卡、连接 JTAG、下载、上电、改线或运动。没有现场审核、标定或功率许可。E4-2 仍只安排另行确认后的无母线准备。不得因保护三项已有初值、离线流程走通或时序满足就申请实际输出。后续阶段由用户决定，同一套工程无需按实验阶段换包。
 
@@ -99,7 +99,7 @@
 
 ## 离线复核方法
 
-从 t11 根运行 `python verification/experiment/e4/unified/check_evidence.py`，只读核对已存参数、逐帧连续性、通道、RTL 相位和 Qt 包。复跑用新输出目录。下面为干净环境示例，已有 `.runtime/e4/unified/formal` 时应先核对复用，勿覆盖。Qt 依赖同一路径的 formal，使用桌面解释器，编译器 bin 放入进程 PATH。
+从 t11 根运行 `python verification/experiment/e4/unified/check_evidence.py`，只读核对已存参数、逐帧连续性、通道、RTL 相位、Qt 包和配套清单。复跑用新输出目录。下面为干净环境示例，已有 `.runtime/e4/unified/formal` 时应先核对复用，勿覆盖。Qt 依赖同一路径的 formal，使用桌面解释器，编译器 bin 放入进程 PATH。
 
 ```powershell
 $gcc = 'C:/ProgramData/MATLAB/SupportPackages/R2026b/3P.instrset/mingw_w64.instrset/bin/gcc.exe'
