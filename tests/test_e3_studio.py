@@ -110,7 +110,6 @@ class E3History(unittest.TestCase):
         until(lambda: not self.w.library.jobs.pending)
         click(self.w.nav[2])
         self.exp = self.w.experiments
-        click(self.exp.e3_mode)
         self.h = self.exp.history
         self.select(self.en)
 
@@ -482,8 +481,8 @@ class E3Studio(unittest.TestCase):
             click(w.workspace.folds[side])
             self.assertFalse(w.columns.widget(side).isVisible())
             click(w.workspace.folds[side])
-        until(lambda: p.allowed() and w.workspace.quick[Action.ENABLE][0].isEnabled())
-        click(w.workspace.quick[Action.ENABLE][0])
+        until(lambda: p.allowed() and p.buttons["ENCON"].isEnabled())
+        click(p.buttons["ENCON"])
         self.assertEqual(p.pending, "ENCON")
         w.workspace.activate("波形优先")
         self.assertFalse(p.pending)
@@ -500,9 +499,7 @@ class E3Studio(unittest.TestCase):
         self.assertTrue(w.actions[Action.STOP].isEnabled())
         self.assertTrue(w.actions[Action.STOP].isVisible())
         self.assertIs(w.tabs.currentWidget(), w.experiments)
-        click(w.experiments.e3_mode)
-        self.assertIs(w.experiments.stack.currentWidget(), w.records)
-        click(w.experiments.e3_mode)
+        self.assertIn(str(p.folder), w.experiments.sessions)
         self.assertIs(w.experiments.stack.currentWidget(), p.history)
         click(w.nav[0])
         w.send_action(Action.ARM)

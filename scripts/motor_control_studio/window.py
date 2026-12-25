@@ -177,6 +177,7 @@ class Studio(QMainWindow):
         self.notice.setWordWrap(False)
         self.notice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.notice)
+        layout.addWidget(self.experiments.footer)
         layout.addWidget(self.monitor)
         self.setCentralWidget(content)
         self.refresh_controls()
@@ -247,10 +248,12 @@ class Studio(QMainWindow):
         self.tabs.setCurrentIndex(index)
 
     def open_e3_history(self):
-        self.experiments.show_e3(True, self.e3.folder)
+        self.experiments.show_e3(self.e3.folder)
         self.tabs.setCurrentWidget(self.experiments)
 
     def page_changed(self, index):
+        self.experiments.realtime.setChecked(False)
+        self.experiments.refresh_footer()
         self.e3.cancel()
         self.e4.cancel()
         if index < 3:
@@ -800,13 +803,7 @@ class Studio(QMainWindow):
         return layout
 
     def action_button(self, action):
-        def trigger():
-            if self.e3.enabled and action in (Action.CLEAR, Action.RELAY, Action.ENABLE):
-                self.tabs.setCurrentWidget(self.live)
-                self.e3.shortcut(action)
-            else:
-                self.send_action(action)
-        item = button(ACTION_NAMES[action], trigger,
+        item = button(ACTION_NAMES[action], lambda: self.send_action(action),
                       "stop" if action == Action.STOP else "")
         self.actions[action] = item
         return item
@@ -1473,8 +1470,6 @@ class Studio(QMainWindow):
                 self.e3.switch(True)
                 self.refresh_controls()
                 return
-            if self.experiments.e3_mode.isChecked():
-                self.experiments.show_e3(False)
             if self.e4.active:
                 self.e4.reset()
                 self.device.bus.setChecked(False)

@@ -22,6 +22,7 @@ class DriveStrip(QWidget):
         bar.setContentsMargins(0, 2, 0, 0)
         bar.setSpacing(10)
         self.quick = {}
+        self.groups = {}
         self.ctrl = w.quick_prep["开启编码器反馈"]
         self.ctrl.setText("CTRL_EN")
         self.ctrl.setAccessibleName("CTRL_EN 请求开启编码器反馈")
@@ -35,6 +36,7 @@ class DriveStrip(QWidget):
             group.addWidget(value)
             bar.addLayout(group)
             self.quick[action] = (item, value)
+            self.groups[action] = group
         self.pwm = QLabel(objectName="pin")
         self.pwm.setToolTip("PWM_EN 逻辑回读 · 仅由控制状态机管理")
         self.pins = [QLabel(objectName="pin") for _ in range(2)]

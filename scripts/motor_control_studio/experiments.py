@@ -10,7 +10,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QToolButton, QWidgetAction,
+    QCheckBox, QHeaderView, QTabWidget, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMenu, QToolButton, QWidgetAction,
     QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -26,6 +26,7 @@ from .library import Library
 from .e3_history import History
 from .analysis_panel import Analysis
 from .tuning import PARAMS
+from . import record_view
 
 
 def stamp():
@@ -225,17 +226,19 @@ class Experiments(QSplitter):
         self.index = json.loads(w.settings.value("experiments", "{}"))
         self.setChildrenCollapsible(False)
         sidebar = QFrame(objectName="paper")
-        sidebar.setMinimumWidth(266)
-        sidebar.setMaximumWidth(565)
+        sidebar.setMinimumWidth(306)
+        self.sidebar = sidebar
+        self.sessions = set()
+        self.opened_path = None
+        self.selection_epoch = 0
         self.addWidget(sidebar)
         left = QVBoxLayout(sidebar)
         title = QHBoxLayout()
         title.addWidget(QLabel("实验记录", objectName="sectionTitle"))
         title.addStretch()
         self.library = Library(self)
-        self.e3_mode = button("E3 回看", self.switch_records)
-        self.e3_mode.setCheckable(True)
-        title.addWidget(self.e3_mode)
+        w.records.open_file.setText("导入文件…")
+        title.addWidget(w.records.open_file)
         title.addWidget(button("打开目录", self.library.reveal))
         left.addLayout(title)
         left.addWidget(self.library)
@@ -244,10 +247,14 @@ class Experiments(QSplitter):
         left.addWidget(self.query)
         self.list = QListWidget()
         self.list.setAlternatingRowColors(True)
+        self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self.context_menu)
+        self.list.setWordWrap(True)
+        self.list.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.list.setSpacing(2)
         self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         self.list.currentItemChanged.connect(self.show_entry)
-        self.list.itemSelectionChanged.connect(self.sync_history)
+        self.list.itemSelectionChanged.connect(self.show_entry)
         self.list.itemDoubleClicked.connect(self.open_entry)
         left.addWidget(self.list, 2)
         self.wave_info = QWidget()
@@ -259,33 +266,36 @@ class Experiments(QSplitter):
         info.addWidget(self.note)
         row = QHBoxLayout()
         row.addWidget(button("保存信息", self.save))
-        row.addWidget(button("回看选中", self.open_entry, "primary"))
+        row.addWidget(button("打开记录", self.open_entry, "primary"))
         info.addLayout(row)
         self.details = QPlainTextEdit(readOnly=True)
         self.details.setPlaceholderText("打开历史文件，或在实时控制页记录趋势、下载 Trace。")
         from .panels import table
-        from PySide6.QtWidgets import QTabWidget
-        self.params = table(["参数 / 来源", "数值"])
+        self.params = table(["实验参数", "数值", "单位"])
         self.params.setShowGrid(False)
+        self.params.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.timeline = QPlainTextEdit(readOnly=True)
-        notes = QTabWidget()
-        notes.addTab(self.params, "参数")
-        notes.addTab(self.timeline, "时间线")
-        notes.addTab(self.details, "详情")
+        self.overview = QPlainTextEdit(readOnly=True)
+        self.analysis_info = QPlainTextEdit(readOnly=True)
+        self.notes = notes = QTabWidget()
+        notes.setStyleSheet("QTabBar::tab {padding: 7px 5px;}")
+        for view, text in ((self.overview, "实验概要"), (self.params, "实验参数"), (self.timeline, "事件记录"),
+                           (self.analysis_info, "数据分析"), (self.details, "技术详情")):
+            notes.addTab(view, text)
         info.addWidget(notes, 2)
         left.addWidget(self.wave_info, 2)
-        self.refresh_sessions = button("刷新 E3 目录", lambda: self.show_e3(True))
-        self.refresh_sessions.hide()
-        left.addWidget(self.refresh_sessions)
         right = QFrame(objectName="paper")
         body = QVBoxLayout(right)
+        self.heading = label("双击记录打开波形，勾选同类记录进行对比。", "sectionTitle")
+        self.heading.setTextFormat(Qt.TextFormat.PlainText)
+        body.addWidget(self.heading)
         options = QToolButton()
         options.setText("对比")
         options.setToolTip("按通道叠加勾选的实验")
         options.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(options)
         options.setMenu(menu)
-        w.records.file_bar.addWidget(options)
+        title.addWidget(options)
         choices = QWidget()
         bar = QVBoxLayout(choices)
         self.channel = QComboBox()
@@ -301,7 +311,7 @@ class Experiments(QSplitter):
         action = QWidgetAction(menu)
         action.setDefaultWidget(choices)
         menu.addAction(action)
-        back = button("返回单次回看", lambda: self.stack.setCurrentIndex(0), "link")
+        back = button("返回单次回看", self.show_entry, "link")
         back.hide()
         body.addWidget(back, alignment=Qt.AlignmentFlag.AlignLeft)
         self.stack = QStackedWidget()
@@ -314,10 +324,26 @@ class Experiments(QSplitter):
         self.stack.addWidget(self.overlay)
         self.history = History(w)
         self.stack.addWidget(self.history)
+        self.blank = label("选择记录查看摘要，双击打开。")
+        self.blank.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stack.addWidget(self.blank)
+        self.stack.setCurrentWidget(self.blank)
         self.stack.currentChanged.connect(lambda n: back.setVisible(n == 1))
+        self.footer = QFrame(objectName="paper")
+        bottom = QHBoxLayout(self.footer)
+        self.values = label("", "sectionTitle")
+        self.values.setTextFormat(Qt.TextFormat.PlainText)
+        self.realtime = QCheckBox("展开实时监视")
+        self.realtime.toggled.connect(self.refresh_footer)
+        bottom.addWidget(self.values, 1)
+        bottom.addWidget(self.realtime)
+        self.footer.hide()
+        w.records.page_ready.connect(self.page_ready)
+        self.footer_timer = QTimer(self, interval=150)
+        self.footer_timer.timeout.connect(self.refresh_footer)
         body.addWidget(self.stack, 1)
         self.addWidget(right)
-        self.setSizes([345, 1050])
+        self.setSizes([438, 1050])
         self.setStretchFactor(1, 1)
         self.timer = QTimer(self, interval=40)
         self.timer.timeout.connect(self.finish_compare)
@@ -326,51 +352,41 @@ class Experiments(QSplitter):
             self.insert(path)
         self.list.setCurrentRow(0)
 
-    def switch_records(self, checked):
-        self.show_e3(checked, self.w.e3.folder)
-
-    def show_e3(self, active, selected=None):
-        """Use one searchable list and the existing viewer stack for both archives."""
-        self.e3_mode.setChecked(active)
-        self.wave_info.setVisible(not active)
-        self.library.setVisible(not active)
-        self.refresh_sessions.setVisible(active)
-        self.stack.setCurrentWidget(self.history if active else self.w.records)
-        self.query.setPlaceholderText("搜索 E3 项目、时间" if active else "搜索分类、名称、时间或备注")
-        # The old rows can still belong to the other archive.
-        with QSignalBlocker(self.query):
-            self.query.clear()
-        self.list.blockSignals(True)
-        self.list.clear()
-        if active:
-            root = (self.w.worker.e3.root if self.w.e3.enabled and self.w.worker
-                    else self.w.library.root / "E3")
-            selected = selected or self.history.folder
-            for path in sorted(root.glob("*/session.ndjson")):
-                self.add_session(path.parent)
-        else:
-            for path in self.index:
-                self.insert(path)
-        self.list.blockSignals(False)
-        row = 0
-        if active and selected:
-            for i in range(self.list.count()):
-                if self.list.item(i).data(self.path_role) == str(selected):
-                    row = i
-                    break
-        self.list.setCurrentRow(row)
-        if not active or not self.list.count():
-            self.history.load(None)
+    def show_e3(self, selected=None):
+        root = self.w.worker.e3.root if self.w.e3.enabled and self.w.worker else self.library.root / "E3"
+        for path in sorted(root.glob("*/session.ndjson")):
+            self.add_session(path.parent)
+        self.query.clear()
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if item.data(self.path_role) == str(selected):
+                self.list.setCurrentItem(item)
+                self.show_entry()
+                break
 
     def add_session(self, folder):
-        name = folder.name
-        stamp, _, project = name.partition("_")
-        item = QListWidgetItem(f"E3   /   {project}\n{stamp.replace('T', ' ')}   UTC")
+        if not folder or str(folder) in self.sessions:
+            return
+        self.sessions.add(str(folder))
+        stamp, _, project = folder.name.partition("_")
+        item = QListWidgetItem(f"接口测试   /   {project}\n{stamp.replace('T', ' ')}   UTC")
         item.setData(self.path_role, str(folder))
         item.setToolTip(str(folder))
         self.list.insertItem(0, item)
         if self.query.text():
             self.filter(self.query.text())
+
+    def context_menu(self, pos):
+        item = self.list.itemAt(pos)
+        if item is None:
+            return
+        self.list.setCurrentItem(item)
+        menu = QMenu(self)
+        if self.selected() in self.index:
+            for text, field in (("重命名", self.name), ("备注", self.note)):
+                menu.addAction(text, lambda checked=False, edit=field: (edit.setFocus(), edit.selectAll()))
+        menu.addAction("打开所在目录", self.library.reveal)
+        menu.popup(self.list.viewport().mapToGlobal(pos))
 
     def insert(self, path):
         item = QListWidgetItem()
@@ -390,50 +406,101 @@ class Experiments(QSplitter):
             item.setHidden(query.casefold() not in (item.text()+item.toolTip()).casefold())
 
         # Hiding a QListWidget row does not change its current/selected state.
-        if self.e3_mode.isChecked() and not self.selected():
+        if self.list.currentItem() and self.list.currentItem().isHidden():
             with QSignalBlocker(self.list):
                 self.list.setCurrentRow(-1)
-            self.history.load(None)
+            self.show_entry()
 
     def selected(self):
         item = self.list.currentItem()
-        if not item or item.isHidden() or (self.e3_mode.isChecked() and not item.isSelected()):
+        if not item or item.isHidden() or not item.isSelected():
             return None
         return item.data(self.path_role)
 
-    def sync_history(self):
-        if self.e3_mode.isChecked():
-            path = self.selected()
-            self.history.load(Path(path) if path else None)
-
     def show_entry(self):
-        if self.e3_mode.isChecked():
-            self.sync_history()
+        self.selection_epoch += 1
+        key = self.selected()
+        r = self.w.records
+        if r.csv_job and str(r.pending_page[0].absolute()) != key:
+            # A late first-page callback would otherwise select the old row again.
+            r.cancel_page()
+        interface = key in self.sessions
+        self.history.load(Path(key) if interface else None)
+        self.wave_info.setVisible(bool(key and not interface))
+        self.values.clear()
+        if interface:
+            self.heading.setText("接口测试  ·  " + Path(key).name)
+            self.stack.setCurrentWidget(self.history)
             return
-        data = self.index.get(self.selected())
-        if data:
-            self.name.setText(data["name"])
-            self.note.setText(data["note"])
-            from .panels import rows
-            def flatten(group):
-                for name, val in group.items():
-                    if isinstance(val, dict):
-                        yield (name, "")
-                        yield from flatten(val)
-                    elif not isinstance(val, list):
-                        yield (name, "未知" if val is None else val)
-            rows(self.params, list(flatten(data["snapshot"] or {"参数": None})))
-            self.timeline.setPlainText("\n\n".join(data["events"]) or "无关联事件")
-            self.details.setPlainText("\n".join([data["sampling"], self.selected(), *summary(data), "", "变更与回执",
-                *(data["events"] or ["无关联事件"]), "", "开始时参数快照",
-                json.dumps(data["snapshot"], ensure_ascii=False, indent=2) if data["snapshot"] else "未知"]))
+        data = self.index.get(key)
+        if key != self.opened_path or not key:
+            self.stack.setCurrentWidget(self.blank)
+            self.heading.setText("实验记录" if not data else data["name"] + "  ·  " + data["source"])
+        else:
+            self.stack.setCurrentWidget(self.w.records)
+            self.show_heading()
+        if not data:
+            return
+        self.name.setText(data["name"])
+        self.note.setText(data["note"])
+        self.overview.setPlainText(record_view.overview(data))
+        self.notes.setCurrentIndex(0)
+        from .panels import rows
+        rows(self.params, list(record_view.parameters(data)) or [("无参数快照", "—", "")])
+        for i in range(self.params.rowCount()):
+            for j in range(3):
+                cell = self.params.item(i, j)
+                cell.setToolTip(cell.text())
+            self.params.item(i, 1).setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        entries = list(data["events"])
+        report = data.get("e42") or {}
+        entries.extend(f"{row.get('time', '')}   {row['origin']}" for row in report.get("events", ()) if "origin" in row)
+        self.timeline.setPlainText("\n\n".join(entries) or "无关联事件")
+        saved = data.get("analyses") or []
+        self.analysis_info.setPlainText("\n".join(f"{a.get('pair', '未知')}  ·  {a.get('samples', '—')} 点"
+                                                   for a in saved if isinstance(a, dict)) or "打开波形，选择有效参考与反馈区间。点率不足时无法判断带宽。")
+        self.details.setPlainText("\n".join([key, *summary(data), json.dumps(data, ensure_ascii=False, indent=2)]))
+
+    def page_ready(self, path, segment):
+        self.opened_path = str(path.absolute())
+        self.span = record_view.time_span(self.w.records.charts.rows, "当前页")
+        # A CSV job can finish after selection has changed.
+        if self.selected() == self.opened_path:
+            self.stack.setCurrentWidget(self.w.records)
+            self.show_heading()
+            self.refresh_footer()
+
+    def show_heading(self):
+        data = self.index[self.opened_path]
+        source = "控制器高速采集" if data["source"] == "Trace" else data["source"]
+        self.heading.setText(f"{data['name']}  ·  {source}  ·  {self.span}")
+
+    def refresh_footer(self):
+        active = self.w.tabs.currentWidget() is self
+        self.footer.setVisible(active)
+        self.w.monitor.setVisible(not active or self.realtime.isChecked())
+        if not active:
+            self.footer_timer.stop()
+            return
+        if not self.footer_timer.isActive():
+            self.footer_timer.start()
+        text = ""
+        if self.stack.currentWidget() is self.w.records and self.opened_path and self.selected() == self.opened_path:
+            c = self.w.records.charts
+            if c.positions and not c.cursor.isHidden():
+                text = "历史游标  ·  " + c.cursor.text().replace("\n", "    ")
+            elif not c.stats_bar.isHidden():
+                text = "历史区间  ·  " + c.selection.currentText() + "    " + c.stats.text().replace("\n", "    ")
+        self.values.setText(text)
+        self.realtime.setText("实时监视" if self.realtime.isChecked() else "展开实时监视")
 
     def save(self):
         path = self.selected()
-        if path and self.name.text().strip():
+        if path in self.index and self.name.text().strip():
             data = self.index[path]
             data.update(name=self.name.text().strip(), note=self.note.text().strip())
             self.title(self.list.currentItem(), data)
+            self.show_entry()
             if data.get("raw"):
                 self.library.save(path, data)
             else:
@@ -465,7 +532,7 @@ class Experiments(QSplitter):
             return
         source = "Trace" if info else "PC 趋势"
         sampling = (f"#{info['capture_id']} · {info['count']} 帧 · PL {info['pl_ticks_hz']} Hz"
-                    if info else "PC 轮询 · PL 50 MHz")
+                    if info else "PC 轮询 · PL 时基 50 MHz")
         if cap:
             sampling += f" · PC 计时 {cap.elapsed():.2f} s"
             if not info:
@@ -487,8 +554,7 @@ class Experiments(QSplitter):
             if self.list.item(i).data(Qt.ItemDataRole.UserRole) == key:
                 self.list.takeItem(i)
                 break
-        if not self.e3_mode.isChecked():
-            self.list.setCurrentItem(self.insert(key))
+        self.list.setCurrentItem(self.insert(key))
 
     def exported(self, source, saved):
         data = self.index.get(str(source.absolute()))
@@ -505,31 +571,32 @@ class Experiments(QSplitter):
         self.w.records.raw_path = path
         entry = self.index.get(str(path.absolute()), {})
         self.w.records.archive_folder = path.parent if entry.get("raw") else None
-        if not self.e3_mode.isChecked():
-            self.stack.setCurrentIndex(0)
+        self.opened_path = None
+        self.values.clear()
 
     def open_entry(self):
-        if self.e3_mode.isChecked():
-            return
         path = self.selected()
-        if path:
+        if path in self.index:
             self.w.records.open_record(Path(path))
 
     def start_compare(self):
-        if self.e3_mode.isChecked():
-            return
-        files = []
+        files, sources = [], set()
         for i in range(self.list.count()):
             item = self.list.item(i)
             if item.checkState() == Qt.CheckState.Checked and not item.isHidden():
                 path = item.data(Qt.ItemDataRole.UserRole)
+                sources.add(self.index[path]["source"])
                 files.append((self.index[path]["name"], Path(path)))
+        if len(sources) > 1:
+            self.w.report("请选择同类记录，PC 趋势和控制器高速采集须分别比较。")
+            return
         if len(files) < 2:
             self.w.report("请勾选至少两次实验。")
             return
         self.channel.setEnabled(False)
         self.compare.setEnabled(False)
         self.pending_key = self.channel.currentData()
+        self.compare_epoch = self.selection_epoch
         self.job = FILE_IO.submit(compare_files, files, self.pending_key)
         self.timer.start()
 
@@ -544,8 +611,14 @@ class Experiments(QSplitter):
         except (ValueError, TypeError, csv.Error, OSError, KeyError) as error:
             self.w.report(f"对比读取失败 · {error}")
         else:
-            if not self.e3_mode.isChecked():
-                self.stack.setCurrentIndex(1)
+            if self.compare_epoch != self.selection_epoch:
+                return
+            if any(not np.isfinite(y).any() for _, _, y in lines):
+                self.w.report("所选通道存在无有效样本的记录段。")
+                return
+            self.heading.setText("历史对比  ·  各记录独立时基")
+            self.stack.setCurrentWidget(self.overlay)
+            self.refresh_footer()
             self.overlay.draw(self.pending_key, lines)
 
     def begin_pc(self, cap):

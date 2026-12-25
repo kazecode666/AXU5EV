@@ -39,9 +39,13 @@ class E3Panel:
         grid = QGridLayout()
         grid.setSpacing(4)
         self.buttons = {}
-        for n, (key, title) in enumerate(TITLES.items()):
-            self.buttons[key] = button(title, lambda _, k=key: self.select(k))
-            grid.addWidget(self.buttons[key], n, 0)
+        self.buttons["buffer"] = button(TITLES["buffer"], lambda: self.select("buffer"))
+        grid.addWidget(self.buttons["buffer"], 0, 0)
+        for op, key in SHORTCUTS.items():
+            item = button(key, lambda _, action=op: self.shortcut(action))
+            self.buttons[key] = item
+            w.workspace.drive.groups[op].insertWidget(0, item)
+            item.hide()
         form.addLayout(grid)
         self.confirmation = QWidget()
         confirm = QVBoxLayout(self.confirmation)
@@ -107,7 +111,9 @@ class E3Panel:
         w.run_title.hide()
         w.actions[Action.ALIGN_START].hide()
         for op, (btn, result) in w.workspace.quick.items():
-            btn.setVisible(not active or op in SHORTCUTS)
+            btn.setVisible(not active)
+            if op in SHORTCUTS:
+                self.buttons[SHORTCUTS[op]].setVisible(active)
             btn.setEnabled(False)
             result.hide()
         w.workspace.quick[Action.CLEAR][0].setText("清锁存" if active else "清除故障")
@@ -159,6 +165,7 @@ class E3Panel:
 
     def shortcut(self, action):
         if action in SHORTCUTS and self.allowed():
+            self.w.tabs.setCurrentWidget(self.w.live)
             if not self.w.workspace.weights[0]:
                 self.w.workspace.fold(0)
             self.w.show_mode.setChecked(True)
@@ -241,8 +248,7 @@ class E3Panel:
         self.receipt.setText("\n".join(events) or "尚未请求打开共享缓冲")
         self.last_log = "\n\n".join(describe_event(r) for r in self.rows if r["event"] not in ("initial", "version"))
         exp = self.w.experiments
-        if exp.e3_mode.isChecked():
-            exp.add_session(self.folder)
+        exp.add_session(self.folder)
         self.refresh()
 
     def allowed(self):
@@ -279,7 +285,9 @@ class E3Panel:
             number.setText(readings[key])
             number.setToolTip("控制器逻辑读回，实物另测")
         for op, key in SHORTCUTS.items():
-            btn, result = w.workspace.quick[op]
+            original, result = w.workspace.quick[op]
+            original.hide()
+            btn = self.buttons[key]
             btn.setEnabled(ready)
             btn.setToolTip("选择单项，在左栏确认后才发请求")
             result.setText("逻辑 " + readings["e3." + key.lower()])
@@ -287,14 +295,17 @@ class E3Panel:
             result.show()
         strip = w.workspace.drive
         strip.power.setText("PWM 禁止")
+        strip.reset.hide()
+        strip.ctrl.hide()
         strip.pwm.setText("PWM_EN " + readings["e3.pwm_en"])
         for pin, key in zip(strip.pins, ("erri", "erru")):
             pin.setText(key.upper() + " " + readings["e3." + key])
         strip.fault.setText("联锁异常" if self.block else "接口测试")
-        w.workspace.quick[Action.CLEAR][0].setText("F_Reset")
+        feedback = readings["e3.erri"]
+        if feedback not in ("未知", "反馈无效"):
+            feedback = INPUTS.get(self.row["feedback"], "待核对")
+        qep = "未知" if not fresh else "有效" if w.latest.get("qep_feedback_qualified") else "未就绪"
         w.workspace.quick[Action.CLEAR][1].setVisible(True)
-        for op in SHORTCUTS:
-            w.workspace.quick[op][0].show()
         for item, (name, value) in zip(w.conditions, (
                 ("双核采样", "推进" if fresh else "未知"),
                 ("电流反馈", "未知" if not fresh else "有效" if w.latest.get("current_valid") else "未就绪"),

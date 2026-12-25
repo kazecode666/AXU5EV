@@ -51,18 +51,24 @@ class Library(QWidget):
 
     def scan(self, root):
         def done(result):
-            records, errors = result
+            (records, errors), sessions = result
+            for folder in sessions:
+                self.e.add_session(folder)
             for key, data in sorted(records.items(), key=lambda x: x[1]["time"]):
                 if key not in self.e.index:
                     self.e.index[key] = data
-                    if not self.e.e3_mode.isChecked():
-                        self.e.insert(key)
+                    self.e.insert(key)
             self.e.filter(self.e.query.text())
-            if not self.e.e3_mode.isChecked() and self.e.list.currentRow() < 0:
+            if records and not self.e.query.text() and self.e.list.currentRow() < 0:
                 self.e.list.setCurrentRow(0)
             if errors:
                 self.w.report(f"{len(errors)} 份实验清单读取失败 · {errors[0]}")
-        self.jobs.submit(lambda: discover(root), done)
+        def scan_files():
+            base = Path(root)
+            folders = sorted({p.parent for pattern in ("session.ndjson", "*/session.ndjson", "E3/*/session.ndjson")
+                              for p in base.glob(pattern) if p.resolve().is_relative_to(base.resolve())})
+            return discover(base), folders
+        self.jobs.submit(scan_files, done)
 
     def choose_root(self):
         folder = QFileDialog.getExistingDirectory(self, "选择实验根目录", str(self.root))
@@ -81,7 +87,7 @@ class Library(QWidget):
     def reveal(self):
         key = self.e.selected()
         path = Path(key) if key else self.root
-        if key and not self.e.e3_mode.isChecked():
+        if key in self.e.index:
             path = path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
@@ -106,6 +112,8 @@ class Library(QWidget):
             for i in range(self.e.list.count()):
                 item = self.e.list.item(i)
                 key = item.data(self.e.path_role)
+                if key not in self.e.index:
+                    continue
                 entry = self.e.index[key]
                 if entry.get("category") == previous:
                     entry["category"] = text
