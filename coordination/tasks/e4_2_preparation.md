@@ -10,11 +10,28 @@
 
 ## 交付记录
 
-本地 Codex 在本分支按 PR 正文实施，并在此补齐实际提交与证据链接。发布任务书时仅有计划，现场实测为 `NOT_RUN`。
+本轮在 `codex/e4-2-preparation` 从 3465d15 接续，按第 1–7 节离线交付。现场 NOT_RUN，功率包 NOT_GENERATED。保留 Draft 等待复审。最后的交付索引提交 SHA 见 [#108 会话](https://github.com/kazecode666/AXU5EV/pull/108)。
 
-| 项目 | 应记录的内容 |
+| 分项 | 入口与结果 |
 |---|---|
-| 固件与上位机 | 新包路径、两核版本、PL 复用依据、Studio 加载位置、版本清单及回退 |
-| 复位与校准 | 单次复位、有效反馈、三相校准、CH5 无资格和功率禁止的定向结果 |
-| 工程说明 | 操作卡、白盒说明、PS–PL 时序、模型差异及历史事项索引 |
-| 后续实验 | 未测项、现场需记录的数据、CH5 标定及首次功率实验前待决问题 |
+| 1、6 工程身份 | [app3 清单、编译范围与回退](../../verification/experiment/e4/app3/README.md) · [桌面入口](../../verification/experiment/e4/app3/desktop.md)。只重建双核应用，沿用禁驱动 PL，原 app2 保留。 |
+| 2 复位 | [R5F 指令与反馈](../../firmware/r5/motor_control/ax04b/e4_control.h) · [异常与超时](../../verification/experiment/e4/app3/control.txt) · [双核编号与掩码](../../verification/experiment/e4/app3/dual.txt)。禁驱动仅稳定码 13 可人工请求，PL 单次响应与双高、灯态分开。 |
+| 3 校准 | [CH5 核实方法](../../verification/experiment/e4/app3/CH5_ZH.md) · [记录表](../../verification/experiment/e4/app3/ch5_points.csv)。掩码 7、15、23、31 及重校通过，功率配置缺 CH5 被拒。 |
+| 4、7 Studio | [操作卡与图示](../../verification/experiment/e4/E4_2_ZH.md) · [使用说明](../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [实际 Qt 全流程](../../verification/experiment/e4/app3/flow.txt) · [实验记录](../../verification/experiment/e4/app3/experiment_excerpt.json) · [趋势选列](../../verification/experiment/e4/app3/trend_excerpt.csv)。本机模拟，未测实物。 |
+| 5 工程说明 | [首页](../../README.md) · [交接](../HANDOFF.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [仿真](../../simulation/README_运行说明.md) · [构建](../../simulation/MotorControl/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [分版本时序](../../integration/ps_pl/AX04B_INTERFACE.md) · [历史事项建议](../reports/e4_2_history.md) |
+
+### 功能提交
+
+- 固件、配套构建、主机测试 [`3d7d1d64a299a6630c11dec4b26b590fce3ec4ff`](https://github.com/kazecode666/AXU5EV/commit/3d7d1d64a299a6630c11dec4b26b590fce3ec4ff)
+- Studio 操作及记录 [`f9aaac852bacf151b13fd8f074790b24243f48b5`](https://github.com/kazecode666/AXU5EV/commit/f9aaac852bacf151b13fd8f074790b24243f48b5)
+- 全流程回环、截图与清单 [`f2a096416ef8a4c902f2d7b4335da05f8458420b`](https://github.com/kazecode666/AXU5EV/commit/f2a096416ef8a4c902f2d7b4335da05f8458420b)
+- 操作卡、标定与现场表 [`17f3513c492ac47d40ef641213b9ccb746686d7c`](https://github.com/kazecode666/AXU5EV/commit/17f3513c492ac47d40ef641213b9ccb746686d7c)
+- 白盒、时序与工作区 [`dea66555fd97540e8cbcf4baea0bead9b6f46e35`](https://github.com/kazecode666/AXU5EV/commit/dea66555fd97540e8cbcf4baea0bead9b6f46e35)
+
+## 第 8 节 · 仅排期，未执行
+
+- E4-2 现场另获授权后按操作卡验收新版流程、稳定诊断和实物状态。保留 E3 结论。
+- 其后单独做 AQM30-B2 E4 对照仿真，保持两套独立模型与研究配置。对比 PI、限幅、调度、测速、启动与负载，仅按可读性局部调整紫色分区和 Host / Alignment_Task / Motion_Control 布局。
+- E4-3 核实 CH5、辅助供电电位、触点、预充、相电流增益极性、硬件限流、急停、行程及保护。1.5 Apeak / 30 mm/s / 10 mm/s 仍仅供离线研究，功率包另审。
+- E4-4 前处理[初始角差与失联](../../verification/experiment/e4/control/README.md)。+5°、+15° 卸流超时，+45°、−90° 超速。1.9 kg 仅为线圈质量。补测总质量、摩擦和 5 ms 测速窗，分析升降流敏感性。500 ms 静默在 20/30 mm/s 下匀速位移 10/15 mm，两软件边界仅差 10 mm，另计抖动、关断与滑行。核实功率 STA、首沿取消和实际关断。
+- E4-4 至 E4-5 规划 10 kHz 板内触发短窗与分段上传，含三相、dq 给定与反馈、dq 电压、电角度、母线、占空比、饱和、故障及采样号。依次推进对齐、电流、速度、位置。E5 性能与整定，E6 高带宽电流控制对比，再推进多轴与自研底板。
