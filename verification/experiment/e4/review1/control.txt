@@ -1,0 +1,67 @@
+PASS disabled
+END ALIGN_START request frame=6361 sent=3 observed=3 stage=3 PWM_EN=0 new_commits=102 new_pwm=0 STOP=1
+END ALIGN_START queued frame=12833 sent=7 observed=3 stage=3 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+END ALIGN_START P1 frame=19305 sent=7 observed=3 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+END ALIGN_START P300 frame=25778 sent=7 observed=7 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+PASS cancel-align
+END START request frame=48867 sent=3 observed=3 stage=3 PWM_EN=0 new_commits=102 new_pwm=0 STOP=1
+END START queued frame=97845 sent=7 observed=3 stage=3 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+END START P1 frame=146823 sent=7 observed=3 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+END START P300 frame=195802 sent=7 observed=7 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+PASS cancel-start
+FAULT valid_zero=1 frame=48464 sample=24232000 peak=3355443 reason=22 downgrade_commits=0
+PASS rebound-pwm
+FAULT valid_zero=1 frame=48674 sample=24337000 peak=3355443 reason=22 downgrade_commits=0
+PASS rebound-relay
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19
+frame=1 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=3 state=1 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=225 state=2 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=1249 state=1 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=1251 state=3 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=6353 state=4 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=6357 state=5 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=6360 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=6363 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=6364 state=7 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=48363 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=48463 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=48465 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=48466 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=48565 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=48866 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=48869 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=48870 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=49868 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=3355443 speed=0
+frame=50667 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=3355443 speed=0
+frame=50797 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=838861 speed=0
+frame=50799 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=838861 speed=0
+frame=50800 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=838861 speed=0
+frame=50899 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=51439 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=51442 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=51443 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54045 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54427 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54532 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54534 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=54535 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=54634 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=56646 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=56649 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=56650 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57248 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57347 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57447 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57449 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=57450 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=57549 state=10 step=5 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=57551 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+PASS cycle state=0 reason=0 frame=57747
+PASS lost 5000 frames
+PASS speed+ trip=30000 um/s (before ARM)
+TRIP previous_um_s=1000 first_speed_valid=0
+TRIP sample=3183000 reason=13 peak=25165824 threshold=25165824 armed=0
+PASS current state=0 reason=0 frame=6372
+PASS short-cal exit=1000 window=2048 age=1025 referenced=1 reason=0
+PASS missing-cal exit=1000 window=2048 age=2049 referenced=0 reason=20

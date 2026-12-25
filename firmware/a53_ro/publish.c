@@ -65,6 +65,9 @@ static void publish_step(Publisher *p, uint32_t frame)
     s->status = ax05a_control_status();
     s->position = mbdl4_position_flags();
     s->drive = mbdl4_status();
+#ifdef E4_CONTROL
+    e4_status(&s->e4);
+#endif
 #ifdef E2_DUAL
     s->result.capture = ax05a_trace_info();
 #endif

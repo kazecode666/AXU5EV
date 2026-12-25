@@ -4,8 +4,13 @@ import json
 from pathlib import Path
 
 
-def load_config():
-    cfg = json.loads(Path(__file__).with_name("motor.json").read_text(encoding="utf8"))
+E4_BUILD = "mbdl4-e4-1-r1"
+E4_APP = 0x45344102
+E4_PL = 0x45345001
+
+
+def load_config(path=Path(__file__).with_name("motor.json")):
+    cfg = json.loads(path.read_text(encoding="utf8"))
     pl = bytes.fromhex(cfg["pl_sha256"])
     digest = hashlib.sha256(json.dumps(cfg["values"], sort_keys=True).encode() + pl + bytes.fromhex(cfg["r5_sha256"]))
     if digest.hexdigest() != cfg["fingerprint"] or cfg["pl_hash"] != int.from_bytes(pl[:4], "big") & 0x7fffffff:
@@ -16,8 +21,28 @@ def load_config():
 CONFIG = load_config()
 
 
+E4_CONFIG = None
+
+
+def config_for(info):
+    global E4_CONFIG
+    if info.get("build_id") != E4_BUILD:
+        return CONFIG
+    if E4_CONFIG is None:
+        E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
+    return E4_CONFIG
+
+
 def matched(info):
-    return all(info.get(k) == CONFIG[v] for k, v in (("params", "fingerprint"), ("pl_hash", "pl_hash")))
+    cfg = config_for(info)
+    if info.get("build_id") == E4_BUILD:
+        c = cfg["values"]
+        if (not c.get("e4") or info.get("trip_ready") is not c["trip_ready"]
+                or info.get("trip_q24") != c["trip_q24"]
+                or info.get("protection_source") != c.get("protection_source", "disabled")
+                or info.get("protection_record") != c.get("protection_record", "")):
+            return False
+    return all(info.get(k) == cfg[v] for k, v in (("params", "fingerprint"), ("pl_hash", "pl_hash")))
 
 
 # Labels describe build constants. Live calibration belongs to diagnostics.
@@ -31,11 +56,11 @@ GROUPS = (
 )
 
 
-def describe(confirmed):
+def describe(confirmed, cfg=CONFIG):
     lines = ["R5 与 PL 参数标识已匹配" if confirmed else "仅本地构建值，未与设备核对",
              "simulation/MotorControl/init_params.m  ·  电流按峰值标示",
-             "增益是名义值，实际通道和零偏请查设备状态。", CONFIG["fingerprint"]]
-    values = CONFIG["values"]
+             "增益是名义值，实际通道和零偏请查设备状态。", cfg["fingerprint"]]
+    values = cfg["values"]
     if values.get("protection_source") == "offline-only":
         lines.append("仅限离线模拟，禁止实机使用")
     elif values.get("protection_source") == "bench-v1":
@@ -49,7 +74,9 @@ def describe(confirmed):
         lines.extend(("", title))
         for item in fields.split():
             key, unit = item.split(":")
-            value = CONFIG["values"][key]
+            value = values[key]
+            if key == "host_ms" and "e4" in values:
+                value = values["e4"]["heartbeat_n"] / 10
             label = f"{value:.12g}" if isinstance(value, float) else str(value)
             lines.append(f"c.{key:<18} {label:<20} {unit}")
     return "\n".join(lines)

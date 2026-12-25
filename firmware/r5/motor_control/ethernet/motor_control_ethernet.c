@@ -735,6 +735,12 @@ static const char *dispatch_control(Response *response, const char *verb, const 
         append(response, ",\"mbdl4_control\":false,\"external_outputs\":true,\"single_action\":\"" E3_ACTION "\"");
 #else
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
+#ifdef E4_CONTROL
+        append(response, ",\"e4_schema\":2,\"trip_ready\":%s,\"trip_q24\":%u,"
+            "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
+            "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
+            MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
+#endif
 #endif
 #elif defined(T11_PREVIEW)
         append(response, ",\"t11_preview\":true,\"external_outputs\":false");
@@ -850,6 +856,8 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
         bool valid = ro_read(&view, version);
 #ifdef E3_PROFILE
         const uint32_t expected_app = E3_APP_ID;
+#elif defined(E4_CONTROL)
+        const uint32_t expected_app = E4_APP_ID;
 #else
         const uint32_t expected_app = 0x4158520dU;
 #endif
@@ -918,6 +926,41 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     if (error) return error;
     append(response, ",\"boot\":%" PRIu32 ",\"net_boot\":%" PRIu32 ",\"r5_frame\":%" PRIu32,
            view.boot, view.peer, view.diag.irq_frames);
+#ifdef E4_CONTROL
+    const E4Status *e = &view.e4;
+    append(response, ",\"e4\":{\"drive_status\":%" PRIu32, view.drive);
+    UINT_FIELD(e, state);
+    UINT_FIELD(e, step);
+    UINT_FIELD(e, target);
+    UINT_FIELD(e, wait);
+    UINT_FIELD(e, flags);
+    UINT_FIELD(e, healthy);
+    UINT_FIELD(e, stable);
+    UINT_FIELD(e, settled);
+    UINT_FIELD(e, heartbeat);
+    UINT_FIELD(e, cal_version);
+    UINT_FIELD(e, first_reason);
+    UINT_FIELD(e, first_sample);
+    UINT_FIELD(e, first_peak_q24);
+    UINT_FIELD(e, first_i_limit_q24);
+    UINT_FIELD(e, first_v_limit_um_s);
+    UINT_FIELD(e, first_fault);
+    UINT_FIELD(e, first_speed_valid);
+    UINT_FIELD(e, reset_fault);
+    UINT_FIELD(e, reset_epoch);
+    UINT_FIELD(e, align_frames);
+    UINT_FIELD(e, hold_count);
+    UINT_FIELD(e, drop_count);
+    UINT_FIELD(e, angle_switched);
+    UINT_FIELD(e, supply_mv);
+    UINT_FIELD(e, capacitor_mv);
+    UINT_FIELD(e, exit_sample);
+    UINT_FIELD(e, pwm_off_sample);
+    UINT_FIELD(e, en_off_sample);
+    UINT_FIELD(e, relay_off_sample);
+    append(response, ",\"first_speed_um_s\":%" PRId32 ",\"hold_speed_um_s\":%" PRId32
+        ",\"drop_speed_um_s\":%" PRId32 "}", e->first_speed_um_s, e->hold_speed_um_s, e->drop_speed_um_s);
+#endif
     if (view.result.pc == pc_id)
         append(response, ",\"ipc_request_id\":%" PRIu32, view.result.serial);
     return NULL;

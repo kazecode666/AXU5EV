@@ -49,8 +49,14 @@ EXPORT void fixture_e2_restart(void)
     initialize(&publisher);
 }
 
-#ifdef E3_PROFILE
-EXPORT void fixture_bad_pair(void) { publisher.snapshot.app = 0x4158520du; }
+#if defined(E3_PROFILE) || defined(E4_HOST_TEST)
+EXPORT void fixture_bad_pair(void) {
+#ifdef E4_HOST_TEST
+    publisher.snapshot.app = 0x45344101u;  /* E4 before review 1 */
+#else
+    publisher.snapshot.app = 0x4158520du;
+#endif
+}
 #endif
 
 EXPORT void fixture_e2_pause(int value) { paused = value != 0; }

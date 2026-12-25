@@ -85,6 +85,25 @@ static void assert_no_control_advance(const ModelProgress *before)
 
 #ifdef MBDL4_CONTROL
 static uint32_t simulated_drive, simulated_zero;
+#ifdef E4_HOST_TEST
+static struct {
+    uint32_t flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes;
+} simulated_e4;
+
+/* The host verifies the actual R5 references. Real pin-level behavior,
+ * including the first delayed PWM enable, is verified separately in RTL. */
+static void e4_adopt_reference(void)
+{
+    if (!(pl.status & AX04B_ARMED)) return;
+    const uint32_t ref = pl.shadow[6], previous = simulated_drive & 7u;
+    const uint32_t stage = ((ref >> 4) & 3u) | ((ref & AX04B_PWM_ENABLE) ? 4u : 0u);
+    const bool down = (ref & E4_NORMAL_EXIT) != 0;
+    assert((ref & AX04B_REF_VALID) && !(ref & AX04B_F_RESET));
+    assert(previous == stage || (down ? previous == 2 * stage + 1 : stage == 2 * previous + 1));
+    simulated_drive = (simulated_drive & 0xa0u) | stage | (down && stage == 0 ? 0u : 16u) |
+        (stage == 7 && previous == 7 ? 8u : 0u);
+}
+#endif
 #ifdef E3_PROFILE
 static uint32_t e3_left, e3_writes, wrong_pl;
 #endif
@@ -147,6 +166,16 @@ uint32_t Xil_In32(UINTPTR address)
     case AX04B_DRIVE_STATUS: return simulated_drive;
 #endif
 #ifdef MBDL4_CONTROL
+#ifdef E4_HOST_TEST
+    case E4_TRIP_Q24: return MC_TRIP_Q24 ^ simulated_e4.bad_threshold;
+    case E4_TRIP_REASON: return simulated_e4.trip;
+    case E4_TRIP_ID: return simulated_e4.trip_id;
+    case E4_TRIP_PEAK: return simulated_e4.peak;
+    case E4_BUS_Q24: return simulated_e4.bus;
+    case E4_SUM_Q24: return simulated_e4.sum;
+    case E4_SAMPLE_FLAGS: return simulated_e4.flags | (pl.io_enable ? 64u : 0u) |
+        (simulated_drive & 64u ? 0u : 128u);
+#endif
     case 0x60u: return MC_PL_HASH;
     case 0x64u: return MC_IQ_Q24;
     case 0x68u: return MC_ID_Q24;
@@ -201,6 +230,9 @@ void Xil_Out32(UINTPTR address, uint32_t value)
 #ifdef MBDL4_CONTROL
     if (address == AX04B_DIAG_BASE + 0x134u) {
         assert(value == 0x46525354u && !(pl.status & AX04B_ARMED));
+#ifdef E4_HOST_TEST
+        ++simulated_e4.reset_writes;
+#endif
         simulated_drive ^= 0x80u;
         return;
     }
@@ -267,6 +299,9 @@ void Xil_Out32(UINTPTR address, uint32_t value)
             ++pl.stops;
         } else if (value == AX04B_CLEAR) {
             if (may_clear && !pl.reject_clear) {
+#ifdef E4_HOST_TEST
+                simulated_e4.trip = 0;
+#endif
                 pl.status &= ~(uint32_t)(AX04B_INHIBIT_LATCHED | AX04B_ARMED);
             }
             ++pl.clears;
@@ -457,6 +492,9 @@ static uint32_t frame(bool new_identity)
             assert(pl.accepted_target == pl.feedback.id);
 #ifdef MBDL4_CONTROL
             capture_packet();
+#ifdef E4_HOST_TEST
+            e4_adopt_reference();
+#endif
 #endif
             pl.applied_version = pl.version;
             pl.applied_target = pl.accepted_target;
@@ -897,5 +935,7 @@ int main(int argc, char **argv)
     return 0;
 }
 #else
+#ifndef E4_SCENARIO
 #include "../ax05a/test_online.c"
+#endif
 #endif

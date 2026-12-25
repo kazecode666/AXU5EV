@@ -12,12 +12,12 @@ from PySide6.QtWidgets import (
 from .diagnostics import DRIVE_FIELDS, ENCODER_FIELDS, FAULT_FIELDS, PWM_FIELDS
 from .diagnostic_values import COUNTERS
 from .panels import label
-from .telemetry import PANELS, ADC_PANELS, ENCODER_PANELS, MEANINGS, display_value, meaning
+from .telemetry import PANELS, ADC_PANELS, ENCODER_PANELS, E4_PANELS, MEANINGS, display_value, meaning
 
 
 DEFAULT = ("ia_a", "ib_a", "ic_a", "id_a", "iq_a", "speed_mm_s", "position_mm", "qep_count")
 LIVE = {line[1]: (line[0], unit, line)
-        for _, unit, lines in PANELS + ADC_PANELS + ENCODER_PANELS for line in lines}
+        for _, unit, lines in PANELS + ADC_PANELS + ENCODER_PANELS + E4_PANELS for line in lines}
 
 
 def matches(query, names):

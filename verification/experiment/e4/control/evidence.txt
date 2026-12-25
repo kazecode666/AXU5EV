@@ -1,0 +1,83 @@
+[formal]
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+AX04B CLEAR DENIED: stop first
+AX04B ARM DENIED: wait for qualification and explicit clear
+PASS disabled
+[formal_test]
+frame=1 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=3 state=1 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=225 state=2 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=1249 state=1 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=1251 state=3 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=6353 state=4 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=6357 state=5 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=6360 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=6363 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=6364 state=7 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+ALIGN frame=16362 state=2 Id_ref=0.5 Iq_ref=0 fixed_angle=1 offered=15112 applied=15111
+ALIGN frame=46362 state=3 Id_ref=0.5 Iq_ref=0 fixed_angle=1 offered=45112 applied=45111
+ALIGN frame=47362 state=3 Id_ref=0.25 Iq_ref=0 fixed_angle=1 offered=46112 applied=46111
+ALIGN frame=48362 state=4 Id_ref=0 Iq_ref=0 fixed_angle=0 offered=47112 applied=47111
+frame=48363 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+ALIGN frame=48363 state=4 Id_ref=0 Iq_ref=0 fixed_angle=0 offered=47113 applied=47112
+frame=48463 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=48465 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=48466 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=48565 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=48866 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=48869 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=48870 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=49868 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=3355443 speed=0
+frame=50667 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=3355443 speed=0
+frame=50797 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=838861 speed=0
+frame=50799 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=838861 speed=0
+frame=50800 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=838861 speed=0
+frame=50899 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=51439 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=51442 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=51443 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+POSITION rebase=0.070 mm, Iq_ref_Q24=0
+frame=54045 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54427 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54532 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54534 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=54535 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=54634 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=56646 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=56649 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=56650 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57248 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57347 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57447 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57449 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=57450 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=57549 state=10 step=5 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=57551 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+PASS cycle state=0 reason=0 frame=57747
+PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=19
+PASS lost 5000 frames
+PASS abort state=0 reason=0 frame=18228
+PASS fault state=11 reason=21 frame=50068
+PASS stop state=0 reason=0 frame=50067
+PASS stage state=11 reason=18 frame=6365
+PASS invalid state=11 reason=19 frame=6365
+PASS timeout state=11 reason=17 frame=59869
+PASS speed+ trip=30000 um/s (before ARM)
+PASS speed- trip=-30000 um/s (before ARM)
+PASS speed-run
+PASS speed-ready
+PASS travel state=11 reason=12 frame=6367
+TRIP sample=3183000 reason=13 peak=25165824 threshold=25165824 armed=0
+PASS current state=0 reason=0 frame=6372
+PASS r5-current state=11 reason=13 frame=6365
+PASS ready-end
+ANGLE deg=0 peak_v=0.000 measured_peak=0.000 peak_dx=0.000 state=8 reason=0 frame=48565 hold=1000 release=1000 speed_hold=0 speed_release=0 switched=1
+PASS a0 state=8 reason=0 frame=48565
+ANGLE deg=5 peak_v=7.704 measured_peak=7.800 peak_dx=4.910 state=11 reason=17 frame=58364 hold=800 release=744 speed_hold=-1200 speed_release=5200 switched=1
+PASS a5 state=11 reason=17 frame=58364
+ANGLE deg=15 peak_v=23.089 measured_peak=-23.200 peak_dx=14.085 state=11 reason=17 frame=58364 hold=417 release=68 speed_hold=-800 speed_release=15000 switched=1
+PASS a15 state=11 reason=17 frame=58364
+ANGLE deg=45 peak_v=-30.739 measured_peak=-30.000 peak_dx=-1.481 state=11 reason=14 frame=7699 hold=0 release=0 speed_hold=0 speed_release=0 switched=0
+PASS a45 state=11 reason=14 frame=7699
+ANGLE deg=-90 peak_v=31.271 measured_peak=30.000 peak_dx=1.105 state=11 reason=14 frame=7418 hold=0 release=0 speed_hold=0 speed_release=0 switched=0
+PASS a-90 state=11 reason=14 frame=7418

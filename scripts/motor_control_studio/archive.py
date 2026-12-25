@@ -124,11 +124,11 @@ class Jobs(QObject):
 class TrendWriter:
     """The single archive thread preserves header, row, close and manifest order."""
 
-    def __init__(self, path, flat):
+    def __init__(self, path, flat, e4=False):
         self.path = path
         self.count = 0
         self.error = None
-        self.writer = TrendCsv(path, flat)
+        self.writer = TrendCsv(path, flat, e4=e4)
 
     def append(self, sample):
         if self.error:

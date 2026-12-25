@@ -1,0 +1,595 @@
+/* Feed the production IRQ, generated ERT and foreground command APIs.
+ * The host shim supplies samples, AXI receipts and the PL stage readback.
+ * No action or feedback in this file is compiled into the onboard build. */
+#ifndef E4_HOST_TEST
+#error offline fixture only
+#endif
+#include "../verification/experiment/ax04b/test_r5_runtime.c"
+
+static bool verbose, relay_required, no_bus, missing_cal;
+static uint32_t revision;
+static Ax05aMode mode;
+
+static void advance_frames(unsigned n)
+{
+    static unsigned previous = ~0u;
+    for (unsigned k = 0; k < n; ++k) {
+        if (safety.armed && host_frames < 4200) t11_status_received();
+        frame(true);
+        if (relay_required && !(simulated_drive & 1u)) {
+            printf("failure frame=%u first=%u flags=%u state=%u step=%u timing=%u stages=%u ver=%u align=%u done=%u\n",
+                   counters.frames, e4.first_reason, latest.flags, e4.state, e4.step, e4.align_frames,
+                   alignment_stages, drive.version, latest.alignment_state, latest.alignment_done);
+            abort();
+        }
+        const unsigned key = (e4.state << 16) | (e4.step << 8) | (simulated_drive & 15u) |
+            (pl.io_enable << 4);
+        if (key != previous && verbose) {
+            printf("frame=%u state=%u step=%u CTRL=%u REL=%u EN=%u PWM_EN=%u stage=%u peak=%u speed=%d\n",
+                counters.frames, e4.state, e4.step, pl.io_enable, simulated_drive & 1u,
+                (simulated_drive >> 1) & 1u, (simulated_drive >> 3) & 1u, simulated_drive & 7u,
+                drive.peak, um_s(drive.speed));
+        }
+        if (verbose && latest.alignment_state >= 1u && latest.alignment_state <= 4u &&
+            (counters.frames == 16362 || counters.frames == 46362 ||
+             counters.frames == 47362 || counters.frames == 48362 || counters.frames == 48363))
+            printf("ALIGN frame=%u state=%u Id_ref=%g Iq_ref=%g fixed_angle=%u offered=%u applied=%u\n",
+                   counters.frames, latest.alignment_state, (int32_t)pl.offered_id * 0x1p-24,
+                   (int32_t)pl.offered_iq * 0x1p-24, !!(pl.offered_flags & AX04B_FIXED_ANGLE),
+                   latest.offered_version, latest.applied_version);
+        previous = key;
+    }
+}
+
+static Ax05aReply act(Ax05aAction action, double x, double v)
+{
+    return motor_control_submit((Ax05aRequest){
+        .schema = AX05A_SCHEMA, .action = action, .mode = mode, .selected_revision = revision,
+        .position_mm = x, .speed_mm_s = v
+    });
+}
+
+static void ok(Ax05aAction action)
+{
+    Ax05aReply reply = act(action, 0, 0);
+    if (reply.decision != AX05A_ACCEPTED)
+        printf("FAILED action=%u decision=%u state=%u step=%u wait=%u reason=%u drive=%u flags=%x\n",
+               action, reply.decision, e4.state, e4.step, e4.wait, e4.first_reason, simulated_drive, e4.flags);
+    assert(reply.decision == AX05A_ACCEPTED);
+}
+
+static void selection(Ax05aMode selected_mode, double speed)
+{
+    mode = selected_mode;
+    const Ax05aReply reply = act(AX05A_SELECT, 0, speed);
+    assert(reply.decision == AX05A_ACCEPTED);
+    revision = reply.accepted_revision;
+    ok(AX05A_CONFIRM);
+}
+
+static void adc_snapshot(uint32_t config, uint32_t zero)
+{
+    observation_seq = pl.feedback.sequence;
+    observation[0] = AN706_DIAG_IDENT;
+    observation[1] = AN706_DIAG_SCHEMA;
+    /* Valid raw sample and three phases. CH4 is optional. A negative
+     * CH5 residual is clipped to 0 by PL with its valid bit clear. */
+    observation[2] = no_bus ? 0xe7u : 0xffu;
+    observation[3] = pl.feedback.id;
+    observation[4] = (uint32_t)pl.feedback.tick;
+    observation[5] = (uint32_t)(pl.feedback.tick >> 32);
+    observation[23] = zero ? 1024u : 0;
+    observation[26] = (no_bus ? 23u : 31u) << 15;
+    for (unsigned i = 0; i < AN706_LANES; ++i)
+        observation[i < 2u ? 39u + i : 75u + i] = observation[17u + i] = (i < 3 && zero) ? zero : config;
+}
+
+static Ax05aReply reset_request(uint32_t fault, uint32_t epoch)
+{
+    return motor_control_submit((Ax05aRequest){.schema=AX05A_SCHEMA, .action=AX05A_CAUSE_CLEARED,
+        .mode=AX05A_IDLE, .selected_revision=epoch, .position_mm=fault});
+}
+
+static void calibrate(void)
+{
+    pl.feedback.quality = 0x81u;
+    pl.status |= AX04B_LIVE_INVALID;  /* 0 V bus, FOC veto throughout calibration */
+    pl.feedback.fault = 0;
+    advance_frames(2);
+    assert(motor_control_qep_feedback_enable());
+    pl.feedback.fault = 13u;
+    advance_frames(110);
+    const uint32_t token = e4.reset_epoch;
+    if (MC_TRIP_READY) {
+        assert(e4.reset_fault == 13u && token);
+        assert(reset_request(13, token).decision == AX05A_ACCEPTED);
+    } else {
+        assert(!token && !e4.reset_fault);
+        assert(reset_request(13, 1).decision != AX05A_ACCEPTED);
+    }
+    assert(reset_request(13, token).decision != AX05A_ACCEPTED);
+    pl.feedback.fault = 8u;
+    advance_frames(110);
+    int32_t biases[5] = {0}, gains[5] = {MC_I_Q24, MC_I_Q24, MC_I_Q24, MC_DC_Q24, MC_U_Q24};
+    const uint32_t channels = no_bus ? 23u : 31u;
+    const uint32_t base_flags = (channels << 10) | (no_bus ? 0u : 8u);
+    if (no_bus) gains[3] = 0;
+    assert(ax05a_an706_configure(24, channels, biases, gains));
+    simulated_e4.flags = base_flags | 7u;
+    pl.feedback.calibration_version = 24;
+    advance_frames(2);
+    adc_snapshot(24, 0);
+    assert(ax05a_an706_calibration(2, 25));
+    simulated_e4.flags = base_flags | 16u;
+    advance_frames(1024);
+    assert(e4.state == E4_CALIBRATION && drive.cal_age == 1024);
+    if (missing_cal) {
+        advance_frames(E4_CAL_WINDOW - 1024);
+        assert(e4.state == E4_CALIBRATION && drive.cal_age == E4_CAL_WINDOW);
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_CAL &&
+               !pl.io_enable && !referenced && !safety.armed);
+        return;
+    }
+    simulated_e4.flags = (1024u << 16) | base_flags | 0x27u;
+    pl.feedback.calibration_version = 25;
+    simulated_drive |= 32;
+    advance_frames(2);
+    assert(e4.flags & E4_CALIBRATED);
+    adc_snapshot(24, 26);
+    assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
+    adc_snapshot(24, 25);
+    ok(AX05A_REFERENCE);
+    assert(referenced && !aligned && simulated_e4.bus == 0u);
+    assert(!ax04b_current_qualified(&last_feedback));
+    Ax05aSample sample;
+    assert(ax05a_read_sample(&sample) && sample.current_valid && sample.an706.vdc_v == 0.0 &&
+           !sample.an706.foc_vdc_valid && sample.an706.cal_samples == 1024);
+    assert(!!(sample.an706.valid_mask & 16u) == !no_bus && !!(e4.flags & E4_BUS_VALID) == !no_bus);
+    selection(AX05A_ALIGNMENT, 0);
+    assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+}
+
+static void enable_alignment(void)
+{
+    simulated_e4.bus = 48u << 24;
+    pl.feedback.quality = 0x8fu;
+    pl.status &= ~AX04B_LIVE_INVALID;
+    advance_frames(5100);
+    assert(act(AX05A_PRECHARGE, 48, 45).decision != AX05A_ACCEPTED);
+    assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+    ok(AX05A_CLEAR);
+    advance_frames(2);
+    assert(safety.clear_confirmed);
+    ok(AX05A_ARM_MBDL4);
+    advance_frames(3);
+    assert(e4.state == E4_ARMED && !e4.wait && simulated_drive == 176u);
+    assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
+    ok(AX05A_RELAY);
+    advance_frames(3);
+    assert(e4.state == E4_RELAY_ON && !aligned);
+    assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
+    ok(AX05A_CONTACT);
+    ok(AX05A_ENABLE);
+    advance_frames(3);
+    assert(e4.state == E4_DRIVE_ENABLED);
+    assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
+}
+
+static void startup(void)
+{
+    enable_alignment();
+    ok(AX05A_ALIGN_START);
+    advance_frames(3);
+    assert(e4.state == E4_ALIGNMENT);
+}
+
+static void cancel_before_pwm(bool alignment)
+{
+    const char *window[] = {"request", "queued", "P1", "P300"};
+    for (unsigned i = 0; i < 4; ++i) {
+        if (i) {
+            simulated_drive = 0;
+            simulated_e4.flags = simulated_e4.bus = 0;
+            calibrate();
+        }
+        if (alignment) {
+            enable_alignment();
+            ok(AX05A_ALIGN_START);
+        } else {
+            startup();
+            advance_frames(MC_ALIGN_N + 500);
+            assert(e4.state == E4_READY && aligned);
+            selection(AX05A_SPEED, 8);
+            ok(AX05A_ENABLE);
+            advance_frames(3);
+            ok(AX05A_START);
+        }
+        if (i) advance_frames(1);
+        if (i == 2) e4_adopt_reference(); /* P1, before the first P300 IRQ */
+        if (i == 3) advance_frames(1);     /* P300, next packet also in flight */
+        assert(e4.wait && e4.target == 7 && drive.sent == (i ? 7u : 3u));
+        assert((simulated_drive & 15u) == (i >= 2 ? 7u : 3u));
+        const uint32_t before = pl.commits, stops = pl.stops;
+        printf("END %s %s frame=%u sent=%u observed=%u stage=%u PWM_EN=0 ",
+               alignment ? "ALIGN_START" : "START", window[i], counters.frames,
+               drive.sent, drive.adopted, simulated_drive & 7u);
+        ok(AX05A_END);
+        if (i) assert(pl.stops == stops + 1 && !(pl.status & AX04B_REF_QUEUED));
+        for (unsigned k = 0; k < MC_SETTLE_N + 10; ++k) {
+            advance_frames(1);
+            assert(!(simulated_drive & 8u) && !latest.start_delivered);
+            if (pl.commits != before) assert(!(pl.offered_flags & AX04B_PWM_ENABLE));
+        }
+        assert(pl.stops == stops + 1 && (!i || pl.commits == before));
+        assert(e4.state == E4_STOP && !e4.first_reason && !safety.armed &&
+               !pl.io_enable && !aligned && !referenced && !selection_confirmed);
+        printf("new_commits=%u new_pwm=0 STOP=1\n", pl.commits - before);
+    }
+}
+
+static void rebound_at_commit(bool pwm)
+{
+    startup();
+    /* Automatic alignment unload would finish in READY. END from READY
+     * would finish in STOP. Neither may be reported on an unsafe edge. */
+    advance_frames(MC_ALIGN_N - 1);
+    assert(e4.state == E4_STOPPING && e4.step == E4_UNLOAD && e4.settled == 0);
+    if (!pwm) {
+        advance_frames(2 * MC_SETTLE_N + 10);
+        assert(e4.state == E4_READY);
+        ok(AX05A_END);
+    }
+    advance_frames(MC_SETTLE_N);
+    assert(e4.step == (pwm ? E4_PWM_OFF : E4_RELAY_OFF));
+    assert(e4.target == (pwm ? 3u : 0u) && drive.sent == (pwm ? 7u : 1u));
+    const uint32_t before = pl.commits, stops = pl.stops;
+    test_peak = 0x80000000u | (3355443u << 4);  /* 0.2 A on the actual commit IRQ */
+    advance_frames(1);
+    assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_EXIT_CONDITION &&
+           e4.first_peak_q24 == 3355443u && e4.first_sample == pl.feedback.id);
+    assert(pl.stops == stops + 1 && pl.commits == before && !(simulated_drive & 31u) &&
+           !pl.io_enable && !safety.armed && !e4.relay_off_sample);
+    if (pwm) assert(!e4.pwm_off_sample);
+    assert(e4.first_speed_valid && e4.first_speed_um_s == 0);
+    printf("FAULT valid_zero=1 frame=%u sample=%u peak=%u reason=%u downgrade_commits=0\n",
+           counters.frames, e4.first_sample, e4.first_peak_q24, e4.first_reason);
+}
+
+static bool exit_case(const char *name)
+{
+    if (!strcmp(name, "cancel-align") || !strcmp(name, "cancel-start"))
+        cancel_before_pwm(!strcmp(name, "cancel-align"));
+    else if (!strcmp(name, "rebound-pwm") || !strcmp(name, "rebound-relay"))
+        rebound_at_commit(!strcmp(name, "rebound-pwm"));
+    else return false;
+    printf("PASS %s\n", name);
+    return true;
+}
+
+
+/* Sensitivity only. Ideal current tracking, no load/friction, coil mass.
+ * The previous IRQ reference enters P0. Apply it at the following valley.
+ * QEP is quantized before the real ERT 50-interval speed calculation. */
+static void angle_case(int degrees)
+{
+    double x = 0, v = 0, peak_v = 0, peak_filtered = 0, active = 0, peak_x = 0;
+    unsigned n = 0;
+    const double tau = 30.0, half_step = 0.00005, mass = 1.9, kf = 21.496046148071041;
+    while (e4.state != E4_FAULT && e4.state != E4_READY && n < 55000) {
+        const double previous = active;
+        active = (pl.offered_flags & AX04B_PWM_ENABLE) ? (int32_t)pl.offered_id * 0x1p-24 : 0;
+        for (unsigned i = 0; i < 2; ++i) {
+            const double angle = 6.283185307179586 * (degrees / 360.0 + x / tau);
+            const double acceleration = -kf * (i ? active : previous) * sin(angle) * 1000.0 / mass;
+            x += (v + acceleration * half_step / 2) * half_step;
+            v += acceleration * half_step;
+        }
+        pl.feedback.raw_count = 1000u + (uint32_t)(int32_t)round(x * 1000);
+        test_peak = 0x80000000u | ((uint32_t)(fabs(active) * 0x1p24) << 4);
+        advance_frames(1);
+        ++n;
+        if (fabs(peak_v) < fabs(v)) peak_v = v;
+        if (fabs(peak_filtered) < fabs(drive.speed)) peak_filtered = drive.speed;
+        if (fabs(peak_x) < fabs(x)) peak_x = x;
+    }
+    printf("ANGLE deg=%d peak_v=%.3f measured_peak=%.3f peak_dx=%.3f state=%u reason=%u frame=%u "
+           "hold=%u release=%u speed_hold=%d speed_release=%d switched=%u\n",
+           degrees, peak_v, peak_filtered, peak_x, e4.state, e4.first_reason, counters.frames,
+           e4.hold_count, e4.drop_count, e4.hold_speed_um_s, e4.drop_speed_um_s, e4.angle_switched);
+    assert(e4.state == E4_READY || (e4.state == E4_FAULT && !pl.io_enable && !aligned));
+    if (!degrees)
+        assert(e4.state == E4_READY && !peak_v && !peak_filtered && e4.angle_switched);
+    else if (degrees == 5 || degrees == 15)
+        assert(e4.first_reason == AX04B_STOP_TIMEOUT && e4.angle_switched &&
+               fabs(peak_filtered) < MC_V_TRIP && abs(e4.drop_speed_um_s) > (int)MC_ZERO_UM_S);
+    else
+        assert(e4.first_reason == AX04B_STOP_SPEED && fabs(peak_filtered) >= MC_V_TRIP &&
+               !e4.angle_switched && e4.first_speed_um_s == um_s(peak_filtered));
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    const char *name = argv[1];
+    verbose = !strcmp(name, "cycle");
+    missing_cal = !strcmp(name, "missing-cal");
+    no_bus = !strcmp(name, "disabled") || !strcmp(name, "no-bus");
+    simulated_e4.bad_threshold = 1;
+    assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
+    simulated_e4.bad_threshold = 0;
+    boot();
+    calibrate();
+    if (missing_cal || !strcmp(name, "short-cal")) {
+        assert(MC_EXIT_N == 1000 && drive.cal_age == (missing_cal ? 2049u : 1025u));
+        if (!missing_cal) assert(referenced && (e4.flags & E4_CALIBRATED));
+        printf("PASS %s exit=%u window=%u age=%u referenced=%u reason=%u\n",
+               name, MC_EXIT_N, E4_CAL_WINDOW, drive.cal_age, referenced, e4.first_reason);
+        return 0;
+    }
+    if (!strcmp(name, "disabled")) {
+        assert(!MC_TRIP_READY && act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_ARM_MBDL4, 0, 0).decision != AX05A_ACCEPTED);
+        assert(!pl.clears && !pl.arms && !safety.clear_confirmed && !safety.armed);
+        ok(AX05A_END);
+        assert(e4.state == E4_STOP && !pl.io_enable);
+        puts("PASS disabled");
+        return 0;
+    }
+    if (no_bus) {
+        advance_frames(MC_PRECHARGE_N);
+        assert(e4.state == E4_PRECHARGE && referenced && !e4.stable && !(e4.flags & E4_BUS_VALID));
+        assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
+        assert(!pl.clears && !pl.arms);
+        simulated_e4.flags |= 8u;
+        simulated_e4.bus = 48u << 24;
+        pl.feedback.quality = 0x8fu;
+        pl.status &= ~AX04B_LIVE_INVALID;
+        advance_frames(MC_PRECHARGE_N);
+        assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+        simulated_e4.flags &= ~8u;
+        simulated_e4.bus = 0;
+        pl.feedback.quality = 0x81u;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_BUS && !pl.io_enable);
+        printf("PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=%u\n",
+               e4.first_reason);
+        return 0;
+    }
+    if (!strcmp(name, "precharge")) {
+        simulated_e4.bus = 48u << 24;
+        pl.feedback.quality = 0x8fu;
+        pl.status &= ~AX04B_LIVE_INVALID;
+        advance_frames(MC_PRECHARGE_N);
+        assert((e4.flags & E4_STABLE) && !(e4.flags & E4_PRECHARGED) && !safety.armed);
+        assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_PRECHARGE, 48, 45).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+        simulated_e4.bus = 46u << 24;
+        advance_frames(MC_PRECHARGE_TIMEOUT + 1);
+        assert(e4.state == E4_PRECHARGE && (e4.flags & E4_PRECHARGED) && !safety.armed);
+        ok(AX05A_CLEAR);
+        advance_frames(2);
+        ok(AX05A_ARM_MBDL4);
+        advance_frames(MC_PRECHARGE_N + 1);
+        assert(e4.state == E4_ARMED && !(simulated_drive & 15u));
+        ok(AX05A_RELAY);
+        advance_frames(3);
+        assert(e4.state == E4_RELAY_ON && !(e4.flags & E4_CONTACT));
+        assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
+        simulated_e4.bus = 51u << 24;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_BUS && !pl.io_enable);
+        printf("PASS precharge manual=48V live=46V delay=%u manual_relay=1 contact=0 51V_reason=%u\n",
+               MC_PRECHARGE_TIMEOUT + 1, e4.first_reason);
+        return 0;
+    }
+    if (!strcmp(name, "speed+") || !strcmp(name, "speed-")) {
+        const int direction = name[5] == '+' ? 1 : -1;
+        /* The 5 ms window reports 0.2 mm/s per count. */
+        pl.feedback.raw_count += direction * 149;
+        advance_frames(1);
+        assert(e4.state == E4_PRECHARGE && um_s(drive.speed) == direction * 29800);
+        pl.feedback.raw_count += direction;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_SPEED &&
+               e4.first_speed_valid && e4.first_sample == pl.feedback.id &&
+               e4.first_speed_um_s == direction * 30000 && e4.first_v_limit_um_s == 30000);
+        printf("PASS %s trip=%d um/s (before ARM)\n", name, e4.first_speed_um_s);
+        return 0;
+    }
+    if (exit_case(name)) return 0;
+    startup();
+    if (*name == 'a' && name[1] != 'b') {
+        angle_case(atoi(name + 1));
+    } else if (!strcmp(name, "abort")) {
+        advance_frames(5000);
+        assert(pl.offered_id > 0 && !aligned);
+        ok(AX05A_END);
+        advance_frames(500);
+        assert(!aligned && !referenced && e4.state == E4_STOP && !pl.io_enable);
+        assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
+        simulated_drive = 0;
+        simulated_e4.flags = simulated_e4.bus = 0;
+        calibrate();
+        startup();
+        assert(e4.state == E4_ALIGNMENT && pl.arms == 2 && !aligned);
+        ok(AX05A_STOP);
+    } else if (!strcmp(name, "travel")) {
+        /* Retain the special alignment travel window through withdrawal. */
+        ok(AX05A_END);
+        advance_frames(2);
+        assert(e4.state == E4_STOPPING);
+        pl.feedback.raw_count -= MC_X_COUNT;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_TRAVEL && !pl.io_enable);
+    } else if (!strcmp(name, "current")) {
+        pl.feedback.raw_count += 5;
+        test_peak = 0x80000000u | ((MC_TRIP_Q24 - 1u) << 4);
+        advance_frames(1);
+        assert(e4.state == E4_ALIGNMENT && drive.speed_valid && um_s(drive.speed) == 1000);
+        test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
+        simulated_e4.trip = 1;
+        simulated_e4.trip_id = pl.feedback.id + AX04B_ID_STEP;
+        simulated_e4.peak = MC_TRIP_Q24;
+        pl.status = AX04B_INHIBIT_LATCHED;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_PHASE_CURRENT && e4.first_sample == pl.feedback.id &&
+               e4.first_peak_q24 == MC_TRIP_Q24 && e4.first_i_limit_q24 == MC_TRIP_Q24);
+        assert(!e4.first_speed_valid && !e4.first_speed_um_s);
+        printf("TRIP previous_um_s=1000 first_speed_valid=%u\n", e4.first_speed_valid);
+        printf("TRIP sample=%u reason=%u peak=%u threshold=%u armed=%u\n", e4.first_sample,
+               e4.first_reason, e4.first_peak_q24, e4.first_i_limit_q24, safety.armed);
+        test_peak = 0x80000000u;
+        advance_frames(3);
+        ok(AX05A_STOP);
+        advance_frames(3);
+        assert(e4.first_reason == AX04B_STOP_PHASE_CURRENT && e4.first_sample == simulated_e4.trip_id &&
+               !e4.first_speed_valid);
+        ok(AX05A_ACK_FAULT);
+        assert(!aligned && !referenced && !safety.armed && e4.state == E4_STOP);
+        assert(act(AX05A_ARM_MBDL4, 0, 0).decision != AX05A_ACCEPTED);
+    } else if (!strcmp(name, "r5-current")) {
+        test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_PHASE_CURRENT && e4.first_peak_q24 == MC_TRIP_Q24);
+    } else if (!strcmp(name, "stage")) {
+        pl.version++;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_STAGE && !pl.io_enable);
+    } else if (!strcmp(name, "invalid")) {
+        simulated_e4.flags &= ~8u;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_BUS && !pl.io_enable);
+    } else {
+        relay_required = true;
+        advance_frames(MC_ALIGN_N + 500);
+        assert(e4.state == E4_READY && e4.align_frames == MC_ALIGN_N && e4.angle_switched &&
+               e4.hold_count == 1000u && e4.drop_count == e4.hold_count && !selection_confirmed);
+        assert(!ax05a_an706_calibration(2, 26) && !ax05a_an706_calibration(8, 0) &&
+               !motor_control_qep_feedback_enable());
+        assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_CAUSE_CLEARED, 0, 0).decision != AX05A_ACCEPTED);
+        if (!strcmp(name, "speed-ready")) {
+            relay_required = false;
+            pl.feedback.raw_count += 150;
+            advance_frames(1);
+            assert(e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable && e4.first_speed_um_s == 30000);
+            puts("PASS speed-ready");
+            return 0;
+        }
+        if (!strcmp(name, "ready-end")) {
+            relay_required = false;
+            ok(AX05A_END);
+            advance_frames(110);
+            assert(e4.state == E4_STOP && !pl.io_enable && e4.relay_off_sample &&
+                   !e4.pwm_off_sample && pl.stops == 2 && !e4.first_reason);
+            puts("PASS ready-end");
+            return 0;
+        }
+        if (!strcmp(name, "lost")) {
+            relay_required = false;
+            t11_status_received();
+            for (unsigned i = 0; i < MC_HEARTBEAT_N; ++i) {
+                (void)ax05a_control_status();
+                frame(true);
+                assert(safety.armed == (i + 1 != MC_HEARTBEAT_N));
+            }
+            assert(e4.first_reason == AX04B_STOP_HOST_TIMEOUT && !pl.io_enable);
+            mbdl4_disconnected();
+            advance_frames(3);
+            assert(!safety.armed && !aligned && !referenced && e4.state == E4_FAULT);
+            assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
+            printf("PASS lost %u frames\n", MC_HEARTBEAT_N);
+            return 0;
+        }
+        selection(AX05A_SPEED, 8);
+        ok(AX05A_ENABLE);
+        advance_frames(3);
+        ok(AX05A_START);
+        advance_frames(1000);
+        assert(e4.state == E4_RUN && pl.offered_iq != 0);
+        if (!strcmp(name, "speed-run")) {
+            relay_required = false;
+            pl.feedback.raw_count -= 150;
+            advance_frames(1);
+            assert(e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable && e4.first_speed_um_s == -30000);
+            puts("PASS speed-run");
+            return 0;
+        }
+        ok(AX05A_PAUSE);
+        if (!strcmp(name, "stop") || !strcmp(name, "fault")) {
+            advance_frames(200);
+            assert(e4.state == E4_STOPPING);
+            relay_required = false;
+            if (!strcmp(name, "stop")) {
+                ok(AX05A_STOP);
+                assert(e4.state == E4_STOP);
+            } else {
+                pl.feedback.fault = 14;
+                advance_frames(1);
+                assert(e4.first_reason == AX04B_STOP_FEEDBACK && e4.first_fault == 14);
+            }
+            assert(!safety.armed && !pl.io_enable && !(simulated_drive & 31));
+        } else if (!strcmp(name, "timeout")) {
+            relay_required = false;
+            test_peak = 0x80000000u | (3355443u << 4);  /* 0.2 A, not quiet */
+            advance_frames(MC_EXIT_N + 2);
+            assert(e4.first_reason == AX04B_STOP_TIMEOUT && !pl.io_enable);
+        } else {
+            test_peak = 0x80000000u | (3355443u << 4);  /* delay decay for 30 extra frames */
+            advance_frames(830);
+            assert(e4.step == E4_UNLOAD && !e4.settled && (simulated_drive & 15u) == 15u);
+            test_peak = 0x80000000u | (838861u << 4);
+            advance_frames(99);
+            assert(e4.step == E4_UNLOAD && e4.settled == 99 && (simulated_drive & 15u) == 15u);
+            advance_frames(41);
+            test_peak = 0x80000000u;
+            advance_frames(330);
+            assert(e4.state == E4_READY && !selection_confirmed && !selected.online_revision);
+            /* Unpowered position drift during READY must not be undone on restart. */
+            for (unsigned i = 0; i < 70; ++i) {
+                ++pl.feedback.raw_count;
+                advance_frames(1);
+            }
+            advance_frames(200);
+            selection(AX05A_POSITION, 0);
+            ok(AX05A_ENABLE);
+            advance_frames(3);
+            ok(AX05A_START);
+            advance_frames(4);
+            assert(act(AX05A_SETPOINT, 8, 0).decision != AX05A_ACCEPTED);
+            advance_frames(600);
+            assert(e4.state == E4_RUN && !pl.offered_id && !pl.offered_iq);
+            assert(fabs(AXU5EV_Motor_Control_System_Y.runtime_frame[12] - .07) < 1e-9);
+            printf("POSITION rebase=%.3f mm, Iq_ref_Q24=%u\n",
+                   AXU5EV_Motor_Control_System_Y.runtime_frame[12], pl.offered_iq);
+            assert(act(AX05A_SETPOINT, 8, 0).decision == AX05A_ACCEPTED);
+            advance_frames(2000);
+            assert(AXU5EV_Motor_Control_System_DW.move_busy != 0);
+            ok(AX05A_PAUSE);
+            advance_frames(2600);
+            assert(e4.state == E4_READY && !AXU5EV_Motor_Control_System_DW.move_busy);
+            selection(AX05A_POSITION, 0);
+            ok(AX05A_ENABLE);
+            advance_frames(3);
+            ok(AX05A_START);
+            advance_frames(600);
+            assert(!pl.offered_iq && fabs(AXU5EV_Motor_Control_System_Y.runtime_frame[12] - .07) < 1e-9);
+            assert(act(AX05A_SETPOINT, -8, 0).decision == AX05A_ACCEPTED);
+            assert(move_pending_revision);
+            ok(AX05A_END);
+            assert(!move_pending_revision && host_receipt_status == 7);
+            relay_required = false;
+            advance_frames(500);
+            assert(e4.state == E4_STOP && !safety.armed && !pl.io_enable);
+            assert(e4.exit_sample < e4.pwm_off_sample && e4.pwm_off_sample < e4.en_off_sample &&
+                   e4.en_off_sample < e4.relay_off_sample);
+            assert(pl.arms == 1 && pl.clears == 1 && pl.stops == 2);
+        }
+    }
+    printf("PASS %s state=%u reason=%u frame=%u\n", name, e4.state, e4.first_reason, counters.frames);
+    return 0;
+}

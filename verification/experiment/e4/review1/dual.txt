@@ -1,0 +1,4 @@
+PASS disabled no reset token, forged F_Reset denied, writes=0
+PASS old R5 0x45344101 rejected
+PASS ERRI->ERRU->high->ERRU->STOP->ERRU epochs 1 2 3 4 stale/wrong/replay writes=0 matched=1 healthy rechecked, no CLEAR/ARM
+PASS fault frame 3616500 speed unavailable retained across STOP and sample

@@ -11,8 +11,15 @@ sys.path.insert(0, str(root/'scripts'))
 from eth01_lwip_overlay import prepare
 
 e3 = 'E3_CANDIDATE' in os.environ
-e2 = 'E2_RUN' in os.environ or e3
-if e3:
+e4 = 'E4_CANDIDATE' in os.environ
+independent = e3 or e4
+e2 = 'E2_RUN' in os.environ or independent
+if e4:
+    from e4_pair import hardware, make_bsp, hashes, binaries
+    assert not e3 and 'E2_RUN' not in os.environ
+    candidate = Path(os.environ['E4_CANDIDATE']).resolve()
+    profile = hardware(candidate)
+elif e3:
     from e3_pair import NAMES, hardware, make_bsp, hashes, binaries
     candidate = Path(os.environ['E3_CANDIDATE']).resolve()
     profile = hardware(candidate)
@@ -20,21 +27,21 @@ if e3:
 baseline = Path(os.environ.get('E2_BASE', root)).resolve() if e2 else root
 base = baseline/'.runtime/MotorProtection/Drive/MBDL4_CONTROL'
 ws = baseline/'.runtime/a99/vitis'
-if e3:
+if independent:
     ws = candidate/'platform'
     ws.mkdir(exist_ok=True)
 elif e2:
     assert (ws/'dual/export/.buildstatus').is_file(), 'Build the matching ro8 platform first'
 else:
     ws.mkdir(parents=True, exist_ok=True)
-xsa = (candidate if e3 else base)/'hardware/ax04b_an706.xsa'
-if not e3:
+xsa = (candidate if independent else base)/'hardware/ax04b_an706.xsa'
+if not independent:
     assert hashlib.sha256(xsa.read_bytes()).hexdigest() == '5050ced35870b5d85a286f400b26c97a50327b39b3cc7cac6695bc8726f7bc58'
 client = vitis.create_client()
 try:
-    tag = os.environ['E3_RUN'] if e3 else os.environ['E2_RUN'] if e2 else os.environ.get('RO_RUN', 'candidate')
+    tag = os.environ['E4_RUN'] if e4 else os.environ['E3_RUN'] if e3 else os.environ['E2_RUN'] if e2 else os.environ.get('RO_RUN', 'candidate')
     assert tag.isalnum()
-    apps = candidate/tag if e3 else root/'.runtime/e2'/tag if e2 else ws.parent/tag
+    apps = candidate/tag if independent else root/'.runtime/e2'/tag if e2 else ws.parent/tag
     built = (ws/'dual/export/.buildstatus').exists()
     if built:
         apps.mkdir(parents=True)
@@ -66,21 +73,25 @@ try:
     os.environ['MOTOR_CONTROL_CONFIG'] = str(src/'build_config.mbdl4.json')
     os.environ['MOTOR_CONTROL_AN706_CANDIDATE'] = str(base)
     from motor_control_build import ax04b_sources, GENERATED_R5
-    sources = ax04b_sources()
-    assert (old/'motor_params.h').read_bytes() == (GENERATED_R5/'motor_params.h').read_bytes()
+    package = candidate/'package' if e4 else None
+    sources = ax04b_sources(package)
+    if e4:
+        from e4_params import ERT as GENERATED_R5
+    else:
+        assert (old/'motor_params.h').read_bytes() == (GENERATED_R5/'motor_params.h').read_bytes()
+        assert '#define MC_TRIP_READY 0' in (GENERATED_R5/'motor_params.h').read_text()
     bsp = old/'ax04b_bsp.h'
     assert '0x4158520dU' in bsp.read_text()
     assert '0x4059U' in bsp.read_text() and '121U' in bsp.read_text()
-    assert '#define MC_TRIP_READY 0' in (GENERATED_R5/'motor_params.h').read_text()
     launch = json.loads((old/'_ide/launch.json').read_text())
     entry = launch['configurations'][0]
     entry['name'] = 'MBDL4_E2_Manual' if e2 else 'MBDL4_A53_RO_Manual'
-    if e3:
+    if independent:
         bsp = make_bsp(bsp, apps, profile)
         (apps/'hardware.json').write_text(json.dumps(hashes(candidate/'hardware'), indent=2))
-        entry['name'] = f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
+        entry['name'] = 'MBDL4_E4_Manual' if e4 else f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
     setup = entry['targetSetup']
-    if e3:
+    if independent:
         assert not setup['programDevice'] and len(launch['configurations']) == 1
         setup['bitstreamFile'] = '${workspaceFolder}/network/_ide/bitstream/ax04b_an706.bit'
     setup['zuInitialization']['usingFSBL']['fsblFile'] = (export/'sw/boot/fsbl.elf').as_posix()
@@ -95,7 +106,9 @@ try:
         files = [ro/'link_ro.h']
         if e2:
             flags += ' -DE2_DUAL'
-            if e3:
+            if e4:
+                flags += ' -DE4_CONTROL=1'
+            elif e3:
                 flags += f' -DE3_PROFILE={profile}'
             if name == 'control':
                 files.append(ro/'e2_service.inc')
@@ -104,6 +117,8 @@ try:
         if name == 'control':
             cpu = 'psu_cortexr5_0'
             files += [bsp, ro/'publish.c']
+            if e4:
+                files.append(package/'motor_params.h')
             files += [f for f in sources if f.parent in (GENERATED_R5, src/'ax04b')]
             flags += ' -DRO_CONTROL -mcpu=cortex-r5 -mfpu=vfpv3-d16 -mfloat-abi=hard -fno-fast-math -ffp-contract=off'
         else:
@@ -113,7 +128,11 @@ try:
                       or f.name.startswith(('eth_', 'motor_control_ethernet.'))]
             flags += ' -DRO_NETWORK -DMOTOR_CONTROL_ETHERNET=1'
             link += ' -Wl,--wrap=outbyte'
-        if e3:
+        if e4:
+            originals = [f.relative_to(root).as_posix() for f in files
+                         if f != bsp and f.name != 'motor_params.h']
+            (apps/(name+'_sources.json')).write_text(json.dumps(originals, indent=2))
+        elif e3:
             originals = [f.relative_to(root).as_posix() for f in files if f != bsp]
             (apps/(name+'_sources.json')).write_text(json.dumps(originals, indent=2))
         for f in files:
@@ -139,7 +158,7 @@ try:
             raise RuntimeError(name)
         setup['downloadElf'].append(dict(template, core=cpu,
             elfFile=template['elfFile'].replace('ax04b_realtime',name)))
-    if e3:
+    if independent:
         (apps/'binaries.json').write_text(json.dumps(binaries(candidate, apps), indent=2))
     (apps/'network/_ide/launch.json').write_text(json.dumps(launch,indent=2))
 finally:

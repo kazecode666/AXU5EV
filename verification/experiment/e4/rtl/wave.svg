@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="928" viewBox="0 0 1600 928">
+<rect width="1600" height="928" fill="white"/>
+<g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<text x="40" y="45" font-size="28" fill="#10263c" font-weight="700" text-anchor="start">E4-1   |   一次吸合、三次启动与正常退出</text>
+<text x="1550" y="44" font-size="18" fill="#007164" font-weight="600" text-anchor="end">XSim   /   offline-only</text>
+<text x="40" y="80" font-size="17" fill="#425b70" font-weight="400" text-anchor="start">AXI 激励只覆盖状态切换窗。帧号取自 RTL 测试台，间隔 100 µs。对齐、减速与电流稳定时长见 R5F 主机记录。</text>
+<rect x="152" y="103" width="477" height="36" fill="#ecf3f9"/>
+<text x="392.0" y="127" font-size="16" fill="#10263c" font-weight="600" text-anchor="middle">对齐及退出</text>
+<rect x="632" y="103" width="117" height="36" fill="#dcf4ed"/>
+<text x="692.0" y="127" font-size="16" fill="#007164" font-weight="600" text-anchor="middle">READY</text>
+<rect x="752" y="103" width="297" height="36" fill="#ecf3f9"/>
+<text x="902.0" y="127" font-size="16" fill="#10263c" font-weight="600" text-anchor="middle">速度及退出</text>
+<rect x="1052" y="103" width="117" height="36" fill="#dcf4ed"/>
+<text x="1112.0" y="127" font-size="16" fill="#007164" font-weight="600" text-anchor="middle">暂停</text>
+<rect x="1172" y="103" width="117" height="36" fill="#ecf3f9"/>
+<text x="1232.0" y="127" font-size="16" fill="#10263c" font-weight="600" text-anchor="middle">位置</text>
+<rect x="1292" y="103" width="297" height="36" fill="#ecf3f9"/>
+<text x="1442.0" y="127" font-size="16" fill="#10263c" font-weight="600" text-anchor="middle">结束实验</text>
+<text x="132" y="164" font-size="15" fill="#425b70" font-weight="500" text-anchor="end">帧号</text>
+<text x="132" y="565" font-size="15" fill="#425b70" font-weight="500" text-anchor="end">相峰值 / mA</text>
+<path d="M152 174 L152 541" stroke="#dbe3ea"/>
+<text x="180" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1034</text>
+<text x="180" y="565" font-size="14" fill="#10263c" font-weight="500" text-anchor="middle">346.8</text>
+<path d="M212 174 L212 541" stroke="#dbe3ea"/>
+<text x="240" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1035</text>
+<text x="240" y="565" font-size="14" fill="#10263c" font-weight="500" text-anchor="middle">346.8</text>
+<path d="M272 174 L272 541" stroke="#dbe3ea"/>
+<text x="300" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1036</text>
+<text x="300" y="565" font-size="14" fill="#10263c" font-weight="500" text-anchor="middle">346.8</text>
+<path d="M332 174 L332 541" stroke="#dbe3ea"/>
+<text x="360" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1037</text>
+<text x="360" y="565" font-size="14" fill="#10263c" font-weight="500" text-anchor="middle">346.8</text>
+<path d="M392 174 L392 541" stroke="#dbe3ea"/>
+<text x="420" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1038</text>
+<text x="420" y="565" font-size="14" fill="#10263c" font-weight="500" text-anchor="middle">346.8</text>
+<path d="M452 174 L452 541" stroke="#dbe3ea"/>
+<text x="480" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1039</text>
+<text x="480" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M512 174 L512 541" stroke="#dbe3ea"/>
+<text x="540" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1040</text>
+<text x="540" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M572 174 L572 541" stroke="#dbe3ea"/>
+<text x="600" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1041</text>
+<text x="600" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M632 174 L632 541" stroke="#dbe3ea"/>
+<text x="660" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1042</text>
+<text x="660" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M692 174 L692 541" stroke="#dbe3ea"/>
+<text x="720" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1043</text>
+<text x="720" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M752 174 L752 541" stroke="#dbe3ea"/>
+<text x="780" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1044</text>
+<text x="780" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M812 174 L812 541" stroke="#dbe3ea"/>
+<text x="840" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1045</text>
+<text x="840" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M872 174 L872 541" stroke="#dbe3ea"/>
+<text x="900" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1046</text>
+<text x="900" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M932 174 L932 541" stroke="#dbe3ea"/>
+<text x="960" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1047</text>
+<text x="960" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M992 174 L992 541" stroke="#dbe3ea"/>
+<text x="1020" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1048</text>
+<text x="1020" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1052 174 L1052 541" stroke="#dbe3ea"/>
+<text x="1080" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1049</text>
+<text x="1080" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1112 174 L1112 541" stroke="#dbe3ea"/>
+<text x="1140" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1050</text>
+<text x="1140" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1172 174 L1172 541" stroke="#dbe3ea"/>
+<text x="1200" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1051</text>
+<text x="1200" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1232 174 L1232 541" stroke="#dbe3ea"/>
+<text x="1260" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1052</text>
+<text x="1260" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1292 174 L1292 541" stroke="#dbe3ea"/>
+<text x="1320" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1053</text>
+<text x="1320" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1352 174 L1352 541" stroke="#dbe3ea"/>
+<text x="1380" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1054</text>
+<text x="1380" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1412 174 L1412 541" stroke="#dbe3ea"/>
+<text x="1440" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1055</text>
+<text x="1440" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1472 174 L1472 541" stroke="#dbe3ea"/>
+<text x="1500" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1056</text>
+<text x="1500" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<path d="M1532 174 L1532 541" stroke="#dbe3ea"/>
+<text x="1560" y="164" font-size="14" fill="#425b70" font-weight="500" text-anchor="middle">1057</text>
+<text x="1560" y="565" font-size="14" fill="#007164" font-weight="500" text-anchor="middle">10.4</text>
+<text x="132" y="203" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">CTRL_EN</text>
+<path d="M152 207 L1535.912 207" stroke="#dbe3ea"/>
+<path d="M152 189 H1535.91 V207 H1535.91" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="239" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">RELCON</text>
+<path d="M152 243 L1535.912 243" stroke="#dbe3ea"/>
+<path d="M152 243 H212.01 V225 H1532.01 V243 H1535.91" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="275" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">ENCON</text>
+<path d="M152 279 L1535.912 279" stroke="#dbe3ea"/>
+<path d="M152 279 H272.01 V261 H632.01 V279 H752.01 V261 H1052.01 V279 H1172.01 V261 H1472.01 V279 H1535.91" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="311" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">PWM_EN</text>
+<path d="M152 315 L1535.912 315" stroke="#dbe3ea"/>
+<path d="M152 315 H340.03 V297 H572.00 V315 H820.03 V297 H992.00 V315 H1240.03 V297 H1412.00 V315 H1535.91" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="347" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">high[0]</text>
+<path d="M152 351 L1535.912 351" stroke="#dbe3ea"/>
+<path d="M152 351 H362.60 V333 H372.73 V351 H411.87 V333 H432.67 V351 H471.93 V333 H505.17 V351 H519.43 V333 H556.70 V351 H842.60 V333 H856.30 V351 H888.30 V333 H916.29 V351 H948.31 V333 H976.63 V351 H1262.60 V333 H1276.30 V351 H1308.30 V333 H1336.29 V351 H1368.31 V333 H1396.63 V351 H1535.91" fill="none" stroke="#295fb4" stroke-width="2.2"/>
+<text x="132" y="383" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">low[0]</text>
+<path d="M152 387 L1535.912 387" stroke="#dbe3ea"/>
+<path d="M152 387 H373.33 V369 H411.27 V387 H433.27 V369 H471.33 V387 H505.77 V369 H518.83 V387 H557.30 V369 H572.00 V387 H856.90 V369 H887.70 V387 H916.89 V369 H947.71 V387 H977.23 V369 H992.00 V387 H1276.90 V369 H1307.70 V387 H1336.89 V369 H1367.71 V387 H1397.23 V369 H1412.00 V387 H1535.91" fill="none" stroke="#815993" stroke-width="2.2"/>
+<text x="132" y="419" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">high[1]</text>
+<path d="M152 423 L1535.912 423" stroke="#dbe3ea"/>
+<path d="M152 423 H362.60 V405 H374.89 V423 H409.71 V405 H434.86 V423 H469.74 V405 H488.83 V423 H535.77 V405 H557.19 V423 H842.60 V405 H848.47 V423 H896.13 V405 H908.36 V423 H956.24 V405 H977.08 V423 H1262.60 V405 H1268.47 V423 H1316.13 V405 H1328.36 V423 H1376.24 V405 H1397.08 V423 H1535.91" fill="none" stroke="#295fb4" stroke-width="2.2"/>
+<text x="132" y="455" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">low[1]</text>
+<path d="M152 459 L1535.912 459" stroke="#dbe3ea"/>
+<path d="M152 459 H375.49 V441 H409.11 V459 H435.46 V441 H469.14 V459 H489.43 V441 H535.17 V459 H557.79 V441 H572.00 V459 H849.07 V441 H895.53 V459 H908.96 V441 H955.64 V459 H977.68 V441 H992.00 V459 H1269.07 V441 H1315.53 V459 H1328.96 V441 H1375.64 V459 H1397.68 V441 H1412.00 V459 H1535.91" fill="none" stroke="#815993" stroke-width="2.2"/>
+<text x="132" y="491" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">high[2]</text>
+<path d="M152 495 L1535.912 495" stroke="#dbe3ea"/>
+<path d="M152 495 H362.60 V477 H381.27 V495 H403.33 V477 H441.33 V495 H463.27 V477 H495.25 V495 H529.35 V477 H557.30 V495 H842.60 V477 H865.53 V495 H879.07 V477 H925.64 V495 H938.96 V477 H977.37 V495 H1262.60 V477 H1285.53 V495 H1299.07 V477 H1345.64 V495 H1358.96 V477 H1397.37 V495 H1535.91" fill="none" stroke="#295fb4" stroke-width="2.2"/>
+<text x="132" y="527" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">low[2]</text>
+<path d="M152 531 L1535.912 531" stroke="#dbe3ea"/>
+<path d="M152 531 H381.87 V513 H402.73 V531 H441.93 V513 H462.67 V531 H495.85 V513 H528.75 V531 H557.90 V513 H572.00 V531 H866.13 V513 H878.47 V531 H926.24 V513 H938.36 V531 H977.97 V513 H992.00 V531 H1286.13 V513 H1298.47 V531 H1346.24 V513 H1358.36 V531 H1397.97 V513 H1412.00 V531 H1535.91" fill="none" stroke="#815993" stroke-width="2.2"/>
+<text x="40" y="607" font-size="17" fill="#425b70" font-weight="400" text-anchor="start">相电流峰值取三相绝对值的最大值。退出前取零给定，10.4 mA 低于离线回落判据 100 mA。</text>
+<path d="M40 632 L1550 632" stroke="#dbe3ea"/>
+<text x="40" y="676" font-size="23" fill="#10263c" font-weight="700" text-anchor="start">过流抢占   /   第 1065 帧</text>
+<text x="433" y="676" font-size="18" fill="#b82e25" font-weight="600" text-anchor="start">相峰值 1.5016 A，阈值 1.5 A</text>
+<path d="M246 709 L246 892" stroke="#becbdb"/>
+<text x="246" y="705" font-size="13" fill="#425b70" font-weight="500" text-anchor="middle">P275</text>
+<path d="M293 709 L293 892" stroke="#b82e25"/>
+<text x="293" y="705" font-size="13" fill="#b82e25" font-weight="500" text-anchor="middle">P276</text>
+<path d="M716 709 L716 892" stroke="#becbdb"/>
+<text x="716" y="705" font-size="13" fill="#425b70" font-weight="500" text-anchor="middle">P285</text>
+<text x="132" y="734" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">CTRL_EN</text>
+<path d="M152 738 L824 738" stroke="#dbe3ea"/>
+<path d="M152 720 H716.00 V738 H824.00" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="771" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">RELCON</text>
+<path d="M152 775 L824 775" stroke="#dbe3ea"/>
+<path d="M152 757 H293.00 V775 H824.00" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="808" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">ENCON</text>
+<path d="M152 812 L824 812" stroke="#dbe3ea"/>
+<path d="M152 794 H293.00 V812 H824.00" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="845" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">PWM_EN</text>
+<path d="M152 849 L824 849" stroke="#dbe3ea"/>
+<path d="M152 831 H293.00 V849 H824.00" fill="none" stroke="#007164" stroke-width="2.2"/>
+<text x="132" y="882" font-size="16" fill="#425b70" font-weight="500" text-anchor="end">trip</text>
+<path d="M152 886 L824 886" stroke="#dbe3ea"/>
+<path d="M152 886 H293.00 V868 H824.00" fill="none" stroke="#295fb4" stroke-width="2.2"/>
+<text x="866" y="740" font-size="18" fill="#10263c" font-weight="600" text-anchor="start">P275   观察器寄存同帧电流</text>
+<text x="866" y="778" font-size="18" fill="#b82e25" font-weight="600" text-anchor="start">P276   峰值越限，六路 000 / 111 → 000 / 000，PWM_EN 归零</text>
+<text x="866" y="816" font-size="18" fill="#10263c" font-weight="600" text-anchor="start">P285   CTRL_EN 归零，故障原因与读数跨 STOP 保留</text>
+<text x="866" y="864" font-size="16" fill="#425b70" font-weight="400" text-anchor="start">从观察器寄存到封锁为一个 50 MHz 周期，约 20 ns。</text>
+<text x="866" y="893" font-size="16" fill="#425b70" font-weight="400" text-anchor="start">仅为逻辑时延，板外关断和机械响应均未测。</text>
+</g></svg>

@@ -1,0 +1,4 @@
+# xsim {b2_interface} -testplusarg E4_ZERO_REPLAY -testplusarg E4_CANCEL -autoloadwcfg -runall
+E4_ZERO_REPLAY PASS synchronized=1 replayed=1023
+E4_CANCEL PASS queued=2 adopted=2 starts=0
+AN706_E4 PASS trip_q24=25165824 hash=407093923 checks=1733991 starts=0 held_drops=0

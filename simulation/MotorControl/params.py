@@ -14,7 +14,7 @@ def sources(run):
     return {p.relative_to(run).as_posix(): sha256(p.read_bytes()).hexdigest() for p in files}
 
 
-def export(run, *, release=False, verify=False):
+def export(run, *, release=False, verify=False, e4=None):
     if sources(run) != json.loads((run / "generation.json").read_text()):
         raise ValueError("Mixed generation: regenerate ERT, HDL and parameters together")
     data = (run / "params.json").read_bytes()
@@ -35,6 +35,10 @@ def export(run, *, release=False, verify=False):
         for line in f.read_text(encoding="utf8").splitlines():
             if line.strip() and not line.strip().startswith("//"):
                 pl.update(line.strip().encode() + b"\n")
+    if e4 is not None:
+        # Bind the register/comparator image to the entire E4 policy, not only the dq clamps.
+        c["e4"] = e4
+        pl.update(b"AXU5EV-E4-1:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
     sig = int(pl.hexdigest()[:8], 16) & 0x7fffffff
     ert = sha256(json.dumps({name: digest for name, digest in sources(run).items()
                              if name.startswith("r5/")}, sort_keys=True).encode())
@@ -48,6 +52,13 @@ def export(run, *, release=False, verify=False):
                    f"#define MC_TRIP_Q24 {int(c['trip_q24'])}u",
                    f"#define MC_V_TRIP {float(c['v_trip'])!r}"])
     header.append("#define MC_PHASE_SIGN {" + ",".join(map(str, c["phase_sign"])) + "}")
+    if e4 is not None:
+        header.extend(f"#define MC_{key.upper()} {value}u" for key, value in e4.items())
+        header += ['#define MC_PROTECTION_SOURCE "' + c.get("protection_source", "disabled") + '"',
+                   '#define MC_PROTECTION_RECORD "' + c.get("protection_record", "") + '"']
+        if c.get("protection_source") == "offline-only":
+            header += ["#if defined(__arm__) || defined(__aarch64__) || !defined(E4_HOST_TEST)",
+                       "#error Offline E4 parameters are for host tests only", "#endif"]
     config = dict(values=c, fingerprint=fingerprint, pl_hash=sig,
                   pl_sha256=pl.hexdigest(), r5_sha256=ert.hexdigest())
     outputs = {"motor_params.h": "\n".join(header), "motor.json": json.dumps(config, indent=2)}

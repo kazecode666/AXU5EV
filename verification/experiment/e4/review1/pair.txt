@@ -1,0 +1,14 @@
+E4 FOC inputs 29/29 and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=0 MC_HASH=1590645093 MC_ID=8388608 MC_IQ=20132659
+E4 ADC and bus skew slack (ns) {'adc_input_max': 8.772, 'adc_input_min': 18.742, 'adc_output_max': 1.437, 'adc_output_min': 3.205, 'bus_skew': 9.384}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 1.437, 'WHS': 0.01, 'WPWS': 4.0} {'bit': '7eaf04e3a7d9d4a01e3408df323b384554a66de15612a6176e36a1b0f0d9b0a6', 'xsa': '4a2a55ee8b8de1781129ab159cfb06a22f1d81ca62ec4f85f1862dff620eaa85', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity 1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9 PL 1590645093 trip_ready False
+network 0x10000000 0x100339c0
+network 0x10200000 0x10851380
+AArch64 0x10000000 8e86e049376e41d1e05d1a739d13109f83049bf1ed1ef09a154fc93e553b1e2a
+control 0x0 0x7d8
+control 0x100000 0x187ec0
+ARM 0x3c 1528834157bf22a71bd03197a9283a11fe1112cb0ee1ea8d4cc76f3bb803457c
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d1\app2\manifest.json b321c786d502da5ebc5e6161c7e0d00ce5e3a7d70ddc2a1fc7b5790b4e459c46
+PASS

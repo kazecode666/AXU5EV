@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLineEdit, QMenu, QPushButton, QWidget)
 
+from .parameters import E4_BUILD
 from .archive import CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, discover, reserve, safe, unused_file, write_manifest
 
 
@@ -151,7 +152,7 @@ class Library(QWidget):
         def prepare():
             record = dict(time=cap.time, snapshot=cap.params, events=[], sampling="", device=identity)
             path, data = reserve(root, category, name, source, record)
-            return path, data, None if trace else TrendWriter(path, flat)
+            return path, data, None if trace else TrendWriter(path, flat, e4=identity.get("build_id") == E4_BUILD)
 
         def ready(result):
             self.busy = False

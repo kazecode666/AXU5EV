@@ -24,6 +24,9 @@ enum {
     E3_ERRI, E3_ERRU, E3_BOTH, E3_AGGREGATE, E3_UNQUALIFIED, E3_SPENT, E3_VETO
 };
 _Static_assert(MC_TRIP_READY == 0, "Use the unchanged E2 release parameters");
+#elif defined(E4_CONTROL)
+#define RO_ABI 0x45340002U
+#define RO_BUILD "mbdl4-e4-1-r1"
 #else
 #define RO_ABI 0x45320001U
 #define RO_BUILD "mbdl4-e2-1"
@@ -75,6 +78,9 @@ typedef struct {
     uint32_t ready;
 #ifdef E2_DUAL
     Result result;
+#ifdef E4_CONTROL
+    E4Status e4;
+#endif
 #endif
 } Snapshot;
 
@@ -90,8 +96,14 @@ typedef struct {
 _Static_assert(sizeof(Call) == 112 && offsetof(Call, position) == 72 &&
     sizeof(Request) == 128 && offsetof(Mailbox, rx) == 192 &&
     offsetof(Snapshot, sample) == 128 && offsetof(Snapshot, diag) == 640 &&
-    offsetof(Snapshot, result) == 1088 && offsetof(Result, record) == 136 &&
+    offsetof(Snapshot, result) == 1088 && offsetof(Result, record) == 136, "dual ABI mismatch");
+#ifdef E4_CONTROL
+_Static_assert(offsetof(Snapshot, e4) == 1736 && sizeof(E4Status) == 128 &&
+    sizeof(Snapshot) == 1864 && sizeof(Mailbox) == 2112, "E4 ABI mismatch");
+#else
+_Static_assert(
     sizeof(Snapshot) == 1736 && sizeof(Mailbox) == 1984, "E2 ABI mismatch");
+#endif
 bool e2_ordered(uint32_t id);
 bool e2_exchange(Snapshot *s, Call call);
 #else

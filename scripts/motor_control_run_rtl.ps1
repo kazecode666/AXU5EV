@@ -1,8 +1,8 @@
 [CmdletBinding()]
-param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-e3','an706-mbdl4','an706-t11','an706-chain','an706-calibration','an706-continuous','an706-reverse','pwm-carrier')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
+param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-e4','an706-e3','an706-mbdl4','an706-t11','an706-chain','an706-calibration','an706-continuous','an706-reverse','pwm-carrier')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
-      [ValidateSet(1,2,3)][int]$E3Profile=3,[switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
+      [ValidateSet(1,2,3)][int]$E3Profile=3,[switch]$E4ZeroReplay,[switch]$E4Cancel,[switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
       [ValidateSet('none','missing-phase','short-deadtime')][string]$PwmMutation='none')
 $ErrorActionPreference='Stop'
 if($PwmMutation -ne 'none' -and $Suite -ne 'pwm-carrier'){throw 'PWM mutations require pwm-carrier'}
@@ -29,7 +29,7 @@ function Invoke-B2Tool([string]$name,[string[]]$Arguments,[string]$Directory){
  $process=[Diagnostics.Process]::new();$process.StartInfo=$psi
  if(-not $process.Start()){throw "$name failed to start"}
  $stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
- $timeout=if($Suite -in @('an706-e3','an706-mbdl4','an706-calibration','an706-continuous') -and $name -eq 'xsim'){4500000}else{300000}
+ $timeout=if($Suite -in @('an706-e4','an706-e3','an706-mbdl4','an706-calibration','an706-continuous') -and $name -eq 'xsim'){4500000}else{300000}
  $finished=$process.WaitForExit($timeout)
  if(-not $finished){$process.Kill();throw "$name timed out"}
  $output=$stdout.GetAwaiter().GetResult()+[Environment]::NewLine+$stderr.GetAwaiter().GetResult()
@@ -54,7 +54,7 @@ if($QepDebug -and -not $RealQep){throw 'QepDebug uses the RealQep stimulus'}
 if($RealQep -and ($Suite -ne 'ax04b-chain' -or $Ax04bMode -ne 'REAL' -or -not $Ax05aObservation)){
  throw 'RealQep requires ax04b-chain, REAL and Ax05aObservation'
 }
-$an706=$Suite -in @('an706-e3','an706-mbdl4','an706-t11','an706-chain','an706-calibration','an706-continuous','an706-reverse')
+$an706=$Suite -in @('an706-e4','an706-e3','an706-mbdl4','an706-t11','an706-chain','an706-calibration','an706-continuous','an706-reverse')
 if($Suite -eq 'ax04b-chain' -or $an706){
  $experimentKinds=if($an706){@('handwritten','experiment','an706')}else{@('handwritten','experiment')}
  $sources=@(Get-Content -LiteralPath $manifest | ForEach-Object {
@@ -67,7 +67,7 @@ if($Suite -eq 'ax04b-chain' -or $an706){
     $relative=$relative.Replace('generated/experiment/ax04_01/pl/AXU5EV_Experiment_FOC/',
       'generated/experiment/ax05a_03/pl/AXU5EV_Experiment_FOC/')
    }
-   if($Suite -in @('an706-mbdl4','an706-e3') -and (Split-Path -Leaf $relative) -like 'AX04_FOC_*'){
+   if($Suite -in @('an706-e4','an706-mbdl4','an706-e3') -and (Split-Path -Leaf $relative) -like 'AX04_FOC_*'){
     Join-Path $env:MC_FOC_DIR (Split-Path -Leaf $relative)
    } else {Join-Path $axRoot $relative}
   }
@@ -86,6 +86,16 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   }
   $sources += @(Join-Path $axRoot 'verification/adc/an706/ad7606_model.sv')
   $sources += @(Join-Path $axRoot 'verification/experiment/an706_t4/an706_chain_tb.sv')
+  if($Suite -eq 'an706-e4'){
+   if(!$env:MC_AN706_PREPROCESS_LIST -or $env:E4_I_TRIP_Q24 -notin @('0','25165824')){
+    throw 'Select T10 and an E4 disabled or offline-only test profile'
+   }
+   $top='e4_control_tb'
+   $sources += @(Join-Path $axRoot 'simulation/MotorControl/peak_tb.sv')
+   $sources += @(Join-Path $axRoot 'verification/experiment/e4/rtl/e4_control_tb.sv')
+   $defines+=@('-d','E4_CONTROL','-d',"E4_I_TRIP_Q24=$env:E4_I_TRIP_Q24",
+    '-d',"MC_ID=$env:MC_ID",'-d',"MC_IQ=$env:MC_IQ",'-d',"MC_HASH=$env:MC_HASH")
+  }
   if($Suite -eq 'an706-e3'){
    if(!$env:MC_AN706_PREPROCESS_LIST){throw 'Select T10 sources'}
    if($E3Profile -eq 3){
@@ -149,9 +159,14 @@ if($Suite -eq 'ax04b-chain' -or $an706){
 $compileOptions=@('-sv')+$defines+@($sources | ForEach-Object {Quote-B2 ($_ -replace '\\','/')})
 [IO.File]::WriteAllLines((Join-Path $RunDir 'xvlog.options'),$compileOptions,[Text.UTF8Encoding]::new($false))
 $compile=Invoke-B2Tool 'xvlog' @('-f','xvlog.options') $RunDir
-$debug=if($an706){'typical'}else{'off'}
+$debug=if($an706 -and $Suite -ne 'an706-e4'){'typical'}else{'off'}
 $elaborate=Invoke-B2Tool 'xelab' (@(('work.'+$top),'-s','b2_interface','-debug',$debug,'-timescale','1ns/1ps')+$generics) $RunDir
 $simArguments=@('b2_interface','-runall')
+if($Suite -eq 'an706-e4' -and $E4ZeroReplay){$simArguments+=@('-testplusarg','E4_ZERO_REPLAY')}
+if($E4Cancel){
+ if($Suite -ne 'an706-e4' -or $env:E4_I_TRIP_Q24 -ne '25165824'){throw 'E4 cancellation requires the offline-only test profile'}
+ $simArguments+=@('-testplusarg','E4_CANCEL')
+}
 if($BadAdoptionExpectation){$simArguments+=@('-testplusarg','BAD_ADOPT_EXPECTATION')}
 if($Suite -in @('an706-chain','an706-reverse')){
  $waveform=(Join-Path $axRoot 'verification/experiment/an706_t4/waveform.tcl').Replace('\','/')
@@ -176,7 +191,7 @@ if($PwmMutation -ne 'none'){
 }
 $simulation=Invoke-B2Tool 'xsim' $simArguments $RunDir
 $ax04bMarker=if($RealQep){'REAL_QEP'}else{'REALTIME_AXI|CHAIN'}
-$marker=@($simulation -split '\r?\n' | Where-Object {$_ -match "^(MOTOR_(CHAIN|MAPPER|TIMING_RTL|PWM_CARRIER)_PASS|AX04B_(${ax04bMarker}) PASS|AN706_(E3|CHAIN|CALIBRATION|CONTINUOUS|T11|MBDL4) PASS) "})
+$marker=@($simulation -split '\r?\n' | Where-Object {$_ -match "^(MOTOR_(CHAIN|MAPPER|TIMING_RTL|PWM_CARRIER)_PASS|AX04B_(${ax04bMarker}) PASS|AN706_(E4|E3|CHAIN|CALIBRATION|CONTINUOUS|T11|MBDL4) PASS) "})
 if($marker.Count -ne 1){throw 'New interface simulation did not produce its PASS marker'}
 $summary=[ordered]@{status='PASS';scope='ADC_QEP_FOC_PWM';pass_marker=$marker[0];run_dir=$RunDir;board='NOT_RUN';old_pr24_b1_regression='NOT_RUN'}
 if($Suite -eq 'pwm-carrier'){$summary.scope='AN706_PRODUCTION_PWM_INTERNAL_CARRIER'}
@@ -185,6 +200,11 @@ if($Suite -eq 'ax04b-chain'){$summary.scope='AX04B_ADC_IRQ_AXI_FOC_PWM';$summary
 if($RealQep){$summary.scope='AX04B_REAL_ABZ_DYNAMIC';$summary.qep_debug=[bool]$QepDebug}
 if($Suite -eq 'ax04b-axi'){$summary.scope='AX04B_ATOMIC_FEEDBACK_AND_REFERENCE'}
 if($an706){$summary.scope='AN706_ADC_IRQ_AXI_FOC_PWM'}
+if($Suite -eq 'an706-e4'){$summary.scope='E4_ADC_IRQ_AXI_FOC_PWM';$summary.zero_replay=[bool]$E4ZeroReplay}
+if($E4Cancel){
+ if($simulation -notmatch 'E4_CANCEL PASS queued=2 adopted=2 starts=0'){throw 'Missing E4 cancellation evidence'}
+ $summary.scope='E4_END_BEFORE_PWM'
+}
 if($Suite -eq 'an706-e3'){$summary.scope="E3_$E3Profile"}
 if($Suite -eq 'an706-mbdl4'){$summary.scope='MBDL4_CONTROL_DRIVE_ADC_QEP_FOC_PWM'}
 if($Suite -eq 'an706-reverse'){$summary.scope='AN706_REVERSE_RAW_QEP_AND_CONTROL_ANGLE'}

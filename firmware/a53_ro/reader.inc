@@ -29,6 +29,10 @@ bool ro_read(Snapshot *s, bool version)
             break;
         }
         if (s->peer != request.boot || !s->ready) break;
+#ifdef E4_CONTROL
+        if (!s->status.armed) owns_drive = false;
+        if (s->status.armed && !owns_drive) break;
+#endif
 #ifdef E2_DUAL
         if (s->ack != request.stop) break;
 #endif

@@ -1,0 +1,19 @@
+disabled fingerprint 1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9 PL 1590645093
+offline-only fingerprint 965b7d0aefd381f0be521e67d2d6126d9feb11534364881cac1367059c9f26a6 PL 407093923
+REJECT host package at Vitis gate Offline-only or unclassified profile cannot be released
+REJECT missing bench snapshot Power requires an explicit bench-v1 snapshot. Other paths forbid it
+REJECT host snapshot for power Only a reviewed bench-v1 snapshot may enter the power build
+REJECT default snapshot for power Only a reviewed bench-v1 snapshot may enter the power build
+REJECT missing review even with a claimed record Missing E4 bench review for reviewed:absent-e4-negative-test
+Q24 reference 21810381 first admissible code 21810382
+REJECT equal vector Invalid E4 thresholds or margin
+REJECT outside envelope Invalid E4 thresholds or margin
+REJECT round up Invalid E4 thresholds or margin
+REJECT zero margin Invalid E4 thresholds or margin
+REJECT speed gap Invalid E4 thresholds or margin
+REJECT false disable Invalid inhibited profile
+REJECT mixed header Mismatched export: motor_params.h
+PASS E4 parameters, power NOT_GENERATED
+REJECT header -D__arm__=1 -DE4_HOST_TEST=1
+REJECT header -D__aarch64__=1 -DE4_HOST_TEST=1
+REJECT header -U__arm__ -UE4_HOST_TEST

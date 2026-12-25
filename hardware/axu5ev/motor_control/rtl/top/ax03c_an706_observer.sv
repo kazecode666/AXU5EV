@@ -49,6 +49,7 @@ module ax03c_an706_observer #(
     output wire ax04b_p0_o, ax04b_frame_o, ax04b_fault_o, ax04b_invalidate_o,
     output wire [31:0] ax04b_p0_id_o,
     output wire [287:0] ax04b_frame_data_o,
+    output wire [95:0] e4_frame_o,
     output wire ax04b_pwm_stop_o, ax04b_pwm_enable_o, ax04b_ctrl_enable_o,
     output wire [7:0] drive_status_o,
     input wire [31:0] mechanical_zero_i,
@@ -156,8 +157,24 @@ module ax03c_an706_observer #(
     wire cal_busy, cal_done, cal_failed, config_rejected;
     reg [12:0] reset_left;
     reg reset_toggle;
+`ifdef E4_CONTROL
+    localparam [31:0] CURRENT_LIMIT = `E4_I_TRIP_Q24;
+    localparam bit E4_ENABLED = 1;
+    localparam bit POWER_BUILD = CURRENT_LIMIT > 0 && CURRENT_LIMIT <= 32'd33554432;
+`else
+    localparam [31:0] CURRENT_LIMIT = 0;
+    localparam bit E4_ENABLED = 0;
+    localparam bit POWER_BUILD = 1;
+`endif
+    // One bounded F_Reset per buffer session. A steady latched low is
+    // expected here only, never accepted as permission for the power path.
+    reg reset_spent;
+    reg [2:0] previous_fault;
+    reg [1:0] fault_history;
+    wire reset_feedback_ok;
     wire resetting = MBDL4 && reset_left != 0;
     wire reset_allowed = MBDL4 && ax04b_ctrl_enable_o && !resetting &&
+        (!E4_ENABLED || (!reset_spent && reset_feedback_ok)) &&
         !ax04b_calibration_blocked_i && ax04b_inhibit_i && !ax04b_ps_revoke_i;
     assign ax04b_f_reset_n_o = !resetting || !ax04b_ctrl_enable_o || ax04b_ps_revoke_i;
 
@@ -212,6 +229,7 @@ module ax03c_an706_observer #(
             s_axi_bresp <= 0;
             reset_left <= 0;
             reset_toggle <= 0;
+            reset_spent <= 0;
             config_version_q <= 0;
             enable_seed <= 0;
             for (int k=0; k<5; k++) begin
@@ -227,6 +245,7 @@ module ax03c_an706_observer #(
             cal_start <= 0;
             cal_abort <= 0;
             cal_clear <= 0;
+            if (!ax04b_ctrl_enable_o) reset_spent <= 0;
             if (!ax04b_ctrl_enable_o || ax04b_ps_revoke_i) reset_left <= 0;
             else if (resetting) reset_left <= reset_left - 1'b1;
             if (s_axi_awvalid && s_axi_awready) begin
@@ -258,6 +277,7 @@ module ax03c_an706_observer #(
                             if (reset_allowed && !cal_busy && !cal_permit) begin
                                 reset_left <= 13'd5000;
                                 reset_toggle <= !reset_toggle;
+                                reset_spent <= 1;
                             end
                         end
                         12'h128: if (wdata_q[31:5]==0) begin
@@ -443,6 +463,19 @@ module ax03c_an706_observer #(
     wire [31:0] frame_quality = {22'd0, ENCODER_REVERSE, 1'b0, raw_seen && raw_good, 2'd0, 1'b0,
         frame_good,frame_good,frame_good,slot_qep_ready};
     wire fault_diag_valid = (&fault_diag_ready) && ax04b_ctrl_enable_i;
+    wire [2:0] live_fault = {ax04b_fault_o,!erru_diag_sync[1],!erri_diag_sync[1]};
+    wire coherent_fault = fault_diag_valid && (live_fault[2] == (|live_fault[1:0]));
+    assign reset_feedback_ok = &fault_history && coherent_fault && previous_fault == live_fault;
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn || !coherent_fault || ax04b_ps_revoke_i) begin
+            previous_fault <= 0;
+            fault_history <= 0;
+        end else if (ax04b_frame_o) begin
+            previous_fault <= live_fault;
+            fault_history <= {fault_history[0] && previous_fault == live_fault,1'b1};
+        end else if (previous_fault != live_fault) fault_history <= 0;
+    end
+
     // Same sample as FOC. Saturate before narrowing, including INT32_MIN.
     function automatic [26:0] phase_abs(input [31:0] sample);
         reg [31:0] mag;
@@ -458,6 +491,29 @@ module ax03c_an706_observer #(
     wire [26:0] phase_peak = peak_ab > abs_c ? peak_ab : abs_c;
     wire [27:0] current_sample = MBDL4 && (&observed_phase_valid) ?
         {1'b1, phase_peak} : 28'd0;
+    // The result register bank is available before P300. Compare all
+    // lanes in parallel at the next edge. A missing result trips at P300.
+    // The endpoint latches the veto until a new qualified software CLEAR.
+    wire current_over = current_sample[27] &&
+        (abs_a >= CURRENT_LIMIT || abs_b >= CURRENT_LIMIT || abs_c >= CURRENT_LIMIT);
+    wire current_invalid = (result_seen || ax04b_frame_o) && !current_sample[27];
+    reg current_trip;
+    always @(posedge s_axi_aclk)
+        if (!s_axi_aresetn || ax04b_p0_o) current_trip <= 0;
+        else if (E4_ENABLED && POWER_BUILD && MBDL4 && cal_done_seen &&
+                 (current_over || (ax04b_calibration_blocked_i && current_invalid)))
+            current_trip <= 1;
+
+    // Extra E4 words freeze with the original frame. A valid CH5 reading
+    // is independent of the generated FOC bus window and precharge evidence.
+    wire [31:0] clipped_sum = measured_sum[63:31] == {33{measured_sum[31]}} ?
+        measured_sum[31:0] : (measured_sum[63] ? 32'h80000000 : 32'h7fffffff);
+    assign e4_frame_o = E4_ENABLED ? {cal_count, current_trip, active_enable,
+        config_rejected_seen, cal_start_denied || cal_timed_out || cal_failed_seen,
+        ax04b_f_reset_n_o, ax04b_ctrl_enable_o, cal_done_seen, cal_busy || cal_permit,
+        measurement_current && measured_vdc_valid, observed_phase_valid,
+        (&observed_phase_valid ? clipped_sum : 32'd0),
+        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 96'd0;
     wire [31:0] frame_fault = {current_sample, fault_diag_valid, ax04b_fault_o,
         fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault, (result_seen ? measured_versions[31:0] : 32'd0),
@@ -476,8 +532,8 @@ module ax03c_an706_observer #(
         end
     end
     wire drive_trip;
-    assign ax04b_invalidate_o = resetting || drive_trip || change_cal || cal_permit || invalid_slot || invalid_angle;
-    assign ax04b_pwm_stop_o = resetting || fault_assert || ax04b_fault_o || ax04b_inhibit_i ||
+    assign ax04b_invalidate_o = current_trip || resetting || drive_trip || change_cal || cal_permit || invalid_slot || invalid_angle;
+    assign ax04b_pwm_stop_o = current_trip || resetting || fault_assert || ax04b_fault_o || ax04b_inhibit_i ||
         change_cal || cal_permit || invalid_slot;
 
     // 角度仍由原生成核计算，输入是 P0 的位置。唯一启动相位限定唯一回执。
@@ -557,36 +613,48 @@ module ax03c_an706_observer #(
         wire [2:0] request_bits={ref_flags[1],ref_flags[5],ref_flags[4]};
         wire veto=ax04b_pwm_stop_o || ax04b_ps_revoke_i || !ax04b_ref_valid_i ||
             invalid_angle || !cal_done_seen;
-        wire bad_flags=!ref_flags[3] || ref_flags[6] || ref_flags[7];
-        wire lost_pwm=stage==7 && ((producing && auto_inhibit_o) ||
+        // The AXI endpoint updates flags atomically on P0. Downstream
+        // phase 1 is the sole edge allowed to take one requested step down.
+        // A terminating reference can persist until software sees adoption.
+        wire reverse = E4_ENABLED && ax04b_reference_i[200];
+        wire down = reverse && phase==1 &&
+            ((stage==7 && request_bits==3) || (stage==3 && request_bits==1) ||
+             (stage==1 && request_bits==0));
+        wire forward = !reverse && ((stage==0 && request_bits==1) ||
+            (stage==1 && request_bits==3) || (stage==3 && request_bits==7));
+        wire bad_flags=!ref_flags[3] || ref_flags[6] || (ref_flags[7] && request_bits!=0);
+        // ref_arm falls on P0 of an explicit 7->3. That expected inhibit
+        // must not drop RELCON. Any missed PWM in the preceding frame has
+        // already tripped the P2510 check. No exception for actual vetoes.
+        wire lost_pwm=stage==7 && !down && ((producing && auto_inhibit_o) ||
             (phase==2510 && (auto_inhibit_o || auto_applied_seq_i!=slot_id)));
         always @(posedge s_axi_aclk) begin
-            if (!s_axi_aresetn || veto) begin
+            if (!s_axi_aresetn || veto || !POWER_BUILD) begin
                 stage<=0;
                 ready<=0;
                 trip<=0;
                 producing<=0;
             end else if (request_bits==0 && stage==0) begin
-                ready<=ref_flags[3] && ref_flags[7] && !ref_flags[6];
+                ready<=!reverse && ref_flags[3] && ref_flags[7] && !ref_flags[6];
             end else if (!ready || bad_flags || lost_pwm ||
-                !((stage==0 && request_bits==1) ||
-                  (stage==1 && (request_bits==1 || request_bits==3)) ||
-                  (stage==3 && (request_bits==3 || request_bits==7)) ||
-                  (stage==7 && request_bits==7))) begin
+                         !(stage==request_bits || forward || down)) begin
                 stage<=0;
                 ready<=0;
                 trip<=1;
                 producing<=0;
             end else begin
                 stage<=request_bits;
-                if (stage==7 && !auto_inhibit_o) producing<=1;
+                if (down) begin
+                    producing<=0;
+                    if (request_bits==0) ready<=0;
+                end else if (stage==7 && !auto_inhibit_o) producing<=1;
             end
         end
         assign drive_trip=trip;
         assign drive_intent={1'b0,stage};
-        assign ax04b_relcon_o=stage[0] && !veto;
-        assign ax04b_encon_o=stage[1] && !veto;
-        assign ax04b_pwm_enable_o=stage[2] && !veto && !auto_inhibit_o;
+        assign ax04b_relcon_o=POWER_BUILD && stage[0] && !veto;
+        assign ax04b_encon_o=POWER_BUILD && stage[1] && !veto;
+        assign ax04b_pwm_enable_o=POWER_BUILD && stage[2] && !veto && !auto_inhibit_o;
         assign drive_status_o={reset_toggle,resetting,cal_done_seen,ready && !veto,
             ax04b_pwm_enable_o,stage & {3{!veto}}};
     end else begin : isolated

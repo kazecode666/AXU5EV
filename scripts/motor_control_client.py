@@ -27,6 +27,11 @@ class Action(IntEnum):
     ARM_MBDL4 = 15
     REFERENCE = 16
     PAUSE = 17
+    PRECHARGE = 18
+    CONTACT = 19
+    END = 20
+    CAUSE_CLEARED = 21
+    ACK_FAULT = 22
 
 
 class Mode(IntEnum):
@@ -52,6 +57,7 @@ class MotorControlClient:
         self._request_id = 0
         self._boots = None
         self._sample_frame = None
+        self._reply_size = 4129
 
     def __enter__(self):
         return self
@@ -73,12 +79,12 @@ class MotorControlClient:
             self._socket.sendall(line.encode("ascii"))
             self.sent_at = time.monotonic()
             data = bytearray()
-            while len(data) < 4129 and b"\n" not in data:
+            while len(data) < self._reply_size and b"\n" not in data:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("motor-control response deadline")
                 self._socket.settimeout(remaining)
-                chunk = self._socket.recv(4129 - len(data))
+                chunk = self._socket.recv(self._reply_size - len(data))
                 if not chunk:
                     break
                 data.extend(chunk)
@@ -105,9 +111,11 @@ class MotorControlClient:
                                 not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
                             raise ConnectionError("R5 采样未推进，请重新连接")
                         self._sample_frame = frame
-                elif (verb == "version" and response.get("build_id") == "mbdl4-e2-1"
+                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-1-r1")
                       and response.get("data_valid") is True):
                     self._boots = boots
+                    if response["build_id"] == "mbdl4-e4-1-r1":
+                        self._reply_size = 8192
         except (OSError, ValueError, KeyError):
             self.close()
             raise

@@ -20,3 +20,9 @@ simulation/*.m -text
 # ETH01 archives keep generated/tool-output bytes; accept their native CRLF.
 generated/ethernet/eth01/** whitespace=cr-at-eol
 verification/ethernet/eth01/** whitespace=cr-at-eol
+# Preserve exact Simulink Coder bytes covered by the E4 generation manifest.
+generated/experiment/e4_01/r5/** whitespace=cr-at-eol
+# Native Studio exports, kept byte-for-byte.
+verification/experiment/e4/studio/**/trend.csv whitespace=cr-at-eol
+verification/experiment/e4/studio/**/experiment.json whitespace=cr-at-eol
+verification/experiment/e4/studio/commands.csv whitespace=cr-at-eol

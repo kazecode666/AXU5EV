@@ -7,7 +7,11 @@
 #include "eth02_runtime.h"
 #endif
 #include <string.h>
+#ifdef E4_CONTROL
+static uint8_t rx[8192],tx[6144]; /* AN706 sample and controller state in one publication */
+#else
 static uint8_t rx[8192],tx[ETH_HEADER+ETH_PAYLOAD];
+#endif
 static size_t used,txsize,txsent,credit;
 #ifndef MOTOR_CONTROL_ETHERNET
 static uint8_t reply[ETH_PAYLOAD];
@@ -19,7 +23,11 @@ static int session,sealed;
 /* A queued STOP must reach R5 even while a previous trace reply is draining.
  * The protocol is single-flight. Discard superseded complete lines before STOP. */
 extern bool e2_stop_line(const uint8_t *bytes, size_t length);
+#ifdef E4_CONTROL
+static uint8_t stop_reply[2048];
+#else
 static uint8_t stop_reply[1024];
+#endif
 static size_t stop_size;
 
 static int prioritize_stop(void)

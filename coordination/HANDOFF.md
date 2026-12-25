@@ -1,8 +1,18 @@
 # AXU5EV 当前交接
 
-## PR #106 · E3 无母线整口与 Studio 3
+## PR #107 · E4-1 离线控制与无母线候选
 
-[Draft #106](https://github.com/kazecode666/AXU5EV/pull/106) 待复审。整口工程沿用 `7739dc8` 的 `MBDL4_E3_CONTROL_Manual`，上位机使用桌面 Studio 3。连接、分项操作和记录均在同一窗口完成。[操作卡与回退](../verification/experiment/e3/CONTROL_ZH.md) · [共用界面、截图和同帧复核](../verification/experiment/e3/STUDIO_P2.md)。操作者仅确认此前版本的连接与软件初态。新版离线验收通过，待现场当前会话结束后再切换。缓冲切换、接口实测与驱动响应均为 NOT_RUN。
+[Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) 在 `codex/e4-1-drive-control`，基线为 #106 合并点。使用现有 t11 工作树，保留原主目录的本地模型和原始记录。R5F 控制状态机、PL 同帧保护与显式退级、A53 双核转发和桌面 Studio 3 已接入。见[任务与实现提交](tasks/e4_1_drive_control.md)、[离线报告与回退](../verification/experiment/e4/README.md)、[成套清单](../verification/experiment/e4/review1/manifest.json)和 [E4-2 操作卡](../verification/experiment/e4/E4_2_ZH.md)。
+
+[首轮六项修订与复核](../verification/experiment/e4/review1/README.md)已完成，当前默认包 `D:/Project/AXU5EV/.runtime/e4/d1/app2`，App `0x45344102`，`e4_schema=2`，原 `app1` 仅供整套回退。当前手动项 `MBDL4_E4_Manual`，`trip_ready=false`，禁驱动。离线对齐存在超速和卸流超时场景，尚不能据此放行台架。正式功率包 `NOT_GENERATED`。等待用户 Review，E4-2 至 E4-5 均未授权，实机 `NOT_RUN`。后续不得将模拟阈值、旧 XSA 或单项脉冲工程混入本套。
+
+## PR #106 · E3 已合并
+
+[#106](https://github.com/kazecode666/AXU5EV/pull/106) 已合入 [e44714d](https://github.com/kazecode666/AXU5EV/commit/e44714dbf12f3891cf4ec989c8b83a8effc8afe9)。现场以该 PR 正文最新记录为准，旧[操作卡](../verification/experiment/e3/CONTROL_ZH.md)和[离线验证](../verification/experiment/e3/STUDIO_P2.md)保留原时点结论。整口工程为 `MBDL4_E3_CONTROL_Manual`，专用短脉冲只在 E3 使用。
+
+- 24 V 辅助供电，开共享缓冲后 ERRI 低、ERRU 高。人工 F_Reset 受理后逻辑恢复高、Fault_I 灭，重新开缓冲取得连续双高，STOP 后回禁止。初始锁存原因、外部复位边沿未定。
+- RELCON 与 ENCON 均有逻辑进入及撤销，D26 灭亮灭支持继电器线圈驱动。触点实际动作、驱动允许状态及接入驱动板后的六路同步波形仍待独立确认。E3 未做主动 PWM、预充、带载或运动。
+- 仅接 24 V 时 DC1+ 对母线负端约 11.9 V，关 24 V 后逐渐降至 0 V。表笔接触与灯态变化没有确定因果。功率接入前核实采样点、来源和反送电，R90 跨触点，继电器释放仍可能带电。原始记录导出、最终下电和新版 Studio 现场验收未由历史截图确认。
 
 ## Issue #91 · AX-03C T10 采样模型
 

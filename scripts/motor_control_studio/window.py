@@ -3,7 +3,8 @@
 from collections import deque
 from datetime import datetime
 from time import monotonic
-from .parameters import CONFIG, matched, describe
+from .parameters import E4_APP, E4_BUILD, config_for, matched, describe
+from .e4 import E4Panel, ACTIONS as E4_ACTIONS, CHECKS as E4_CHECKS
 from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
@@ -41,6 +42,7 @@ DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请
 REAL_DISABLED = {Action.ARM, Action.START, Action.SETPOINT, Action.ALIGN_START,
                  Action.ALIGN_RESET, Action.DRIVER_RESET}
 ACTION_NAMES = {
+    **E4_ACTIONS,
     Action.REFERENCE: "确认行程零点", Action.PAUSE: "暂停驱动并保留反馈",
     Action.STOP: "STOP 停止", Action.SELECT: "提交模式", Action.CONFIRM: "确认模式",
     Action.CLEAR: "清除故障", Action.ARM: "ARM 内部许可", Action.START: "启动",
@@ -86,7 +88,7 @@ def fold_button(title):
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio 3 · 支持 E3 整口")
+        self.setWindowTitle("AXU5EV Motor Control Studio 3 · E4 双核控制")
         self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
         self.resize(area.width() - 24, area.height() - 56)
@@ -135,6 +137,7 @@ class Studio(QMainWindow):
         set_alert(self.alert_line, True)
         layout.addWidget(self.alert_line)
         self.columns = self.run_panel()
+        self.e4 = E4Panel(self)
         self.device = Device(self)
         self.live = self.workspace = Workspace(self, self.columns)
         self.watch.layout().addWidget(button("收藏到实时控制", self.favorite))
@@ -249,6 +252,7 @@ class Studio(QMainWindow):
 
     def page_changed(self, index):
         self.e3.cancel()
+        self.e4.cancel()
         if index < 3:
             self.back_page = self.tabs.currentWidget()
         for i, item in enumerate(self.nav):
@@ -402,7 +406,7 @@ class Studio(QMainWindow):
         self.tabs.setCurrentWidget(self.live)
 
     def fresh_status(self):
-        if not self.identity or self.disconnecting or not self.status_time or monotonic() - self.status_time >= 2:
+        if not self.identity or self.disconnecting or not self.status_time or monotonic() - self.status_time >= (.35 if self.e4.active else 2):
             return {}
         return self.control
 
@@ -411,7 +415,8 @@ class Studio(QMainWindow):
             self.e3.refresh()
             return
         sample = self.latest if self.monitor.received else {}
-        bits = self.fresh_status().get("drive_status")
+        status = self.fresh_status()
+        bits = status.get("drive_status")
         feedback = sample.get("qep_buffer_requested")
         fault = sample.get("fault")
         states = ["未知"] * 5
@@ -432,6 +437,11 @@ class Studio(QMainWindow):
             self.indicators[i][0].setToolTip("* 诊断快照，非实测 · " + d.stamp.text())
         if fault is not None:
             states[4] = ("禁止" if fault & 4 else "未禁止" if fault & 8 else "不可判定") if self.is_an706() else ("故障" if fault else "正常")
+        if self.e4.active and bits is not None:
+            states[1] = "是" if status["e4"]["target"] & 1 else "否"
+            states[3] = "逻辑开" if bits & 8 else "逻辑关"
+            for i in (1, 3):
+                self.indicators[i][0].setToolTip("R5F 请求与 PWM_EN 逻辑读回，非实测")
         for i, ((item, title), state) in enumerate(zip(self.indicators, states)):
             item.setText(title + "  " + state)
             # On the live page relay and enable readbacks sit beside their requests.
@@ -886,6 +896,8 @@ class Studio(QMainWindow):
         if not self.disconnecting:
             self.last_fault = tuple(self.requests)[-20:]
         self.disconnecting = False
+        if self.e4.active:
+            self.e4.reset()
         if not was_e3 and self.is_an706():
             self.drafts[self.identity["application_id"]] = [
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
@@ -972,15 +984,17 @@ class Studio(QMainWindow):
         drive = self.identity.get("mbdl4_control") is True
         real = profile in (2, 3) and not (preview or drive)
         confirmed = (drive or self.e3.enabled) and connected and matched(self.identity)
-        if self.params.property("confirmed") != confirmed:
+        cfg = config_for(self.identity)
+        if self.params.property("confirmed") != confirmed or self.params.property("source") != cfg["fingerprint"]:
+            self.params.setProperty("source", cfg["fingerprint"])
             self.params.setProperty("confirmed", confirmed)
-            self.params.setPlainText(describe(confirmed))
+            self.params.setPlainText(describe(confirmed, cfg))
         self.mode.view().setRowHidden(self.mode.findData(Mode.CURRENT), drive)
         if drive and self.mode.currentData() == Mode.CURRENT:
             self.mode.setCurrentIndex(self.mode.findData(Mode.SPEED))
             return
         for field, key, legacy in REF_LIMITS:
-            limit = CONFIG["values"][key] if drive else legacy
+            limit = cfg["values"][key] if drive else legacy
             self.refs[field].setRange(-limit, limit)
         self.drive_line.setVisible(drive and self.device.raw_logic.isChecked())
         for action in (Action.REFERENCE, Action.PAUSE):
@@ -1053,7 +1067,7 @@ class Studio(QMainWindow):
         for widget in (self.fine, self.actions[Action.FINE_PHASE], self.actions[Action.DRIVER_RESET]):
             widget.setVisible(connected and not drive and not real)
         self.fine.setEnabled(not drive)
-        if drive:
+        if drive and not self.e4.active:
             self.fine.setValue(0)
             self.actions[Action.FINE_PHASE].setEnabled(False)
             self.actions[Action.FINE_PHASE].setToolTip("首轮实机控制仅使用自动对齐角，微调固定为零")
@@ -1066,7 +1080,7 @@ class Studio(QMainWindow):
             self.actions[Action.REFERENCE].setEnabled(ready and not armed and flags == 0)
             self.actions[Action.PAUSE].setEnabled(ready and armed and stage == 63 and flags == 3)
             self.actions[Action.DRIVER_RESET].setToolTip("驱动复位脉宽待确认，暂不可用")
-            self.actions[Action.ARM].setEnabled(ready and CONFIG["values"]["trip_ready"] and not armed and stage == 32
+            self.actions[Action.ARM].setEnabled(ready and config_for(self.identity)["values"]["trip_ready"] and not armed and stage == 32
                                                and flags == (1 if board_mode == Mode.ALIGNMENT else 3)
                                                and self.control.get("clear_confirmed", False)
                                                and self.control.get("selection_confirmed", False))
@@ -1081,7 +1095,7 @@ class Studio(QMainWindow):
                 f"PL 输出 · RELCON {bits & 1} · ENCON {(bits >> 1) & 1} · PWM_EN {(bits >> 3) & 1}\n"
                 f"零偏{'完成' if bits & 32 else '待校准'} · F_Reset {'低' if bits & 64 else '高'} · "
                 f"复位回执位 {bits >> 7} · 不代表触点已吸合")
-            if not CONFIG["values"]["trip_ready"]:
+            if not config_for(self.identity)["values"]["trip_ready"]:
                 self.drive_line.setText("实测电流、速度保护未配置，禁止启动\n" + self.drive_line.text())
         readonly = self.e3.enabled or bool(self.identity.get("read_only"))
         for widget in (self.mode, *self.refs.values()):
@@ -1191,7 +1205,7 @@ class Studio(QMainWindow):
         required = bool(drive) and mode in (Mode.SPEED, Mode.POSITION, Mode.ALIGNMENT)
         calibrated = bits is not None and bits & 32
         enc = sample.get("qep_feedback_qualified")
-        trip = drive and not CONFIG["values"]["trip_ready"]
+        trip = drive and not config_for(self.identity)["values"]["trip_ready"]
         alarm = sample.get("fault")
         protection = ("阈值未配置" if trip else "未知" if alarm is None else
                       "聚合禁止" if alarm & 4 else "不可判定" if not alarm & 8 else "未禁止")
@@ -1257,6 +1271,7 @@ class Studio(QMainWindow):
             self.sent_values.hide()
         self.prep_result.setToolTip(self.an706_panel.active.text())
         angle = "对齐未知" if flags is None else "已对齐" if flags & 2 else "未对齐"
+        self.e4.refresh()
         if getattr(self.charts, "alignment", None) != angle:
             self.charts.alignment = angle
             self.charts.update_titles()
@@ -1282,8 +1297,15 @@ class Studio(QMainWindow):
         if self.worker is not None and self.identity and not self.disconnecting:
             if kind == "command":
                 action, mode, revision, values, *_ = args
-                detail = " · " + format_values(values) if values else ""
-                self.experiments.log(f"本机提交 · {self.action_name(action)} · {MODES.get(mode)} · 请求所用版本 #{revision}{detail}")
+                if action == Action.CAUSE_CLEARED:
+                    detail = f"故障码 {values['position_mm']} · 本次故障 #{revision}"
+                else:
+                    detail = f"{MODES.get(mode)} · 请求所用版本 #{revision}"
+                    if action == Action.PRECHARGE:
+                        detail += f" · 电源侧 {values['position_mm']:g} V · 电容侧 {values['speed_mm_s']:g} V"
+                    elif values:
+                        detail += " · " + format_values(values)
+                self.experiments.log(f"本机提交 · {self.action_name(action)} · {detail}")
             elif kind == "an706-operation":
                 self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}")
             elif kind == "request" and args[0] == "calibration-gains":
@@ -1291,6 +1313,8 @@ class Studio(QMainWindow):
             self.worker.submit(kind, *args)
 
     def action_name(self, action):
+        if self.e4.active and action in (Action.CLEAR, Action.PAUSE):
+            return "控制器 CLEAR" if action == Action.CLEAR else "暂停至带电待机"
         if self.identity.get("mbdl4_control") and action in DRIVE_ACTIONS:
             return DRIVE_ACTIONS[action]
         return ACTION_NAMES[action]
@@ -1301,9 +1325,16 @@ class Studio(QMainWindow):
     def draft_values(self, mode):
         return {key: self.refs[key].value() for key in REFERENCES[mode]}
 
-    def send_action(self, action):
+    def send_action(self, action, *, approved=False, reset_ticket=None):
         if self.e3.enabled:
             self.send("command", action)
+            return
+        if self.e4.active:
+            if action in (Action.STOP, Action.END):
+                self.e4.cancel()
+            if action != Action.STOP and not self.actions[action].isEnabled():
+                return
+        elif action in E4_ACTIONS:
             return
         mode = Mode(self.control.get("selected_mode", Mode.IDLE))
         revision = self.control.get("selected_revision", 0)
@@ -1316,7 +1347,38 @@ class Studio(QMainWindow):
         if action in (Action.START, Action.SETPOINT, Action.ARM, Action.ALIGN_START, Action.RELAY, Action.ENABLE):
             revision = self.control.get("confirmed_revision", 0)
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
-        if self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
+        if self.e4.active:
+            prompt = E4_CHECKS.get(action, DRIVE_CHECKS.get(action))
+            if prompt and not approved:
+                if action in (Action.START, Action.ALIGN_START):
+                    choice = self.confirmed_selection()
+                    if not choice or choice.values is None:
+                        self.report("未核对给定，请重新提交并确认模式。")
+                        return
+                    prompt = choice.prompt(mode, self.draft_values(mode)) + "\n" + prompt
+                self.e4.ask(action, prompt)
+                return
+            if action in E4_ACTIONS:
+                mode, revision = Mode.IDLE, 0
+            if action == Action.PRECHARGE:
+                # E4 command ABI reuses two scalar slots for the independent meter readings.
+                supply, capacitor = (meter.value() for meter in self.e4.meters)
+                values = dict(position_mm=supply, speed_mm_s=capacitor)
+            elif action == Action.CAUSE_CLEARED:
+                if (not self.identity["trip_ready"] or not reset_ticket
+                        or reset_ticket != self.e4.current_reset_ticket()):
+                    self.report("故障确认已过期，请重新核对。")
+                    return
+                # Action 21 reuses the revision and first scalar for the original epoch and fault.
+                fault, revision = reset_ticket
+                values = dict(position_mm=fault)
+                detail = f"故障码 {fault} · 本次故障 #{revision}"
+            self.e4.busy = action
+            if action == Action.ARM:
+                action = Action.ARM_MBDL4
+                self.e4.busy = action
+            self.e4.refresh()
+        elif self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
             worker = self.worker
             prompt = DRIVE_CHECKS[action]
             starting = action in (Action.START, Action.ALIGN_START)
@@ -1393,7 +1455,8 @@ class Studio(QMainWindow):
                 self.show_connection("等待 R5F")
                 self.report("E3 · 等待双核身份与有效采样，尚未开放操作")
                 return
-            self.profile_badge.setText("E2 · 等待反馈" if data == "mbdl4-e2-1" else "E1 · 只读")
+            self.profile_badge.setText("E4 · 等待反馈" if data == E4_BUILD else
+                                       "E2 · 等待反馈" if data == "mbdl4-e2-1" else "E1 · 只读")
             self.identity_line.setText("等待 R5F_0 帧推进")
         elif topic == "invalid":
             self.identity_line.setText("A53 · R5F 数据失效")
@@ -1409,11 +1472,14 @@ class Studio(QMainWindow):
                 return
             if self.experiments.e3_mode.isChecked():
                 self.experiments.show_e3(False)
+            if self.e4.active:
+                self.e4.reset()
+                self.device.bus.setChecked(True)
             self.workspace.tuning.rebuild()
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d),
-                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520d),
-                                         t11=app_id in (0x41585208, 0x4158520d), mbdl4=app_id == 0x4158520d)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d, E4_APP),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520d, E4_APP),
+                                         t11=app_id in (0x41585208, 0x4158520d, E4_APP), mbdl4=app_id in (0x4158520d, E4_APP), e4=self.e4.active)
             self.an706_panel.reset("等待反馈")
             if app_id in self.drafts:
                 self.an706_panel.load_biases = False
@@ -1442,11 +1508,11 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id == 0x4158520d else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id in (0x4158520d, E4_APP) else
                                            "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                if app_id == 0x4158520d:
+                if app_id in (0x4158520d, E4_APP):
                     self.profile_badge.setText("MBDL4 · 实机控制")
                 else:
                     self.identity_line.setToolTip("")
@@ -1459,6 +1525,12 @@ class Studio(QMainWindow):
             self.report("A53 只读，仅允许 STOP 和断开。" if data.get("read_only") else "")
             if data.get("read_only"):
                 self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
+                self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
+            elif self.e4.active:
+                source = data["protection_source"]
+                badge = {"disabled": "禁止驱动", "offline-only": "离线模拟", "bench-v1": "台架保护"}[source]
+                self.profile_badge.setText("E4 · " + badge)
+                self.identity_line.setText("10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif data.get("transport_core") == "A53_0":
                 self.profile_badge.setText("MBDL4 · E2")
@@ -1474,6 +1546,8 @@ class Studio(QMainWindow):
                 self.an706_panel.update_status(data)
         elif topic == "reply":
             action, reply, mode, revision, sent = data
+            if self.e4.active and self.e4.busy == action:
+                self.e4.busy = None
             self.diagnostics.set_reply(action, reply)
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
@@ -1613,6 +1687,7 @@ class Studio(QMainWindow):
             self.an706_panel.receipt(ticket, verb, response)
             self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}")
         elif topic == "error":
+            self.e4.busy = None
             if self.library.pending_trace:
                 self.library.checkpoint(self.library.pending_trace, "启动失败")
                 self.library.pending_trace = None
@@ -1667,6 +1742,8 @@ class Studio(QMainWindow):
             self.accepted_selection = None
             self.sent_values.hide()
         self.control = status
+        if self.e4.active:
+            self.e4.observe(status)
         if not self.status_time:
             self.status_time = monotonic()
         self.records.drive_armed = bool(self.identity.get("mbdl4_control") and status["armed"])
@@ -1743,7 +1820,7 @@ class Studio(QMainWindow):
         if not self.identity or self.disconnecting or self.trend_file is not None:
             return
         try:
-            self.trend_file = writer or TrendCsv(path, flat_adc=self.is_an706() and self.trend_flat_adc.isChecked())
+            self.trend_file = writer or TrendCsv(path, flat_adc=self.is_an706() and self.trend_flat_adc.isChecked(), e4=self.e4.active)
         except OSError as error:
             self.report(f"无法开始保存趋势：{error}")
             return

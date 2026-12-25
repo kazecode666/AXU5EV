@@ -4,7 +4,7 @@ import csv
 import json
 from dataclasses import dataclass
 
-from .telemetry import (AN706_COLUMNS, AN706_CSV_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
+from .telemetry import (AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,9 @@ def read_page(path, start, limit=400):
                 return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
                                                        timeline.last_id, start.segment, timeline.last_qep_epoch)
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
+            if row.get("e4_r5_frame"):
+                sample["r5_frame"] = int(row["e4_r5_frame"])
+                sample["e4"] = {key: int(row["e4_" + key]) for key in E4_FIELDS[1:] if row.get("e4_" + key)}
             if row.get("mode"):
                 sample["mode"] = int(row["mode"])
             if row.get("reference_permitted") in ("True", "False"):

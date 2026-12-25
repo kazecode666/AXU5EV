@@ -1,0 +1,313 @@
+`timescale 1ns/1ps
+// AXI master replaces R5. AD7606 model, T10, FOC and PWM. Only the optional
+// calibration input replay below differs from control cadence. No state,
+// permission or output is forced here. Separate unit covers Q24 boundaries.
+module e4_control_tb;
+    an706_chain_tb #(.MBDL4(1)) d();
+    if (`E4_I_TRIP_Q24 != 0) begin : unit_check
+        peak_tb #(.EMBEDDED(1)) exact_limits();
+    end
+    integer wave, reset_ticks=0, relay_drops=0;
+    bit held=0, logging=0;
+    logic [31:0] data, fault_id, last_peak=0;
+    localparam [31:0] RUN=32'h3a, FIXED=32'h3b, REL=32'h1c, EN=32'h3c;
+    localparam [31:0] PWM_OFF=32'h13c, READY=32'h11c, RELEASE=32'h18c;
+    wire [8:0] power_pins={d.drive_rel,d.drive_en,d.pwm_enable,d.j16_high,d.j16_low};
+    wire [11:0] monitored={d.ctrl_pin,power_pins,d.f_reset_n,d.adc.current_trip};
+
+    always @(negedge d.drive_rel) if (held) begin
+        relay_drops++;
+        $fatal(1,"RELCON interrupted while held");
+    end
+    always @(negedge d.clk) if (d.rst_n) begin
+        if (!d.f_reset_n) reset_ticks++;
+        if (`E4_I_TRIP_Q24==0 && (d.armed || power_pins!==0))
+            $fatal(1,"unconfigured outputs");
+        if (d.adc.current_sample[27]) last_peak={5'b0,d.adc.phase_peak};
+    end
+
+    task automatic mark(input string label);
+        $fdisplay(wave,"%0.3f,%s,%s,%0d,%0d,%0d,%0d,%b,%b,%b,%b,%b,%b,%b,%b,%b,%0d",
+            $realtime,d.stage,label,d.slots,d.sample_id,d.phase,d.bridge.phase,
+            d.ctrl_pin,d.drive_rel,d.drive_en,d.pwm_enable,d.j16_high,d.j16_low,
+            d.f_reset_n,d.adc.current_trip,d.adc.current_sample[27],last_peak);
+    endtask
+    always @(monitored) if (logging) begin #0.001; mark("edge"); end
+
+    task automatic ack;
+        d.put(1,'h80,d.sequence_number);
+    endtask
+    task automatic stop;
+        d.put(1,'h84,1);
+        d.check(power_pins==0 && !d.armed && d.ctrl_pin && d.f_reset_n,"idle before CTRL_EN falls");
+        repeat(10) @(negedge d.clk);
+        d.check(!d.ctrl_pin && d.inhibit && power_pins==0,"STOP confirmed");
+    endtask
+
+    task automatic start_session;
+        d.put(1,'h90,1);
+        d.unload=1;
+        d.arm_next(0,32'h8c);
+        d.read_rt('h70,data);
+        d.check(data==0 && d.armed && power_pins==0,"new CLEAR releases latch, ARM alone idle");
+    endtask
+
+    // P300 sees the stage applied at P0 and PWM_EN from the previous
+    // production interval. Observe the new PWM adoption after P2500 as well.
+    task automatic step(input integer expected, input logic [31:0] target);
+        d.receive_frame();
+        d.read_rt('h58,data);
+        d.check(data[6:0]==expected,$sformatf("P300 expected %h got %h",expected,data));
+        d.check(d.armed && !d.inhibit && d.ctrl_pin,"continuous permit");
+        d.read_rt('hc4,data);
+        d.check(data==32'h04007cef,"CH1-3, CH5, calibrated, CTRL_EN, F_Reset, mask, count");
+        d.read_rt('h7c,data);
+        d.check(data==15729*d.GAIN_V,"same-slot CH5");
+        d.read_rt('hc0,data);
+        d.check(data==0,"same-slot phase sum");
+        mark("adopted");
+        d.unload=!target[1] || target[8];
+        d.submit(target);
+        ack();
+        d.at_phase(3030);
+        if ((expected & 7)==7)
+            d.check(d.pwm_enable && d.applied_seq==d.sample_id,"same-frame PWM updated");
+    endtask
+
+    task automatic to_run(input logic [31:0] flags);
+        start_session();
+        step('h30,REL);
+        step('h31,EN);
+        step('h33,flags);
+        step('h37,flags);
+        step('h3f,flags);
+    endtask
+    task automatic decelerated(input logic [31:0] flags);
+        // R5's speed and dwell predicates are covered by the host test.
+        // Exercise the final unloaded PWM frame with real ADC code changes.
+        d.stimulus[47:0]={16'hffff,16'hfffe,16'd3};
+        step('h3f,flags | 'h100);
+        step('h3f,PWM_OFF);
+        d.check(d.adc.phase_peak==3*d.GAIN_I && !d.adc.controller.foc_id &&
+            !d.adc.controller.foc_iq,"unloaded before PWM off");
+        step('h33,READY);
+        d.check(!d.pwm_enable && d.drive_en && d.drive_rel,"PWM before ENCON");
+    endtask
+
+    // END issues the PL STOP while stage 7 is queued or already adopted.
+    // Watch the pins continuously, including the first possible PWM edge.
+    bit cancelling=0;
+    always @(posedge d.pwm_enable or posedge (|{d.j16_high,d.j16_low}))
+        if (cancelling) $fatal(1,"unexpected first PWM during END");
+    task automatic cancel_start(input logic [31:0] flags, input bit adopted);
+        d.stage=$sformatf("end_%s_%s",flags==FIXED ? "align" : "start",
+                         adopted ? "active" : "queued");
+        start_session();
+        step('h30,REL);
+        step('h31,EN);
+        cancelling=1;
+        step('h33,flags);
+        if (adopted) begin
+            d.receive_frame();
+            d.read_rt('h58,data);
+            d.check(data[6:0]=='h37 && !d.pwm_enable,"adopted before first PWM");
+            if (flags==RUN) d.at_phase(661); // late cancellation, just before P669
+        end else d.check(!d.pwm_enable && d.drive_en && d.drive_rel,"queued, enable only");
+        mark("end");
+        fork
+            begin
+                stop();
+                if (!adopted) d.receive_frame();
+                ack();
+            end
+            begin
+                // The CTRL_EN release tail can extend beyond this edge.
+                d.at_phase(669);
+                @(posedge d.clk); #0.001;
+                mark("p669");
+            end
+        join
+        d.at_phase(2501);
+        @(posedge d.clk); #0.001;
+        mark("p2501");
+        d.check(!d.starts_seen && power_pins===0 && d.inhibit && !d.armed,
+                "no first output or restart after END");
+        cancelling=0;
+    endtask
+
+    task automatic failure(input integer mode);
+        d.stage=$sformatf("fault_%0d",mode);
+        to_run(RUN);
+        case(mode)
+            1,2: begin
+                d.stimulus[47:32]=mode==1 ? -16'sd433 : 16'h7fff;
+                d.at_phase(275);
+                @(posedge d.clk); #0.001;
+                d.check(d.pwm_enable && !d.adc.current_trip,"pre-trip P275");
+                mark("result");
+                fault_id=d.sample_id;
+                @(posedge d.clk); #0.001;
+                d.check(d.adc.current_trip && power_pins===0 && d.pwm_stop,"P276 fast veto");
+                d.receive_frame();
+                d.read_rt('h70,data);
+                d.check(data==mode,"first trip cause");
+                d.read_rt('h74,data);
+                d.check(data==fault_id,"first trip frame");
+                d.read_rt('h78,data);
+                d.check(data==(mode==1 ? 433*d.GAIN_I : 0),"first trip magnitude");
+                ack();
+                d.stimulus[47:32]=16'hffff;
+                d.put(1,'h84,1);
+                d.receive_frame();
+                d.read_rt('h70,data);
+                d.check(data==mode,"STOP and loss of ARM preserve cause");
+                ack();
+            end
+            3: begin
+                step('h3f,PWM_OFF);
+                d.at_phase(100);
+                d.check(d.drive_en && !d.pwm_enable,"downgrade before STOP");
+                stop();
+            end
+            4,5: begin
+                if(mode==4) d.erri_n=0; else d.erru_n=0;
+                #3; d.check(power_pins===0,"asynchronous independent interlock");
+                d.erri_n=1; d.erru_n=1;
+            end
+            6: begin
+                step('h3f,EN);
+                d.at_phase(100);
+                d.check(!d.armed && d.inhibit,"untagged reverse rejected");
+            end
+            7: begin
+                step('h3f,PWM_OFF);
+                step('h33,READY);
+                d.receive_frame();
+                d.check(d.drive_rel && !d.drive_en && !d.pwm_enable,"READY before missed P0");
+                ack();
+                d.at_phase(50);
+                d.check(!d.armed && d.inhibit,"missing committed reference drops hold");
+            end
+        endcase
+        repeat(14) @(negedge d.clk);
+        d.check(power_pins===0 && !d.armed && !d.ctrl_pin && d.inhibit,"no spontaneous restart");
+    endtask
+
+    initial begin
+        d.stream=$fopen("timing.csv","w");
+        wave=$fopen("e4_wave.csv","w");
+        d.check(wave && d.stream,"open output files");
+        $fdisplay(wave,"ns,scenario,event,frame,sample_id,pl_phase,pwm_phase,CTRL_EN,RELCON,ENCON,PWM_EN,high_210,low_210,F_Reset_n,trip,current_valid,last_peak_q24");
+        repeat(6) @(negedge d.clk);
+        d.rst_n=1; d.locked=1;
+        d.stimulus[79:64]=0;
+        d.stimulus[47:0]=0;
+        d.erri_n=0;
+        logging=1;
+        d.read_rt(0,data); d.check(data==32'h45345001,"PL ID");
+        d.read_rt('h6c,data); d.check(data==`E4_I_TRIP_Q24,"PL trip");
+        d.read_rt('h60,data); d.check(data==`MC_HASH,"PL hash");
+        d.receive_frame(); ack();
+        d.put(1,'h90,1);
+        repeat(2) begin d.receive_frame(); ack(); end
+        d.put(0,'h134,32'h46525354);
+        d.check(!d.f_reset_n,"bounded reset");
+        wait(d.f_reset_n);
+        d.check(reset_ticks==5000,"reset length");
+        d.receive_frame(); ack();
+        d.put(0,'h134,32'h46525354);
+        d.check(d.f_reset_n,"no retrigger");
+        stop();
+        d.put(1,'h90,1);
+        repeat(2) begin d.receive_frame(); ack(); end
+        d.put(0,'h134,32'h46525354);
+        d.check(!d.f_reset_n,"manual reset next session");
+        stop();
+        d.erri_n=1;
+        d.put(1,'h90,1);
+        d.configure_adc();
+        d.put(1,'h5c,7500);
+        d.receive_frame(); ack();
+        d.put(0,'h12c,19); d.put(0,'h130,2);
+        d.stage="calibration";
+        if ($test$plusargs("E4_ZERO_REPLAY")) begin
+            // Replay one captured, valid zero conversion into the generated
+            // offset accumulator. All 1024 contributions and the real commit
+            // are required. Only while disarmed, after P300, before next P0.
+            d.receive_frame(); ack();
+            d.check(d.adc.cal_count==1 && !d.armed && d.pwm_stop && d.adc.raw_valid &&
+                d.adc.raw_words[47:0]==0,"initial synchronized zero sample");
+            d.cal_replay=1;
+            force d.adc.preprocess.u_Calibrate_Offsets.sample_strobe=1;
+            repeat(1023) @(negedge d.clk);
+            release d.adc.preprocess.u_Calibrate_Offsets.sample_strobe;
+            repeat(5) @(negedge d.clk);
+            d.cal_replay=0;
+            d.check(d.adc.cal_count==1024 && d.adc.cal_done_seen && d.pwm_stop && !d.armed,
+                "calibration accumulated and committed before next slot");
+            $display("E4_ZERO_REPLAY PASS synchronized=1 replayed=1023");
+        end else repeat(1024) begin
+            d.receive_frame();
+            d.check(!d.quality[1] && d.pwm_stop,"zero calibration inhibited");
+            ack();
+        end
+        d.receive_frame();
+        d.read_rt('hc4,data);
+        d.check(data==32'h04007cef && !d.quality[1],"calibrated with 0 V, no FOC");
+        d.read_rt('h7c,data);
+        d.check(data==0,"valid zero volts");
+        mark("zero_done");
+        ack();
+        d.stimulus[79:64]=16'd15729;
+        d.stimulus[47:0]={16'hffce,16'hffce,16'd100};
+        if (`E4_I_TRIP_Q24==0) begin
+            d.receive_good();
+            d.put(1,'h84,2); d.put(1,'h84,4);
+            d.check(!d.armed && d.inhibit && power_pins===0,"CLEAR and ARM blocked");
+            d.submit(REL,0,6);
+            ack();
+            stop();
+        end else if ($test$plusargs("E4_CANCEL")) begin
+            cancel_start(FIXED,0);
+            cancel_start(FIXED,1);
+            cancel_start(RUN,0);
+            cancel_start(RUN,1);
+            $display("E4_CANCEL PASS queued=2 adopted=2 starts=%0d",d.starts_seen);
+        end else begin
+            d.stage="align";
+            to_run(FIXED);
+            held=1;
+            decelerated(FIXED);
+            d.stage="ready";
+            step('h31,READY);
+            step('h31,EN);
+            d.stage="speed";
+            step('h33,RUN);
+            step('h37,RUN);
+            decelerated(RUN);
+            d.stage="pause";
+            step('h31,READY);
+            step('h31,EN);
+            d.stage="position";
+            step('h33,RUN);
+            step('h37,RUN);
+            d.stage="finish";
+            decelerated(RUN);
+            step('h31,RELEASE);
+            held=0;
+            d.receive_frame();
+            d.read_rt('h58,data);
+            d.check(data[6:0]=='h20 && d.armed && power_pins===0 && d.ctrl_pin,"relay released");
+            mark("adopted");
+            ack();
+            stop();
+            d.check(d.starts_seen==3 && {d.seen_h,d.seen_l,d.checked_h,d.checked_l}==12'hfff,
+                "six pins, first valley and dead time, three starts");
+            for(int mode=1;mode<=7;mode++) failure(mode);
+        end
+        $display("AN706_E4 PASS trip_q24=%0d hash=%0d checks=%0d starts=%0d held_drops=%0d",
+            `E4_I_TRIP_Q24,`MC_HASH,d.checks,d.starts_seen,relay_drops);
+        $fclose(wave); $fclose(d.stream);
+        $finish;
+    end
+endmodule

@@ -1,0 +1,7 @@
+PASS default: config, zero, reference, CLEAR/ARM refused, END
+PASS mismatched R5 identity invalidates connection
+PASS only explicit owner heartbeat renewed 5000
+PASS queued STOP preempted CONTACT during TX
+PASS END followed by a late heartbeat: NOT_ARMED, same connection reads STOP
+PASS disconnect and replacement: no relay, no heartbeat owner, no replay
+PASS A53 reboot revoked relay

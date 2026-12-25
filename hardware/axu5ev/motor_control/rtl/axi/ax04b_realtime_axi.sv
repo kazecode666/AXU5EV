@@ -12,7 +12,9 @@ module ax04b_realtime_axi #(
     parameter integer MBDL4 = 0,
     // 0 legacy, 1 RELCON, 2 ENCON, 3 complete no-bus controls.
     parameter integer E3_PROFILE = 0,
-    parameter [31:0] SEQ_RESET = 0
+    parameter [31:0] SEQ_RESET = 0,
+    parameter integer E4_THRESHOLD = 0,
+    parameter integer E4_HASH = 0
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi_aclk, ASSOCIATED_BUSIF s_axi, ASSOCIATED_RESET s_axi_aresetn, FREQ_HZ 49999500" *)
@@ -43,6 +45,7 @@ module ax04b_realtime_axi #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi RREADY" *) input wire s_axi_rready,
     input wire frame_publish_i,
     input wire [287:0] frame_data_i,
+    input wire [95:0] e4_frame_i,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
     input wire [7:0] drive_status_i,
@@ -96,6 +99,17 @@ module ax04b_realtime_axi #(
     assign s_axi_wready = s_axi_aresetn && !w_seen && !s_axi_bvalid;
     assign s_axi_arready = s_axi_aresetn && !s_axi_rvalid;
 
+`ifdef E4_CONTROL
+    localparam bit E4_ENABLED = 1;
+    // Bind the HWH-visible parameters to the actual compiled comparator.
+    localparam bit POWER_BUILD = MBDL4 && AN706_PROFILE && E3_PROFILE == 0 &&
+        E4_THRESHOLD > 0 && E4_THRESHOLD <= 33554432 &&
+        E4_THRESHOLD == `E4_I_TRIP_Q24 && E4_HASH == `MC_HASH;
+`else
+    localparam bit E4_ENABLED = 0;
+    localparam bit POWER_BUILD = 1;
+`endif
+    reg [95:0] e4_pending;
     reg [287:0] pending_frame;
     reg [31:0] pending_seq, event_seq, overrun_count;
     reg pending, overrun, frame_seen;
@@ -131,7 +145,7 @@ module ax04b_realtime_axi #(
     wire signed [31:0] ref_id_q24 = shadow_ref[31:0], ref_iq_q24 = shadow_ref[63:32];
     wire [31:0] version_delta = ref_version - accepted_version;
     wire recent_version = !accepted_seen || (version_delta != 0 && !version_delta[31]);
-    wire reference_shape_ok = ref_flags[31:8] == 0 &&
+    wire reference_shape_ok = ref_flags[31:9] == 0 && (E4_ENABLED || !ref_flags[8]) &&
         shadow_ref[127:104] == {24{shadow_ref[103]}} &&
         shadow_ref[191:128] < ELECTRICAL_TURN_Q32 &&
         ref_id_q24 >= -ID_LIMIT_Q24 && ref_id_q24 <= ID_LIMIT_Q24 &&
@@ -166,7 +180,9 @@ module ax04b_realtime_axi #(
     // AN706 的清除、重新 ARM 和危险参考都依赖本 P0 槽内撤销后的证明。
     wire fresh_permission = !AN706_PROFILE ||
         (qualified_since_revoke && last_observed_frame[31:0] == p0_id);
-    wire may_clear = frame_seen && qualified(last_observed_frame[191:160], last_observed_frame[287:256]) &&
+    wire may_clear = POWER_BUILD && (!E4_ENABLED || (!armed_o &&
+        last_observed_frame[287] && last_observed_frame[286:260] < E4_THRESHOLD)) &&
+        frame_seen && qualified(last_observed_frame[191:160], last_observed_frame[287:256]) &&
         p0_age < FRAME_LIMIT && !current_fault && (!AN706_PROFILE || !fast_fault_i) &&
         !invalidate_i && fresh_permission;
     wire accept_commit = write_fire && awaddr == COMMIT && commit_shape_ok &&
@@ -184,7 +200,26 @@ module ax04b_realtime_axi #(
     always @(posedge s_axi_aclk)
         if (!s_axi_aresetn) buffer_tail <= 0;
         else buffer_tail <= {buffer_tail[6:0],ctrl_requested};
-    assign ctrl_enable_o = ctrl_requested || (E3_PROFILE == 3 && |buffer_tail);
+    assign ctrl_enable_o = ctrl_requested || ((E3_PROFILE == 3 || E4_ENABLED) && |buffer_tail);
+
+    // Bit 15 of the observer flags carries the registered immediate veto.
+    // Preserve its original cause and sample across ARM loss and STOP.
+    reg [1:0] trip_reason;
+    reg [31:0] trip_sample;
+    reg [26:0] trip_peak;
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn || (word_write && awaddr == CONTROL && wdata == CLEAR && may_clear)) begin
+            trip_reason <= 0;
+            trip_sample <= 0;
+            trip_peak <= 0;
+        end else if (E4_ENABLED && e4_frame_i[79] && ctrl_enable_o && trip_reason == 0) begin
+            trip_reason <= frame_data_i[287] ? 1 : 2;
+            trip_sample <= frame_data_i[31:0];
+            trip_peak <= frame_data_i[286:260];
+        end
+        if (!s_axi_aresetn) e4_pending <= 0;
+        else if (new_event && (!pending || exact_ack)) e4_pending <= e4_frame_i;
+    end
     wire [7:0] e3_status;
     wire [3:0] e3_reason;
     wire e3_attempt = E3_PROFILE != 0 && word_write &&
@@ -376,9 +411,19 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
+                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345001 :
+                        E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
-                    'h60: s_axi_rdata <= `MC_HASH;
+                    'h60: s_axi_rdata <= E4_ENABLED ? E4_HASH : `MC_HASH;
+`ifdef E4_CONTROL
+                    'h6c: s_axi_rdata <= E4_THRESHOLD;
+                    'h70: s_axi_rdata <= {30'd0,trip_reason};
+                    'h74: s_axi_rdata <= trip_sample;
+                    'h78: s_axi_rdata <= {5'd0,trip_peak};
+                    'h7c: s_axi_rdata <= pending ? e4_pending[31:0] : 0;
+                    'hc0: s_axi_rdata <= pending ? e4_pending[63:32] : 0;
+                    'hc4: s_axi_rdata <= pending ? e4_pending[95:64] : 0;
+`endif
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;
                     'h68: s_axi_rdata <= ID_LIMIT_Q24;
 `endif
@@ -514,8 +559,9 @@ module ax04b_realtime_axi #(
 
             if (word_write && awaddr == IO_CTRL && wdata[31:1] == 0)
                 ctrl_requested <= wdata[0];
-            // PAUSE uses the STOP revocation path but keeps QEP powered.
-            if (stop_write && (!MBDL4 || wdata != 8)) ctrl_requested <= 0;
+            // Legacy PAUSE keeps QEP powered. E4 uses explicit references
+            // for controlled exits. Even a stale legacy write revokes all.
+            if (stop_write && (E4_ENABLED || !MBDL4 || wdata != 8)) ctrl_requested <= 0;
             if (MBDL4 && word_write && awaddr == 'h5c && inhibit_latched &&
                 !calibration_blocked_o && ctrl_enable_o) mechanical_zero_o <= wdata;
             if (E3_PROFILE == 0 && word_write && awaddr == CONTROL && wdata == CLEAR && may_clear) begin
@@ -529,6 +575,7 @@ module ax04b_realtime_axi #(
             if (cancel_all || current_fault || (invalid_feedback && armed_o) || (watchdog && !accept_commit)) begin
                 inhibit_latched <= 1;
                 armed_o <= 0;
+                if (E4_ENABLED && armed_o) ctrl_requested <= 0;
             end
             if (cancel_all || (watchdog && !accept_commit)) begin
                 queued <= 0;

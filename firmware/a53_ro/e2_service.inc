@@ -49,6 +49,12 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
     if (!stop && c->op != E2_TRACE_START && c->op != E2_TRACE_STOP &&
         c->op != E2_TRACE_READ) return;
 #endif
+#ifdef E4_CONTROL
+    // Reject mutations throughout relay hold and stopping even if a caller
+    // bypasses the Studio controls. Recovery uses explicit controller actions.
+    if (ax05a_control_status().armed &&
+        (c->op == E2_QEP || c->op == E2_CONFIG || c->op == E2_CAL)) return;
+#endif
     switch (c->op) {
     case E2_COMMAND: {
         if (c->arg > AX05A_LAST_ACTION || c->value > AX05A_ALIGNMENT ||

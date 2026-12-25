@@ -2,6 +2,10 @@
 
 实时候选在 `ax04b_realtime_0` 使用 4 KiB AXI4-Lite 映射，构建目标地址为 `0x80002000`。R5 软件使用本次 XSA/BSP 给出的地址和 PL 到 GIC 的中断编号。IRQ 为高电平有效，保持到精确序号 ACK。ADC、早期帧快照、参考采用和该 AXI 从设备共用 PS `pl_clk0`，名义 50 MHz。PWM 采用保持现有 2∶1 相关时钟桥。原 `0x80000000` 观察器快照与标定、`0x80001000` PWM 状态仍有各自用途。 [实时 AXI RTL](../../hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv) · [布线源](../../hardware/axu5ev/motor_control/bd/adc.tcl)
 
+## E4 增量
+
+仅 `E4_CONTROL` 的 PL ID 为 `0x45345001`。沿用下述时序、地址和精确 ACK。见 [E4 同帧字段与快速封锁](../../verification/experiment/e4/rtl/README.md)和 [R5F 控制帧](../../verification/experiment/e4/control/README.md)。实时偏移 `0x6c–0x7c`、`0xc0`、`0xc4` 分别扩展门限、首因、首故障采样号、峰值、同帧母线、三相和、通道及标定状态。观察器的 `0x134` 属于另一个地址窗口。参考字 6 的 bit8 仅用于明确的正常逐级退回。E4 立即 STOP 撤销共享缓冲请求，暂停由持续逐帧提交完成。PL 标识包含保护策略，启动还须核对实际阈值。其他 profile 仍按原合同执行。
+
 ## 实时窗口
 
 `sample_id` 是 ADC 转换序号，每个选中帧加 500。`tick` 是 P0 时的完整 `uint64` 时标，每个选中帧加 5000。两者均按各自位宽回绕。参考传输版本是另一个 `uint32`，与模型参考版本及 IRQ 序号分别记录。
