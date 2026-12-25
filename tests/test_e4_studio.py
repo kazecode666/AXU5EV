@@ -26,6 +26,7 @@ class Wire:
         self.pos_ready = False
         self.fault = 0
         self.reset_pair = (0, 0)
+        self.reset_ack = False
         self.first_speed = -30000
         self.clear = False
         self.charge = self.contact = False
@@ -45,8 +46,8 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        return dict(application_id=0x45344102, pl_interface_id=0x45345001, transport_core="A53_0", control_core="R5F_0",
-                    build_id="mbdl4-e4-1-r1", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
+        return dict(application_id=0x45344103, pl_interface_id=0x45345001, transport_core="A53_0", control_core="R5F_0",
+                    build_id="mbdl4-e4-2", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
                     e4_schema=2, trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
@@ -88,6 +89,7 @@ class Wire:
             self.select(Mode.IDLE, 0)
         elif action == Action.CAUSE_CLEARED:
             self.reset_pair = (0, 0)
+            self.reset_ack = True
         elif action != Action.SETPOINT:
             raise AssertionError(action)
 
@@ -110,7 +112,7 @@ class Wire:
         if not self.cfg["values"]["trip_ready"]:
             flags &= ~16
         if phase == 1:
-            flags = int(not reset_fault)
+            flags = int(not reset_fault) | (4608 if self.reset_ack else 0)
         if phase == 8:
             self.aligned = True
         if phase == 10 and self.hold:
@@ -247,7 +249,7 @@ class E4Studio(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
-                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-1-r1", w.notice.text())
+                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-2", w.notice.text())
                 self.assertEqual(w.identity["e4_schema"], 2)
                 self.assertEqual(w.identity["trip_ready"], False)
                 for report in (w.control, w.latest):
@@ -293,17 +295,35 @@ class E4Studio(unittest.TestCase):
         w, wire = self.setup_ui(False)
         for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
                          dict(params="foreign"), dict(e4_schema=1), dict(application_id=0x45344101),
-                         dict(build_id="mbdl4-e4-1"), dict(application_id=0x4158520d)):
+                         dict(build_id="mbdl4-e4-1"), dict(application_id=0x4158520d),
+                         dict(application_id=0x45344102), dict(build_id="mbdl4-e4-1-r1")):
             with self.assertRaises(RequestError):
                 candidate(dict(w.identity, **mismatch))
-        # Even a contradictory report claiming eligibility cannot enable the default build.
-        wire.reset_pair, wire.phase = (13, 37), 1
+        # Only ERRI low is the known startup latch on this inhibited setup.
+        wire.reset_pair, wire.phase = (14, 37), 1
         self.phase(1)
         self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
         w.actions[Action.CAUSE_CLEARED].click()
         self.assertIsNone(w.e4.pending)
         self.assertEqual(wire.actions(), [])
-        wire.reset_pair = (0, 0)
+        panel = w.an706_panel
+        self.assertEqual([use.isChecked() for use, *_ in panel.columns], [True, True, True, False, False])
+        self.assertFalse(panel.columns[4][1].text())
+        wire.reset_pair = (13, 38)
+        until(lambda: w.actions[Action.CAUSE_CLEARED].isEnabled())
+        self.assertFalse(panel.apply.isEnabled())
+        self.assertFalse(panel.zero.isEnabled())
+        self.action(Action.CAUSE_CLEARED)
+        until(lambda: w.e4.lamp.isEnabled())
+        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
+        self.assertFalse(panel.apply.isEnabled())
+        self.assertFalse(panel.zero.isEnabled())
+        w.e4.lamp.click()
+        self.assertTrue(w.e4.confirm.isEnabled())
+        w.e4.confirm.click()
+        until(lambda: panel.apply.isEnabled())
+        self.assertTrue(w.e4.lamp_checked)
+        self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED])
         wire.phase = 3
         self.phase(3)
         w.library.name.setText("E4 禁驱动界面")
@@ -316,7 +336,7 @@ class E4Studio(unittest.TestCase):
             self.assertFalse(w.actions[a].isEnabled(), a)
             w.actions[a].click()
         self.assertIn("禁止 CLEAR", w.reason.text())
-        self.assertEqual(wire.actions(), [Action.SELECT, Action.CONFIRM])
+        self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.SELECT, Action.CONFIRM])
         self.capture("disabled")
         w.nav[1].click()
         w.device.select(2)
@@ -327,6 +347,7 @@ class E4Studio(unittest.TestCase):
         w.stop_trend_button.click()
         until(lambda: not w.library.jobs.pending)
         self.assertFalse(w.identity["trip_ready"])
+        self.assertFalse(w.e4.lamp_checked)
         self.assertEqual(csv_rows(path)[-1]["e4_state"], "0")
         print("Disabled export", path, flush=True)
 

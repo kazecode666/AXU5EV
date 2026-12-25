@@ -1,5 +1,7 @@
 """Linked instrument views shared by the trend monitor and trace reader."""
 
+from html import escape
+
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
@@ -100,6 +102,7 @@ class Charts(ScopeTools, QWidget):
         self.plots, self.curves = [], {}
         self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
+        self.event_lines = {}
         self.frames = []
         self.rows = ()
         self.x = np.array([])
@@ -219,6 +222,7 @@ class Charts(ScopeTools, QWidget):
             self.zoom_buttons[i].setToolTip("还原" if self.solo == i else "最大化此图")
         if self.solo is None:
             self.resize_plots(self.full_sizes)
+        self.show_events()
 
     def set_color(self, key, color):
         if not QColor(color).isValid():
@@ -507,6 +511,29 @@ class Charts(ScopeTools, QWidget):
             return
         self.place(target)
 
+    def show_events(self):
+        # Associate a receipt with the next PC sample only. Keep the full
+        # event set in the hover text when several occur between samples.
+        index = self.indices[0] if self.solo is None else self.solo
+        events = {(index, float(self.x[i]), row["e4_events"]) for i, (_, row) in enumerate(self.rows)
+                  if row and row.get("e4_events")}
+        for key in self.event_lines.keys() - events:
+            self.plots[key[0]].removeItem(self.event_lines.pop(key))
+        for key in sorted(events - self.event_lines.keys()):
+            _, x, text = key
+            alert = any(word in text for word in ("拒绝", "故障", "中断", "异常", "待查"))
+            color = "#B03427" if alert else "#256981"
+            # InfLineLabel expects a format string. Historical CSV is data.
+            caption = text.split(" · ")[-1][:8].replace("{", "{{").replace("}", "}}")
+            item = pg.InfiniteLine(pos=x, angle=90, pen=pg.mkPen(color, style=Qt.PenStyle.DashLine),
+                                   label=caption, labelOpts=dict(color=color, fill=(255, 255, 255, 225)))
+            item.setToolTip("下一 PC 样本 · " + escape(text))
+            item.label.setToolTip(item.toolTip())
+            self.plots[index].addItem(item, ignoreBounds=True)
+            self.event_lines[key] = item
+        for n, key in enumerate(sorted(events)):
+            self.event_lines[key].label.setPosition(.15 + .18 * (n % 4))
+
     def show_rows(self, rows, window=None):
         if self.positions and self.rows != tuple(rows):
             self.clear_cursor()
@@ -521,6 +548,7 @@ class Charts(ScopeTools, QWidget):
                     tick = sample["tick"]
                 self.x[index] = tick / self.frequency
         self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
+        self.show_events()
         dq_empty = not any(sample and sample.get("groups", 0) & 12 and
                            any(display_value(sample, line) is not None for line in PANELS[1][2])
                            for _, sample in self.rows)

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from scripts.motor_control_client import Action
 from .diagnostic_values import stop_reason
+from .telemetry import adc_value, bus_valid, foc_bus_valid
 from .e3_variables import values as e3_values
 from .parameters import config_for, matched
 from .panels import button, label
@@ -362,7 +363,7 @@ class Device(QSplitter):
         if self.e3:
             self.refresh_e3()
             return
-        sample = w.latest if w.monitor.received is not None else {}
+        sample = w.e4.fresh_sample() if w.e4.active else w.latest if w.monitor.received is not None else {}
         control = w.fresh_status()
         bits = control.get("drive_status")
         drive = bool(w.identity.get("mbdl4_control"))
@@ -371,6 +372,8 @@ class Device(QSplitter):
         qualified = sample.get("qep_feedback_qualified")
         cal = result(bits & 32 if bits is not None else sample.get("adc_quality", 0) & (1 << 17),
                      "零点已校准", "待校准") if sample else "等待读数"
+        if w.e4.active:
+            cal = result(control["e4"]["flags"] & 2, "三相已校准", "待校准") if sample and control else "等待读数"
         enc = result(requested, "反馈有效" if qualified else "等待有效帧", "反馈未开启")
         flags = control.get("position_flags")
         align = result(None if flags is None else flags & 2, "已对齐", "未对齐")
@@ -410,10 +413,16 @@ class Device(QSplitter):
             cells[1].setText(result(req, "请求", "关闭"))
             cells[2].setText(result(bits & mask if bits is not None else None))
         self.output_stamp.setText(d.stamp.text())
+        for cell in self.reset_cells:
+            cell.setVisible(w.e4.active)
         if w.e4.active:
-            from .e4 import first_fault
+            from .e4 import RESET_PL, RESET_SPENT, first_fault
             e = control.get("e4", {})
-            self.inputs.setText(self.inputs.text() + "\n" + first_fault(e))
+            self.inputs.setText(self.inputs.text() + "\n" + (first_fault(e) if e else "首故障未知"))
+            f = e.get("flags", 0)
+            self.reset_cells[1].setText("PL 已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else
+                                        "未发出" if e else "未知")
+            self.reset_cells[2].setText(result(None if bits is None else bits & 64, "低 · 有效", "高"))
             for i, cells in enumerate(self.outputs):
                 cells[1].setText(result(e["target"] & (1 << i) if e else None, "请求", "关闭"))
             self.output_stamp.setText(f"R5F 帧 {control.get('r5_frame', '未知')} · 触点及外部输出待现场确认")
@@ -438,15 +447,35 @@ class Device(QSplitter):
         self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
                                    if w.is_an706() else "—" if not w.identity else "双通道采样与校准")
+        if w.e4.active and sample:
+            raw = adc_value(sample, "adc_ch5_input_v")
+            voltage = f"{raw:.6f} V" if raw is not None else "无效"
+            foc = result(foc_bus_valid(sample), "合格", "无资格")
+            status = w.fresh_status().get("e4", {})
+            charge = result(status["flags"] & 32 if status else None, "已人工确认", "未确认")
+            self.source.setText(f"采样 tick {sample['tick']} · CH5 ADC 端名义电压 {voltage}\n"
+                                f"FOC 电压 {foc} · 预充 {charge} · 增益来源 {sample.get('gain_source', '未知')}")
         for index, (cells, key) in enumerate(zip(self.cells, ("ia_a", "ib_a", "ic_a", "idc_a", "vdc_v"))):
             lanes = sample.get("adc_lanes", ())
             lane = lanes[index] if index < len(lanes) else {}
             converted = w.monitor.values[key].text() if sample or not self.e3 else "—"
+            if w.e4.active:
+                if not (active & (1 << index) and sample.get("raw_valid") and
+                        lane.get("active_version") == lane.get("sample_version") != 0):
+                    converted = "—"
+                if index == 4 and not bus_valid(sample):
+                    converted = "—"
             cells[1].setText(str(lane.get("raw", "—")) if sample.get("raw_valid") else "—")
             cells[2].setText(f"{lane['bias_q16']/65536:.4f}" if "bias_q16" in lane and active & (1<<index) else "—")
             cells[3].setText(converted + (" V" if index == 4 else " A"))
             cells[4].setText("未知" if not sample else "未换算" if not active & (1<<index) else
                              "有效" if converted != "—" else "无效")
+            if w.e4.active and sample:
+                if index == 4 and not active & 16:
+                    cells[4].setText("未标定")
+                elif active & (1 << index):
+                    cells[4].setText(f"{cells[4].text()} · v{lane['active_version']}")
+
     def update_encoder(self, sample, requested, qualified, enc, align):
         w, d = self.w, self.diag
         for metric, key in zip(self.metrics, ("position_mm", "speed_mm_s", "qep_count", "encoder_angle_rad")):
@@ -603,6 +632,8 @@ class Device(QSplitter):
         live = ("采样推进" if fresh else "等待新帧" if panel.busy or not panel.last else "未知")
         requested = sample.get("qep_buffer_requested")
         qualified = sample.get("qep_feedback_qualified")
+        if w.e4.active:
+            cal = result(control["e4"]["flags"] & 2, "三相已校准", "待校准") if sample and control else "等待读数"
         enc = result(requested, "反馈有效" if qualified else "等待有效帧", "反馈未开启")
         receipts = [r for r in panel.rows if "decision" in r]
         stop = next((r for r in reversed(receipts) if r["event"] in ("command", "e3-revoke")), None)

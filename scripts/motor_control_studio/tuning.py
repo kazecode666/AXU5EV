@@ -8,13 +8,14 @@ from PySide6.QtWidgets import (
 )
 from scripts.motor_control_client import Mode
 from .monitor import LIVE, FIELDS, matches
-from .telemetry import MEANINGS, REFERENCE_FIELDS, meaning
+from .telemetry import MEANINGS, REFERENCE_FIELDS, adc_value, bus_valid, foc_bus_valid, meaning
+from .diagnostic_values import stop_reason
 from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
 from .parameters import E4_BUILD, CONFIG, config_for, matched
-from .e4 import STATES, STEPS, first_speed_text, name as state_name
+from .e4 import RESET_PL, RESET_SPENT, STATES, STEPS, first_speed_text, name as state_name
 
 
 EDIT = REFERENCE_FIELDS
@@ -35,16 +36,20 @@ PARAMS.update({key: value for key, value in EXTRA.items() if key in CONFIG["valu
 COMMON = FIELDS | {k: v[0] for k, v in PARAMS.items()}
 PARAMS["udc"] = ("标称母线电压 Udc", "V")
 E4_FIELDS = {
-    "state": "控制状态", "step": "退出步骤", "trip": "保护有效性", "source": "保护来源",
+    "state": "控制状态", "trip": "保护有效性", "ctrl": "CTRL_EN 请求", "err": "ERRI / ERRU",
+    "reset": "F_Reset 低有效", "reset_ack": "PL 复位请求", "relay": "RELCON 请求 / 逻辑",
+    "enable": "ENCON 请求 / 逻辑", "pwm": "PWM 请求 / PWM_EN", "cause": "首故障原因",
+    "ch123": "CH1 / 2 / 3 资格", "cal": "三相校准点数", "ch4": "CH4 资格",
+    "raw": "CH5 有效原码", "adc": "CH5 ADC 端名义", "ch5": "CH5 母线换算",
+    "foc": "FOC 电压资格", "charge": "预充确认", "contact": "触点确认",
+    "step": "退出步骤", "source": "保护来源",
     "i_trip": "相电流保护", "v_trip": "速度保护", "v_margin": "构建余量",
-    "ctrl": "CTRL_EN 请求", "relay": "RELCON 请求 / 逻辑", "enable": "ENCON 请求 / 逻辑",
-    "pwm": "PWM 请求 / PWM_EN", "reset": "F_Reset 低有效", "err": "ERRI / ERRU",
-    "charge": "预充确认", "contact": "触点确认", "heartbeat": "心跳剩余", "first": "首故障采样号",
+    "heartbeat": "心跳剩余", "first": "首故障采样号",
     "first_speed": "首故障速度", "record": "保护记录",
 }
 E4_NAMES = {"e4." + key: title for key, title in E4_FIELDS.items()}
 E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧",
-            "e4.first_speed": "mm/s"}
+            "e4.first_speed": "mm/s", "e4.raw": "count", "e4.adc": "V", "e4.ch5": "V"}
 NAMES = COMMON | INTERLOCKS | {"udc": PARAMS["udc"][0]}
 E3_NAMES = {k: MEANINGS.get(k, name) for k, name in NAMES.items() if k not in EDIT and not k.startswith("diag.")}
 E3_NAMES["vdc_v"] = "实测母线电压 Udc"
@@ -76,6 +81,8 @@ def e4_values(w):
     values.update({"e4.state": state_name(STATES, e["state"]),
                    "e4.step": state_name(STEPS, e["step"]) if e["state"] == 10 else "—",
                    "e4.reset": "低 · 有效" if bits & 64 else "高",
+                   "e4.reset_ack": "已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else "未发出",
+                   "e4.cause": stop_reason(e["first_reason"]) if e["first_reason"] else "无",
                    "e4.charge": "已人工确认" if f & 32 else "待现场确认",
                    "e4.contact": "已人工确认" if f & 64 else "待现场确认",
                    "e4.first": str(e["first_sample"]) if e["first_reason"] else "无",
@@ -83,11 +90,32 @@ def e4_values(w):
                    "e4.heartbeat": str(e["heartbeat"]) if status["armed"] else "—"})
     for i, key in enumerate(("relay", "enable", "pwm")):
         values["e4." + key] = f"{e['target'] >> i & 1} / {bits >> (3 if i == 2 else i) & 1}"
-    if w.monitor.received:
-        ctrl, err = w.latest.get("qep_buffer_requested"), w.latest.get("measurement_fault", 0)
+    sample = w.e4.fresh_sample()
+    if sample:
+        ctrl, err = sample.get("qep_buffer_requested"), sample.get("measurement_fault", 0)
         values["e4.ctrl"] = "开" if ctrl else "关" if ctrl is False else "未知"
         values["e4.err"] = (" / ".join("低" if err & bit else "高" for bit in (1, 2))
-                            if ctrl and err & 8 else "反馈无效")
+                            if ctrl and err in (8, 13, 14, 15) else "反馈无效")
+        mask, valid = sample["active_enable"], sample["valid_mask"]
+        def channel(i):
+            if not mask & (1 << i):
+                return "关"
+            lane = sample["adc_lanes"][i]
+            ok = (sample["raw_valid"] and valid & (1 << i)
+                  and lane["active_version"] == lane["sample_version"] != 0)
+            return "有效" if ok else "无效"
+        raw = adc_value(sample, "adc_ch5_raw")
+        foc, bus = foc_bus_valid(sample), bus_valid(sample)
+        values.update({
+            "e4.ch123": "/".join(channel(i) for i in range(3)),
+            "e4.ch4": channel(3) if mask & 8 else "未启用",
+            "e4.raw": str(raw) if raw is not None else "无效",
+            "e4.adc": f'{adc_value(sample, "adc_ch5_input_v"):.5f}' if raw is not None else "—",
+            "e4.ch5": "未标定" if not mask & 16 else f'{sample["vdc_v"]:.4f}' if bus
+                      else "无效" if bus is False else "未知",
+            "e4.foc": "有效" if foc else "无资格" if foc is False else "未知",
+            "e4.cal": f'{sample["cal_samples"]} / 1024',
+        })
     return values
 
 
@@ -277,8 +305,7 @@ class Tuning(QFrame):
                     self.filter.view().setRowHidden(group_id, active)
                 if active or e4:
                     additions = E4_NAMES if e4 else INTERLOCKS
-                    if not additions.keys() & self.keys:
-                        self.keys[:0] = additions
+                    self.keys[:0] = [key for key in additions if key not in self.keys]
                     self.previous_filter = self.filter.currentIndex(), self.query.text()
                     self.filter.setCurrentIndex(INTERLOCK_GROUP)
                     self.query.clear()
@@ -330,7 +357,7 @@ class Tuning(QFrame):
             section_id = max(2, group(key))  # references and feedback share one section
             boundary = prior_section is not None and prior_section != section_id
             prior_section = section_id
-            permission = "只读" if self.e3 else ""
+            permission = "只读" if self.e3 or key in E4_NAMES else ""
             for col, text in enumerate((prefix + self.names[key], "—", permission, unit)):
                 item = QTableWidgetItem(text)
                 if col == 1:
@@ -410,6 +437,12 @@ class Tuning(QFrame):
                 value = f"{c[key]:.6g}" if not self.e4 or key != "host_ms" else f"{c['e4']['heartbeat_n']/10:g}"
             elif key in LIVE:
                 value = "未知" if self.e3 and not self.w.e3.fresh else self.w.monitor.values[key].text()
+                if self.e4 and key in ("vdc_v", "foc_vdc_v"):
+                    sample = self.w.e4.fresh_sample()
+                    if not sample:
+                        value = "未知"
+                    elif not sample["active_enable"] & 16:
+                        value = "未标定" if key == "vdc_v" else "无资格"
             else:
                 d = self.w.diagnostics
                 field = d.fields.get(key[5:])

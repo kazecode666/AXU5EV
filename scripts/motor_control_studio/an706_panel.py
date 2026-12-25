@@ -50,7 +50,8 @@ class An706Panel(QGroupBox):
         self.writable = False
         self.send = send
         self.t11 = False
-        self.mbdl4 = self.e4 = False
+        self.mbdl4 = self.e4 = self.power_profile = False
+        self.e4_allowed = set()
         self.nominal = False
         self.unified = False
         self.operation = None
@@ -113,6 +114,12 @@ class An706Panel(QGroupBox):
 
     def set_nominal(self, enabled, unified=False, t11=False, mbdl4=False, e4=False):
         self.e4 = e4
+        self.e4_allowed.clear()
+        self.power_profile = False
+        if mbdl4:
+            from .parameters import E4_BUILD, config_for
+            c = config_for(dict(build_id=E4_BUILD) if e4 else {})["values"]
+            self.power_profile = e4 and c["trip_ready"]
         self.mbdl4 = mbdl4
         self.t11 = t11
         was_unified, self.unified = self.unified, unified
@@ -121,7 +128,8 @@ class An706Panel(QGroupBox):
         if enabled or was_nominal:
             for index, (use, bias, gain) in enumerate(self.columns):
                 phase = enabled and index < 3
-                use.setChecked(phase or e4 and index == 4)
+                use.setChecked(phase or self.power_profile and index == 4)
+                bias.setPlaceholderText("count")
                 bias.setText(("10851.358", "10846.756", "10862.156")[index] if phase else "")
                 if not (phase and was_unified and unified):
                     gain.setText("0.00346790660511364" if phase else "")
@@ -130,8 +138,6 @@ class An706Panel(QGroupBox):
                     bias.setPlaceholderText("待填实测零偏")
                 gain.setReadOnly(mbdl4)
                 if mbdl4:
-                    from .parameters import E4_BUILD, config_for
-                    c = config_for(dict(build_id=E4_BUILD) if e4 else {})["values"]
                     scale = c["phase_sign"][index] * c["i_gain"] if phase else c["dc_gain" if index == 3 else "u_gain"]
                     gain.setText(str(scale))
                 gain.setCursorPosition(0)
@@ -163,7 +169,9 @@ class An706Panel(QGroupBox):
                 invalid.append(LANES[index])
         message = ("请检查 " + "、".join(invalid) if invalid else
                    f"{count} 路已填写 · 悬停可查看换算值" if count else "填写需要启用的通道。")
-        if self.unified:
+        if self.e4 and not self.columns[4][0].isChecked():
+            message += " · CH5 只记录原码，母线未标定"
+        elif self.unified:
             message += " · 增益为本地草稿，生效极性未回读"
         self.preview_text.setText(message)
 
@@ -185,10 +193,9 @@ class An706Panel(QGroupBox):
         for index, (use, _, _) in enumerate(self.columns):
             use.setEnabled(not pending and (not self.nominal or (self.t11 and index >= 3)))
         if self.e4:
-            self.columns[4][0].setEnabled(False)
-            feedback = self.sample and self.sample.get("qep_buffer_requested")
-            for item in (self.apply, self.zero, self.clear):
-                item.setEnabled(item.isEnabled() and bool(feedback))
+            self.columns[4][0].setEnabled(not self.power_profile and not pending)
+            for item in (self.apply, self.zero, self.clear, self.qep):
+                item.setEnabled(item.isEnabled() and item in self.e4_allowed)
         self.preview()
 
     def next_version(self):
@@ -247,14 +254,18 @@ class An706Panel(QGroupBox):
             question = (f"生效增益及极性未回读。将应用本地草稿的有符号 Q24 增益。\n{gains}\n\n"
                         "确认上述极性符合已确认方向，动力和直流母线已隔离，"
                         "J16 控制输出已断开且三相实际零流？")
-        if self.t11:
+        if self.t11 and not self.e4:
             question += f"\n母线草稿 (零偏 Q16, 增益 Q24)  Idc {pairs[6:8]}  Vdc {pairs[8:10]}。"
             question += "CH5 用于实际控制，CH4 仅观测。" if self.mbdl4 else "仅内部预演。"
         if self.e4:
-            if mask not in (23, 31):
-                self.finish("E4 必须启用 CH1–3 与 CH5，CH4 仅观测。", True)
+            if mask not in ((23, 31) if self.power_profile else (7, 15, 23, 31)):
+                self.finish("请启用 CH1–3。功率配置还须启用已标定的 CH5。", True)
                 return
-            question = question.replace("J16 控制输出已断开", "继电器、驱动与 PWM 已禁止")
+            dc = f"CH4 仅观测，零偏 {pairs[6]} Q16。" if mask & 8 else ""
+            bus = (f"CH5 零偏 {pairs[8]} Q16，增益 {pairs[9]} Q24，已核对标定依据？"
+                   if mask & 16 else "CH5 仅原码，母线未标定。")
+            question = (f"三相名义增益 Q24 · {gains}\n{dc}{bus}\n"
+                        "确认极性、动力与母线隔离、三相实际零流及输出禁止？应用后须重校。")
         if self.confirm_for(self.apply, title, question) and self.sample:
             version = self.next_version()
             source = "nominal" if self.nominal else "measured"
@@ -406,7 +417,9 @@ class An706Panel(QGroupBox):
             elif (sample["active_enable"] == op.mask and
                   (not self.nominal or sample.get("gain_source") == "nominal") and
                   all(lane["active_version"] == op.version and lane["bias_q16"] == bias
-                      for lane, bias in zip(active, op.biases))):
+                      and (not self.e4 or lane["sample_version"] == op.version)
+                      for i, (lane, bias) in enumerate(zip(active, op.biases))
+                      if not self.e4 or op.mask & (1 << i))):
                 self.finish("名义参数已生效 · 增益与极性待实测" if self.nominal else
                             "测量参数已生效 · 增益来源由操作者确认")
         elif op.verb == "an706-zero":
@@ -419,7 +432,15 @@ class An706Panel(QGroupBox):
                 self.finish("标定超时：有效零流样本不足，请检查采集和接线。", True)
             elif quality & CAL_FAILED:
                 self.finish("标定失败：采样中断。", True)
+            elif self.e4 and sample.get("e4", {}).get("first_reason"):
+                self.finish("校准中止 · 请 STOP 并核对首因", True)
             elif phases_committed and sample["cal_samples"] == 1024:
+                if self.e4:
+                    e = sample["e4"]
+                    if not (e["flags"] & 2 and e["cal_version"] == op.version
+                            and sample.get("current_valid") and sample.get("valid_mask", 0) & 39 == 39
+                            and all(lane["sample_version"] == op.version for lane in active[:3])):
+                        return
                 self.copy_biases(sample, 3)
                 self.bias_sync_required = False
                 self.finish("三相零偏标定完成 · 已核对活动结果")
@@ -436,8 +457,14 @@ class An706Panel(QGroupBox):
                 self.finish("标定已停止，结果未知。应用参数前请同步生效零偏。", True)
         elif op.verb == "an706-clear" and sample["active_enable"] == 0:
             self.finish("标定已清除，五路换算已停用")
-        elif op.verb == "qep-feedback" and sample.get("qep_feedback_qualified"):
-            self.finish("编码器反馈已开启 · 请检查位移和方向")
+        elif op.verb == "qep-feedback":
+            if self.e4:
+                if (sample.get("qep_buffer_requested") and sample.get("measurement_fault") in (8, 13, 14, 15)):
+                    self.finish("共享缓冲已开 · 请核对 ERRI / ERRU 和 QEP")
+                elif sample.get("e4", {}).get("first_reason"):
+                    self.finish("启动反馈异常 · 请 STOP 并核对首因", True)
+            elif sample.get("qep_feedback_qualified"):
+                self.finish("编码器反馈已开启 · 请检查位移和方向")
         elif op.verb == "stop" and op.stopped_status and sample.get("qep_buffer_requested") is False and not quality & CAL_BUSY:
             if phases_committed:
                 self.copy_biases(sample, 3)

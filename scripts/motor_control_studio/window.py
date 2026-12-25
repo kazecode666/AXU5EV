@@ -88,7 +88,7 @@ def fold_button(title):
 class Studio(QMainWindow):
     def __init__(self, host="192.168.50.10", port=5002, demo_port=None):
         super().__init__()
-        self.setWindowTitle("AXU5EV Motor Control Studio 3 · E4 双核控制")
+        self.setWindowTitle("AXU5EV Motor Control Studio 3 · E4 双核控制 · E4-2")
         self.setWindowIcon(QIcon("studioicons:studio.svg"))
         area = self.screen().availableGeometry()
         self.resize(area.width() - 24, area.height() - 56)
@@ -898,7 +898,7 @@ class Studio(QMainWindow):
         self.disconnecting = False
         if self.e4.active:
             self.e4.reset()
-        if not was_e3 and self.is_an706():
+        if not was_e3 and self.is_an706() and not self.e4.active:
             self.drafts[self.identity["application_id"]] = [
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
         self.experiments.log("断开连接 · " + reason)
@@ -1204,6 +1204,8 @@ class Studio(QMainWindow):
                                  drive and running and action in (Action.SETPOINT, Action.PAUSE))))
         required = bool(drive) and mode in (Mode.SPEED, Mode.POSITION, Mode.ALIGNMENT)
         calibrated = bits is not None and bits & 32
+        if self.e4.active:
+            calibrated = bool(self.fresh_status().get("e4", {}).get("flags", 0) & 2)
         enc = sample.get("qep_feedback_qualified")
         trip = drive and not config_for(self.identity)["values"]["trip_ready"]
         alarm = sample.get("fault")
@@ -1365,7 +1367,7 @@ class Studio(QMainWindow):
                 supply, capacitor = (meter.value() for meter in self.e4.meters)
                 values = dict(position_mm=supply, speed_mm_s=capacitor)
             elif action == Action.CAUSE_CLEARED:
-                if (not self.identity["trip_ready"] or not reset_ticket
+                if (not reset_ticket
                         or reset_ticket != self.e4.current_reset_ticket()):
                     self.report("故障确认已过期，请重新核对。")
                     return
@@ -1436,6 +1438,7 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
+        self.experiments.observe_packet(topic, data)
         if topic == "traffic":
             data.update(visible=self.isVisible() and not self.isMinimized(),
                         timer_lag=self.timer_lag, ui_lag=round(monotonic() - data["finished"], 4))
@@ -1481,7 +1484,9 @@ class Studio(QMainWindow):
                                          unified=app_id in (0x41585207, 0x41585208, 0x4158520d, E4_APP),
                                          t11=app_id in (0x41585208, 0x4158520d, E4_APP), mbdl4=app_id in (0x4158520d, E4_APP), e4=self.e4.active)
             self.an706_panel.reset("等待反馈")
-            if app_id in self.drafts:
+            self.trend_flat_adc.setToolTip("追加 CH1–5 原码与名义输入电压列" +
+                                          (" · E4 已单列 CH5 原码与 ADC 端名义电压" if self.e4.active else ""))
+            if app_id in self.drafts and not self.e4.active:
                 self.an706_panel.load_biases = False
                 for (use, bias, gain), values in zip(self.an706_panel.columns, self.drafts[app_id]):
                     use.setChecked(values[0])
@@ -1529,7 +1534,7 @@ class Studio(QMainWindow):
             elif self.e4.active:
                 source = data["protection_source"]
                 badge = {"disabled": "禁止驱动", "offline-only": "离线模拟", "bench-v1": "台架保护"}[source]
-                self.profile_badge.setText("E4 · " + badge)
+                self.profile_badge.setText("E4-2 · " + badge)
                 self.identity_line.setText("10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif data.get("transport_core") == "A53_0":
@@ -1556,7 +1561,12 @@ class Studio(QMainWindow):
                 decision += "，驱动仍可能输出，请重试暂停或 STOP"
             if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
                 decision = "等待 PL 采用上一步，请核对输出后重试"
-            self.experiments.log(f"{self.action_name(action)} · {decision} · 给定 #{reply['accepted_revision']}")
+            if action == Action.CAUSE_CLEARED:
+                detail = f"原始码 {sent['position_mm']} · 故障 #{revision}"
+                self.experiments.log(f"F_Reset 命令 · {decision} · {detail}")
+            else:
+                detail = f"给定 #{reply['accepted_revision'] or '—'}"
+                self.experiments.log(f"{self.action_name(action)} · {decision} · 给定 #{reply['accepted_revision']}")
             self.results[action] = (monotonic(), decision)
             if action in (Action.SELECT, Action.FINE_PHASE) and not index:
                 known = Selection.from_reply(action, reply, mode, revision, sent, self.accepted_selection)
@@ -1573,7 +1583,7 @@ class Studio(QMainWindow):
             self.edits.reply(action, reply, mode, sent, decision)
             self.workspace.tuning.refresh()
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
-                                 f"控制器请求 #{reply['firmware_request_id']} · 给定 #{reply['accepted_revision'] or '—'}")
+                                 f"控制器请求 #{reply['firmware_request_id']} · {detail}")
             if "ipc_request_id" in reply:
                 self.receipt.setToolTip(f"PC #{reply['id']} · 核间 #{reply['ipc_request_id']}")
             else:
@@ -1824,7 +1834,7 @@ class Studio(QMainWindow):
         except OSError as error:
             self.report(f"无法开始保存趋势：{error}")
             return
-        self.experiments.pc = cap or Capture(self)
+        self.experiments.begin_pc(cap or Capture(self))
         self.trend_status.setToolTip(str(path))
         self.trend_status.setText("PC 记录中 · 0.0 s · 0 新帧")
         self.refresh_controls()

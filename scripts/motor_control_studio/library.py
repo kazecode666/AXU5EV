@@ -138,7 +138,8 @@ class Library(QWidget):
         if trace and self.e.trace and getattr(self.e.trace, "record", {}).get("state") in ("待下载", "下载失败 · 待重试"):
             w.report("请先下载当前 Trace，保存后再开始高速记录。")
             return
-        from .experiments import Capture
+        from .experiments import Capture, snapshot, stamp
+        from time import monotonic
         worker, cap, root = w.worker, Capture(w), self.root
         n = self.category.currentIndex()
         category = f"{n+1:02}_{self.categories[n]}"
@@ -151,14 +152,15 @@ class Library(QWidget):
 
         def prepare():
             record = dict(time=cap.time, snapshot=cap.params, events=[], sampling="", device=identity)
+            if identity.get("build_id") == E4_BUILD:
+                from .e42_recording import studio_revision
+                record["studio_revision"] = studio_revision()
             path, data = reserve(root, category, name, source, record)
             return path, data, None if trace else TrendWriter(path, flat, e4=identity.get("build_id") == E4_BUILD)
 
         def ready(result):
             self.busy = False
-            cap = Capture(w)
             cap.path, cap.record, writer = result
-            cap.record.update(time=cap.time, snapshot=cap.params)
             if (w.worker is not worker or not w.identity or w.disconnecting or w.closing or
                     (trace and not w.records.start.isEnabled()) or (not trace and w.trend_file)):
                 if writer:
@@ -166,6 +168,9 @@ class Library(QWidget):
                 self.checkpoint(cap, "未开始 · 设备状态已变化")
                 self.fail("设备状态已变化，未开始记录")
                 return
+            cap.time, cap.start = stamp(), monotonic()
+            cap.params = snapshot(w)
+            cap.record.update(time=cap.time, snapshot=cap.params)
             cap.record["category"] = category.split("_", 1)[1]
             if trace:
                 self.pending_trace = cap
@@ -179,6 +184,8 @@ class Library(QWidget):
 
     def checkpoint(self, cap, state):
         if cap and hasattr(cap, "record"):
+            if cap.evidence:
+                cap.record["e42"] = cap.evidence.report
             cap.record.update(state=state, events=cap.events, snapshot=cap.params,
                               sampling=f"{state} · {cap.elapsed():.2f} s", capture_id=cap.capture_id)
             self.save(cap.path, cap.record)

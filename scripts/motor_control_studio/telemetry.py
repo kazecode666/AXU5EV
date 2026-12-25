@@ -126,6 +126,36 @@ def adc_value(sample, field):
     return raw if field.endswith("_raw") else raw * ADC_VOLTS_PER_COUNT
 
 
+def bus_valid(sample):
+    """CH5 conversion on the current frame, separate from FOC and precharge."""
+    if not sample or sample.get("adc_schema") != 2:
+        return None
+    enabled, mask = sample.get("active_enable"), sample.get("valid_mask")
+    if type(enabled) is not int:
+        return None
+    if not enabled & 16 or sample.get("raw_valid") is False:
+        return False
+    lanes = sample.get("adc_lanes") or ()
+    if (type(mask) is not int or sample.get("raw_valid") is not True
+            or len(lanes) < 5 or not isinstance(lanes[4], dict)):
+        return None
+    active, version = lanes[4].get("active_version"), lanes[4].get("sample_version")
+    if type(active) is not int or type(version) is not int:
+        return None
+    vdc = sample.get("vdc_v")
+    return bool(mask & 16 and active > 0 and active == version and
+                adc_value(sample, "adc_ch5_raw") is not None and
+                type(vdc) in (int, float) and math.isfinite(vdc))
+
+
+def foc_bus_valid(sample):
+    valid = bus_valid(sample)
+    if valid is not True:
+        return valid
+    flag = sample.get("foc_vdc_valid")
+    return flag if type(flag) is bool else None
+
+
 def first_speed_um_s(e):
     # Invalid speed is encoded as zero on the wire. Older records have no validity bit.
     speed = e.get("first_speed_um_s")
@@ -159,6 +189,10 @@ def measured(sample, series):
         return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
         return None
+    if sample.get("e4") and field in ("vdc_v", "foc_vdc_v"):
+        valid = bus_valid(sample) if field == "vdc_v" else foc_bus_valid(sample)
+        if valid is not True:
+            return None
     if sample.get("adc_schema") == 2 and field in AN706_CHANNEL_BITS:
         if not sample.get("valid_mask", 0) & (1 << AN706_CHANNEL_BITS[field]):
             return None
@@ -193,7 +227,9 @@ def e4_csv(sample):
     if values.get("angle_switched") and {"hold_count", "drop_count"} <= values.keys():
         delta = values["drop_count"] - values["hold_count"]
         values["drop_delta_um"] = (delta + 2**31) % 2**32 - 2**31
-    return tuple(values.get(key) for key in E4_FIELDS)
+    flags = values.get("flags")
+    return (*[values.get(key) for key in E4_FIELDS], bus_valid(sample), foc_bus_valid(sample),
+            bool(flags & 32) if type(flags) is int else None, sample.get("e4_events"))
 
 
 class TrendCsv:
@@ -202,6 +238,8 @@ class TrendCsv:
     def __init__(self, path, flat_adc=False, *, e4=False):
         self.path = path
         self.flat_adc = flat_adc
+        self.adc_columns = tuple((col, line) for col, line in zip(ADC_FLAT_COLUMNS, ADC_SERIES)
+                                 if flat_adc or e4 and line[1].startswith("adc_ch5_"))
         self.e4 = e4
         self.count = 0
         self.stream = path.open("x", encoding="utf-8-sig", newline="")
@@ -209,8 +247,10 @@ class TrendCsv:
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
                                   *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS, "mode", "reference_permitted",
-                                  *(ADC_FLAT_COLUMNS if flat_adc else ()),
-                                  *(("e4_" + key for key in E4_FIELDS) if e4 else ())))
+                                  *(col for col, _ in self.adc_columns),
+                                  *(("e4_" + key for key in E4_FIELDS) if e4 else ()),
+                                  *(("e4_ch5_converted_valid", "e4_ch5_foc_valid", "e4_precharged",
+                                     "e4_events") if e4 else ())))
         except OSError:
             self.stream.close()
             raise
@@ -221,7 +261,7 @@ class TrendCsv:
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
                               *(int(value is not None) for value in values), *values, *an706_csv(sample),
                               sample.get("mode"), sample.get("reference_permitted"),
-                              *(flat_adc_values(sample) if self.flat_adc else ()),
+                              *(adc_value(sample, line[1]) for _, line in self.adc_columns),
                               *(e4_csv(sample) if self.e4 else ())))
         self.count += 1
 

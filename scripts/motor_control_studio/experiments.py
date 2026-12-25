@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, button, label
 from .parameters import config_for, matched
@@ -63,6 +64,7 @@ class Capture:
         self.time = stamp()
         self.start = monotonic()
         self.params = snapshot(w)
+        self.evidence = None
         self.events = []
         self.count = 0
         self.duration = None
@@ -420,7 +422,7 @@ class Experiments(QSplitter):
                         yield (name, "未知" if val is None else val)
             rows(self.params, list(flatten(data["snapshot"] or {"参数": None})))
             self.timeline.setPlainText("\n\n".join(data["events"]) or "无关联事件")
-            self.details.setPlainText("\n".join([data["sampling"], self.selected(), "", "变更与回执",
+            self.details.setPlainText("\n".join([data["sampling"], self.selected(), *summary(data), "", "变更与回执",
                 *(data["events"] or ["无关联事件"]), "", "开始时参数快照",
                 json.dumps(data["snapshot"], ensure_ascii=False, indent=2) if data["snapshot"] else "未知"]))
 
@@ -470,6 +472,8 @@ class Experiments(QSplitter):
                                time=cap.time if cap else datetime.fromtimestamp(stat.st_mtime).isoformat(" "),
                                sampling=sampling, events=cap.events if cap else [],
                                snapshot=cap.params if cap else None)
+        if cap and cap.evidence:
+            self.index[key]["e42"] = cap.evidence.report
         if cap and hasattr(cap, "record") and cap.path.absolute() == path:
             cap.record.update(file=identity, state="已保存", sampling=sampling, events=cap.events)
             self.index[key] = cap.record
@@ -541,6 +545,21 @@ class Experiments(QSplitter):
             if not self.e3_mode.isChecked():
                 self.stack.setCurrentIndex(1)
             self.overlay.draw(self.pending_key, lines)
+
+    def begin_pc(self, cap):
+        self.pc = cap
+        if self.w.e4.active:
+            cap.evidence = Evidence(self.w.identity)
+
+    def observe_packet(self, topic, data):
+        if self.pc and self.pc.evidence:
+            self.pc.evidence.observe(topic, data)
+
+    def confirm_lamp(self, message):
+        self.w.events.append(f"{stamp()[11:]}  {message}")
+        if self.pc and self.pc.evidence:
+            self.pc.evidence.lamp(message)
+        self.log(message)
 
     def log(self, message):
         for cap in (self.pc, self.trace):

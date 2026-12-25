@@ -59,6 +59,8 @@ def read_page(path, start, limit=400):
             if row.get("e4_r5_frame"):
                 sample["r5_frame"] = int(row["e4_r5_frame"])
                 sample["e4"] = {key: int(row["e4_" + key]) for key in E4_FIELDS[1:] if row.get("e4_" + key)}
+            if row.get("e4_events"):
+                sample["e4_events"] = row["e4_events"]
             if row.get("mode"):
                 sample["mode"] = int(row["mode"])
             if row.get("reference_permitted") in ("True", "False"):
