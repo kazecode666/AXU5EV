@@ -2,7 +2,7 @@
 param([ValidateSet('chain','mapper','timing-preflight','ax04b-chain','ax04b-axi','an706-e4','an706-e3','an706-mbdl4','an706-t11','an706-chain','an706-calibration','an706-continuous','an706-reverse','pwm-carrier')][string]$Suite='chain',[string]$RunDir,[string]$Vectors,
       [string]$VivadoBin='E:/AMDDesignTools/2026.1/Vivado/bin',
       [ValidateSet('SELFTEST','REAL')][string]$Ax04bMode='SELFTEST',
-      [ValidateSet(1,2,3)][int]$E3Profile=3,[switch]$E4ZeroReplay,[switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
+      [ValidateSet(1,2,3)][int]$E3Profile=3,[switch]$E4ZeroReplay,[switch]$E4Cancel,[switch]$BadAdoptionExpectation,[switch]$Ax05aObservation,[switch]$RealQep,[switch]$QepDebug,
       [ValidateSet('none','missing-phase','short-deadtime')][string]$PwmMutation='none')
 $ErrorActionPreference='Stop'
 if($PwmMutation -ne 'none' -and $Suite -ne 'pwm-carrier'){throw 'PWM mutations require pwm-carrier'}
@@ -163,6 +163,10 @@ $debug=if($an706 -and $Suite -ne 'an706-e4'){'typical'}else{'off'}
 $elaborate=Invoke-B2Tool 'xelab' (@(('work.'+$top),'-s','b2_interface','-debug',$debug,'-timescale','1ns/1ps')+$generics) $RunDir
 $simArguments=@('b2_interface','-runall')
 if($Suite -eq 'an706-e4' -and $E4ZeroReplay){$simArguments+=@('-testplusarg','E4_ZERO_REPLAY')}
+if($E4Cancel){
+ if($Suite -ne 'an706-e4' -or $env:E4_I_TRIP_Q24 -ne '25165824'){throw 'E4 cancellation requires the offline-only test profile'}
+ $simArguments+=@('-testplusarg','E4_CANCEL')
+}
 if($BadAdoptionExpectation){$simArguments+=@('-testplusarg','BAD_ADOPT_EXPECTATION')}
 if($Suite -in @('an706-chain','an706-reverse')){
  $waveform=(Join-Path $axRoot 'verification/experiment/an706_t4/waveform.tcl').Replace('\','/')
@@ -197,6 +201,10 @@ if($RealQep){$summary.scope='AX04B_REAL_ABZ_DYNAMIC';$summary.qep_debug=[bool]$Q
 if($Suite -eq 'ax04b-axi'){$summary.scope='AX04B_ATOMIC_FEEDBACK_AND_REFERENCE'}
 if($an706){$summary.scope='AN706_ADC_IRQ_AXI_FOC_PWM'}
 if($Suite -eq 'an706-e4'){$summary.scope='E4_ADC_IRQ_AXI_FOC_PWM';$summary.zero_replay=[bool]$E4ZeroReplay}
+if($E4Cancel){
+ if($simulation -notmatch 'E4_CANCEL PASS queued=2 adopted=2 starts=0'){throw 'Missing E4 cancellation evidence'}
+ $summary.scope='E4_END_BEFORE_PWM'
+}
 if($Suite -eq 'an706-e3'){$summary.scope="E3_$E3Profile"}
 if($Suite -eq 'an706-mbdl4'){$summary.scope='MBDL4_CONTROL_DRIVE_ADC_QEP_FOC_PWM'}
 if($Suite -eq 'an706-reverse'){$summary.scope='AN706_REVERSE_RAW_QEP_AND_CONTROL_ANGLE'}

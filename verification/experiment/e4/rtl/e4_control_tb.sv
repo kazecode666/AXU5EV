@@ -94,6 +94,47 @@ module e4_control_tb;
         d.check(!d.pwm_enable && d.drive_en && d.drive_rel,"PWM before ENCON");
     endtask
 
+    // END issues the PL STOP while stage 7 is queued or already adopted.
+    // Watch the pins continuously, including the first possible PWM edge.
+    bit cancelling=0;
+    always @(posedge d.pwm_enable or posedge (|{d.j16_high,d.j16_low}))
+        if (cancelling) $fatal(1,"unexpected first PWM during END");
+    task automatic cancel_start(input logic [31:0] flags, input bit adopted);
+        d.stage=$sformatf("end_%s_%s",flags==FIXED ? "align" : "start",
+                         adopted ? "active" : "queued");
+        start_session();
+        step('h30,REL);
+        step('h31,EN);
+        cancelling=1;
+        step('h33,flags);
+        if (adopted) begin
+            d.receive_frame();
+            d.read_rt('h58,data);
+            d.check(data[6:0]=='h37 && !d.pwm_enable,"adopted before first PWM");
+            if (flags==RUN) d.at_phase(661); // late cancellation, just before P669
+        end else d.check(!d.pwm_enable && d.drive_en && d.drive_rel,"queued, enable only");
+        mark("end");
+        fork
+            begin
+                stop();
+                if (!adopted) d.receive_frame();
+                ack();
+            end
+            begin
+                // The CTRL_EN release tail can extend beyond this edge.
+                d.at_phase(669);
+                @(posedge d.clk); #0.001;
+                mark("p669");
+            end
+        join
+        d.at_phase(2501);
+        @(posedge d.clk); #0.001;
+        mark("p2501");
+        d.check(!d.starts_seen && power_pins===0 && d.inhibit && !d.armed,
+                "no first output or restart after END");
+        cancelling=0;
+    endtask
+
     task automatic failure(input integer mode);
         d.stage=$sformatf("fault_%0d",mode);
         to_run(RUN);
@@ -226,6 +267,12 @@ module e4_control_tb;
             d.submit(REL,0,6);
             ack();
             stop();
+        end else if ($test$plusargs("E4_CANCEL")) begin
+            cancel_start(FIXED,0);
+            cancel_start(FIXED,1);
+            cancel_start(RUN,0);
+            cancel_start(RUN,1);
+            $display("E4_CANCEL PASS queued=2 adopted=2 starts=%0d",d.starts_seen);
         end else begin
             d.stage="align";
             to_run(FIXED);
