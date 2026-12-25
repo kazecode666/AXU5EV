@@ -25,6 +25,8 @@ class Wire:
         self.phase = 0
         self.pos_ready = False
         self.fault = 0
+        self.reset_pair = (0, 0)
+        self.first_speed = -30000
         self.clear = False
         self.charge = self.contact = False
         self.run = 0
@@ -43,11 +45,11 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        return dict(application_id=0x45344101, pl_interface_id=0x45345001, transport_core="A53_0", control_core="R5F_0",
-                    build_id="mbdl4-e4-1", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
+        return dict(application_id=0x45344102, pl_interface_id=0x45345001, transport_core="A53_0", control_core="R5F_0",
+                    build_id="mbdl4-e4-1-r1", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=1, trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
+                    e4_schema=2, trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
 
     def select(self, mode, revision):
@@ -84,6 +86,8 @@ class Wire:
                 self.fault = 0
             self.phase, self.step = (11 if self.fault else 0), 0
             self.select(Mode.IDLE, 0)
+        elif action == Action.CAUSE_CLEARED:
+            self.reset_pair = (0, 0)
         elif action != Action.SETPOINT:
             raise AssertionError(action)
 
@@ -94,6 +98,7 @@ class Wire:
         if verb == "command":
             self.command(*map(int, args[:3]))
         phase = self.phase
+        reset_fault, reset_epoch = self.reset_pair
         if verb in ("command", "drive-heartbeat"):
             self.timings.append((self.requests[-1][2], int(seq), phase,
                                  Action(int(args[0])).name if verb == "command" else verb))
@@ -104,6 +109,8 @@ class Wire:
                  + (128 if self.run or phase == 8 or self.mode in (2, 3) else 0)) if active else 0
         if not self.cfg["values"]["trip_ready"]:
             flags &= ~16
+        if phase == 1:
+            flags = int(not reset_fault)
         if phase == 8:
             self.aligned = True
         if phase == 10 and self.hold:
@@ -115,7 +122,9 @@ class Wire:
                  heartbeat=4950 if armed else 0, stable=5000 if active and self.cfg["values"]["trip_ready"] else 0,
                  first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=0,
                  first_i_limit_q24=25165824 if self.fault else 0, first_fault=8 if self.fault else 0,
-                 first_speed_um_s=-30000 if self.fault else 0, first_v_limit_um_s=30000 if self.fault else 0,
+                 reset_fault=reset_fault, reset_epoch=reset_epoch,
+                 first_speed_valid=int(bool(self.fault) and self.first_speed is not None),
+                 first_speed_um_s=(self.first_speed or 0) if self.fault else 0, first_v_limit_um_s=30000 if self.fault else 0,
                  exit_sample=self.frame if phase == 10 else 0, pwm_off_sample=0, en_off_sample=0, relay_off_sample=0,
                  align_frames=42000 if self.aligned else 0, hold_count=2**32-2 if self.aligned else 0,
                  drop_count=3 if self.aligned else 0, hold_speed_um_s=0, drop_speed_um_s=0,
@@ -132,8 +141,8 @@ class Wire:
                                      sample_version=2) for _ in range(5)], qep_buffer_requested=active,
                                      qep_feedback_qualified=active, qep_receiver_ready=active, qep_count=0, raw_valid=True,
                                      qep_feedback_epoch=1, status=0, encoder_angle_valid=active, encoder_angle_rad=0,
-                                     valid_mask=55, cal_samples=1024, measurement_fault=8 if active else 0,
-                                     fault=8 if active else 0, current_valid=True, position_valid=active,
+                                     valid_mask=55, cal_samples=1024, measurement_fault=(reset_fault or 8) if active else 0,
+                                     fault=(reset_fault or 8) if active else 0, current_valid=True, position_valid=active,
                                      speed_valid=active, position_mm=0, speed_mm_s=0, host_ready=self.pos_ready,
                                      host_receipt_revision=0, p0_valid=False, commit_accepted=False, commit_result=0,
                                      command_revision=self.run, mode=self.mode if live else 0, reference_permitted=live,
@@ -238,8 +247,12 @@ class E4Studio(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
-                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-1", w.notice.text())
+                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-1-r1", w.notice.text())
+                self.assertEqual(w.identity["e4_schema"], 2)
                 self.assertEqual(w.identity["trip_ready"], False)
+                for report in (w.control, w.latest):
+                    for key in ("first_speed_valid", "reset_fault", "reset_epoch"):
+                        self.assertEqual(report["e4"][key], 0)
                 self.assertFalse(w.actions[Action.ARM].isEnabled())
                 self.assertFalse(w.actions[Action.CLEAR].isEnabled())
                 self.assertEqual(w.control["e4"]["state"], 0)
@@ -254,6 +267,7 @@ class E4Studio(unittest.TestCase):
                 self.assertTrue(w.actions[Action.STOP].isEnabled())
                 w.e4.confirm.click()
                 until(lambda: w.control["e4"]["state"] == 1)
+                self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
                 w.nav[1].click()
                 w.device.select(2)
                 until(lambda: w.diagnostics.snapshot or not w.worker)
@@ -269,6 +283,8 @@ class E4Studio(unittest.TestCase):
                 rows = csv_rows(path)
                 self.assertEqual(rows[-1]["e4_state"], "0")
                 self.assertIn("1", [row["e4_state"] for row in rows])
+                self.assertTrue(all(r["e4_first_speed_valid"] == "0" and not r["e4_first_speed_um_s"]
+                                    and r["e4_reset_fault"] == r["e4_reset_epoch"] == "0" for r in rows))
                 print("C export", path, len(rows), "samples", flush=True)
             finally:
                 self.close_ui()
@@ -276,9 +292,18 @@ class E4Studio(unittest.TestCase):
     def test_default_denied_and_stop(self):
         w, wire = self.setup_ui(False)
         for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
-                         dict(params="foreign"), dict(e4_schema=2), dict(application_id=0x4158520d)):
+                         dict(params="foreign"), dict(e4_schema=1), dict(application_id=0x45344101),
+                         dict(build_id="mbdl4-e4-1"), dict(application_id=0x4158520d)):
             with self.assertRaises(RequestError):
                 candidate(dict(w.identity, **mismatch))
+        # Even a contradictory report claiming eligibility cannot enable the default build.
+        wire.reset_pair, wire.phase = (13, 37), 1
+        self.phase(1)
+        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
+        w.actions[Action.CAUSE_CLEARED].click()
+        self.assertIsNone(w.e4.pending)
+        self.assertEqual(wire.actions(), [])
+        wire.reset_pair = (0, 0)
         wire.phase = 3
         self.phase(3)
         w.library.name.setText("E4 禁驱动界面")
@@ -304,6 +329,81 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.identity["trip_ready"])
         self.assertEqual(csv_rows(path)[-1]["e4_state"], "0")
         print("Disabled export", path, flush=True)
+
+    def test_reset_binds_continuous_fault(self):
+        w, wire = self.setup_ui(True)
+        button = w.actions[Action.CAUSE_CLEARED]
+        w.library.name.setText("E4 驱动复位确认")
+        w.start_trend_button.click()
+        until(lambda: w.trend_file is not None)
+        path = w.trend_file.path
+        wire.reset_pair, wire.phase = (13, 37), 1
+        self.phase(1)
+        for name, new_pair in (("ERRI 低", (14, 38)), ("ERRU 低", (14, 0xffffffff))):
+            epoch = wire.reset_pair[1]
+            until(lambda: button.isEnabled() and w.e4.current_reset_ticket() == wire.reset_pair)
+            button.click()
+            self.assertIn(f"{name} · 本次故障 #{epoch}", w.e4.prompt.text())
+            self.assertTrue(w.e4.confirm.isEnabled())
+            if epoch == 37:
+                self.capture("reset_prompt")
+            # Also cover recovery and recurrence entirely between two polls.
+            wire.reset_pair = new_pair
+            until(lambda: not w.e4.pending)
+            w.e4.confirm.click()
+            self.assertEqual(wire.actions(), [])
+        until(lambda: button.isEnabled() and w.e4.current_reset_ticket() == (14, 0xffffffff))
+        button.click()
+        self.assertTrue(w.e4.confirm.isEnabled())
+        w.monitor.received = monotonic() - .36
+        w.e4.confirm.click()
+        self.assertEqual(wire.actions(), [])
+        until(lambda: button.isEnabled() and w.e4.current_reset_ticket() == (14, 0xffffffff))
+        w.send_action(Action.CAUSE_CLEARED, approved=True, reset_ticket=(14, 38))
+        self.assertIsNone(w.e4.busy)
+        self.action(Action.CAUSE_CLEARED)
+        commands = [args for verb, args, _ in wire.requests if verb == "command"]
+        self.assertEqual([list(map(int, args[:4])) for args in commands], [[21, 0, 0xffffffff, 14]])
+        self.assertFalse(button.isEnabled())
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending)
+        rows = {(int(r["e4_reset_fault"]), int(r["e4_reset_epoch"])) for r in csv_rows(path)}
+        self.assertTrue({(13, 37), (14, 38), (14, 0xffffffff)} <= rows)
+        self.assertTrue(any("故障码 14 · 本次故障 #4294967295" in event
+                            for event in w.experiments.index[str(path)]["events"]))
+        print("Confirmed fault only", commands, path, flush=True)
+
+    def test_first_speed_validity(self):
+        w, wire = self.setup_ui(True)
+        w.library.name.setText("E4 首故障测速")
+        w.start_trend_button.click()
+        until(lambda: w.trend_file is not None)
+        path = w.trend_file.path
+        for fault, speed, title in ((22, None, "不可用"), (13, 0, "0")):
+            wire.first_speed, wire.fault, wire.phase = speed, fault, 11
+            self.phase(11)
+            self.assertIn(f"速度 / 阈值 {title} /", w.reason.text())
+            t = w.workspace.tuning
+            until(lambda: t.table.item(t.rows["e4.first_speed"], 1).text() == title)
+            if fault == 22:
+                self.assertIn("退出判据失效", w.reason.text())
+                self.capture("first_invalid")
+            else:
+                self.capture("first_zero")
+            self.action(Action.ACK_FAULT)
+            self.phase(0)
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending)
+        rows = {(r["e4_first_reason"], r["e4_first_speed_valid"], r["e4_first_speed_um_s"])
+                for r in csv_rows(path) if r["e4_first_reason"] != "0"}
+        self.assertEqual(rows, {("22", "0", ""), ("13", "1", "0")})
+        samples = [sample["e4"] for _, sample in read_page(path, PageStart())[0]]
+        self.assertEqual({(e["first_reason"], e.get("first_speed_um_s")) for e in samples if e["first_reason"]},
+                         {(22, None), (13, 0)})
+        events = w.experiments.index[str(path)]["events"]
+        for title in ("不可用", "0"):
+            self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
+        print("Fault speed export", sorted(rows), path, flush=True)
 
     def test_hold_and_exit(self):
         w, wire = self.setup_ui(True)
@@ -409,6 +509,7 @@ class E4Studio(unittest.TestCase):
         wire.phase, wire.fault = 11, 14
         self.phase(11)
         self.assertIn("实测速度超限", w.reason.text())
+        self.assertIn("速度 / 阈值 -30 /", w.reason.text())
         w.actions[Action.ACK_FAULT].click()
         self.assertTrue(w.e4.pending)
         self.action(Action.STOP)

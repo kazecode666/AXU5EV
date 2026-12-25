@@ -14,7 +14,7 @@ from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
 from .parameters import E4_BUILD, CONFIG, config_for, matched
-from .e4 import STATES, STEPS, name as state_name
+from .e4 import STATES, STEPS, first_speed_text, name as state_name
 
 
 EDIT = REFERENCE_FIELDS
@@ -40,10 +40,11 @@ E4_FIELDS = {
     "ctrl": "CTRL_EN 请求", "relay": "RELCON 请求 / 逻辑", "enable": "ENCON 请求 / 逻辑",
     "pwm": "PWM 请求 / PWM_EN", "reset": "F_Reset 低有效", "err": "ERRI / ERRU",
     "charge": "预充确认", "contact": "触点确认", "heartbeat": "心跳剩余", "first": "首故障采样号",
-    "record": "保护记录",
+    "first_speed": "首故障速度", "record": "保护记录",
 }
 E4_NAMES = {"e4." + key: title for key, title in E4_FIELDS.items()}
-E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧"}
+E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧",
+            "e4.first_speed": "mm/s"}
 NAMES = COMMON | INTERLOCKS | {"udc": PARAMS["udc"][0]}
 E3_NAMES = {k: MEANINGS.get(k, name) for k, name in NAMES.items() if k not in EDIT and not k.startswith("diag.")}
 E3_NAMES["vdc_v"] = "实测母线电压 Udc"
@@ -78,6 +79,7 @@ def e4_values(w):
                    "e4.charge": "已人工确认" if f & 32 else "待现场确认",
                    "e4.contact": "已人工确认" if f & 64 else "待现场确认",
                    "e4.first": str(e["first_sample"]) if e["first_reason"] else "无",
+                   "e4.first_speed": first_speed_text(e) if e["first_reason"] else "—",
                    "e4.heartbeat": str(e["heartbeat"]) if status["armed"] else "—"})
     for i, key in enumerate(("relay", "enable", "pwm")):
         values["e4." + key] = f"{e['target'] >> i & 1} / {bits >> (3 if i == 2 else i) & 1}"

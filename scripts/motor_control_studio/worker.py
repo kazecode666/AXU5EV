@@ -15,6 +15,7 @@ RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build
 E2_ID = dict(RO_ID, read_only=False, build_id="mbdl4-e2-1")
 E4_ID = dict(E2_ID, build_id=E4_BUILD)
 E4_HEARTBEAT = .080
+_DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
 def candidate(info):
@@ -30,7 +31,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and (info.get("e4_schema") != 1 or info.get("application_id") != E4_APP
+    if e4 and (info.get("e4_schema") != 2 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -87,6 +88,7 @@ class Connection(QThread):
         self.host, self.port = host, port
         self._jobs = PriorityQueue()
         self._sequence = count()
+        self._e4 = False
         self.e3 = E3Session(self.event.emit)
 
     def submit(self, kind, *args):
@@ -94,13 +96,15 @@ class Connection(QThread):
             self.e3.interrupt(kind == "disconnect")
         if self.e3.active:
             return
-        priority = 2
+        priority = _NORMAL
         if kind == "disconnect":
-            priority = 0
+            priority = _DISCONNECT
         elif kind == "command" and args[0] == Action.STOP:
-            priority = 1
+            priority = _STOP
+        elif self._e4 and kind == "command" and args[0] in (Action.END, Action.PAUSE):
+            priority = _END if args[0] == Action.END else _PAUSE
         elif kind == "request" and args == ("diagnostics",):
-            priority = 3
+            priority = _DIAGNOSTICS
         self._jobs.put((priority, next(self._sequence), kind, args, monotonic()))
 
     def run(self):
@@ -166,12 +170,16 @@ class Connection(QThread):
                              e4 and (state["stop_pending"] or state["e4"]["state"] not in (0, 11))):
                     client.command(Action.STOP)
                     raise ConnectionError("新会话检测到驱动输出，请独立核对停机")
+                self._e4 = e4
                 self.event.emit("connected", identity)
                 self.event.emit("status", state)
                 next_sample = monotonic()
                 next_status = next_sample + (.1 if e4 else 1)
                 operator = False
                 stop_sequence = -1
+                exit_sequence = exit_priority = -1
+                verify_exit = False
+                sample_turn = False
                 transfer_turn = False
                 while True:
                     deadline = min(next_sample, next_status)
@@ -179,11 +187,19 @@ class Connection(QThread):
                         wait = max(0, deadline - monotonic()) if transfer is None else 0
                         job = self._jobs.get(timeout=wait)
                         priority, sequence, kind, args, queued = job
-                        # Only disconnect / STOP may preempt a due control heartbeat.
-                        if priority > 1 and operator and monotonic() >= next_status:
+                        if (kind == "command" and priority > _STOP and
+                                sequence < exit_sequence and priority >= exit_priority):
+                            continue
+                        # Alternate due E4 samples with ordinary work under load.
+                        poll_at = deadline if e4 and sample_turn else next_status
+                        # E4 exits get the next slot after the in-flight request.
+                        # Disconnect / STOP also preempt a pending idle readback.
+                        if ((priority > _STOP and verify_exit) or
+                                (priority >= _NORMAL and operator and monotonic() >= poll_at)):
                             self._jobs.put(job)
                             transfer_turn = False
                             raise Empty
+                        sample_turn = True
                         client.queued = queued
                     except Empty:
                         kind = "poll"
@@ -199,6 +215,9 @@ class Connection(QThread):
                                 except RequestError as error:
                                     self.event.emit("error", error.code)
                             return
+                        if kind == "an706-operation" and sequence < exit_sequence:
+                            self.event.emit("an706-operation-reply", (*args[:2], {"error": "E4_EXIT"}))
+                            continue
                         if kind not in ("poll", "download") and sequence < stop_sequence:
                             if args == ("diagnostics",):
                                 self.event.emit("diagnostic_error", "STOP 优先，本次读取已取消")
@@ -207,6 +226,7 @@ class Connection(QThread):
                             action, mode, revision, values, *operation_ticket = args
                             if action == Action.STOP:
                                 stop_sequence = sequence
+                                verify_exit = False
                             if action > Action.PAUSE and not e4:
                                 raise RequestError("仅 E4 工程支持该操作")
                             if action == Action.ARM_MBDL4 and transfer is not None:
@@ -217,6 +237,11 @@ class Connection(QThread):
                                 if action == Action.STOP and identity.get("mbdl4_control"):
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
                                 raise
+                            finally:
+                                if e4 and action in (Action.END, Action.PAUSE, Action.STOP):
+                                    # Drop overtaken motion jobs, including requests queued
+                                    # during the reply. A subsequent END can escalate PAUSE.
+                                    exit_sequence, exit_priority = next(self._sequence), priority
                             if action == Action.ARM_MBDL4 and reply["decision"] == 0:
                                 operator = True
                                 if e4:
@@ -272,7 +297,7 @@ class Connection(QThread):
                                     transfer.close()
                                     transfer = None
                                     self.event.emit("download_error", str(error))
-                            elif now >= next_sample and not (operator and now >= next_status):
+                            elif now >= next_sample and not verify_exit and not (operator and now >= next_status):
                                 client.queued = next_sample
                                 try:
                                     if e4:
@@ -286,6 +311,7 @@ class Connection(QThread):
                                         raise
                                     self.event.emit("sample_gap", None)
                                 next_sample = monotonic() + 0.1
+                                sample_turn = False
                                 transfer_turn = True
                             elif now >= next_status:
                                 client.queued = next_status
@@ -295,14 +321,26 @@ class Connection(QThread):
                                 try:
                                     state = client.request("drive-heartbeat" if operator else "status")
                                 except RequestError as error:
+                                    if verify_exit:
+                                        raise ConnectionError("心跳被拒绝，驱动退出未确认") from error
                                     if not (e4 and operator and error.code == "NOT_ARMED"):
                                         raise
                                     # R5F may finish END or trip between two heartbeats.
                                     # Never retry a renewal or infer STOP from the refusal.
-                                    state = client.request("status")
+                                    operator = False
+                                    verify_exit = True
+                                    next_status = monotonic()
+                                    continue
+                                finally:
+                                    # Skip missed renewals. Keep the 80 ms send target
+                                    # on fast links and leave room for samples on slow ones.
+                                    if e4 and operator and (finished := monotonic()) >= next_status:
+                                        next_status = finished + E4_HEARTBEAT
+                                if verify_exit:
                                     if (state["armed"] or state["drive_status"] & 31 or
                                             state["e4"]["state"] not in (0, 11)):
                                         raise ConnectionError("心跳被拒绝，驱动退出未确认")
+                                    verify_exit = False
                                 operator = operator and state["armed"]
                                 self.event.emit("status", state)
                                 transfer_turn = True

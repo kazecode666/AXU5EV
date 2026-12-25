@@ -111,10 +111,10 @@ class MotorControlClient:
                                 not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
                             raise ConnectionError("R5 采样未推进，请重新连接")
                         self._sample_frame = frame
-                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-1")
+                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-1-r1")
                       and response.get("data_valid") is True):
                     self._boots = boots
-                    if response["build_id"] == "mbdl4-e4-1":
+                    if response["build_id"] == "mbdl4-e4-1-r1":
                         self._reply_size = 8192
         except (OSError, ValueError, KeyError):
             self.close()

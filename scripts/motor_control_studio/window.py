@@ -1297,10 +1297,15 @@ class Studio(QMainWindow):
         if self.worker is not None and self.identity and not self.disconnecting:
             if kind == "command":
                 action, mode, revision, values, *_ = args
-                detail = " · " + format_values(values) if values else ""
-                if action == Action.PRECHARGE:
-                    detail = f" · 电源侧 {values['position_mm']:g} V · 电容侧 {values['speed_mm_s']:g} V"
-                self.experiments.log(f"本机提交 · {self.action_name(action)} · {MODES.get(mode)} · 请求所用版本 #{revision}{detail}")
+                if action == Action.CAUSE_CLEARED:
+                    detail = f"故障码 {values['position_mm']} · 本次故障 #{revision}"
+                else:
+                    detail = f"{MODES.get(mode)} · 请求所用版本 #{revision}"
+                    if action == Action.PRECHARGE:
+                        detail += f" · 电源侧 {values['position_mm']:g} V · 电容侧 {values['speed_mm_s']:g} V"
+                    elif values:
+                        detail += " · " + format_values(values)
+                self.experiments.log(f"本机提交 · {self.action_name(action)} · {detail}")
             elif kind == "an706-operation":
                 self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}")
             elif kind == "request" and args[0] == "calibration-gains":
@@ -1320,7 +1325,7 @@ class Studio(QMainWindow):
     def draft_values(self, mode):
         return {key: self.refs[key].value() for key in REFERENCES[mode]}
 
-    def send_action(self, action, *, approved=False):
+    def send_action(self, action, *, approved=False, reset_ticket=None):
         if self.e3.enabled:
             self.send("command", action)
             return
@@ -1359,6 +1364,15 @@ class Studio(QMainWindow):
                 # E4 command ABI reuses two scalar slots for the independent meter readings.
                 supply, capacitor = (meter.value() for meter in self.e4.meters)
                 values = dict(position_mm=supply, speed_mm_s=capacitor)
+            elif action == Action.CAUSE_CLEARED:
+                if (not self.identity["trip_ready"] or not reset_ticket
+                        or reset_ticket != self.e4.current_reset_ticket()):
+                    self.report("故障确认已过期，请重新核对。")
+                    return
+                # Action 21 reuses the revision and first scalar for the original epoch and fault.
+                fault, revision = reset_ticket
+                values = dict(position_mm=fault)
+                detail = f"故障码 {fault} · 本次故障 #{revision}"
             self.e4.busy = action
             if action == Action.ARM:
                 action = Action.ARM_MBDL4

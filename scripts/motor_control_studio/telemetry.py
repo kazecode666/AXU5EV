@@ -79,7 +79,8 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_reason", "first_sample", "first_peak_q24", "first_i_limit_q24", "first_speed_um_s",
              "first_v_limit_um_s", "first_fault", "align_frames", "hold_count", "drop_count", "drop_delta_um",
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
-             "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv")
+             "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
+             "first_speed_valid", "reset_fault", "reset_epoch")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -125,6 +126,12 @@ def adc_value(sample, field):
     return raw if field.endswith("_raw") else raw * ADC_VOLTS_PER_COUNT
 
 
+def first_speed_um_s(e):
+    # Invalid speed is encoded as zero on the wire. Older records have no validity bit.
+    speed = e.get("first_speed_um_s")
+    return speed if e.get("first_speed_valid") == 1 and type(speed) is int else None
+
+
 def measured(sample, series):
     _, field, group, flag, _ = series
     if field.startswith("e4_"):
@@ -136,6 +143,8 @@ def measured(sample, series):
             if type(bits) is int:
                 return bits & 7 if field == "e4_stage" else bits >> 3 & 1
             return None
+        if field == "e4_first_speed_um_s":
+            return first_speed_um_s(e)
         result = e.get(field[3:])
         return result if type(result) is int else None
     if field.startswith("adc_ch"):
@@ -178,6 +187,7 @@ def display_value(sample, series):
 
 def e4_csv(sample):
     values = dict(sample.get("e4", {}), r5_frame=sample.get("r5_frame"))
+    values["first_speed_um_s"] = first_speed_um_s(values)
     # ABI-51X at 20x is 1 µm/count. Preserve raw words as well as the
     # signed displacement across counter wrap, only after angle adoption.
     if values.get("angle_switched") and {"hold_count", "drop_count"} <= values.keys():

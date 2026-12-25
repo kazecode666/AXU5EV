@@ -1,0 +1,14 @@
+test,e4_r5_frame,e4_state,e4_reset_fault,e4_reset_epoch,e4_first_reason,e4_first_sample,e4_first_speed_valid,e4_first_speed_um_s
+default,92,1,0,0,0,0,0,
+default,142,0,0,0,0,0,0,
+reset,8400,0,0,0,0,0,0,
+reset,9200,1,13,37,0,0,0,
+reset,10800,1,14,38,0,0,0,
+reset,11600,1,14,4294967295,0,0,0,
+speed,7600,0,0,0,0,0,0,
+speed,8400,11,0,0,22,117000,0,
+speed,10600,0,0,0,0,0,0,
+speed,11400,11,0,0,13,117000,1,0
+speed,13800,0,0,0,0,0,0,
+stop,7600,0,0,0,0,0,0,
+stop,8400,11,0,0,14,117000,1,-30000

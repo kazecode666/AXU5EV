@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 
 
-E4_BUILD = "mbdl4-e4-1"
-E4_APP = 0x45344101
+E4_BUILD = "mbdl4-e4-1-r1"
+E4_APP = 0x45344102
 E4_PL = 0x45345001
 
 

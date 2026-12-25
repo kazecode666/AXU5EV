@@ -12,6 +12,7 @@ from .diagnostic_values import stop_reason
 from .panels import button, label
 from .parameters import E4_BUILD
 from .style import set_alert
+from .telemetry import first_speed_um_s
 
 
 STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
@@ -21,7 +22,7 @@ ACTIONS = {Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Act
            Action.CAUSE_CLEARED: "驱动复位 F_Reset", Action.ACK_FAULT: "清软件锁存"}
 CHECKS = {
     Action.ACK_FAULT: "已核对首故障记录并排除原因？此操作只清软件锁存。",
-    Action.CAUSE_CLEARED: "确认故障原因已排除、动力隔离且允许单次 F_Reset 低脉冲？之后须复查双高反馈。",
+    Action.CAUSE_CLEARED: "故障原因已排除、动力已隔离？\n允许单次 F_Reset 低脉冲？\n之后须复查双高反馈。",
     Action.PRECHARGE: "已独立核实电源侧和电容侧电压、采样点、压差和稳定窗口，允许确认预充？",
     Action.CONTACT: "已独立确认触点实际吸合和母线正常？PL 回读和指示灯均不足以确认。",
     Action.CLEAR: "已复查连续双高和保护条件，确认请求控制器 CLEAR？不复位驱动板。",
@@ -33,12 +34,17 @@ def name(values, n):
     return values[n] if type(n) is int and 0 <= n < len(values) else "未知"
 
 
+def first_speed_text(e):
+    speed = first_speed_um_s(e)
+    return "不可用" if speed is None else f"{speed/1000:g}"
+
+
 def first_fault(e):
     if not e.get("first_reason"):
         return "无首故障记录"
     return (f"首故障 #{e['first_sample']} · {stop_reason(e['first_reason'])}\n"
-            f"电流峰值 / 阈值 {e['first_peak_q24']/2**24:g} / {e['first_i_limit_q24']/2**24:g} A  "
-            f"速度 / 阈值 {e['first_speed_um_s']/1000:g} / ±{e['first_v_limit_um_s']/1000:g} mm/s")
+            f"电流峰值 / 阈值 {e['first_peak_q24']/2**24:g} / {e['first_i_limit_q24']/2**24:g} A\n"
+            f"速度 / 阈值 {first_speed_text(e)} / ±{e['first_v_limit_um_s']/1000:g} mm/s")
 
 
 def status_event(s):
@@ -53,6 +59,18 @@ def position_ready(s, sample):
     return (sample.get("host_ready") is True and sample.get("mode") == Mode.POSITION
             and sample.get("reference_permitted") is True and sample.get("groups", 0) & 1
             and s.get("dispatched_revision") and sample.get("command_revision") == s["dispatched_revision"])
+
+
+def reset_ticket(s, sample):
+    """Only the same continuous low fault in both fresh reports can be confirmed."""
+    status, feedback = s.get("e4", {}), sample.get("e4", {})
+    fault, epoch = status.get("reset_fault"), status.get("reset_epoch")
+    if (type(fault) is int and fault in (13, 14, 15) and type(epoch) is int and 0 < epoch < 2**32
+            and sample.get("qep_buffer_requested") is True
+            and sample.get("measurement_fault") == feedback.get("reset_fault") == fault
+            and feedback.get("reset_epoch") == epoch):
+        return fault, epoch
+    return None
 
 
 def permissions(s, sample, mode, same_selection, trip):
@@ -73,9 +91,7 @@ def permissions(s, sample, mode, same_selection, trip):
     allowed = {Action.END}
     if not sample or phase == 10 or e["wait"] or flags & 256:
         return allowed
-    fault = sample.get("measurement_fault", 0)
-    if (phase == 1 and off and not flags & 514 and fault & 12 == 12 and fault & 3
-            and sample.get("qep_buffer_requested")):
+    if trip and phase == 1 and off and not bits & 64 and not flags & 514 and reset_ticket(s, sample):
         allowed.add(Action.CAUSE_CLEARED)
     if phase == 1 and off:
         allowed.update((Action.PI_RESET, Action.ALIGN_RESET))
@@ -132,7 +148,7 @@ def hint(s, sample, trip):
         dest = "READY" if flags & 2048 else "STOP"
         return f"有序退出至 {dest} · {name(STEPS, e['step'])}\n已等待 {e['wait']} 拍 · 稳定 {e['settled']} 拍"
     if not trip:
-        return "保护未配置 · 禁止 CLEAR 与 ARM。仅核对无母线反馈和 STOP。"
+        return "保护未配置 · 禁止 CLEAR、ARM 和 F_Reset。仅核对无母线反馈和 STOP。"
     if e["wait"]:
         return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
     if phase == 8:
@@ -235,7 +251,15 @@ class E4Panel:
         w.tabs.setCurrentWidget(w.live)
         if not w.workspace.weights[0]:
             w.workspace.fold(0)
-        self.pending = action, self.token()
+        ticket = None
+        if action == Action.CAUSE_CLEARED:
+            ticket = self.current_reset_ticket()
+            if not ticket:
+                return
+            fault, epoch = ticket
+            pins = {13: "ERRI 低", 14: "ERRU 低", 15: "ERRI、ERRU 均低"}[fault]
+            text = f"{pins} · 本次故障 #{epoch}\n{text}"
+        self.pending = action, self.token(), ticket
         self.prompt.setText(text)
         self.voltages.setVisible(action == Action.PRECHARGE)
         for meter in self.meters:
@@ -243,6 +267,13 @@ class E4Panel:
         self.confirmation.show()
         self.refresh()
         w.columns.widget(0).ensureWidgetVisible(self.confirm)
+
+    def fresh_sample(self):
+        w = self.w
+        return w.latest if w.monitor.received and monotonic() - w.monitor.received < .35 else {}
+
+    def current_reset_ticket(self):
+        return reset_ticket(self.w.fresh_status(), self.fresh_sample())
 
     def token(self):
         w = self.w
@@ -254,7 +285,7 @@ class E4Panel:
     def execute(self):
         if not self.pending:
             return
-        action, token = self.pending
+        action, token, ticket = self.pending
         self.cancel()
         self.refresh()
         source = self.w.actions[action] if isinstance(action, Action) else action
@@ -262,7 +293,7 @@ class E4Panel:
             self.w.report("确认已过期，请复查当前状态。")
             return
         if isinstance(action, Action):
-            self.w.send_action(action, approved=True)
+            self.w.send_action(action, approved=True, reset_ticket=ticket)
         else:
             self.approval = action, self.prompt.text()
             try:
@@ -302,7 +333,7 @@ class E4Panel:
         if not self.active:
             return
         s = w.fresh_status()
-        sample = w.latest if w.monitor.received and monotonic() - w.monitor.received < .35 else {}
+        sample = self.fresh_sample()
         e = s.get("e4", {})
         phase = e.get("state")
         mode = w.mode.currentData()
@@ -320,8 +351,11 @@ class E4Panel:
             allowed.add(panel.qep)
         if prepare and phase == 1 and e["flags"] & 1:
             allowed.update((panel.apply, panel.zero, panel.clear))
-        if self.pending and (self.pending[1] != self.token() or self.pending[0] not in allowed):
-            self.cancel()
+        if self.pending:
+            action, token, ticket = self.pending
+            if (token != self.token() or action not in allowed
+                    or ticket and ticket != reset_ticket(s, sample)):
+                self.cancel()
         taking = self.busy is not None or w.an706_panel.operation is not None
         if taking:
             allowed.intersection_update({Action.END} if self.busy is None else set())
