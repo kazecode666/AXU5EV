@@ -135,6 +135,7 @@ class Flow(unittest.TestCase):
                 until(lambda: w.quick_prep["开启编码器反馈"].isEnabled() and
                       w.latest.get("qep_buffer_requested") is False and w.control["e4"]["state"] == 0)
                 self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled() or a.apply.isEnabled())
+                self.assertEqual(w.charts.hints[0].toPlainText(), "等待校准")
                 capture(w, root/"start.png", "① 监测与校准     ② 开始趋势     ③ CTRL_EN 请求",
                         w.profile_badge, w.record_button, w.quick_prep["开启编码器反馈"])
                 w.nav[1].click()

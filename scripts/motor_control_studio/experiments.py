@@ -229,6 +229,7 @@ class Experiments(QSplitter):
         sidebar.setMinimumWidth(306)
         self.sidebar = sidebar
         self.sessions = set()
+        self.last_session = None
         self.opened_path = None
         self.selection_epoch = 0
         self.addWidget(sidebar)

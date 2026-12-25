@@ -532,6 +532,8 @@ class E3Studio(unittest.TestCase):
         self.assertIn("独立断能", self.w.notice.text())
         self.assertEqual(sum(v == "e3-encon" for v, *_ in self.log), 1)
         click(self.w.nav[2])
+        self.assertIsNone(self.panel.folder)
+        self.assertIn("回执丢失", self.panel.history.raw.toPlainText())
         self.w.open_e3_history()
         self.assertIn("状态未知", self.panel.history.summary.toPlainText())
         self.assertIn("回执丢失", self.panel.history.raw.toPlainText())

@@ -242,13 +242,16 @@ class Studio(QMainWindow):
             self.tabs.setCurrentWidget(self.pages[widget])
 
     def navigate(self, index):
-        if index == 2 and self.e3.enabled and self.tabs.currentIndex() != 2:
+        if index == 2 and self.tabs.currentIndex() != 2 and (
+                self.e3.enabled or (not self.identity and self.experiments.last_session
+                                    and self.experiments.selected() is None and not self.experiments.query.text())):
             self.open_e3_history()
             return
         self.tabs.setCurrentIndex(index)
 
     def open_e3_history(self):
-        self.experiments.show_e3(self.e3.folder)
+        # Preserve the archive path on a lost reply. The control session stays cleared.
+        self.experiments.show_e3(self.e3.folder if self.e3.enabled else self.experiments.last_session)
         self.tabs.setCurrentWidget(self.experiments)
 
     def page_changed(self, index):
@@ -1109,7 +1112,7 @@ class Studio(QMainWindow):
             return "接口测试 · 所选通道暂无有效采样"
         if index in (2, 3, 9, 10) and self.is_an706():
             if self.latest.get("qep_buffer_requested") is False:
-                return "反馈未开启   ·   查看编码器反馈"
+                return "反馈未开启   ·   查看编码器"
             return "等待有效反馈"
         if index in (0, 11) and self.is_an706() and not self.latest.get("current_valid"):
             return "等待校准"
@@ -1466,6 +1469,7 @@ class Studio(QMainWindow):
             self.accepted_selection = None
             self.identity = data
             self.show_connection("已连接")
+            self.charts.update_hints()
             if data.get("build_id") == E3_BUILD:
                 self.e3.switch(True)
                 self.refresh_controls()

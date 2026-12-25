@@ -249,6 +249,7 @@ class E3Panel:
         self.last_log = "\n\n".join(describe_event(r) for r in self.rows if r["event"] not in ("initial", "version"))
         exp = self.w.experiments
         exp.add_session(self.folder)
+        exp.last_session = self.folder
         self.refresh()
 
     def allowed(self):
