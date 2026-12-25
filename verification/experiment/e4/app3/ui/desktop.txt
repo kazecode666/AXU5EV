@@ -1,0 +1,7 @@
+D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe
+-m scripts.motor_control_studio
+C:\Users\lww\.codex\worktrees\t11\AXU5EV
+F7FED1FDC9C4F995B65DAA4B37FBE412856764DC8B78171D21A5B4BC44BD1FF7
+AXU5EV Motor Control Studio initially disconnected, no worker
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio mbdl4-e4-2 0x45344103 0x45345001 1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9 trip_ready False
+PASS 59bf94ac26c1d78252fcfa584d12622516e314f3

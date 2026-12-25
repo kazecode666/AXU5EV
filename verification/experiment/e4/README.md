@@ -2,7 +2,7 @@
 
 ## 当前入口 · E4-2 app3
 
-[app3 交付报告](app3/README.md) · [首轮审查修改与两轮回环](app3/review1/README.md) · [app3 配套清单](app3/manifest.json) · [E4-2 无母线操作卡](E4_2_ZH.md) · [交付与复审索引](../../../coordination/tasks/e4_2_preparation.md)
+[当前 Studio 界面与回环](app3/ui/README.md) · [app3 交付报告](app3/README.md) · [首轮审查修改与两轮回环](app3/review1/README.md) · [app3 配套清单](app3/manifest.json) · [E4-2 无母线操作卡](E4_2_ZH.md) · [交付与复审索引](../../../coordination/tasks/e4_2_preparation.md)
 
 [#108](https://github.com/kazecode666/AXU5EV/pull/108) 交付 `D:/Project/AXU5EV/.runtime/e4/d1/app3`，手动启动项 `MBDL4_E4_2_Manual`，App `0x45344103`，构建 `mbdl4-e4-2`。仅完成离线准备，现场 `NOT_RUN`。禁驱动包允许受限的人工单次 F_Reset，默认只启用 CH1–3 换算，CH5 未标定时保留原码。
 

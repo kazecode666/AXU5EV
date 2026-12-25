@@ -8,6 +8,12 @@
 - E4-2 允许在 CH5 未标定时独立完成三相零偏校准。保留 CH5 原码，母线换算与控制资格分开记录。禁驱动包保持禁止 ARM、吸合、使能及 PWM 输出。
 - [E4-2 操作卡](../../verification/experiment/e4/E4_2_ZH.md)与新版工程须成套交付。旧 app2 仍执行原限制，不能用作新版操作验收。
 
+## 第 10 节 · 上位机界面与功能优化
+
+[当前实窗对照、分项验证与日志](../../verification/experiment/e4/app3/ui/README.md) · [Studio 使用说明](../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
+
+在 `7e166f3711e52fca5018a1f68287a1d9cb4a2e19` 上接续。标题固定为 AXU5EV Motor Control Studio。设备概览 → 系统信息核对 mbdl4-e4-2、App 0x45344103、PL 0x45345001、本地参数版本匹配及禁止驱动标志 trip_ready=false。左上硬件控制和右上 STOP 跨页保留。接口会话、PC 趋势、Trace 使用同一记录库。P3-3 仅重开趋势时不再重报配置或校准生效。第 9 节及原报告保留，旧截图和菜单名仅作历史对照。未重打包。现场 NOT_RUN，保留 Draft 等待复审。
+
 ## 第 9 节 · 首轮审查修改
 
 [逐项说明、提交 SHA 与复核方法](../../verification/experiment/e4/app3/review1/README.md) · [核灯前停机](../../verification/experiment/e4/app3/review1/stop_before_lamp.json) · [两轮趋势](../../verification/experiment/e4/app3/review1/trend.csv) · [第二轮归档](../../verification/experiment/e4/app3/review1/round_2.json)

@@ -2,7 +2,7 @@
 
 **当前阶段为 [E4-2 实机前准备 · Draft #108](https://github.com/kazecode666/AXU5EV/pull/108)。** [#107](https://github.com/kazecode666/AXU5EV/pull/107) 已合并。新版 `app3` 用于无母线、禁驱动的反馈检查，支持人工单次 F_Reset、三相独立零偏和 CH5 原码记录。功率包未生成，E4-2 现场验收为 `NOT_RUN`。复审前不连板、不上电。
 
-[当前交接](coordination/HANDOFF.md) · [本轮交付与验证](coordination/tasks/e4_2_preparation.md) · [现场操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio 3](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [工程白盒说明](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
+[当前交接](coordination/HANDOFF.md) · [本轮交付与验证](coordination/tasks/e4_2_preparation.md) · [现场操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio 使用说明](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [当前界面与离线验证](verification/experiment/e4/app3/ui/README.md) · [工程白盒说明](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
 
 ## 系统架构
 
