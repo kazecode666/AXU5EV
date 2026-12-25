@@ -204,7 +204,7 @@ module e4_control_tb;
         d.stimulus[47:0]=0;
         d.erri_n=0;
         logging=1;
-        d.read_rt(0,data); d.check(data==32'h45345001,"PL ID");
+        d.read_rt(0,data); d.check(data==32'h45345002,"PL ID");
         d.read_rt('h6c,data); d.check(data==`E4_I_TRIP_Q24,"PL trip");
         d.read_rt('h60,data); d.check(data==`MC_HASH,"PL hash");
         d.receive_frame(); ack();
@@ -225,7 +225,11 @@ module e4_control_tb;
         stop();
         d.erri_n=1;
         d.put(1,'h90,1);
-        d.configure_adc();
+        for (int k=0;k<4;k++) begin
+            d.put(0,12'(12'h100+4*k),32'd65536);
+            d.put(0,12'(12'h114+4*k),d.GAIN_I);
+        end
+        d.put(0,'h128,15); d.put(0,'h12c,7); d.put(0,'h130,1);
         d.put(1,'h5c,7500);
         d.receive_frame(); ack();
         d.put(0,'h12c,19); d.put(0,'h130,2);
@@ -253,6 +257,25 @@ module e4_control_tb;
         end
         d.receive_frame();
         d.read_rt('hc4,data);
+        d.check(data==32'h04003ce7 && !d.quality[1],"calibrated without CH5");
+        ack();
+        d.put(0,'h124,d.GAIN_V);
+        for (int seq=20;seq<=22;seq++) begin
+            d.put(0,'h110,seq==20 ? 65536 : 0);
+            d.put(0,'h128,seq==21 ? 15 : 31);
+            d.put(0,'h12c,seq); d.put(0,'h130,16);
+            d.receive_frame();
+            d.read_rt('hc4,data);
+            d.check(d.adc.cal_count==1024 && d.adc.cal_done_seen && !d.adc.cal_busy &&
+                d.adc.active_enable==(seq==21 ? 15 : 31) && d.adc.active_version[4]==seq &&
+                d.adc.measured_versions[159:128]==seq && d.adc.active_bias[4]==(seq==20 ? 65536 : 0),
+                "independent bus adoption");
+            for (int i=0;i<3;i++)
+                d.check(d.adc.active_version[i]==19 && d.adc.measured_versions[32*i+:32]==19 &&
+                    d.adc.active_bias[i]==0,"CH5 preserved actual calibrated offset, not seed");
+            $display("BUS seq=%0d mask=%0d phases=19/19 bias=0 count=1024",seq,d.adc.active_enable);
+            if (seq!=22) ack();
+        end
         d.check(data==32'h04007cef && !d.quality[1],"calibrated with 0 V, no FOC");
         d.read_rt('h7c,data);
         d.check(data==0,"valid zero volts");

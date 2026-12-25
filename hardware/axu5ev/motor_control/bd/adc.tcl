@@ -91,7 +91,7 @@ proc mc_integrate {root out} {
         if {[info exists ::env(MC_E4)] && $::env(MC_E4) == 1} {
             if {$profile ne "AN706" || $::env(MC_MBDL4) != 1 || $::env(MC_E3) != 0 ||
                 ![string is integer -strict $::env(MC_TRIP)] ||
-                $::env(MC_TRIP) < 0 || $::env(MC_TRIP) > 33554432} {error "Invalid E4 profile"}
+                $::env(MC_TRIP) <= 21810381 || $::env(MC_TRIP) > 33554432} {error "Invalid E4 profile"}
             lappend defines E4_CONTROL "E4_I_TRIP_Q24=$::env(MC_TRIP)"
         }
         set_property verilog_define $defines [get_filesets sources_1]

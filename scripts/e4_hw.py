@@ -11,11 +11,11 @@ def build(args):
     if candidate.exists():
         raise FileExistsError("Choose a fresh candidate")
     run = candidate / "package"
-    stage(args.frozen, run, "power" if args.power else "disabled", args.bench)
+    stage(args.frozen, run)
     cfg = configure(run, verify=True)
     values = cfg["values"]
-    if not args.power and (run / "motor.json").read_bytes() != STUDIO.read_bytes():
-        raise ValueError("Studio default does not match this disabled build")
+    if (run / "motor.json").read_bytes() != STUDIO.read_bytes():
+        raise ValueError("Studio default does not match this E4 build")
     (candidate / "e4_motor.json").write_bytes((run / "motor.json").read_bytes())
     vendor = args.base / ".runtime/ax03b2/vendor_ps/design_1.bd"
     env = dict(os.environ, MC_FOC_DIR=str(run / "hdl/AXU5EV_Experiment_FOC"),
@@ -36,7 +36,5 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--base", type=Path, default=Path("D:/Project/AXU5EV"))
     parser.add_argument("--frozen", type=Path, required=True)
-    parser.add_argument("--bench", type=Path, help="T06 motor_config snapshot from bench-v1")
-    parser.add_argument("--power", action="store_true", help="Require matching reviewed bench-v1 generation")
     parser.add_argument("--vivado", default="E:/AMDDesignTools/2026.1/Vivado/bin/vivado.bat")
     build(parser.parse_args())

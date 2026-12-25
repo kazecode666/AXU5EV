@@ -6,7 +6,15 @@ assert(~isfile(fullfile(folder,'params.json')),'Use a fresh parameter directory'
 guard = {'i_trip','v_trip','v_margin'};
 present = isfield(c,guard);
 assert(~any(present) || all(present));
-if nargin==3
+unified=nargin==3 && strcmp(protectionFile,'e4');
+if unified
+    assert(~any(present) && isequaln(c,init_params()),'E4 requires current daily parameters');
+    spec=jsondecode(fileread(fullfile(fileparts(mfilename('fullpath')),'e4.json')));
+    for name=guard
+        c.(name{1})=spec.(name{1});
+    end
+    present(:)=true;
+elseif nargin==3
     assert(~any(present) && isequaln(c,init_params()),'Protection requires the current daily parameters');
     [c,record]=read_motor_protection(protectionFile,c);
     present(:)=true;
@@ -56,7 +64,10 @@ if c.trip_ready
         'Motor:Range','v_trip outside electrical speed envelope');
 end
 % Metadata is fingerprinted but never assigned to either model.
-if nargin==3
+if unified
+    assert(c.trip_ready,'E4 requires explicit protection');
+    c.protection_source='e4-design-v1';
+elseif nargin==3
     assert(c.trip_ready,'Explicit protection cannot be disabled');
     if startsWith(record,'offline:')
         c.protection_source='offline-only';

@@ -103,7 +103,7 @@ module ax04b_realtime_axi #(
     localparam bit E4_ENABLED = 1;
     // Bind the HWH-visible parameters to the actual compiled comparator.
     localparam bit POWER_BUILD = MBDL4 && AN706_PROFILE && E3_PROFILE == 0 &&
-        E4_THRESHOLD > 0 && E4_THRESHOLD <= 33554432 &&
+        E4_THRESHOLD > 21810381 && E4_THRESHOLD <= 33554432 &&
         E4_THRESHOLD == `E4_I_TRIP_Q24 && E4_HASH == `MC_HASH;
 `else
     localparam bit E4_ENABLED = 0;
@@ -411,7 +411,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345001 :
+                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345002 :
                         E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= E4_ENABLED ? E4_HASH : `MC_HASH;
