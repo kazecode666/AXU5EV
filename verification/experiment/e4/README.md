@@ -1,6 +1,16 @@
-# E4-1 双核控制与禁驱动工程
+# E4 双核控制与禁驱动工程
 
-[kazecode666/AXU5EV · Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) · [提交与任务](../../../coordination/tasks/e4_1_drive_control.md) · [E4-2 无母线操作卡](E4_2_ZH.md) · [当前清单](review1/manifest.json) · [首轮复审证据](review1/README.md)
+## 当前入口 · E4-2 app3
+
+[app3 交付报告](app3/README.md) · [app3 配套清单](app3/manifest.json) · [E4-2 无母线操作卡](E4_2_ZH.md) · [交付与复审索引](../../../coordination/tasks/e4_2_preparation.md)
+
+[#108](https://github.com/kazecode666/AXU5EV/pull/108) 交付 `D:/Project/AXU5EV/.runtime/e4/d1/app3`，手动启动项 `MBDL4_E4_2_Manual`，App `0x45344103`，构建 `mbdl4-e4-2`。仅完成离线准备，现场 `NOT_RUN`。禁驱动包允许受限的人工单次 F_Reset，默认只启用 CH1–3 换算，CH5 未标定时保留原码。
+
+[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)。`d1/app2` 是历史基线和整套回退版本，手动启动项 `MBDL4_E4_Manual`，App `0x45344102`，构建 `mbdl4-e4-1-r1`。回退时应按 [app2 清单](review1/manifest.json)配齐双核应用、原启动项、同版 Studio 和[原操作卡](https://github.com/kazecode666/AXU5EV/blob/640c6ddaf3b2694df65ce81558fc8a320230f417/verification/experiment/e4/E4_2_ZH.md)。该包在禁驱动时不开放 F_Reset，配置要求启用 CH5，不能混用 app3 流程。
+
+## 历史报告 · E4-1 双核控制与禁驱动工程
+
+以下内容及复跑命令均对应 #107 当时的版本。[原报告快照](https://github.com/kazecode666/AXU5EV/blob/640c6ddaf3b2694df65ce81558fc8a320230f417/verification/experiment/e4/README.md) · [提交与任务](../../../coordination/tasks/e4_1_drive_control.md) · [首轮复审证据](review1/README.md)
 
 交付对象是 **E4-2 无母线禁驱动包**。实板接入、JTAG、下载、引脚、功率和运动均为 `NOT_RUN`。没有生成带模拟阈值的可上板工程。正式功率包 `NOT_GENERATED`，需台架证据和独立评审。旧 [E2 双核](../../../coordination/reports/e2_dual_control.md)与 [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106)继续作为分工和接口依据。
 

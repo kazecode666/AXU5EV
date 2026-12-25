@@ -42,7 +42,13 @@ flowchart LR
 | 电流 PI | design_PMLSM_three_loop，ξ=1/√2 | ξ=1，Tc=100+15 µs，Kp≈25.65，Ki≈3152 | ξ=1/√2，Ts=100 µs，Kp=59，Ki=7250，KiTs=0.725 |
 | 速度 PI 与 Iq | 设计函数，积分 ±0.5 A，输出 ±1 A | 按质量、闭环带宽与估算延迟设计，积分 ±0.20 A，输出 ±0.30 A | 沿用 AQM 备份外环候选 Kp=0.03，Ki=0.05，积分 ±0.20 A，输出及最终给定 ±1.20 A |
 | 速度斜率与测速 | 50 mm/s²，对象速度 | 50 mm/s²，对象速度，设计估算含 50 间隔的半窗 | 100 mm/s²，编码器 5 ms 差分窗，窗中心约滞后 2.5 ms |
-| 启动与对齐 | Host 手动，可回放，默认旁路 | 保留仿真 Host 与默认旁路 | 人工许可、五态对齐，再单独手动 Start。app3 无功率许可 |
+| 启动与对齐 | 自动发起首段 10 mm，后续手动发送，默认旁路对齐 | 与 AUM3 共用仿真 Host 默认值 | 正式功率流程须人工授权、五态对齐，再单独手动 Start。app3 禁驱动 |
+
+**纯仿真从首段到下一段。** [混合闭环模型](../simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)的 `Simple_Host` 通过 `R5_Input_Snapshot` 将命令送入 `R5_Execution`。模型后端的 `Model_Runtime` 引用 [AXU5EV_R5_Runtime](../simulation/closed_loop/components/AXU5EV_R5_Runtime.slx)，其中 `Host_Core` 调用[点位状态机](../simulation/closed_loop/components/pmlsm_point_move_step.m)。
+
+- 新 Run 按默认参数 `Host_Target_mm=10`、`Host_AutoStart_EN=1`、`Alignment_Enable=0` 初始化，自动接受首个 10 mm 绝对目标，轨迹从 `Host_Start_s=0.05` s 起算。即使 `Host_Move_Request=0` 也无需先点 Send。
+- `Host_Ready_Ticks=5` 用于后续到位判定。轨迹完成且许可保持有效，位置误差连续 5 个位置事件（每 10 ms 一次）不超过 0.02 mm 后，等 Ready=1 再改目标并翻转一次 `Send_Move_Toggle`。核对接收回执，见[同次 Run 操作](../simulation/closed_loop/README_闭环操作.md)。
+- `Host_Replay_EN=0` 表示关闭回放。选 1 时回放速度、PWM 和 PI_Reset，首段是否自动发起仍由 AutoStart 和对齐开关决定。仿真若启用对齐，需手动触发 `Init_Start`，首段也要等对齐完成且 Ready 后发送。[E4 参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)固定 `Host_AutoStart_EN=0`，不沿用仿真的自动首段。
 
 来源为[仿真初始化和启动开关](../simulation/closed_loop/parameters/init_AXU5EV.m)、[研究配置公式](../simulation/closed_loop/parameters/axu5ev_aqm30b2_initial.m)与[正式参数表](../simulation/MotorControl/README.md#参数速查)。AQM 两条公式均为 Kp=L/(4ξ²T)，Ki=Kp·R/L，选取的 T、ξ 不同。仿真从 [START_SIMULATION.m](../simulation/START_SIMULATION.m) 打开 Hybrid ClosedLoop，Host → 外环 → FOC → 逆变器与对象 → 位置速度及相电流反馈，控制 100 µs、对象步长 1 µs、PWM 更新延迟半周期。仿真中的负载和可选对齐不证明台架已具备这些条件。本轮不改两条路径。
 
