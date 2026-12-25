@@ -96,7 +96,7 @@ try:
     if independent:
         bsp = make_bsp(bsp, apps, profile)
         (apps/'hardware.json').write_text(json.dumps(hashes(candidate/'hardware'), indent=2))
-        entry['name'] = 'MBDL4_E4_2_Manual' if e4 else f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
+        entry['name'] = 'MBDL4_E4_Unified_Manual' if e4 else f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
     setup = entry['targetSetup']
     if independent:
         assert not setup['programDevice'] and len(launch['configurations']) == 1

@@ -59,7 +59,7 @@ def check(name, tool, machine, entry, regions, required, forbidden):
         assert not any(n.startswith(('XEmacPs_', 'lwip_', 'tcp_')) for n in names)
         if e3 or e4:
             address = int(re.search(r'^(\w+) 0*4 R ax04b_application_id$', symbols, re.M)[1], 16)
-            app_bytes = (0x45344103 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
+            app_bytes = (0x45344104 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
             found = False
             for segment in loads:
                 off, va, _, size = (int(value, 16) for value in segment[1:5])

@@ -17,8 +17,20 @@ static uint32_t active_enable, active_bias[AN706_LANES], active_version[AN706_LA
 #ifdef E4_HOST_TEST
 /* Simulated MMIO inputs only. Activation, calibration transactions and
  * heartbeat decisions are always taken by the production firmware. */
+static FILE *irq_log;
+EXPORT void fixture_e4_log(const char *name)
+{
+    if (name) {
+        irq_log = fopen(name, "wx");
+        assert(irq_log);
+        fprintf(irq_log, "frame,id,tick,state,step,target,sent,adopted,version,applied_version,applied_target,CTRL,REL,EN,PWM_EN,flags,mask,config,zero,bus,reason\n");
+    } else if (irq_log) {
+        fclose(irq_log);
+        irq_log = NULL;
+    }
+}
 static unsigned zero_frames;
-static uint32_t config_version, zero_version;
+static uint32_t config_version, zero_version, bus_version;
 static uint32_t e4_fault_code = 8u;
 EXPORT void fixture_e4_fault(uint32_t code) { e4_fault_code = code; }
 EXPORT uint32_t fixture_e4_resets(void) { return simulated_e4.reset_writes; }
@@ -33,7 +45,12 @@ static void adc_step(void)
         config_version = an706_shadow[11];
         active_enable = an706_shadow[10];
         for (unsigned i = 0; i < AN706_LANES; ++i) active_bias[i] = an706_shadow[i];
-        zero_version = zero_frames = 0;
+        zero_version = zero_frames = bus_version = 0;
+        an706_shadow[12] = 0;
+    } else if (an706_shadow[12] == 16u) {
+        bus_version = an706_shadow[11];
+        active_enable = an706_shadow[10];
+        active_bias[4] = an706_shadow[4];
         an706_shadow[12] = 0;
     } else if (an706_shadow[12] == 2u) {
         zero_frames = 1024;
@@ -43,6 +60,7 @@ static void adc_step(void)
     pl.feedback.fault = pl.io_enable ? e4_fault_code : 0;
     const bool bus = (active_enable & 16u) != 0;
     pl.feedback.quality = zero_version && bus && simulated_e4.bus ? 0x8fu : 0x81u;
+    pl.feedback.config_version = bus_version;
     pl.feedback.calibration_version = zero_version ? zero_version : config_version;
     simulated_e4.flags = (active_enable << 10) | (bus ? 8u : 0u) | (zero_frames ? 16u :
                           zero_version ? ((1024u << 16) | 39u) : config_version ? 7u : 0u);
@@ -110,7 +128,7 @@ static void observe(void)
     if (!zero_version && !zero_frames) observation[23] = 0;
     observation[24] = pl.feedback.raw_count;
     for (unsigned i = 0u; i < AN706_LANES; ++i)
-        observation[17 + i] = active_version[i] = (zero_version && i < 3) ? zero_version : config_version;
+        observation[17 + i] = active_version[i] = (zero_version && i < 3) ? zero_version : i == 4 ? bus_version : config_version;
 #endif
     observation[27] = (uint32_t)-123;
     observation[28] = 100u;
@@ -385,8 +403,14 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
         adc_step();
 #endif
         frame(true);
-#if defined(E4_HOST_TEST) && !MC_TRIP_READY
-        assert(!(simulated_drive & 31u) && !safety.armed && !pl.arms && !pl.clears);
+#ifdef E4_HOST_TEST
+        if (irq_log) {
+            fprintf(irq_log, "%u,%u,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
+                counters.frames, drive.id, (unsigned long long)pl.feedback.tick, e4.state, e4.step,
+                e4.target, drive.sent, drive.adopted, drive.version, latest.applied_version, latest.applied_target,
+                pl.io_enable, simulated_drive & 1u, simulated_drive >> 1 & 1u, simulated_drive >> 3 & 1u,
+                e4.flags, active_enable, config_version, zero_version, bus_version, e4.first_reason);
+        }
 #endif
     }
     observe();

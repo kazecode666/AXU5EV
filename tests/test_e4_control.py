@@ -25,7 +25,7 @@ def build(folder, run, cc):
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_HOST_TEST", "-DE4_SCENARIO",
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
-                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344103u",
+                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344104u",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
                     str(ROOT / "tests/e4_control.c"), str(firmware / "ax04b_adapter.c"),
                     *map(str, sorted(generated.glob("*.c"))), "-lm", "-o", str(binary)], check=True)
@@ -36,9 +36,9 @@ def short_exit(source, target):
     # Exercise the same published ERT and policy export with only the exit
     # budget shortened. Keep this derivative restricted to host tests.
     sys.path.insert(0, str(ROOT / "scripts"))
-    from e4_params import OFFLINE, configure, export, validate_timing
+    from e4_params import design, configure, export, validate_timing
     configure(source, verify=True, host=True)
-    policy = dict(OFFLINE, exit_n=1000)
+    policy = dict(design()[1], exit_n=1000)
     validate_timing(policy)
     shutil.copytree(source, target)
     export(target, e4=policy)
@@ -49,15 +49,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--params", type=Path, default=ROOT / ".runtime/e4/ert175")
+    parser.add_argument("--params", type=Path, default=ROOT / ".runtime/e4/unified")
     parser.add_argument("--cases", nargs="+", help="Run selected directed scenarios only")
     options = parser.parse_args()
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["disabled", "reset-timeout", "reset-stop", "reset-return", "reset-loss",
-                    "reset-erru", "reset-denied", "reset-stall", "cal-sum", "cal-mask"]),
-        ("formal_test", ["cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
+        ("formal", ["reset-timeout", "reset-stop", "reset-return", "reset-loss",
+                    "reset-erru", "reset-high", "reset-both", "reset-recover", "reset-denied", "reset-stall", "cal-sum", "cal-mask",
+                    "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
                          "speed+", "speed-", "speed-run", "speed-ready", "travel",
                          "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
@@ -73,7 +73,7 @@ if __name__ == "__main__":
         folder = options.output / profile
         run = options.params / profile
         if profile == "short":
-            run = short_exit(options.params / "formal_test", options.output / "short_params")
+            run = short_exit(options.params / "formal", options.output / "short_params")
         binary = build(folder, run, options.cc)
         for name in scenarios:
             result = subprocess.run([binary, name], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

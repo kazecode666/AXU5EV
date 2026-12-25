@@ -1303,6 +1303,9 @@ static void disarm(void)
 void mbdl4_disconnected(void)
 {
     disarm();
+#ifdef E4_CONTROL
+    same_power = false;
+#endif
 }
 #endif
 
@@ -1331,7 +1334,7 @@ bool motor_control_qep_feedback_enable(void)
     }
 #ifdef E4_CONTROL
     else {
-        e4 = (E4Status){.state = E4_FEEDBACK};
+        e4 = (E4Status){.state = E4_FEEDBACK, .flags = same_power ? E4_REOPEN : 0};
         memset(&drive, 0, sizeof(drive));
     }
 #endif
@@ -1968,7 +1971,7 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
 #ifdef E4_CONTROL
-    if (request->action == AX05A_REFERENCE && !e4_snapshot_matches(true)) {
+    if ((request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE) && !e4_snapshot_matches(true)) {
         reply.decision = AX05A_NOT_READY;
         return reply;
     }
@@ -2361,9 +2364,11 @@ bool ax05a_read_sample(Ax05aSample *sample)
          * CH5 result must never become a bus reading in this session. */
         Ax05aAn706 *adc = &sample->an706;
         const uint32_t key = irq_lock();
-        const bool bus = drive.config && (drive.expected_enable & 16u) &&
+        const bool bus = e4.state != E4_STOP && e4.state != E4_FAULT &&
+            drive.config && !e4.bus_pending && e4.bus_version && (drive.expected_enable & 16u) &&
             adc->active_enable == drive.expected_enable && adc->raw_valid &&
-            adc->active_version[4] == drive.config && adc->sample_version[4] == drive.config;
+            adc->active_version[4] == e4.bus_version && adc->sample_version[4] == e4.bus_version &&
+            adc->active_bias_q16[4] == drive.bus_bias;
         irq_unlock(key);
         if (!bus) adc->valid_mask &= ~16u;
 #endif

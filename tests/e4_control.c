@@ -12,7 +12,7 @@ static Ax05aMode mode;
 
 static void advance_frames(unsigned n)
 {
-    static unsigned previous = ~0u;
+    static unsigned previous = ~0u, prior_align = 0u;
     for (unsigned k = 0; k < n; ++k) {
         if (safety.armed && host_frames < 4200) t11_status_received();
         frame(true);
@@ -30,13 +30,13 @@ static void advance_frames(unsigned n)
                 (simulated_drive >> 1) & 1u, (simulated_drive >> 3) & 1u, simulated_drive & 7u,
                 drive.peak, um_s(drive.speed));
         }
-        if (verbose && latest.alignment_state >= 1u && latest.alignment_state <= 4u &&
-            (counters.frames == 16362 || counters.frames == 46362 ||
-             counters.frames == 47362 || counters.frames == 48362 || counters.frames == 48363))
+        if (verbose && latest.alignment_state && (prior_align != latest.alignment_state ||
+            (e4.state == E4_ALIGNMENT && e4.align_frames == 41000u)))
             printf("ALIGN frame=%u state=%u Id_ref=%g Iq_ref=%g fixed_angle=%u offered=%u applied=%u\n",
                    counters.frames, latest.alignment_state, (int32_t)pl.offered_id * 0x1p-24,
                    (int32_t)pl.offered_iq * 0x1p-24, !!(pl.offered_flags & AX04B_FIXED_ANGLE),
                    latest.offered_version, latest.applied_version);
+        prior_align = latest.alignment_state;
         previous = key;
     }
 }
@@ -79,9 +79,9 @@ static void adc_snapshot(uint32_t config, uint32_t zero)
     observation[4] = (uint32_t)pl.feedback.tick;
     observation[5] = (uint32_t)(pl.feedback.tick >> 32);
     observation[23] = zero ? 1024u : 0;
-    observation[26] = (no_bus ? 23u : 31u) << 15;
+    observation[26] = drive.expected_enable << 15;
     for (unsigned i = 0; i < AN706_LANES; ++i)
-        observation[i < 2u ? 39u + i : 75u + i] = observation[17u + i] = (i < 3 && zero) ? zero : config;
+        observation[i < 2u ? 39u + i : 75u + i] = observation[17u + i] = (i < 3 && zero) ? zero : i == 4 ? e4.bus_version : config;
 }
 
 static Ax05aReply reset_request(uint32_t fault, uint32_t epoch)
@@ -97,21 +97,27 @@ static void calibrate(void)
     pl.feedback.fault = 0;
     advance_frames(2);
     assert(motor_control_qep_feedback_enable());
-    pl.feedback.fault = 13u;
-    advance_frames(110);
-    const uint32_t token = e4.reset_epoch;
-    assert(e4.reset_fault == 13u && token);
-    assert(reset_request(13, token).decision == AX05A_ACCEPTED);
-    assert((e4.flags & (E4_RESET_ACCEPTED | E4_RESET_SPENT)) ==
-           (E4_RESET_ACCEPTED | E4_RESET_SPENT));
-    assert(reset_request(13, token).decision != AX05A_ACCEPTED);
+    if (!(e4.flags & E4_REOPEN)) {
+        pl.feedback.fault = 13u;
+        advance_frames(110);
+        const uint32_t token = e4.reset_epoch;
+        assert(e4.reset_fault == 13u && token);
+        assert(reset_request(13, token).decision == AX05A_ACCEPTED);
+        assert((e4.flags & (E4_RESET_ACCEPTED | E4_RESET_SPENT)) ==
+               (E4_RESET_ACCEPTED | E4_RESET_SPENT));
+        assert(reset_request(13, token).decision != AX05A_ACCEPTED);
+    }
     pl.feedback.fault = 8u;
     advance_frames(110);
-    int32_t biases[5] = {0}, gains[5] = {MC_I_Q24, MC_I_Q24, MC_I_Q24, MC_DC_Q24, MC_U_Q24};
-    const uint32_t channels = no_bus ? 23u : 31u;
-    const uint32_t base_flags = (channels << 10) | (no_bus ? 0u : 8u);
+    int32_t biases[5] = {0}, gains[5] = {MC_I_Q24, MC_I_Q24, MC_I_Q24, MC_DC_Q24, 0};
+    const uint32_t channels = no_bus ? 7u : 15u;
+    const uint32_t base_flags = channels << 10;
     if (no_bus) gains[3] = 0;
+    assert(!ax05a_an706_configure(24, channels, biases, gains));
+    ok(AX05A_LAMP);
     assert(ax05a_an706_configure(24, channels, biases, gains));
+    assert(!ax05a_an706_configure(29, channels, biases, gains));
+    assert(!ax05a_an706_calibration(8, 0));
     simulated_e4.flags = base_flags | 7u;
     pl.feedback.calibration_version = 24;
     advance_frames(2);
@@ -147,6 +153,26 @@ static void calibrate(void)
     ok(AX05A_REFERENCE);
     assert(referenced && !aligned && simulated_e4.bus == 0u);
     assert(!ax04b_current_qualified(&last_feedback));
+    assert(e4.state == E4_FEEDBACK && !drive.precharge_age);
+    assert(act(AX05A_PREPARE, 0, 0).decision != AX05A_ACCEPTED);
+    if (no_bus) return;
+    assert(!ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24 + 1));
+    assert(!ax05a_an706_bus(25, channels | 16u, 0, MC_U_Q24));
+    observation[34]++;
+    assert(!ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24));
+    observation[34]--;
+    assert(ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24));
+    assert(!ax05a_an706_calibration(8, 0));
+    assert(!ax05a_an706_bus(27, channels, 0, 0));
+    pl.feedback.config_version = 26;
+    simulated_e4.flags |= (16u << 10) | 8u;
+    advance_frames(2);
+    adc_snapshot(24, 25);
+    revision = 26;
+    observation[38]++;
+    assert(act(AX05A_PREPARE, 0, 0).decision != AX05A_ACCEPTED);
+    observation[38]--;
+    ok(AX05A_PREPARE);
     Ax05aSample sample;
     assert(ax05a_read_sample(&sample) && sample.current_valid && sample.an706.vdc_v == 0.0 &&
            !sample.an706.foc_vdc_valid && sample.an706.cal_samples == 1024);
@@ -168,7 +194,7 @@ static void enable_alignment(void)
     assert(safety.clear_confirmed);
     ok(AX05A_ARM_MBDL4);
     advance_frames(3);
-    assert(e4.state == E4_ARMED && !e4.wait && simulated_drive == 176u);
+    assert(e4.state == E4_ARMED && !e4.wait && (simulated_drive & 127u) == 48u);
     assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
     ok(AX05A_RELAY);
     advance_frames(3);
@@ -194,7 +220,7 @@ static void cancel_before_pwm(bool alignment)
     const char *window[] = {"request", "queued", "P1", "P300"};
     for (unsigned i = 0; i < 4; ++i) {
         if (i) {
-            simulated_drive = 0;
+            simulated_drive &= 128u;
             simulated_e4.flags = simulated_e4.bus = 0;
             calibrate();
         }
@@ -315,19 +341,26 @@ static void angle_case(int degrees)
 
 static void startup_interlock(const char *name)
 {
-    assert(!MC_TRIP_READY);
+    assert(MC_TRIP_READY);
     pl.feedback.quality = 0x81u;
     pl.status |= AX04B_LIVE_INVALID;
     advance_frames(2);
     assert(motor_control_qep_feedback_enable());
     pl.feedback.fault = !strcmp(name, "reset-erru") ? 14u : 13u;
     if (!strcmp(name, "reset-stall")) pl.feedback.fault = 0u;
+    if (!strcmp(name, "reset-both")) pl.feedback.fault = 15u;
+    if (!strcmp(name, "reset-high")) pl.feedback.fault = 8u;
     advance_frames(110);
     const uint32_t ticket = e4.reset_epoch;
     if (!strcmp(name, "reset-stall")) {
         assert(!ticket);
         advance_frames(E4_FEEDBACK_LIMIT - 110 + 1);
-    } else if (!strcmp(name, "reset-erru")) {
+    } else if (!strcmp(name, "reset-recover")) {
+        assert(ticket);
+        pl.feedback.fault = 8u;
+        advance_frames(1);
+        assert(reset_request(13, ticket).decision != AX05A_ACCEPTED && !simulated_e4.reset_writes);
+    } else if (!strcmp(name, "reset-erru") || !strcmp(name, "reset-both") || !strcmp(name, "reset-high")) {
         assert(!ticket && reset_request(14, 1).decision != AX05A_ACCEPTED);
     } else {
         assert(ticket && e4.reset_fault == 13);
@@ -380,7 +413,7 @@ int main(int argc, char **argv)
     const char *name = argv[1];
     verbose = !strcmp(name, "cycle");
     missing_cal = !strcmp(name, "missing-cal");
-    no_bus = !strcmp(name, "disabled") || !strcmp(name, "no-bus");
+    no_bus = !strcmp(name, "no-bus");
     simulated_e4.bad_threshold = 1;
     assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
     simulated_e4.bad_threshold = 0;
@@ -403,22 +436,22 @@ int main(int argc, char **argv)
                name, MC_EXIT_N, E4_CAL_WINDOW, drive.cal_age, referenced, e4.first_reason);
         return 0;
     }
-    if (!strcmp(name, "disabled")) {
-        assert(!MC_TRIP_READY && act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
-        assert(act(AX05A_ARM_MBDL4, 0, 0).decision != AX05A_ACCEPTED);
-        assert(!pl.clears && !pl.arms && !safety.clear_confirmed && !safety.armed);
-        ok(AX05A_END);
-        assert(e4.state == E4_STOP && !pl.io_enable);
-        puts("PASS disabled");
-        return 0;
-    }
     if (no_bus) {
         advance_frames(MC_PRECHARGE_N);
-        assert(e4.state == E4_PRECHARGE && referenced && !e4.stable && !(e4.flags & E4_BUS_VALID));
+        assert(e4.state == E4_FEEDBACK && !drive.precharge_age && referenced && !e4.stable && !(e4.flags & E4_BUS_VALID));
         assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
         assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
         assert(!pl.clears && !pl.arms);
-        simulated_e4.flags |= 8u;
+        adc_snapshot(24,25);
+        assert(ax05a_an706_bus(26,23,0,MC_U_Q24));
+        pl.feedback.config_version = 26;
+        simulated_e4.flags |= (16u << 10) | 8u;
+        advance_frames(2);
+        no_bus = false;
+        adc_snapshot(24,25);
+        revision = 26;
+        ok(AX05A_PREPARE);
+        selection(AX05A_ALIGNMENT, 0);
         simulated_e4.bus = 48u << 24;
         pl.feedback.quality = 0x8fu;
         pl.status &= ~AX04B_LIVE_INVALID;
@@ -486,7 +519,7 @@ int main(int argc, char **argv)
         advance_frames(500);
         assert(!aligned && !referenced && e4.state == E4_STOP && !pl.io_enable);
         assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
-        simulated_drive = 0;
+        simulated_drive &= 128u;
         simulated_e4.flags = simulated_e4.bus = 0;
         calibrate();
         startup();
