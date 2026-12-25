@@ -1,5 +1,19 @@
 # 工作区、上板工程与数据保存位置
 
+## 当前工作区与配套包
+
+[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，正在进行 [#108 无母线联调准备](../coordination/tasks/e4_2_preparation.md)。E4-2 现场 `NOT_RUN`，不把旧包的离线或实测结果移记到新版本。先按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对禁驱动边界和授权范围。
+
+| 位置 | 使用方式 |
+|---|---|
+| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | 分支 `codex/e4-2-preparation` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
+| `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
+| `D:/Project/AXU5EV/.runtime/e4/d1` | 同一硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
+| `d1/app3` | 本轮使用 [app3](../verification/experiment/e4/app3/README.md)。手动项 `MBDL4_E4_2_Manual`，A53_0 运行 `network/build/network.elf`，R5F_0 运行 `control/build/control.elf`，启动配置位于 `network/_ide/launch.json`。允许人工单次复位、无 CH5 换算的三相校准，禁止功率启动。 |
+| `d1/app2` | [#107 整套回退清单](../verification/experiment/e4/review1/manifest.json)及其同版 Studio。旧手动项 `MBDL4_E4_Manual`，App `0x45344102`，禁用 F_Reset，要求 CH5，不能按 app3 卡操作。 |
+
+桌面 `Motor Control Studio.lnk` 用 `D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe` 执行 `-m scripts.motor_control_studio`。加载源码取决于快捷方式的起始目录。当前应命中 t11 下的 [Studio 包](../scripts/motor_control_studio)与 [E4 参数](../scripts/motor_control_studio/e4_motor.json)。迁回主线前先核实 #108 的合并提交已在目标工作树、保全本地编辑、对照应用及参数，再按[交付说明](../verification/experiment/e4/app3/README.md)核对快捷方式并离线复查。旧目录不能只因分支已合入就移除。
+
 ## 日常入口
 
 | 用途 | 入口与位置 |
@@ -7,6 +21,8 @@
 | 纯仿真 | [START_SIMULATION.m](../simulation/START_SIMULATION.m)打开[混合闭环模型](../simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)，使用[纯仿真参数](../simulation/closed_loop/parameters/init_AXU5EV.m)。[START_HERE.m](../simulation/START_HERE.m)是兼容入口。 |
 | 正式 R5F + PL 代码生成 | 按 [MotorControl](../simulation/MotorControl/README.md) 调用 [generate_motor.m](../simulation/MotorControl/generate_motor.m)，使用 [R5F 主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx) 和 [Motor_PL](../simulation/MotorControl/Motor_PL.slx)。默认禁止功率启动。 |
 | 实验分区查看 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m)打开[实机主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx)，使用[实机参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)和模型内的 Model Workspace 快照。 |
+| E4 打包与双核构建 | [参数与生成校验](../scripts/e4_params.py)组合 T06 FOC 和 [E4 ERT](../generated/experiment/e4_01/r5)。[应用构建](../verification/experiment/e4/firmware.ps1)按 XSA 与手写源码生成两核 ELF 及新启动项。进入独立运行目录，保留旧包。 |
+| 直接使用已配套工程 | 核对同套清单和启动项，用桌面 Studio。无需运行模型生成器。实验记录和原始仪器文件单独保存。 |
 | 模型打开、检查和生成说明 | [Simulink 双入口](../simulation/README_运行说明.md) |
 | 当前交付、验收进度和下一步 | [HANDOFF](../coordination/HANDOFF.md) |
 | 独立 J16 接口板静态验证 | [VIO 测试工程](../hardware/axu5ev/j16_level_test/README.md) · [接口板首板记录](https://github.com/kazecode666/J16-MBDL4-Module/blob/main/docs/writing/interface_board_static_test_record.md) |
@@ -28,14 +44,18 @@
 | [simulation/closed_loop](../simulation/closed_loop) 与 [simulation/experiment](../simulation/experiment) | 两套按用途独立维护的模型、算法和参数。打开入口保留未保存编辑，并遵循各自参数刷新规则。 |
 | [simulation/tests](../simulation/tests) 与 [references/legacy/simulation](../references/legacy/simulation) | 显式测试 fixture 与历史生成入口。 |
 | `.runtime/closed_loop/<session>` | 本地纯仿真缓存、MEX 与结果。 |
-| `.runtime/experiment/<新目录>` | 新生成的日志、定向验证和其他本地产物。生成时显式选择独立目录。 |
+| `.runtime/experiment/<新目录>` 或 `.runtime/e4/<新目录>` | 新生成的日志、定向验证和其他本地产物。生成时显式选择独立目录。 |
 | [generated/experiment](../generated/experiment) | 版本化实机生成 C/HDL。当前 R5 源依候选索引选择。 |
-| [hardware/axu5ev](../hardware/axu5ev)、[firmware/r5](../firmware/r5)、[integration/ps_pl](../integration/ps_pl) | 板级脚本、R5 应用、启动配置与 PS–PL 接口。 |
+| [hardware/axu5ev](../hardware/axu5ev)、[firmware/r5](../firmware/r5)、[firmware/a53_ro](../firmware/a53_ro)、[integration/ps_pl](../integration/ps_pl) | 板级脚本、R5F 控制、A53 网络与双核邮箱、启动配置和 PS–PL 接口。 |
 | [verification](../verification) 与 [coordination/reports](../coordination/reports) | 入库的精简验证证据和阶段报告。 |
 | [baselines](../baselines)、[generated/legacy_m3_p3](../generated/legacy_m3_p3)、[references/legacy](../references/legacy) | 来源、冻结候选及可复用历史基线。 |
 | `资料/` 与 `references/local_only/` | 本地厂商资料。 |
 
 每次实验使用未占用的结果目录，保存同次输入条件、候选身份、原始记录和分析结果。既有 Workspace、源、原始数据和失败记录保留原路径。分析结论以该次输入和实际捕获范围为准。`.runtime/` 使用 Git 忽略规则，推送仓库只提交可公开的精简证据。需另行备份原始实验时，成套保存该次输出及匹配的参考和候选来源。
+
+## 实验记录
+
+在 Studio 中按本次实验号核对目录、时间窗和启动代号。保留 `experiment.json`、`trend.csv`、可选 Trace、诊断快照和现场备注。外部仪器原始数据单独保留，核对时间基准后再关联。回看旧记录时，缺失的有效位、版本、故障编号及现场信息保持未知。具体步骤见 [Studio 说明](MOTOR_CONTROL_STUDIO_ZH.md)。
 
 ## 历史候选与实验数据
 

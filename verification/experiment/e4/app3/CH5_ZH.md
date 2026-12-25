@@ -9,7 +9,7 @@
 - 《YXPHM-MDBL4电机驱动板硬件说明书.pdf》§3.1.4，印刷页 12，PDF 第 17 页图 3-10，给出 `DCIN = 20 × VDC1`。SHA-256 `c4dc0c8824a794d2a70102277e4ab65b5cb2ed70c24c7741b71f6c89cff6cbc3`。
 - 《YXPHM-MBDL4驱动板原理图.pdf》第 1 页 motor_driver_60V-V1.1，沿 DCIN1+ 与 MOT_GND 的高阻取样支路追到 U1 (TL072)、输出 R1/C1 和 VDC1。RELAY1 两侧是 DC1+ 与 DCIN1+，R90 47 Ω 跨触点。释放 RELCON 仍有预充通路。SHA-256 `b987e1a106759907b5528b0a8ccad4388530ab5acf7d5b9e4e3f8a7323af011b`。先核对实物修订、采样链与参考地。
 
-独立仪表配对量 U 为 **DCIN1+ 对 MOT_GND** 同窗读数。若要比较电源侧 DC1+，另记测点和同步时间。AN706 ±5 V 时，CH5 有符号计数 N 对应 ADC 端名义 `N × 10 / 65536 V`。乘 20 得无偏置假设的名义母线，g₀ = 0.0030517578125 V/count。[12 月 8 日原码](../../an706_board_feedback/20261208/README.md#L18-L32)均值 3656.406433 对应 0.557923 V、约 11.16 V，见[名义增益](../../an706_board_feedback/20261208/nominal_gains.md#L22-L26)。[E3](https://github.com/kazecode666/AXU5EV/pull/106) 约 11.9 V 是另一时刻 DC1+ 的记录。两次不能相减求零偏，不能判定电位来源。
+独立仪表配对量 U 为 **DCIN1+ 对 MOT_GND** 同窗读数。若要比较电源侧 DC1+，另记测点和同步时间。AN706 ±5 V 时，CH5 有符号计数 N 对应 ADC 端名义 `N × 10 / 65536 V`。乘 20 得无偏置假设的名义母线，g₀ = 0.0030517578125 V/count。[12 月 8 日原码](../../an706_board_feedback/20261208/README.md#证据和复算)均值 3656.406433 对应 0.557923 V、约 11.16 V，见[名义增益](../../an706_board_feedback/20261208/nominal_gains.md#五路候选)。[E3](https://github.com/kazecode666/AXU5EV/pull/106) 约 11.9 V 是另一时刻 DC1+ 的记录。两次不能相减求零偏，不能判定电位来源。
 
 ## 从稳定窗到参数
 
