@@ -13,6 +13,7 @@ from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QFont
 
 def capture(w, path, caption, *targets):
     """Render a labelled test capture. Keep the unannotated grab alongside it locally."""
+    w.update_shared()
     QApplication.processEvents()
     view = w.grab()
     w.test_images[path.with_suffix(".original.png")] = view
@@ -136,6 +137,10 @@ class Flow(unittest.TestCase):
                 self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled() or a.apply.isEnabled())
                 capture(w, root/"start.png", "① 监测与校准     ② 开始趋势     ③ CTRL_EN 请求",
                         w.profile_badge, w.record_button, w.quick_prep["开启编码器反馈"])
+                w.nav[1].click()
+                w.device.select(0)
+                capture(w, root/"system.png", "设备概览 · 系统信息", w.device.system[0])
+                w.nav[0].click()
                 w.start_trend_button.click()
                 until(lambda: w.trend_file is not None)
                 path = w.trend_file.path
@@ -316,6 +321,8 @@ class Flow(unittest.TestCase):
                     w.experiments.open_entry()
                     until(lambda: w.records.raw_path == path and w.records.export.isEnabled())
                     capture(w, root/"records.png", "① 记录现场备注     ② 导出本次记录", w.experiments.note, w.records.export)
+                    w.experiments.notes.setCurrentIndex(1)
+                    capture(w, root/"params.png", "本次记录的参数快照", w.experiments.params)
                     w.records.export.click()
                     until(lambda: w.experiments.index[key].get("exports") and not w.library.jobs.pending)
                     data = json.loads((path.parent/"experiment.json").read_text(encoding="utf-8-sig"))

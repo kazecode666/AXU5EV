@@ -515,6 +515,7 @@ class E4Studio(unittest.TestCase):
             self.phase(11)
             self.assertIn(f"速度 / 阈值 {title} /", w.reason.text())
             t = w.workspace.tuning
+            t.filter.setCurrentText("控制与联锁")
             until(lambda: t.table.item(t.rows["e4.first_speed"], 1).text() == title)
             if fault == 22:
                 self.assertIn("退出判据失效", w.reason.text())
@@ -555,6 +556,7 @@ class E4Studio(unittest.TestCase):
         self.phase(8)
         w.charts.choose((13, 0))
         t = w.workspace.tuning
+        t.filter.setCurrentText("控制与联锁")
         self.assertEqual(t.table.item(t.rows["e4.relay"], 1).text(), "1 / 1")
         self.assertIn("带电待机", w.reason.text())
         self.assertFalse(w.an706_panel.zero.isEnabled())
