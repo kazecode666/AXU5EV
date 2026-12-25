@@ -4,6 +4,8 @@
 _Static_assert(AX04B_APPLICATION_ID == E4_APP_ID, "E4 BSP mismatch");
 _Static_assert(MC_SETTLE_N > 1 && MC_EXIT_N > MC_SETTLE_N && MC_HEARTBEAT_N > 0,
                "Invalid E4 time budgets");
+/* Match adc_observer_0.CAL_WINDOW_FRAMES in the paired XSA. */
+enum { E4_ZERO_SAMPLES = 1024, E4_CAL_WINDOW = 2048 };
 _Static_assert(!MC_TRIP_READY || MC_TRIP_Q24 > 0, "Missing E4 PL trip");
 enum {
     E4_STOP, E4_FEEDBACK, E4_CALIBRATION, E4_PRECHARGE, E4_ARMED,
@@ -17,11 +19,13 @@ enum {
 };
 
 static E4Status e4;
+/* Kept across STOP/reconnect. Never reuse an old confirmation on a new low. */
+static uint32_t reset_counter;
 static struct {
     uint32_t id, fault, phase, sample_flags, config, expected_enable;
     uint32_t peak, low_count, precharge_age, cal_age, previous_state;
     uint32_t sent, adopted, version, low_mv, high_mv;
-    bool expect, calibration_seen, first_pwm;
+    bool expect, calibration_seen, first_pwm, speed_valid;
     double speed, bus_mv;
 } drive;
 
@@ -72,7 +76,11 @@ static void e4_revoke(StopReason reason)
         e4.first_sample = pl_reason ? read_rt(E4_TRIP_ID) : drive.id;
         e4.first_peak_q24 = pl_reason ? read_rt(E4_TRIP_PEAK) : drive.peak;
         e4.first_fault = drive.fault;
-        e4.first_speed_um_s = um_s(drive.speed);
+        /* Early vetoes precede the estimator. Do not delay STOP for speed. */
+        const int32_t speed = drive.speed_valid && drive.id == e4.first_sample
+            ? um_s(drive.speed) : INT32_MIN;
+        e4.first_speed_valid = speed != INT32_MIN;
+        e4.first_speed_um_s = e4.first_speed_valid ? speed : 0;
         e4.first_v_limit_um_s = (uint32_t)um_s(MC_V_TRIP);
         e4.first_i_limit_q24 = MC_TRIP_Q24;
         trip_latch = reason;
@@ -80,6 +88,7 @@ static void e4_revoke(StopReason reason)
     e4.state = e4.first_reason ? E4_FAULT : E4_STOP;
     e4.flags = e4.first_reason ? E4_LATCHED : 0;
     e4.target = e4.healthy = e4.stable = 0;
+    e4.reset_fault = e4.reset_epoch = 0;
     if (!e4.first_reason) e4.wait = e4.step = 0;
     drive.expect = false;
     host_frames = 0;
@@ -119,8 +128,8 @@ static void e4_exit(bool hold)
     e4.pwm_off_sample = e4.en_off_sample = e4.relay_off_sample = 0;
     e4_flag(E4_HOLD, hold);
     e4_forget_selection();
-    /* Cancel a still-unsubmitted upward request. A packet already accepted
-     * by PL is checked against the exact next P0 before commanding it down. */
+    /* Cancel a still-unsubmitted upward request. END has already revoked
+     * any in-flight start which could produce its first PWM edge. */
     consumed_start = command_slots[active_command].start_ticket;
     if (alignment && !aligned) forget_alignment();
     if (motion) e4_step(alignment ? E4_UNLOAD : E4_DECEL, 7);
@@ -211,9 +220,19 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
     else if (e4.healthy < MC_SETTLE_N) ++e4.healthy;
     e4_flag(E4_HEALTHY, e4.healthy == MC_SETTLE_N);
     e4_flag(E4_BUS_VALID, (f & 8u) != 0);
-    const bool coherent_low = control && (fb->fault & 12u) == 12u && (fb->fault & 3u);
-    if (!coherent_low || fb->fault != last_feedback.fault) drive.low_count = 0;
-    else if (drive.low_count < MC_SETTLE_N) ++drive.low_count;
+    const bool coherent_low = MC_TRIP_READY && e4.state == E4_FEEDBACK &&
+        !(e4.flags & (E4_CALIBRATED | E4_RESET_SPENT)) && control && (f & 128u) &&
+        (fb->fault & 12u) == 12u && (fb->fault & 3u);
+    if (!coherent_low || fb->fault != last_feedback.fault ||
+        fb->id - last_feedback.id != AX04B_ID_STEP ||
+        fb->tick - last_feedback.tick != AX04B_TICK_STEP) {
+        drive.low_count = 0;
+        e4.reset_fault = e4.reset_epoch = 0;
+    } else if (drive.low_count < MC_SETTLE_N && ++drive.low_count == MC_SETTLE_N) {
+        if (!++reset_counter) ++reset_counter;
+        e4.reset_fault = fb->fault;
+        e4.reset_epoch = reset_counter;
+    }
     if (e4.state == E4_FEEDBACK && !(e4.flags & E4_CALIBRATED)) return AX04B_STOP_NONE;
     if (!healthy) return AX04B_STOP_FEEDBACK;
     if (!fb->qep_feedback_qualified || fb->illegal_count != last_feedback.illegal_count ||
@@ -221,11 +240,11 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
         (e4.state >= E4_PRECHARGE && !referenced)) return AX04B_STOP_MEASUREMENT;
     if (e4.state == E4_CALIBRATION) {
         if (f & 16u) drive.calibration_seen = true;
-        if ((f & 0x300u) || ++drive.cal_age > MC_EXIT_N) return AX04B_STOP_CAL;
+        if ((f & 0x300u) || ++drive.cal_age > E4_CAL_WINDOW) return AX04B_STOP_CAL;
         /* CH5 can be just below its bias with the bus disconnected. Require
          * CH1-3, CAL done and not busy. Qualify CH5 separately for precharge. */
         if (!drive.calibration_seen || (f & 0x37u) != 0x27u) return AX04B_STOP_NONE;
-        if ((f >> 16) != 1024u || fb->calibration_version != e4.cal_version)
+        if ((f >> 16) != E4_ZERO_SAMPLES || fb->calibration_version != e4.cal_version)
             return AX04B_STOP_CAL;
         e4.state = E4_FEEDBACK;
         e4.flags |= E4_CALIBRATED;
@@ -252,8 +271,7 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
         e4_flag(E4_STABLE, e4.stable == MC_PRECHARGE_N);
     }
     if (e4.flags & E4_PRECHARGED) {
-        if (!(f & 8u) || drive.bus_mv < MC_VDC_LO_MV || drive.bus_mv > MC_VDC_HI_MV ||
-            (e4.state <= E4_ARMED && fabs(drive.bus_mv - e4.capacitor_mv) > MC_VDC_DIFF_MV))
+        if (!(f & 8u) || drive.bus_mv < MC_VDC_LO_MV || drive.bus_mv > MC_VDC_HI_MV)
             return AX04B_STOP_BUS;
         if (!ax04b_current_qualified(fb)) return AX04B_STOP_MEASUREMENT;
     }
@@ -275,17 +293,22 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         return AX04B_STOP_LIVE;
     if (e4.state == E4_READY && !aligned) return AX04B_STOP_LIVE;
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    if (e4.step == E4_RELAY_OFF && drive.adopted == 0) {
-        return e4_quiet() ? AX04B_STOP_REQUEST : AX04B_STOP_STAGE;
-    }
+    /* The model ran with the target selected before this measurement.
+     * Finishing a dwell only selects the next IRQ's command. Recheck its
+     * conditions on that IRQ before letting it reach AXI COMMIT. */
+    const bool slow_ref = fabs(r->speed_ref_mm_s) * 1000.0 <= MC_ZERO_UM_S;
+    const bool unloaded = e4_quiet() && slow_ref && !r->value[0] && !r->value[1];
+    if (drive.adopted > e4.target && !unloaded)
+        return AX04B_STOP_EXIT_CONDITION;
+    if (e4.step == E4_RELAY_OFF && drive.adopted == 0)
+        return unloaded ? AX04B_STOP_REQUEST : AX04B_STOP_EXIT_CONDITION;
     if (e4.step == E4_DECEL) {
-        if (e4_dwell(fabs(r->speed_ref_mm_s) * 1000.0 <= MC_ZERO_UM_S &&
-                     fabs(drive.speed) * 1000.0 <= MC_ZERO_UM_S))
+        if (e4_dwell(slow_ref && fabs(drive.speed) * 1000.0 <= MC_ZERO_UM_S))
             e4_step(E4_UNLOAD, 7);
     } else if (e4.step == E4_UNLOAD) {
-        if (e4_dwell(e4_quiet() && !r->value[0] && !r->value[1]))
+        if (e4_dwell(unloaded))
             e4_step(E4_PWM_OFF, 3);
-    } else if (e4.step == E4_EN_OFF && drive.adopted == 1 && e4_dwell(e4_quiet())) {
+    } else if (e4.step == E4_EN_OFF && drive.adopted == 1 && e4_dwell(unloaded)) {
         if (e4.flags & E4_HOLD) {
             if (!aligned || !r->alignment_done || !(e4.flags & E4_CONTACT))
                 return AX04B_STOP_STAGE;
@@ -356,7 +379,7 @@ static bool e4_snapshot_matches(bool calibrated)
         if (s.an706.active_version[i] != expected || s.an706.sample_version[i] != expected)
             return false;
     }
-    return !calibrated || (s.current_valid && s.an706.cal_samples == 1024u &&
+    return !calibrated || (s.current_valid && s.an706.cal_samples == E4_ZERO_SAMPLES &&
         fabs(s.an706.current_sum_a) * 1000.0 <= MC_SUM_MA);
 }
 
@@ -409,12 +432,12 @@ static bool e4_calibration(uint32_t op, uint32_t version)
 static bool e4_enter_power(void)
 {
     return MC_TRIP_READY && feedback_safe && e4.state == E4_PRECHARGE &&
-        (e4.flags & E4_PRECHARGED) && (e4.flags & E4_STABLE) && referenced &&
+        (e4.flags & E4_PRECHARGED) && referenced &&
         selection_confirmed && selected.online_mode == AX05A_ALIGNMENT &&
         !safety.stop_pending && !trip_latch && !safety.armed && e4_quiet();
 }
 
-static Ax05aDecision e4_special(Ax05aRequest const *req)
+static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
 {
     switch (req->action) {
     case AX05A_ACK_FAULT:
@@ -426,11 +449,19 @@ static Ax05aDecision e4_special(Ax05aRequest const *req)
         trip_latch = AX04B_STOP_NONE;
         return AX05A_ACCEPTED;
     case AX05A_CAUSE_CLEARED: {
-        if (!e4_idle_outputs() || e4.state != E4_FEEDBACK ||
+        /* E4 schema 2 carries the confirmed low's epoch in revision and
+         * its raw fault word in the otherwise unused position slot. */
+        if (!MC_TRIP_READY || !e4_idle_outputs() || e4.state != E4_FEEDBACK ||
             drive.low_count < MC_SETTLE_N || !read_rt(AX04B_IO_CONTROL) ||
-            (e4.flags & (E4_RESET_SPENT | E4_CALIBRATED))) return AX05A_NOT_READY;
-        e4.flags |= E4_RESET_SPENT;
+            (e4.flags & (E4_RESET_SPENT | E4_CALIBRATED)) ||
+            !e4.reset_epoch || req->selected_revision != e4.reset_epoch ||
+            req->mode != AX05A_IDLE || req->position_mm != e4.reset_fault ||
+            drive.fault != e4.reset_fault) return AX05A_NOT_READY;
         const uint32_t before = mbdl4_status();
+        /* IRQ is masked here. Never authorize using an unprocessed frame. */
+        if (read_rt(AX04B_STATUS) & AX04B_PENDING) return AX05A_NOT_READY;
+        e4.flags |= E4_RESET_SPENT;
+        e4.reset_fault = e4.reset_epoch = 0;
         write_diag(E4_RESET_REQUEST, 0x46525354u);
         completion_barrier();
         return ((mbdl4_status() ^ before) & 128u) ? AX05A_ACCEPTED : AX05A_PL_DENIED;
@@ -458,15 +489,26 @@ static Ax05aDecision e4_special(Ax05aRequest const *req)
         if (!aligned || e4.state != E4_RUN || e4.wait) return AX05A_NOT_READY;
         e4_exit(true);
         return AX05A_ACCEPTED;
-    case AX05A_END:
+    case AX05A_END: {
         if (e4.state == E4_FAULT) return AX05A_STOP_FIRST;
-        if (e4.state == E4_STOPPING) e4.flags &= ~E4_HOLD;
-        else if (!safety.armed || !drive.sent ||
-                 (drive.sent > drive.adopted && (mbdl4_status() & 7u) < drive.sent))
-            /* Cancel a queued upward edge which has not reached P0 yet. */
-            revoke_permission(AX04B_STOP_REQUEST, read_rt(AX04B_STATUS), &command_slots[active_command]);
-        else e4_exit(false);
+        if (e4.state == E4_STOPPING) {
+            e4.flags &= ~E4_HOLD;
+            return AX05A_ACCEPTED;
+        }
+        /* P0 stage 7 is not proof of motion. Even after its first P300
+         * the PWM gate may still be low. A new reference cannot cancel
+         * that edge in time: use the asynchronous PL stop path now. */
+        const uint32_t actual = mbdl4_status() & 15u;
+        if (safety.armed && drive.sent == 7 && actual != 15u) {
+            const bool starting = e4.wait && e4.target == 7;
+            revoke_permission(starting ? AX04B_STOP_REQUEST : AX04B_STOP_STAGE,
+                              status, &command_slots[active_command]);
+        } else if (!safety.armed || !drive.sent ||
+                   (drive.sent > drive.adopted && (actual & 7u) < drive.sent)) {
+            revoke_permission(AX04B_STOP_REQUEST, status, &command_slots[active_command]);
+        } else e4_exit(false);
         return AX05A_ACCEPTED;
+    }
     default:
         return AX05A_BAD_REQUEST;
     }

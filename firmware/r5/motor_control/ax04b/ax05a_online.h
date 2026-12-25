@@ -54,6 +54,7 @@ typedef struct {
     uint32_t supply_mv, capacitor_mv;
     uint32_t exit_sample, pwm_off_sample, en_off_sample, relay_off_sample;
     int32_t first_speed_um_s, hold_speed_um_s, drop_speed_um_s;
+    uint32_t first_speed_valid, reset_fault, reset_epoch;
 } E4Status;
 void e4_status(E4Status *s);
 #endif

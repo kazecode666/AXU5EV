@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from e4_params import STUDIO, bench_policy, configure, stage, validate
+from e4_params import OFFLINE, STUDIO, bench_policy, configure, stage, validate, validate_timing
 
 
 def reject(label, operation, *args, **kwargs):
@@ -19,6 +19,16 @@ def reject(label, operation, *args, **kwargs):
     raise AssertionError(label)
 
 
+def check_timing(c):
+    validate(c)
+    validate_timing(dict(OFFLINE, exit_n=1000))
+    reject("wrong zero length", validate, dict(c, zero_n=1000))
+    reject("single settle frame", validate_timing, dict(OFFLINE, settle_n=1))
+    reject("exit <= settle", validate_timing, dict(OFFLINE, exit_n=OFFLINE["settle_n"]))
+    reject("heartbeat disabled", validate_timing, dict(OFFLINE, heartbeat_n=0))
+    print("PASS E4 timing policy, 1000 exit frames with 1024 zero samples")
+
+
 def check(frozen, out):
     default, case = out / "formal", out / "formal_test"
     normal = stage(frozen, default, "disabled")
@@ -28,6 +38,7 @@ def check(frozen, out):
     assert (default / "motor.json").read_bytes() == STUDIO.read_bytes()
     assert not normal["values"]["trip_ready"] and normal["values"]["trip_q24"] == 0
     c = json.loads((case / "params.json").read_bytes())
+    check_timing(c)
     assert c["trip_ready"] and c["trip_q24"] == 25165824 and c["v_trip"] == 30 and c["v_margin"] == 10
     assert normal["pl_hash"] != offline["pl_hash"] and normal["fingerprint"] != offline["fingerprint"]
     reject("host package at Vitis gate", configure, case, verify=True)

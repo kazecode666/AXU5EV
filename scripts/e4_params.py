@@ -21,7 +21,15 @@ OFFLINE = dict(DISABLED, zero_ma=100, zero_um_s=1000, vdc_lo_mv=44000, vdc_hi_mv
 STUDIO = ROOT / "scripts/motor_control_studio/e4_motor.json"
 
 
+def validate_timing(p):
+    if not (1 < p["settle_n"] < p["exit_n"] and p["heartbeat_n"] > 0):
+        raise ValueError("Invalid E4 time budgets")
+    return p
+
+
 def validate(c):
+    if c["zero_n"] != 1024:
+        raise ValueError("E4 requires 1024 zero samples")
     if c["trip_ready"] is False:
         if any(c[k] != 0 for k in ("trip_q24", "i_trip", "v_trip", "v_margin")) or \
                 "protection_source" in c or "protection_record" in c:
@@ -55,7 +63,7 @@ def bench_policy(run, c):
             12000 <= p["vdc_lo_mv"] < p["vdc_hi_mv"] <= 60000 and
             p["vdc_diff_mv"] < p["vdc_lo_mv"] and p["zero_ma"] < c["i_trip"]*1000 and
             p["sum_ma"] < c["i_trip"]*1000 and p["zero_um_s"] < c["v_trip"]*1000 and
-            p["settle_n"] < p["exit_n"] and p["precharge_n"] < p["precharge_timeout"]):
+            p["precharge_n"] < p["precharge_timeout"]):
         raise ValueError("Missing or mismatched E4 bench review")
     if not isinstance(review["evidence"], dict):
         raise ValueError("Expected evidence file hashes")
@@ -63,7 +71,7 @@ def bench_policy(run, c):
         path = (approved.parent / name).resolve()
         if not path.is_relative_to(approved.parent.resolve()) or sha256(path.read_bytes()).hexdigest() != expected:
             raise ValueError("Mismatched bench evidence")
-    return p
+    return validate_timing(p)
 
 
 ERT = ROOT / "generated/experiment/e4_01/r5"
@@ -84,13 +92,13 @@ def configure(run, *, verify, host=False):
     c = json.loads((run / "params.json").read_bytes())
     validate(c)
     if c.get("protection_source") == "offline-only" and host:
-        policy = OFFLINE
+        policy = validate_timing(OFFLINE)
     elif c["trip_ready"]:
         if c.get("protection_source") != "bench-v1" or not c.get("protection_record", "").startswith("reviewed:"):
             raise ValueError("Offline-only or unclassified profile cannot be released")
         policy = bench_policy(run, c)
     else:
-        policy = DISABLED
+        policy = validate_timing(DISABLED)
     export(run, release=not host, verify=verify, e4=policy)
     return json.loads((run / "motor.json").read_bytes())
 

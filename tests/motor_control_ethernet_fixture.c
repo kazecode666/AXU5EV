@@ -19,6 +19,9 @@ static uint32_t active_enable, active_bias[AN706_LANES], active_version[AN706_LA
  * heartbeat decisions are always taken by the production firmware. */
 static unsigned zero_frames;
 static uint32_t config_version, zero_version;
+static uint32_t e4_fault_code = 8u;
+EXPORT void fixture_e4_fault(uint32_t code) { e4_fault_code = code; }
+EXPORT uint32_t fixture_e4_resets(void) { return simulated_e4.reset_writes; }
 EXPORT void fixture_e4_bus(uint32_t mv) {
     simulated_e4.bus = (uint32_t)(((uint64_t)mv << 24)/1000);
 }
@@ -35,7 +38,7 @@ static void adc_step(void)
         zero_version = 0;
         an706_shadow[12] = 0;
     }
-    pl.feedback.fault = pl.io_enable ? 8u : 0;
+    pl.feedback.fault = pl.io_enable ? e4_fault_code : 0;
     pl.feedback.quality = zero_version && simulated_e4.bus ? 0x8fu : 0x81u;
     pl.feedback.calibration_version = zero_version ? zero_version : config_version;
     simulated_e4.flags = (active_enable << 10) | (zero_frames ? 24u :

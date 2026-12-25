@@ -89,7 +89,7 @@ def hardware(candidate):
         "ax04b_realtime_0": dict(E4_THRESHOLD=str(int(c["trip_q24"])), E4_HASH=str(cfg["pl_hash"]),
                                  SELFTEST="0", E3_PROFILE="0", MBDL4="1", AN706_PROFILE="1",
                                  FRAME_CYCLES="5000", C_BASEADDR="0x80002000"),
-        "adc_observer_0": dict(MBDL4="1", T11_PREVIEW="0", C_BASEADDR="0x80000000"),
+        "adc_observer_0": dict(CAL_WINDOW_FRAMES="2048", MBDL4="1", T11_PREVIEW="0", C_BASEADDR="0x80000000"),
     }.items():
         module = modules[instance]
         for key, value in expected.items():
@@ -125,7 +125,7 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344101U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x45344102U"))
     return target
 
 
@@ -135,8 +135,8 @@ def check_apps(base, run, profile, launch):
     assert json.loads((run / "binaries.json").read_text()) == binaries(base, run)
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
-    assert b"mbdl4-e4-1" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344101U" in (run / "control/ax04b_bsp.h").read_text()
+    assert b"mbdl4-e4-1-r1" in (run / "network/build/network.elf").read_bytes()
+    assert "AX04B_APPLICATION_ID 0x45344102U" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -164,8 +164,8 @@ def manifest(base, run, profile):
                                           "adc_output_min.rpt", "adc_output_max.rpt",
                                           "mbdl4_drivers.txt" if profile["values"]["trip_ready"]
                                           else "e4_outputs.txt")]
-    value = dict(launch="MBDL4_E4_Manual", app="0x45344101", interface="0x45345001",
-                 build="mbdl4-e4-1", schema=1, model="1.175", hardware_test="NOT_RUN",
+    value = dict(launch="MBDL4_E4_Manual", app="0x45344102", interface="0x45345001",
+                 build="mbdl4-e4-1-r1", schema=2, model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  trip_ready=profile["values"]["trip_ready"], trip_q24=profile["values"]["trip_q24"],

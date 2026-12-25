@@ -736,7 +736,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #else
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
 #ifdef E4_CONTROL
-        append(response, ",\"e4_schema\":1,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":2,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -945,6 +945,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, first_i_limit_q24);
     UINT_FIELD(e, first_v_limit_um_s);
     UINT_FIELD(e, first_fault);
+    UINT_FIELD(e, first_speed_valid);
+    UINT_FIELD(e, reset_fault);
+    UINT_FIELD(e, reset_epoch);
     UINT_FIELD(e, align_frames);
     UINT_FIELD(e, hold_count);
     UINT_FIELD(e, drop_count);

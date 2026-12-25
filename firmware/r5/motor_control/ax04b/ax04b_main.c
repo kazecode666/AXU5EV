@@ -86,7 +86,8 @@ typedef enum {
     AX04B_STOP_TRAVEL,
     AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
 #ifdef E4_CONTROL
-    , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK
+    , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK,
+    AX04B_STOP_EXIT_CONDITION
 #endif
 } StopReason;
 
@@ -710,6 +711,7 @@ static void frame_interrupt(void *unused)
     const uint32_t phase_sample = feedback.fault;
     feedback.fault &= 15u;
 #ifdef E4_CONTROL
+    drive.speed_valid = false;
     drive.id = feedback.id;
     drive.fault = feedback.fault;
     drive.phase = phase_sample;
@@ -916,6 +918,7 @@ static void frame_interrupt(void *unused)
          * can clear the controller or authorize the subsequent ARM. */
         const StopReason trip = measured_trip(phase_sample, speed_ok, result.speed_mm_s);
         feedback_safe = foc_ok && trip == AX04B_STOP_NONE;
+        drive.speed_valid = speed_ok && result.model_sample == drive.id;
         const StopReason interlock = e4_measure(&result, trip);
         if (interlock) {
             revoke_permission(interlock, status, command);
@@ -1971,8 +1974,9 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     }
     if (request->action == AX05A_PAUSE || request->action >= AX05A_PRECHARGE) {
         const uint32_t lock = irq_lock();
-        observe_pl_permission(read_rt(AX04B_STATUS), &command_slots[active_command]);
-        reply.decision = e4_special(request);
+        const uint32_t status = read_rt(AX04B_STATUS);
+        observe_pl_permission(status, &command_slots[active_command]);
+        reply.decision = e4_special(request, status);
         irq_unlock(lock);
         return reply;
     }

@@ -28,7 +28,8 @@ class E4(Direct):
         v = self.handshake()
         cfg = json.loads((run / "motor.json").read_bytes())
         assert v["params"] == cfg["fingerprint"] and v["pl_hash"] == cfg["pl_hash"]
-        assert v["build_id"] == "mbdl4-e4-1" and v["trip_ready"] is cfg["values"]["trip_ready"]
+        assert v["e4_schema"] == 2 and v["application_id"] == 0x45344102
+        assert v["build_id"] == "mbdl4-e4-1-r1" and v["trip_ready"] is cfg["values"]["trip_ready"]
         self.request("qep-feedback", "enable")
         self.c.fixture_advance(110, 0)
         self.request("an706-config", 24, 31, "nominal", *(0, 58182)*4, 0, 51200)
@@ -52,6 +53,80 @@ class E4(Direct):
         assert self.cmd(15)["armed"]
         self.cmd(13)
         assert self.request("status")["drive_status"] & 7 == 1
+
+    def review(self, run):
+        c = self.c
+        v = self.handshake()
+        assert v["application_id"] == 0x45344102 and v["e4_schema"] == 2
+        assert v["build_id"] == "mbdl4-e4-1-r1"
+        assert v["params"] == json.loads((run / "motor.json").read_bytes())["fingerprint"]
+        self.revision = 0
+        self.request("qep-feedback", "enable")
+
+        def observe(code):
+            c.fixture_e4_fault(code)
+            c.fixture_advance(110, 0)
+            s = self.request("status")["e4"]
+            a = self.request("sample")
+            assert a["sample"]["measurement_fault"] == code and a["sample"]["qep_buffer_requested"]
+            assert a["e4"]["reset_epoch"] == s["reset_epoch"]
+            assert a["e4"]["reset_fault"] == s["reset_fault"]
+            if code == 8 or not v["trip_ready"]:
+                assert not s["reset_epoch"] and not s["reset_fault"], s
+            else:
+                assert s["reset_fault"] == code and s["reset_epoch"], s
+            return s["reset_epoch"]
+
+        def reset(code, epoch, accept=False):
+            before = c.fixture_e4_resets()
+            reply = self.request("command", 21, 0, epoch, code, 0, 0, 0, 0)
+            assert (reply["decision"] == 0) == accept, reply
+            assert c.fixture_e4_resets() == before + int(accept)
+            assert not reply["armed"] and not reply["clear_confirmed"]
+
+        first = observe(13)
+        if not v["trip_ready"]:
+            reset(13, 1)
+            assert not c.fixture_e4_resets()
+            print("PASS disabled no reset token, forged F_Reset denied, writes=0")
+            c.fixture_bad_pair()
+            self.request("status", error="R5_IDENTITY")
+            print("PASS old R5 0x45344101 rejected")
+            return
+        second = observe(14)
+        assert second != first
+        reset(13, first)
+        reset(13, second)
+        observe(8)
+        third = observe(14)
+        assert third not in (first, second)
+        reset(14, second)
+        reset(14, 0)
+        assert not c.fixture_e4_resets()
+        self.cmd(4)
+        reset(14, third)
+        self.request("qep-feedback", "enable")
+        fourth = observe(14)
+        assert fourth not in (first, second, third)
+        reset(14, third)
+        assert not c.fixture_e4_resets()
+        reset(14, fourth, True)
+        reset(14, fourth)
+        observe(8)
+        assert c.fixture_e4_resets() == 1
+        s = self.request("status")
+        assert s["e4"]["flags"] & 1 and not s["armed"] and not s["clear_confirmed"]
+        print("PASS ERRI->ERRU->high->ERRU->STOP->ERRU epochs", first, second, third, fourth,
+              "stale/wrong/replay writes=0 matched=1 healthy rechecked, no CLEAR/ARM")
+        self.cmd(4)
+        self.setup(run)
+        c.fixture_e4_fault(14)
+        s = self.request("status")["e4"]
+        assert s["first_reason"] == 21 and s["first_sample"] and not s["first_speed_valid"], s
+        self.cmd(4)
+        kept = self.request("sample")["e4"]
+        assert kept["first_sample"] == s["first_sample"] and not kept["first_speed_valid"]
+        print("PASS fault frame", s["first_sample"], "speed unavailable retained across STOP and sample")
 
     def priority(self):
         c = self.c
@@ -82,12 +157,16 @@ def main():
     parser.add_argument("--cc", required=True)
     parser.add_argument("--profiles", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--review", action="store_true", help="Only run first-review mailbox checks")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     for name in ("formal", "formal_test"):
         run = args.profiles / name
         c = build_fixture(args.cc, args.output, 3, unified=True, mbdl4=True, e2=True, e4=True, run=run)
         d = E4(c)
+        if args.review:
+            d.review(run)
+            continue
         d.setup(run)
         if name == "formal":
             print("PASS default: config, zero, reference, CLEAR/ARM refused, END")
