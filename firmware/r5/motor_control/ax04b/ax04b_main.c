@@ -87,7 +87,7 @@ typedef enum {
     AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
 #ifdef E4_CONTROL
     , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK,
-    AX04B_STOP_EXIT_CONDITION
+    AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK
 #endif
 } StopReason;
 
@@ -2356,6 +2356,17 @@ bool ax05a_read_sample(Ax05aSample *sample)
 #endif
     if (an706) {
         sample->an706.active_version[4] = last_word;
+#ifdef E4_CONTROL
+        /* A snapshot may still contain the preceding configuration. A stale
+         * CH5 result must never become a bus reading in this session. */
+        Ax05aAn706 *adc = &sample->an706;
+        const uint32_t key = irq_lock();
+        const bool bus = drive.config && (drive.expected_enable & 16u) &&
+            adc->active_enable == drive.expected_enable && adc->raw_valid &&
+            adc->active_version[4] == drive.config && adc->sample_version[4] == drive.config;
+        irq_unlock(key);
+        if (!bus) adc->valid_mask &= ~16u;
+#endif
         if (!an706_sample_fresh(sample)) {
             return false;
         }
@@ -2377,6 +2388,9 @@ bool ax05a_read_sample(Ax05aSample *sample)
     if ((foc_flags & 6u) == 2u && foc_id == sample->sample_id && foc_tick == sample->tick) {
         sample->groups |= AX05A_FOC_REF;
         sample->an706.foc_vdc_valid = an706;
+#ifdef E4_CONTROL
+        if (!(sample->an706.valid_mask & 16u)) sample->an706.foc_vdc_valid = false;
+#endif
         if (dq_extension && (foc_flags & 1u) != 0u) {
             sample->groups |= AX05A_DQ;
         }

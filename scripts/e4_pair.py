@@ -125,18 +125,32 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344102U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x45344103U"))
     return target
 
 
+def source_commit(run):
+    identities = set()
+    for app in ("control", "network"):
+        for row in json.loads((run / app / "compile_commands.json").read_text()):
+            match = re.search(r"-DE4_SOURCE_GIT=([a-f0-9]{40})\b", row["command"])
+            assert match, "Missing E4 source commit"
+            identities.add(match[1])
+    assert len(identities) == 1, "Mixed E4 commits"
+    sha = identities.pop()
+    assert sha.encode() in (run / "network/build/network.elf").read_bytes()
+    return sha
+
+
 def check_apps(base, run, profile, launch):
-    assert launch["name"] == "MBDL4_E4_Manual"
+    print("E4 firmware source", source_commit(run))
+    assert launch["name"] == "MBDL4_E4_2_Manual"
     assert json.loads((run / "hardware.json").read_text()) == hashes(base / "hardware")
     assert json.loads((run / "binaries.json").read_text()) == binaries(base, run)
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
-    assert b"mbdl4-e4-1-r1" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344102U" in (run / "control/ax04b_bsp.h").read_text()
+    assert b"mbdl4-e4-2" in (run / "network/build/network.elf").read_bytes()
+    assert "AX04B_APPLICATION_ID 0x45344103U" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -164,8 +178,8 @@ def manifest(base, run, profile):
                                           "adc_output_min.rpt", "adc_output_max.rpt",
                                           "mbdl4_drivers.txt" if profile["values"]["trip_ready"]
                                           else "e4_outputs.txt")]
-    value = dict(launch="MBDL4_E4_Manual", app="0x45344102", interface="0x45345001",
-                 build="mbdl4-e4-1-r1", schema=2, model="1.175", hardware_test="NOT_RUN",
+    value = dict(launch="MBDL4_E4_2_Manual", app="0x45344103", interface="0x45345001",
+                 build="mbdl4-e4-2", firmware_commit=source_commit(run), schema=2, model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  trip_ready=profile["values"]["trip_ready"], trip_q24=profile["values"]["trip_q24"],

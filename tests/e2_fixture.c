@@ -52,7 +52,7 @@ EXPORT void fixture_e2_restart(void)
 #if defined(E3_PROFILE) || defined(E4_HOST_TEST)
 EXPORT void fixture_bad_pair(void) {
 #ifdef E4_HOST_TEST
-    publisher.snapshot.app = 0x45344101u;  /* E4 before review 1 */
+    publisher.snapshot.app = 0x45344102u;  /* app2 */
 #else
     publisher.snapshot.app = 0x4158520du;
 #endif

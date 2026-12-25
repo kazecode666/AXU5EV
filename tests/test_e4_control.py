@@ -25,7 +25,7 @@ def build(folder, run, cc):
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_HOST_TEST", "-DE4_SCENARIO",
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
-                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344102u",
+                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344103u",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
                     str(ROOT / "tests/e4_control.c"), str(firmware / "ax04b_adapter.c"),
                     *map(str, sorted(generated.glob("*.c"))), "-lm", "-o", str(binary)], check=True)
@@ -55,7 +55,8 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["disabled"]),
+        ("formal", ["disabled", "reset-timeout", "reset-stop", "reset-return", "reset-loss",
+                    "reset-erru", "reset-denied", "reset-stall", "cal-sum", "cal-mask"]),
         ("formal_test", ["cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
                          "speed+", "speed-", "speed-run", "speed-ready", "travel",

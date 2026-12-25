@@ -26,7 +26,7 @@ enum {
 _Static_assert(MC_TRIP_READY == 0, "Use the unchanged E2 release parameters");
 #elif defined(E4_CONTROL)
 #define RO_ABI 0x45340002U
-#define RO_BUILD "mbdl4-e4-1-r1"
+#define RO_BUILD "mbdl4-e4-2"
 #else
 #define RO_ABI 0x45320001U
 #define RO_BUILD "mbdl4-e2-1"

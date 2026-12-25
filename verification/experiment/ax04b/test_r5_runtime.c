@@ -87,7 +87,7 @@ static void assert_no_control_advance(const ModelProgress *before)
 static uint32_t simulated_drive, simulated_zero;
 #ifdef E4_HOST_TEST
 static struct {
-    uint32_t flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes;
+    uint32_t flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
 } simulated_e4;
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
@@ -232,6 +232,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
         assert(value == 0x46525354u && !(pl.status & AX04B_ARMED));
 #ifdef E4_HOST_TEST
         ++simulated_e4.reset_writes;
+        if (simulated_e4.deny_reset) return;
 #endif
         simulated_drive ^= 0x80u;
         return;

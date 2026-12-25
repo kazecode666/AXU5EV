@@ -6,7 +6,7 @@
 #endif
 #include "../verification/experiment/ax04b/test_r5_runtime.c"
 
-static bool verbose, relay_required, no_bus, missing_cal;
+static bool verbose, relay_required, no_bus, missing_cal, bad_sum, bad_mask;
 static uint32_t revision;
 static Ax05aMode mode;
 
@@ -100,13 +100,10 @@ static void calibrate(void)
     pl.feedback.fault = 13u;
     advance_frames(110);
     const uint32_t token = e4.reset_epoch;
-    if (MC_TRIP_READY) {
-        assert(e4.reset_fault == 13u && token);
-        assert(reset_request(13, token).decision == AX05A_ACCEPTED);
-    } else {
-        assert(!token && !e4.reset_fault);
-        assert(reset_request(13, 1).decision != AX05A_ACCEPTED);
-    }
+    assert(e4.reset_fault == 13u && token);
+    assert(reset_request(13, token).decision == AX05A_ACCEPTED);
+    assert((e4.flags & (E4_RESET_ACCEPTED | E4_RESET_SPENT)) ==
+           (E4_RESET_ACCEPTED | E4_RESET_SPENT));
     assert(reset_request(13, token).decision != AX05A_ACCEPTED);
     pl.feedback.fault = 8u;
     advance_frames(110);
@@ -134,6 +131,14 @@ static void calibrate(void)
     simulated_e4.flags = (1024u << 16) | base_flags | 0x27u;
     pl.feedback.calibration_version = 25;
     simulated_drive |= 32;
+    if (bad_mask || bad_sum) {
+        if (bad_mask) simulated_e4.flags ^= 8u << 10;
+        if (bad_sum) simulated_e4.sum = (MC_SUM_MA + 1u) * (1u << 24) / 1000u;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_CAL && !(e4.flags & E4_CALIBRATED));
+        assert(!pl.io_enable && !pl.clears && !pl.arms);
+        return;
+    }
     advance_frames(2);
     assert(e4.flags & E4_CALIBRATED);
     adc_snapshot(24, 26);
@@ -308,6 +313,66 @@ static void angle_case(int degrees)
                !e4.angle_switched && e4.first_speed_um_s == um_s(peak_filtered));
 }
 
+static void startup_interlock(const char *name)
+{
+    assert(!MC_TRIP_READY);
+    pl.feedback.quality = 0x81u;
+    pl.status |= AX04B_LIVE_INVALID;
+    advance_frames(2);
+    assert(motor_control_qep_feedback_enable());
+    pl.feedback.fault = !strcmp(name, "reset-erru") ? 14u : 13u;
+    if (!strcmp(name, "reset-stall")) pl.feedback.fault = 0u;
+    advance_frames(110);
+    const uint32_t ticket = e4.reset_epoch;
+    if (!strcmp(name, "reset-stall")) {
+        assert(!ticket);
+        advance_frames(E4_FEEDBACK_LIMIT - 110 + 1);
+    } else if (!strcmp(name, "reset-erru")) {
+        assert(!ticket && reset_request(14, 1).decision != AX05A_ACCEPTED);
+    } else {
+        assert(ticket && e4.reset_fault == 13);
+        pl.status |= AX04B_PENDING;
+        assert(reset_request(13, ticket).decision != AX05A_ACCEPTED && !simulated_e4.reset_writes);
+        pl.status &= ~(uint32_t)AX04B_PENDING;
+        simulated_e4.deny_reset = !strcmp(name, "reset-denied");
+        const Ax05aReply reply = reset_request(13, ticket);
+        assert(simulated_e4.reset_writes == 1 && reply.decision ==
+               (simulated_e4.deny_reset ? AX05A_PL_DENIED : AX05A_ACCEPTED));
+        if (!strcmp(name, "reset-stop")) {
+            simulated_drive |= 64u; /* PL pulse in progress */
+            ok(AX05A_STOP);
+            advance_frames(3);
+            assert(e4.state == E4_STOP && !(simulated_drive & 95u));
+        } else if (!strcmp(name, "reset-return")) {
+            pl.feedback.fault = 8;
+            advance_frames(MC_SETTLE_N);
+            assert(e4.flags & E4_HEALTHY);
+            pl.feedback.fault = 13;
+            advance_frames(1);
+        } else if (!strcmp(name, "reset-loss")) {
+            pl.feedback.fault = 0;
+            advance_frames(1);
+        } else if (!strcmp(name, "reset-timeout")) {
+            advance_frames(E4_FEEDBACK_LIMIT);
+            assert(e4.state == E4_FEEDBACK && !(e4.flags & E4_HEALTHY));
+            advance_frames(1);
+        }
+        assert(reset_request(13, ticket).decision != AX05A_ACCEPTED && simulated_e4.reset_writes == 1);
+    }
+    if (strcmp(name, "reset-stop")) {
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_STARTUP_FEEDBACK);
+        const uint32_t sample = e4.first_sample;
+        ok(AX05A_STOP);
+        advance_frames(2);
+        assert(e4.first_sample == sample && e4.first_reason == AX04B_STOP_STARTUP_FEEDBACK);
+    }
+    assert(!ax05a_an706_calibration(2, 25) && !pl.io_enable && !pl.arms && !pl.clears);
+    assert(!(simulated_drive & 95u) && !(e4.flags & E4_CALIBRATED));
+    printf("PASS %s writes=%u toggle=%u reason=%u fault=%u sample=%u outputs=0\n",
+           name, simulated_e4.reset_writes, !!(e4.flags & E4_RESET_ACCEPTED),
+           e4.first_reason, e4.first_fault, e4.first_sample);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -320,7 +385,17 @@ int main(int argc, char **argv)
     assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
     simulated_e4.bad_threshold = 0;
     boot();
+    if (!strncmp(name, "reset-", 6)) {
+        startup_interlock(name);
+        return 0;
+    }
+    bad_sum = !strcmp(name, "cal-sum");
+    bad_mask = !strcmp(name, "cal-mask");
     calibrate();
+    if (bad_sum || bad_mask) {
+        printf("PASS %s reason=%u outputs=0\n", name, e4.first_reason);
+        return 0;
+    }
     if (missing_cal || !strcmp(name, "short-cal")) {
         assert(MC_EXIT_N == 1000 && drive.cal_age == (missing_cal ? 2049u : 1025u));
         if (!missing_cal) assert(referenced && (e4.flags & E4_CALIBRATED));

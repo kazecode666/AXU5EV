@@ -736,6 +736,11 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #else
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
 #ifdef E4_CONTROL
+#ifdef E4_SOURCE_GIT
+#define E4_STRINGIFY_INNER(x) #x
+#define E4_STRINGIFY(x) E4_STRINGIFY_INNER(x)
+        append(response, ",\"firmware_commit\":\"" E4_STRINGIFY(E4_SOURCE_GIT) "\"");
+#endif
         append(response, ",\"e4_schema\":2,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",

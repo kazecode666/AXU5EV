@@ -28,8 +28,8 @@ class E4(Direct):
         v = self.handshake()
         cfg = json.loads((run / "motor.json").read_bytes())
         assert v["params"] == cfg["fingerprint"] and v["pl_hash"] == cfg["pl_hash"]
-        assert v["e4_schema"] == 2 and v["application_id"] == 0x45344102
-        assert v["build_id"] == "mbdl4-e4-1-r1" and v["trip_ready"] is cfg["values"]["trip_ready"]
+        assert v["e4_schema"] == 2 and v["application_id"] == 0x45344103
+        assert v["build_id"] == "mbdl4-e4-2" and v["trip_ready"] is cfg["values"]["trip_ready"]
         self.request("qep-feedback", "enable")
         self.c.fixture_advance(110, 0)
         self.request("an706-config", 24, 31, "nominal", *(0, 58182)*4, 0, 51200)
@@ -57,8 +57,8 @@ class E4(Direct):
     def review(self, run):
         c = self.c
         v = self.handshake()
-        assert v["application_id"] == 0x45344102 and v["e4_schema"] == 2
-        assert v["build_id"] == "mbdl4-e4-1-r1"
+        assert v["application_id"] == 0x45344103 and v["e4_schema"] == 2
+        assert v["build_id"] == "mbdl4-e4-2"
         assert v["params"] == json.loads((run / "motor.json").read_bytes())["fingerprint"]
         self.revision = 0
         self.request("qep-feedback", "enable")
@@ -71,7 +71,7 @@ class E4(Direct):
             assert a["sample"]["measurement_fault"] == code and a["sample"]["qep_buffer_requested"]
             assert a["e4"]["reset_epoch"] == s["reset_epoch"]
             assert a["e4"]["reset_fault"] == s["reset_fault"]
-            if code == 8 or not v["trip_ready"]:
+            if code == 8:
                 assert not s["reset_epoch"] and not s["reset_fault"], s
             else:
                 assert s["reset_fault"] == code and s["reset_epoch"], s
@@ -84,14 +84,63 @@ class E4(Direct):
             assert c.fixture_e4_resets() == before + int(accept)
             assert not reply["armed"] and not reply["clear_confirmed"]
 
+        def configure(mask, version, reject=False):
+            gains = (58182,) * 4 + (51200,)
+            pairs = [val for i, gain in enumerate(gains)
+                     for val in ((0, gain) if mask & (1 << i) else (0, 0))]
+            self.request("an706-config", version, mask, "nominal", *pairs,
+                         error="AN706_CONFIG_DENIED" if reject else None)
+
         first = observe(13)
         if not v["trip_ready"]:
-            reset(13, 1)
+            reset(14, first)
+            reset(13, 0)
+            configure(7, 10, reject=True)
+            observe(8)
+            second = observe(13)
+            assert second != first
+            reset(13, first)
             assert not c.fixture_e4_resets()
-            print("PASS disabled no reset token, forged F_Reset denied, writes=0")
+            reset(13, second, True)
+            reset(13, second)
+            configure(7, 10, reject=True)
+            assert c.fixture_e4_resets() == 1
+            observe(8)
+            e = self.request("status")["e4"]
+            assert e["flags"] & 4609 == 4609 and e["state"] == 1
+            print("PASS disabled ERRI epochs", first, second, "stale/wrong/replay=0 writes=1 flags", e["flags"])
+            for i, mask in enumerate((7, 15, 23, 31, 7)):
+                version = 24 + i * 2
+                configure(mask, version)
+                a = self.request("sample")
+                assert a["e4"]["state"] == 1 and not a["e4"]["flags"] & 2
+                assert a["sample"]["active_enable"] == mask
+                self.request("an706-zero", version+1, "isolated", "zero-current")
+                c.fixture_advance(1030, 0)
+                a = self.request("sample")
+                s, e = a["sample"], a["e4"]
+                assert e["flags"] & 2 and e["state"] == 1 and e["cal_version"] == version+1
+                assert s["cal_samples"] == 1024 and s["current_sum_a"] == 0
+                assert s["active_enable"] == mask and s["valid_mask"] & 31 == mask
+                assert s["raw_valid"] and s["adc_lanes"][4]["raw"] == 3656
+                assert (s["vdc_v"] is not None) == bool(mask & 16) and not s["foc_vdc_valid"]
+                for n, lane in enumerate(s["adc_lanes"]):
+                    if mask & (1 << n):
+                        assert lane["sample_version"] == lane["active_version"] == version+(n < 3)
+                print("PASS mask", mask, "zero", e["cal_version"], "N=1024 sum=0 CH5", s["vdc_v"])
+            for action in (11, 15, 13, 14, 6, 3, 18):
+                self.cmd(action, accept=False)
+            self.cmd(4)
+            c.fixture_e2_disconnect()
+            self.handshake()
+            s = self.request("status")
+            assert not s["armed"] and not s["clear_confirmed"] and not s["drive_status"] & 31
+            assert s["e4"]["state"] == 0 and not c.fixture_e4_power_requests() and c.fixture_e4_resets() == 1
+            print("PASS STOP and reconnect, CLEAR/ARM requests=0, relay/EN/PWM never enabled")
+
             c.fixture_bad_pair()
             self.request("status", error="R5_IDENTITY")
-            print("PASS old R5 0x45344101 rejected")
+            print("PASS old R5 0x45344102 rejected")
             return
         second = observe(14)
         assert second != first
@@ -114,6 +163,9 @@ class E4(Direct):
         reset(14, fourth)
         observe(8)
         assert c.fixture_e4_resets() == 1
+        for mask in (7, 15):
+            configure(mask, 24, reject=True)
+        print("PASS power profile refused masks 7/15")
         s = self.request("status")
         assert s["e4"]["flags"] & 1 and not s["armed"] and not s["clear_confirmed"]
         print("PASS ERRI->ERRU->high->ERRU->STOP->ERRU epochs", first, second, third, fourth,
