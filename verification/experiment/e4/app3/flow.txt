@@ -1,0 +1,13 @@
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\app3\95d2f371a9174e67b73237fdaac8282b
+AX04B WAIT app=45344103 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'receipt', 'pl_reset_ack', 'feedback', 'healthy_after_reset', 'feedback', 'operator_note', 'receipt', 'feedback', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'receipt', 'feedback', 'post_stop']
+PASS STOP readback, diagnostics, saved/reopened/exported 49 samples
+.
+----------------------------------------------------------------------
+Ran 1 test in 32.511s
+
+OK

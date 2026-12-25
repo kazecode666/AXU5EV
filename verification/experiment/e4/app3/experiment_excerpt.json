@@ -1,0 +1,1095 @@
+{
+  "name": "E4-2 离线模拟 · 无实板",
+  "time": "2026-12-25 11:21:17.011",
+  "note": "全流程为离线模拟，现场灯态、引脚及仪表均 NOT_RUN",
+  "device": {
+    "id": 3,
+    "transport_core": "A53_0",
+    "control_core": "R5F_0",
+    "build_id": "mbdl4-e4-2",
+    "read_only": false,
+    "data_valid": true,
+    "protocol": 1,
+    "schema": 1,
+    "application_id": 1161052419,
+    "hardware_profile": 3,
+    "pl_interface_id": 1161056257,
+    "dq_extension_id": 1096299777,
+    "link_mbps": 1000,
+    "params": "1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9",
+    "pl_hash": 1590645093,
+    "mbdl4_control": true,
+    "external_outputs": true,
+    "e4_schema": 2,
+    "trip_ready": false,
+    "trip_q24": 0,
+    "protection_source": "disabled",
+    "protection_record": "",
+    "adc_schema": 2,
+    "an706_nominal": true,
+    "qep_feedback": true,
+    "boot": 1,
+    "net_boot": 1,
+    "r5_frame": 32,
+    "e4": {
+      "drive_status": 0,
+      "state": 0,
+      "step": 0,
+      "target": 0,
+      "wait": 0,
+      "flags": 0,
+      "healthy": 0,
+      "stable": 0,
+      "settled": 0,
+      "heartbeat": 0,
+      "cal_version": 0,
+      "first_reason": 0,
+      "first_sample": 0,
+      "first_peak_q24": 0,
+      "first_i_limit_q24": 0,
+      "first_v_limit_um_s": 0,
+      "first_fault": 0,
+      "first_speed_valid": 0,
+      "reset_fault": 0,
+      "reset_epoch": 0,
+      "align_frames": 0,
+      "hold_count": 0,
+      "drop_count": 0,
+      "angle_switched": 0,
+      "supply_mv": 0,
+      "capacitor_mv": 0,
+      "exit_sample": 0,
+      "pwm_off_sample": 0,
+      "en_off_sample": 0,
+      "relay_off_sample": 0,
+      "first_speed_um_s": 0,
+      "hold_speed_um_s": 0,
+      "drop_speed_um_s": 0
+    }
+  },
+  "studio_revision": {
+    "head": "f9aaac852bacf151b13fd8f074790b24243f48b5",
+    "local_edits": false
+  },
+  "snapshot": {
+    "开始时已确认的给定": "未知 · 无有效确认",
+    "设备回读 · null 表示未知": {
+      "application_id": 1161052419,
+      "build_id": "mbdl4-e4-2",
+      "pl_interface_id": 1161056257,
+      "boot": 1,
+      "net_boot": 1,
+      "selected_mode": 0,
+      "selected_revision": 0,
+      "confirmed_revision": 0,
+      "dispatched_revision": 0,
+      "armed": false,
+      "position_flags": 0,
+      "tick": 44360000,
+      "mode": 0,
+      "command_revision": 0,
+      "reference_permitted": false,
+      "qep_feedback_epoch": 0,
+      "gain_source": null,
+      "adc_lanes": [
+        {
+          "raw": 10813,
+          "bias_q16": 0,
+          "active_version": 0,
+          "sample_version": 0
+        },
+        {
+          "raw": 10812,
+          "bias_q16": 0,
+          "active_version": 0,
+          "sample_version": 0
+        },
+        {
+          "raw": 10814,
+          "bias_q16": 0,
+          "active_version": 0,
+          "sample_version": 0
+        },
+        {
+          "raw": 0,
+          "bias_q16": 0,
+          "active_version": 0,
+          "sample_version": 0
+        },
+        {
+          "raw": 3656,
+          "bias_q16": 0,
+          "active_version": 0,
+          "sample_version": 0
+        }
+      ],
+      "id_ref_a [A]": null,
+      "iq_ref_a [A]": null,
+      "position_ref_mm [mm]": null,
+      "speed_ref_mm_s [mm/s]": null,
+      "params": "1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9",
+      "pl_hash": 1590645093,
+      "trip_ready": false,
+      "trip_q24": 0,
+      "protection_source": "disabled",
+      "protection_record": "",
+      "e4": {
+        "drive_status": 0,
+        "state": 0,
+        "step": 0,
+        "target": 0,
+        "wait": 0,
+        "flags": 0,
+        "healthy": 0,
+        "stable": 0,
+        "settled": 0,
+        "heartbeat": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "first_sample": 0,
+        "first_peak_q24": 0,
+        "first_i_limit_q24": 0,
+        "first_v_limit_um_s": 0,
+        "first_fault": 0,
+        "first_speed_valid": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "align_frames": 0,
+        "hold_count": 0,
+        "drop_count": 0,
+        "angle_switched": 0,
+        "supply_mv": 0,
+        "capacitor_mv": 0,
+        "exit_sample": 0,
+        "pwm_off_sample": 0,
+        "en_off_sample": 0,
+        "relay_off_sample": 0,
+        "first_speed_um_s": 0,
+        "hold_speed_um_s": 0,
+        "drop_speed_um_s": 0
+      }
+    },
+    "本机构建 · 标识匹配": {
+      "kp_acr [V/A]": 59.000000000000014,
+      "ki_acr [V/(A·s)]": 7250.000000000001,
+      "kp_asr [A·s/mm]": 0.03,
+      "ki_asr [A/mm]": 0.05,
+      "kp_pos [1/s]": 5,
+      "v_limit [mm/s]": 20,
+      "iq_limit [A]": 1.2,
+      "x_soft [mm]": 110,
+      "rs [Ω]": 1.45,
+      "ld [H]": 0.0118,
+      "lq [H]": 0.0118,
+      "tau [mm]": 30,
+      "kf [N/A]": 21.49604614807104,
+      "psi [Wb]": 0.06842404002794004,
+      "ts_acr [s]": 0.0001,
+      "ts_asr [s]": 0.001,
+      "ts_pos [s]": 0.01,
+      "pwm_hz [Hz]": 10000,
+      "udc_min [V]": 12,
+      "udc_max [V]": 60,
+      "x_hard [mm]": 120,
+      "host_ms [ms]": 500.0,
+      "udc [V]": 48,
+      "i_trip": 0,
+      "v_trip": 0,
+      "v_margin": 0,
+      "e4": {
+        "zero_ma": 0,
+        "zero_um_s": 0,
+        "settle_n": 100,
+        "exit_n": 10000,
+        "vdc_lo_mv": 0,
+        "vdc_hi_mv": 0,
+        "precharge_n": 0,
+        "precharge_timeout": 0,
+        "heartbeat_n": 5000,
+        "sum_ma": 100,
+        "vdc_diff_mv": 0
+      }
+    }
+  },
+  "e42": {
+    "boot_ids": {
+      "boot": 1,
+      "net_boot": 1
+    },
+    "firmware_commit": null,
+    "events": [
+      {
+        "time": "2026-12-25T11:21:17.131+08:00",
+        "kind": "feedback",
+        "tick": 46810000,
+        "sample_id": 4681000,
+        "r5_frame": 9362,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 0,
+        "valid_mask": 0,
+        "cal_samples": 0,
+        "state": 0,
+        "flags": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:17.718+08:00",
+        "kind": "receipt",
+        "operation": "qep-feedback",
+        "request": {
+          "ticket": 1
+        },
+        "id": 58,
+        "ipc_request_id": 1,
+        "firmware_request_id": null,
+        "decision": null,
+        "receipt_tick": 64010000,
+        "error": null,
+        "r5_frame": 12802,
+        "version": null,
+        "submitted": null,
+        "armed": null,
+        "stop_pending": null,
+        "drive_status": null
+      },
+      {
+        "time": "2026-12-25T11:21:17.786+08:00",
+        "kind": "feedback",
+        "tick": 64060000,
+        "sample_id": 6406000,
+        "r5_frame": 12812,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 13,
+        "raw_valid": true,
+        "active_enable": 0,
+        "valid_mask": 0,
+        "cal_samples": 0,
+        "state": 1,
+        "flags": 0,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:17.957+08:00",
+        "kind": "feedback",
+        "tick": 66510000,
+        "sample_id": 6651000,
+        "r5_frame": 13302,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 13,
+        "raw_valid": true,
+        "active_enable": 0,
+        "valid_mask": 0,
+        "cal_samples": 0,
+        "state": 1,
+        "flags": 0,
+        "reset_fault": 13,
+        "reset_epoch": 1,
+        "drive_status": 0,
+        "cal_version": 0,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:18.328+08:00",
+        "kind": "receipt",
+        "operation": "CAUSE_CLEARED",
+        "request": {
+          "action": 21,
+          "mode": 0,
+          "revision": 1,
+          "values": {
+            "position_mm": 13
+          }
+        },
+        "id": 69,
+        "ipc_request_id": 2,
+        "firmware_request_id": 1,
+        "decision": 0,
+        "receipt_tick": null,
+        "error": null,
+        "r5_frame": 15262,
+        "version": null,
+        "submitted": null,
+        "armed": false,
+        "stop_pending": false,
+        "drive_status": 128
+      },
+      {
+        "time": "2026-12-25T11:21:18.328+08:00",
+        "kind": "pl_reset_ack",
+        "r5_frame": 15262,
+        "flags": 4608
+      },
+      {
+        "time": "2026-12-25T11:21:18.495+08:00",
+        "kind": "feedback",
+        "tick": 76360000,
+        "sample_id": 7636000,
+        "r5_frame": 15272,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 13,
+        "raw_valid": true,
+        "active_enable": 0,
+        "valid_mask": 0,
+        "cal_samples": 0,
+        "state": 1,
+        "flags": 4608,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 128,
+        "cal_version": 0,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:18.499+08:00",
+        "kind": "healthy_after_reset",
+        "r5_frame": 15392,
+        "healthy": 100
+      },
+      {
+        "time": "2026-12-25T11:21:18.598+08:00",
+        "kind": "feedback",
+        "tick": 77010000,
+        "sample_id": 7701000,
+        "r5_frame": 15402,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 8,
+        "raw_valid": true,
+        "active_enable": 0,
+        "valid_mask": 0,
+        "cal_samples": 0,
+        "state": 1,
+        "flags": 4609,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 128,
+        "cal_version": 0,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:19.436+08:00",
+        "kind": "operator_note",
+        "text": "人工确认 Fault_I 已灭 · 现场灯态与连续双高已独立核实 · R5F #18822"
+      },
+      {
+        "time": "2026-12-25T11:21:19.703+08:00",
+        "kind": "receipt",
+        "operation": "an706-config",
+        "request": {
+          "ticket": 2
+        },
+        "id": 92,
+        "ipc_request_id": 3,
+        "firmware_request_id": null,
+        "decision": null,
+        "receipt_tick": 101560000,
+        "error": null,
+        "r5_frame": 20312,
+        "version": 1,
+        "submitted": true,
+        "armed": null,
+        "stop_pending": null,
+        "drive_status": null
+      },
+      {
+        "time": "2026-12-25T11:21:19.733+08:00",
+        "kind": "feedback",
+        "tick": 101610000,
+        "sample_id": 10161000,
+        "r5_frame": 20322,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 8,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 0,
+        "state": 1,
+        "flags": 4609,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 128,
+        "cal_version": 0,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:19.733+08:00",
+        "kind": "phase_window",
+        "tick": 101610000
+      },
+      {
+        "time": "2026-12-25T11:21:20.416+08:00",
+        "kind": "receipt",
+        "operation": "an706-zero",
+        "request": {
+          "ticket": 3
+        },
+        "id": 105,
+        "ipc_request_id": 4,
+        "firmware_request_id": null,
+        "decision": null,
+        "receipt_tick": 116310000,
+        "error": null,
+        "r5_frame": 23262,
+        "version": 2,
+        "submitted": true,
+        "armed": null,
+        "stop_pending": null,
+        "drive_status": null
+      },
+      {
+        "time": "2026-12-25T11:21:20.420+08:00",
+        "kind": "feedback",
+        "tick": 116360000,
+        "sample_id": 11636000,
+        "r5_frame": 23272,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 8,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 0,
+        "cal_samples": 10,
+        "state": 2,
+        "flags": 4609,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 128,
+        "cal_version": 2,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:20.761+08:00",
+        "kind": "feedback",
+        "tick": 121810000,
+        "sample_id": 12181000,
+        "r5_frame": 24362,
+        "qep_buffer_requested": true,
+        "qep_feedback_qualified": true,
+        "measurement_fault": 8,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 1,
+        "flags": 4611,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 160,
+        "cal_version": 2,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:20.761+08:00",
+        "kind": "phase_window",
+        "tick": 121810000
+      },
+      {
+        "time": "2026-12-25T11:21:21.854+08:00",
+        "kind": "receipt",
+        "operation": "STOP",
+        "request": {
+          "action": 4,
+          "mode": 0,
+          "revision": 0,
+          "values": {}
+        },
+        "id": 133,
+        "ipc_request_id": 5,
+        "firmware_request_id": 2,
+        "decision": 0,
+        "receipt_tick": 146360000,
+        "error": null,
+        "r5_frame": 29272,
+        "version": null,
+        "submitted": null,
+        "armed": false,
+        "stop_pending": true,
+        "drive_status": 160
+      },
+      {
+        "time": "2026-12-25T11:21:22.118+08:00",
+        "kind": "feedback",
+        "tick": 146460000,
+        "sample_id": 14646000,
+        "r5_frame": 29292,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 0,
+        "flags": 4608,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 160,
+        "cal_version": 2,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      },
+      {
+        "time": "2026-12-25T11:21:22.118+08:00",
+        "kind": "post_stop",
+        "tick": 146460000,
+        "sample_id": 14646000,
+        "r5_frame": 29292,
+        "qep_buffer_requested": false,
+        "qep_feedback_qualified": false,
+        "measurement_fault": 0,
+        "raw_valid": true,
+        "active_enable": 7,
+        "valid_mask": 39,
+        "cal_samples": 1024,
+        "state": 0,
+        "flags": 4608,
+        "reset_fault": 0,
+        "reset_epoch": 0,
+        "drive_status": 160,
+        "cal_version": 2,
+        "first_reason": 0,
+        "ch5_raw": 3656,
+        "ch5_converted": false,
+        "ch5_foc": false
+      }
+    ],
+    "diagnostics": [
+      {
+        "boot": 1,
+        "net_boot": 1,
+        "r5_frame": 11802,
+        "rt_sample_id": 5901000,
+        "rt_tick": 59010000,
+        "rt_ctrl_enable": 0,
+        "rt_drive_flags": 0,
+        "rt_fault": 0,
+        "status": 66,
+        "stop_reason": 16,
+        "time": "2026-12-25T11:21:17.504+08:00",
+        "totals": {
+          "irq_frames": 11802,
+          "exact_ack_count": 11802,
+          "commits": 0,
+          "overruns": 0,
+          "rejects": 0
+        },
+        "delta": null,
+        "same_session": true
+      },
+      {
+        "boot": 1,
+        "net_boot": 1,
+        "r5_frame": 27792,
+        "rt_sample_id": 13896000,
+        "rt_tick": 138960000,
+        "rt_ctrl_enable": 1,
+        "rt_drive_flags": 0,
+        "rt_fault": 8,
+        "status": 66,
+        "stop_reason": 16,
+        "time": "2026-12-25T11:21:21.504+08:00",
+        "totals": {
+          "irq_frames": 27792,
+          "exact_ack_count": 27792,
+          "commits": 0,
+          "overruns": 0,
+          "rejects": 0
+        },
+        "delta": {
+          "irq_frames": 15990,
+          "exact_ack_count": 15990,
+          "commits": 0,
+          "overruns": 0,
+          "rejects": 0
+        },
+        "same_session": true
+      },
+      {
+        "boot": 1,
+        "net_boot": 1,
+        "r5_frame": 31742,
+        "rt_sample_id": 15871000,
+        "rt_tick": 158710000,
+        "rt_ctrl_enable": 0,
+        "rt_drive_flags": 0,
+        "rt_fault": 0,
+        "status": 66,
+        "stop_reason": 16,
+        "time": "2026-12-25T11:21:22.407+08:00",
+        "totals": {
+          "irq_frames": 31742,
+          "exact_ack_count": 31742,
+          "commits": 0,
+          "overruns": 0,
+          "rejects": 0
+        },
+        "delta": {
+          "irq_frames": 3950,
+          "exact_ack_count": 3950,
+          "commits": 0,
+          "overruns": 0,
+          "rejects": 0
+        },
+        "same_session": true
+      }
+    ],
+    "phase_windows": [
+      {
+        "stage": "before",
+        "first_tick": 101610000,
+        "mask": 7,
+        "versions": [
+          1,
+          1,
+          1
+        ],
+        "bias_q16": [
+          711154598,
+          710853001,
+          711862256
+        ],
+        "bias_count": [
+          10851.358001708984,
+          10846.755996704102,
+          10862.156005859375
+        ],
+        "cal_samples": 0,
+        "source": "nominal",
+        "last_tick": 113860000,
+        "pc": {
+          "adc_ch1_raw": {
+            "n": 6,
+            "mean": 10813.0,
+            "min": 10813,
+            "max": 10813,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "adc_ch2_raw": {
+            "n": 6,
+            "mean": 10812.0,
+            "min": 10812,
+            "max": 10812,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "adc_ch3_raw": {
+            "n": 6,
+            "mean": 10814.0,
+            "min": 10814,
+            "max": 10814,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "ia_a": {
+            "n": 6,
+            "mean": -0.13302236795425415,
+            "min": -0.13302236795425415,
+            "max": -0.13302236795425415,
+            "sigma": 0.0,
+            "peak_to_peak": 0.0
+          },
+          "ib_a": {
+            "n": 6,
+            "mean": -0.12053090333938599,
+            "min": -0.12053090333938599,
+            "max": -0.12053090333938599,
+            "sigma": 0.0,
+            "peak_to_peak": 0.0
+          },
+          "ic_a": {
+            "n": 6,
+            "mean": -0.16700100898742676,
+            "min": -0.16700100898742676,
+            "max": -0.16700100898742676,
+            "sigma": 0.0,
+            "peak_to_peak": 0.0
+          },
+          "current_sum_a": {
+            "n": 6,
+            "mean": -0.4205542802810669,
+            "min": -0.4205542802810669,
+            "max": -0.4205542802810669,
+            "sigma": 0.0,
+            "peak_to_peak": 0.0
+          }
+        }
+      },
+      {
+        "stage": "after",
+        "first_tick": 121810000,
+        "mask": 7,
+        "versions": [
+          2,
+          2,
+          2
+        ],
+        "bias_q16": [
+          708640768,
+          708575232,
+          708706304
+        ],
+        "bias_count": [
+          10813.0,
+          10812.0,
+          10814.0
+        ],
+        "cal_samples": 1024,
+        "source": "nominal",
+        "last_tick": 143910000,
+        "pc": {
+          "adc_ch1_raw": {
+            "n": 10,
+            "mean": 10813.0,
+            "min": 10813,
+            "max": 10813,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "adc_ch2_raw": {
+            "n": 10,
+            "mean": 10812.0,
+            "min": 10812,
+            "max": 10812,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "adc_ch3_raw": {
+            "n": 10,
+            "mean": 10814.0,
+            "min": 10814,
+            "max": 10814,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "ia_a": {
+            "n": 10,
+            "mean": 0.0,
+            "min": 0,
+            "max": 0,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "ib_a": {
+            "n": 10,
+            "mean": 0.0,
+            "min": 0,
+            "max": 0,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "ic_a": {
+            "n": 10,
+            "mean": 0.0,
+            "min": 0,
+            "max": 0,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          },
+          "current_sum_a": {
+            "n": 10,
+            "mean": 0.0,
+            "min": 0,
+            "max": 0,
+            "sigma": 0.0,
+            "peak_to_peak": 0
+          }
+        }
+      }
+    ],
+    "stop_checks": [
+      {
+        "receipt": {
+          "id": 133,
+          "ipc_request_id": 5,
+          "firmware_request_id": 2,
+          "decision": 0,
+          "receipt_tick": 146360000,
+          "error": null,
+          "r5_frame": 29272,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": true,
+          "drive_status": 160
+        },
+        "fresh_sample": {
+          "tick": 146460000,
+          "sample_id": 14646000,
+          "r5_frame": 29292,
+          "qep_buffer_requested": false,
+          "qep_feedback_qualified": false,
+          "measurement_fault": 0,
+          "raw_valid": true,
+          "active_enable": 7,
+          "valid_mask": 39,
+          "cal_samples": 1024,
+          "state": 0,
+          "flags": 4608,
+          "reset_fault": 0,
+          "reset_epoch": 0,
+          "drive_status": 160,
+          "cal_version": 2,
+          "first_reason": 0,
+          "ch5_raw": 3656,
+          "ch5_converted": false,
+          "ch5_foc": false,
+          "idle_readback": true
+        }
+      }
+    ],
+    "first_fault": null,
+    "fault_i_observation": "人工确认 Fault_I 已灭 · 现场灯态与连续双高已独立核实 · R5F #18822",
+    "pc_latency_ms": {
+      "sample": {
+        "queue": {
+          "n": 49,
+          "mean": 8.613273469025591,
+          "min": 0.17210000078193843,
+          "max": 38.4329999997135,
+          "sigma": 9.26348813016022,
+          "peak_to_peak": 38.26089999893156
+        },
+        "round_trip": {
+          "n": 49,
+          "mean": 3.7245306122008044,
+          "min": 0.05819999933009967,
+          "max": 66.3987999996607,
+          "sigma": 10.447256712403554,
+          "peak_to_peak": 66.3406000003306
+        },
+        "ui": {
+          "n": 49,
+          "mean": 56.288971428645645,
+          "min": 1.980600000024424,
+          "max": 224.41600000092876,
+          "sigma": 50.43886588235643,
+          "peak_to_peak": 222.43540000090434
+        }
+      },
+      "status": {
+        "queue": {
+          "n": 49,
+          "mean": 14.622608162704745,
+          "min": 0.04830000034417026,
+          "max": 78.02539999829605,
+          "sigma": 14.699928547713103,
+          "peak_to_peak": 77.97709999795188
+        },
+        "round_trip": {
+          "n": 49,
+          "mean": 1.857491836911935,
+          "min": 0.03639999886217993,
+          "max": 38.519699999596924,
+          "sigma": 5.547533269064654,
+          "peak_to_peak": 38.483300000734744
+        },
+        "ui": {
+          "n": 49,
+          "mean": 66.9498448980671,
+          "min": 10.445899999467656,
+          "max": 216.959900000802,
+          "sigma": 50.22331313538357,
+          "peak_to_peak": 206.51400000133435
+        }
+      },
+      "diagnostics": {
+        "queue": {
+          "n": 3,
+          "mean": 1.6723333331659282,
+          "min": 0.2306000005773967,
+          "max": 3.5594000000855885,
+          "sigma": 1.3949835586083195,
+          "peak_to_peak": 3.328799999508192
+        },
+        "round_trip": {
+          "n": 3,
+          "mean": 3.9335000001301523,
+          "min": 0.6565999992744764,
+          "max": 10.118500000316999,
+          "sigma": 4.376046321510974,
+          "peak_to_peak": 9.461900001042522
+        },
+        "ui": {
+          "n": 3,
+          "mean": 28.836333332947106,
+          "min": 10.101800000484218,
+          "max": 41.58929999903194,
+          "sigma": 13.532676967938986,
+          "peak_to_peak": 31.48749999854772
+        }
+      },
+      "qep-feedback": {
+        "queue": {
+          "n": 1,
+          "mean": 0.4890000000159489,
+          "min": 0.4890000000159489,
+          "max": 0.4890000000159489,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "round_trip": {
+          "n": 1,
+          "mean": 0.4540999998425832,
+          "min": 0.4540999998425832,
+          "max": 0.4540999998425832,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "ui": {
+          "n": 1,
+          "mean": 14.3088999993779,
+          "min": 14.3088999993779,
+          "max": 14.3088999993779,
+          "sigma": null,
+          "peak_to_peak": null
+        }
+      },
+      "command": {
+        "queue": {
+          "n": 2,
+          "mean": 0.570299999708368,
+          "min": 0.570099999094964,
+          "max": 0.570500000321772,
+          "sigma": 0.00020000061340397224,
+          "peak_to_peak": 0.0004000012268079445
+        },
+        "round_trip": {
+          "n": 2,
+          "mean": 1.4935999997760518,
+          "min": 0.6991999998717802,
+          "max": 2.2879999996803235,
+          "sigma": 0.7943999999042717,
+          "peak_to_peak": 1.5887999998085434
+        },
+        "ui": {
+          "n": 2,
+          "mean": 39.73429999950895,
+          "min": 36.387599999216036,
+          "max": 43.08099999980186,
+          "sigma": 3.3467000002929126,
+          "peak_to_peak": 6.693400000585825
+        }
+      },
+      "an706-config": {
+        "queue": {
+          "n": 1,
+          "mean": 2.8594000013981713,
+          "min": 2.8594000013981713,
+          "max": 2.8594000013981713,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "round_trip": {
+          "n": 1,
+          "mean": 5.146900000909227,
+          "min": 5.146900000909227,
+          "max": 5.146900000909227,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "ui": {
+          "n": 1,
+          "mean": 35.10640000058629,
+          "min": 35.10640000058629,
+          "max": 35.10640000058629,
+          "sigma": null,
+          "peak_to_peak": null
+        }
+      },
+      "an706-zero": {
+        "queue": {
+          "n": 1,
+          "mean": 0.5615999998553889,
+          "min": 0.5615999998553889,
+          "max": 0.5615999998553889,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "round_trip": {
+          "n": 1,
+          "mean": 0.055500000598840415,
+          "min": 0.055500000598840415,
+          "max": 0.055500000598840415,
+          "sigma": null,
+          "peak_to_peak": null
+        },
+        "ui": {
+          "n": 1,
+          "mean": 11.793200001193327,
+          "min": 11.793200001193327,
+          "max": 11.793200001193327,
+          "sigma": null,
+          "peak_to_peak": null
+        }
+      }
+    },
+    "ch5_raw_count": {
+      "n": 49,
+      "mean": 3656.0,
+      "min": 3656,
+      "max": 3656,
+      "sigma": 0.0,
+      "peak_to_peak": 0
+    }
+  },
+  "exports": [
+    "export_001.csv"
+  ],
+  "hardware_test": "NOT_RUN",
+  "commands": [
+    "11:21:17.702  本机提交 · qep-feedback #1 ('enable',)",
+    "11:21:17.795  复位前反馈 · 原始码 13 · 本次故障 #1",
+    "11:21:18.280  本机提交 · 驱动复位 F_Reset · 故障码 13 · 本次故障 #1",
+    "11:21:18.347  F_Reset · PL 复位请求已确认 · 外部脉宽未测",
+    "11:21:19.658  本机提交 · an706-config #2 (1, 7, 'nominal', 711154598, 58182, 710853001, 58182, 711862256, 58182, 0, 0, 0, 0)",
+    "11:21:20.400  本机提交 · an706-zero #3 (2, 'isolated', 'zero-current')",
+    "11:21:21.813  本机提交 · STOP 停止 · IDLE · 停止 · 请求所用版本 #0"
+  ],
+  "sha256": {
+    "experiment.json": "980a407aacbaf5050dc8d4cdcbdbdce8e699efd6efb301e7e71a6b2bde150544",
+    "trend.csv": "c5aaa8d5b8a6dc7f8793db286051e5c61073d7084fb20c0010068c12b5d8df57",
+    "export_001.csv": "c5aaa8d5b8a6dc7f8793db286051e5c61073d7084fb20c0010068c12b5d8df57"
+  }
+}
