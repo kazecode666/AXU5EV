@@ -271,6 +271,7 @@ class Interface(unittest.TestCase):
         self.assertEqual([s.text() for s in w.device.system[:4]],
                          ["mbdl4-e4-unified-1", "0x45344104", "0x45345002", "版本匹配"])
         self.assertIn("保护已配置", w.device.system[4].text())
+        self.assertIn("现场未放行", w.device.system[4].text())
         self.assertIn("e4_schema   3", w.device.ids.text())
         w.device.select(1)
         w.device.bus.setChecked(True)
@@ -304,7 +305,24 @@ class Interface(unittest.TestCase):
         self.check("reset")
         self.assertEqual([p.text() for p in a.pins], ["ERRI 低", "ERRU 高"])
         self.assertEqual(a.quick[Action.CAUSE_CLEARED][1].text(), "待确认")
-        w.resize(990, 570)
+        self.assertTrue(w.e4.pending)
+        # A resize under build load may take longer than the live sample
+        # lifetime. Never keep or submit a stale ticket to check geometry.
+        cancel = w.e4.cancel
+        expired = []
+        def observe_cancel():
+            if w.e4.pending:
+                expired.append((not w.fresh_status(), not w.e4.fresh_sample()))
+            cancel()
+        with patch.object(w.e4, "cancel", observe_cancel):
+            w.resize(990, 570)
+            self.check()
+        if expired:
+            print("Resize cancelled ticket (stale status, stale sample)", expired)
+            self.assertTrue(any(expired[0]))
+            self.assertFalse(self.wire.actions())
+            until(lambda: w.e4.fresh_sample() and w.fresh_status() and a.reset.isEnabled())
+            a.reset.click()
         self.check("narrow")
         self.assertEqual(w.size().toTuple(), (990, 570))
         self.visible(w.e4.confirm)

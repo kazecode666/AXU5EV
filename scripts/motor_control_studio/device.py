@@ -151,7 +151,7 @@ class Device(QSplitter):
         area.addWidget(QLabel("系统信息", objectName="sectionTitle"))
         grid = QGridLayout()
         self.system = []
-        for i, name in enumerate(("固件构建", "App", "PL", "本地参数", "功率许可", "通信与控制", "采样时基")):
+        for i, name in enumerate(("固件构建", "App", "PL", "本地参数", "保护配置", "通信与控制", "采样时基")):
             grid.addWidget(QLabel(name, objectName="metricName"), i, 0)
             value = label("—", "diagValue")
             value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -182,11 +182,14 @@ class Device(QSplitter):
         power = ("禁止驱动 · trip_ready = false" if info.get("trip_ready") is False else
                  "保护已配置 · trip_ready = true" if info.get("trip_ready") else
                  "只读" if info.get("read_only") else "—")
+        if w.e4.active and matched(info):
+            power += " · " + (w.e4.review or "现场未放行")
         fields = (info.get("build_id", "—"), *[f"0x{info[k]:08X}" if k in info else "—"
                   for k in ("application_id", "pl_interface_id")], revision, power,
                   "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),
                   "控制 10 kHz · 发布约 1 kHz · PC 趋势约 10 Hz" if w.e4.active else "—")
-        keys = ("boot", "net_boot", "protocol", "schema", "e4_schema", "params", "pl_hash", "protection_source")
+        keys = ("boot", "net_boot", "protocol", "schema", "e4_schema", "params", "pl_hash", "protection_source",
+                "firmware_commit", "trip_q24")
         self.ids.setText("\n".join(f"{k}   {info[k]}" for k in keys if k in info) or "—")
         for label_, text in zip(self.system, fields):
             label_.setText(text)

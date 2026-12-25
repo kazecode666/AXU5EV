@@ -174,7 +174,12 @@ class Wire:
         elif verb == "qep-feedback":
             reply.update(submitted=True, receipt_tick=self.frame * 5000)
         elif verb == "diagnostics":
-            reply = dict(id=int(seq), error="NO_DIAGNOSTICS")
+            words = [0x41374331, 2, 0x8C0, self.frame * 500, self.frame * 5000] + [0] * 75
+            reply.update(words=words, diagnostic_epoch=0x41374301, status=64,
+                         rt_fault=(reset_fault or 8) if active else 0, rt_tick=self.frame * 5000,
+                         rt_sample_id=self.frame * 500, rt_ctrl_enable=active, rt_drive_flags=drive,
+                         rt_quality=0, stop_reason=self.fault, pwm_period=10000, pwm_deadtime=100,
+                         irq_frames=self.frame, exact_ack_count=self.frame, overruns=0, commits=0, rejects=0)
         elif verb == "drive-heartbeat" and not armed:
             reply = dict(id=int(seq), error="NOT_ARMED")
         elif verb in ("status", "command", "drive-heartbeat"):
@@ -652,6 +657,7 @@ class E4Studio(unittest.TestCase):
         detail = "\n".join(summary(record))
         self.assertIn("记录前已生效", detail)
         self.assertNotIn("CH5 更新", detail)
+        self.assertFalse(any(item["kind"] == "diagnostic_error" for item in record["e42"]["events"]))
         self.assertIn("触点确认 · 受理", detail)
         self.assertIn("电源侧 48", detail)
         self.assertEqual(wire.actions().count(Action.RELAY), 1)
