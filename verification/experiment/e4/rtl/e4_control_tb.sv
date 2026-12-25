@@ -295,6 +295,21 @@ module e4_control_tb;
             cancel_start(FIXED,1);
             cancel_start(RUN,0);
             cancel_start(RUN,1);
+            d.stage="deadline";
+            d.put(1,'h90,1);
+            d.unload=1;
+            d.arm_next(4984,32'h8c);
+            d.receive_frame();
+            d.submit(REL,4985,2);
+            ack();
+            d.receive_frame();
+            d.check(!d.drive_rel && !d.drive_en && !d.pwm_enable && power_pins===0,
+                    "late stage 1 cannot be adopted");
+            ack();
+            // Missing the next P0 reference already revoked CTRL_EN.
+            d.check(!d.ctrl_pin && d.inhibit && !d.armed && d.f_reset_n,
+                    "missed reference revokes power and shared buffer");
+            $display("E4_DEADLINE PASS accepted=4984 rejected=4985");
             $display("E4_CANCEL PASS queued=2 adopted=2 starts=%0d",d.starts_seen);
         end else begin
             d.stage="align";

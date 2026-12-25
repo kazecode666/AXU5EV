@@ -17,7 +17,9 @@ class E4(Direct):
         row = json.loads(buf.raw[:count])
         if getattr(self, "events", None) is not None:
             self.events.append(dict(request=line.decode(), **{k: row.get(k) for k in
-                ("boot", "net_boot", "r5_frame", "e4", "error", "decision", "receipt_tick", "armed")}))
+                ("boot", "net_boot", "r5_frame", "e4", "error", "decision", "receipt_tick", "armed",
+                 "build_id", "application_id", "pl_interface_id", "params", "pl_hash", "trip_q24",
+                 "i_trip", "v_trip", "v_margin", "sample") if k in row}))
         assert row["id"] == self.n and row.get("error") == error, row
         return row
 
@@ -33,6 +35,8 @@ class E4(Direct):
         v = self.handshake()
         cfg = json.loads((run / "motor.json").read_bytes())
         assert v["params"] == cfg["fingerprint"] and v["pl_hash"] == cfg["pl_hash"]
+        assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24"))
+        assert v["pl_interface_id"] == 0x45345002
         assert v["e4_schema"] == 3 and v["application_id"] == 0x45344104
         assert v["build_id"] == "mbdl4-e4-unified-1" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
@@ -133,8 +137,9 @@ class E4(Direct):
         finally:
             self.c.fixture_e4_log(None)
             (folder / "transactions.json").write_text(json.dumps(self.events, indent=1))
-        boots = {(e["boot"], e["net_boot"]) for e in self.events if e["r5_frame"]}
+        boots = {(e["boot"], e["net_boot"]) for e in self.events if e.get("r5_frame")}
         assert len(boots) == 1
+        assert len({e["params"] for e in self.events if "params" in e}) == 1
         with path.open() as f:
             rows = list(csv.DictReader(f))
         stages = []
