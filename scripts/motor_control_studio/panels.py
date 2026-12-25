@@ -377,7 +377,7 @@ class Preparation(QWidget):
         self.details.setReadOnly(True)
         layout.addWidget(self.details, 1)
         self.profile.currentIndexChanged.connect(self.refresh)
-        self.refresh()
+        self.save.setEnabled(False)
 
     def refresh(self):
         try:

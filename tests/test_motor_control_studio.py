@@ -1485,7 +1485,7 @@ class StudioTests(unittest.TestCase):
             ws.fold(side)
             self.assertEqual(window.columns.sizes(), sizes)
         ws.activate("调参优先")
-        window.go_task(1)
+        window.go_task(2)
         window.open_tool(window.watch)
         from scripts.motor_control_studio.monitor import FIELDS
         window.watch.table.selectRow(list(FIELDS).index("qep_count"))
@@ -1825,7 +1825,7 @@ class StudioTests(unittest.TestCase):
             box = combo.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
                                                QStyle.SubControl.SC_ComboBoxEditField, combo)
             self.assertGreaterEqual(box.width(), combo.fontMetrics().horizontalAdvance(combo.currentText()))
-        w.go_task(1)
+        w.go_task(2)
         QApplication.processEvents()
         for button in (w.device.mark_button, w.device.monitor_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width())
@@ -1841,7 +1841,7 @@ class StudioTests(unittest.TestCase):
                    ((1, 12), {"id_a": "A", "iq_a": "A", "id_ref_a": "A", "iq_ref_a": "A"})]
         w = self.sample_workspace()
         for restart in (False, True):
-            for task, (indices, fields) in enumerate(targets):
+            for task, (indices, fields) in zip((1, 2, 3, 4, 0), targets):
                 with self.subTest(restart=restart, task=task):
                     w.workspace.reset_standard()
                     if restart:
@@ -2132,7 +2132,7 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(path.parents[1].name.startswith(f"{group+1:02}_"))
                 self.assertTrue(path.parent.name.endswith("_002" if n == 1 else "_001"))
                 w.pause_draw.setChecked(True)
-                w.go_task(1)
+                w.go_task(2)
                 until(lambda: w.trend_file.count > 1)
                 w.stop_trend()
                 until(lambda: not lib.jobs.pending)

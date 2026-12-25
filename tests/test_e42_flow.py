@@ -46,7 +46,10 @@ class Flow(unittest.TestCase):
     def test_two_recordings(self):
         self.run_app3(stop_before_lamp=False)
 
-    def run_app3(self, stop_before_lamp):
+    def test_trend_only_restart(self):
+        self.run_app3(stop_before_lamp=False, restart=True)
+
+    def run_app3(self, stop_before_lamp, restart=False):
         app = QApplication.instance() or QApplication([])
         if Path("C:/Windows/Fonts/msyh.ttc").is_file():
             QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
@@ -97,6 +100,29 @@ class Flow(unittest.TestCase):
                 before = w.experiments.pc.count
                 until(lambda: w.experiments.pc.count >= before + count)
 
+            def new_trend(title):
+                existing = a.applied
+                previous = w.trend_file.path
+                w.stop_trend_button.click()
+                until(lambda: str(previous.absolute()) in w.experiments.index and not w.library.jobs.pending)
+                w.library.name.setText(title)
+                w.start_trend_button.click()
+                until(lambda: w.trend_file is not None)
+                samples()
+                self.assertEqual(w.latest["e4"]["state"], 1)
+                self.assertEqual(a.applied, existing)
+                self.assertTrue(e.lamp_checked)
+                self.assertEqual(lib.fixture_e4_resets(), 1)
+                self.assertEqual(lib.fixture_e4_power_requests(), 0)
+                evidence = w.experiments.pc.evidence.report
+                slot, = evidence["phase_windows"]
+                self.assertEqual(slot["origin"], "记录前已生效")
+                self.assertGreaterEqual(slot["pc"]["ia_a"]["n"], 2)
+                until(lambda: any("记录前已生效" in key[2] for key in w.charts.event_lines))
+                self.assertFalse(any("配置生效" in key[2] or "校准生效" in key[2] for key in w.charts.event_lines))
+                print("PASS FEEDBACK trend restart", title, slot["first_tick"], slot["origin"], flush=True)
+                return w.trend_file.path
+
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest)
@@ -108,7 +134,7 @@ class Flow(unittest.TestCase):
                 until(lambda: w.quick_prep["开启编码器反馈"].isEnabled() and
                       w.latest.get("qep_buffer_requested") is False and w.control["e4"]["state"] == 0)
                 self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled() or a.apply.isEnabled())
-                capture(w, root/"start.png", "① 核对禁驱动版本     ② 开始趋势     ③ 开启反馈",
+                capture(w, root/"start.png", "① 监测与校准     ② 开始趋势     ③ CTRL_EN 请求",
                         w.profile_badge, w.record_button, w.quick_prep["开启编码器反馈"])
                 w.start_trend_button.click()
                 until(lambda: w.trend_file is not None)
@@ -209,6 +235,8 @@ class Flow(unittest.TestCase):
                     self.assertEqual(w.latest["adc_lanes"][4]["raw"], 3656)
                     self.assertFalse(w.latest["foc_vdc_valid"])
                     print("PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null", flush=True)
+                    if restart:
+                        before_path = new_trend("仅重开趋势 · 配置后")
                     confirm(w.quick_prep["三相零点校准"])
                     until(lambda: w.control["e4"]["state"] == 2)
                     with board.lock:
@@ -227,13 +255,51 @@ class Flow(unittest.TestCase):
                     self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
                     self.assertTrue(a.apply.isEnabled())
                     self.assertIn("重新应用", w.reason.text())
+                    if restart:
+                        after_path = new_trend("仅重开趋势 · 校准后")
+                        self.assertFalse(a.zero.isEnabled())
+                        w.pause_draw.click()
+                        drawn = w.charts.last_drawn_time
+                        samples()
+                        self.assertEqual(w.charts.last_drawn_time, drawn)
+                        w.nav[2].click()
+                        w.records.open_record(before_path)
+                        until(lambda: w.records.raw_path == before_path and w.records.csv_job is None)
+                        samples()
+                        self.assertEqual(w.trend_file.path, after_path)
+                        self.assertTrue(w.actions[Action.STOP].isEnabled())
+                        w.stop_trend_button.click()
+                        until(lambda: str(after_path.absolute()) in w.experiments.index and not w.library.jobs.pending)
+                        for p, expected in ((path, ["配置生效"]), (before_path, ["记录前已生效", "校准生效"]),
+                                            (after_path, ["记录前已生效"])):
+                            data = json.loads((p.parent/"experiment.json").read_text(encoding="utf-8-sig"))
+                            ev = data["e42"]
+                            self.assertFalse(ev["stop_checks"])
+                            self.assertEqual([x["origin"] for x in ev["phase_windows"]], expected)
+                            self.assertEqual([x["origin"] for x in ev["events"] if x["kind"] == "phase_window"], expected)
+                            w.records.open_record(p)
+                            until(lambda: w.records.raw_path == p and w.records.csv_job is None)
+                            labels = [key[2] for key in w.records.charts.event_lines]
+                            rows = csv_rows(p)
+                            for mark in ("记录前已生效", "配置生效", "校准生效"):
+                                self.assertEqual(sum(mark in row["e4_events"] for row in rows), expected.count(mark))
+                                self.assertEqual(sum(mark in label for label in labels), expected.count(mark))
+                            print("PASS JSON, CSV, replay", p.parent.name, expected, len(rows), flush=True)
+                        self.assertEqual(w.latest["e4"]["state"], 1)
+                        self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
+                        break
                     w.nav[1].click()
-                    w.device.select(0)
+                    w.device.select(1)
                     samples(2)
                     capture(w, root/"cal.png", "① 仅应用三相参数     ② 已完成，重校须重新应用     ③ 核对活动零偏", a.apply, a.zero, a.active)
                     refresh()
                     w.nav[0].click()
                     samples(2)
+                    w.charts.choose((0, 11))
+                    samples(2)
+                    capture(w, root/"waves.png", "① 已校准采样     ② 三相和真实零值", w.workspace.tuning.table, w.charts)
                     print("PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied", flush=True)
                     w.actions[Action.STOP].click()
                     until(lambda: a.operation is None and w.latest["e4"]["state"] == 0 and not w.latest["qep_buffer_requested"])

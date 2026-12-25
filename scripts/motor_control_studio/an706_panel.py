@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from itertools import count
 from time import monotonic
 
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
 from .e42_stop import observe_stop
 from .panels import button, label
@@ -99,6 +99,7 @@ class An706Panel(QGroupBox):
         self.sample = None
         self.received = 0.0
         self.columns = []
+        self.gain_views = []
         grid = QGridLayout(self)
         for col, title in enumerate(("参数草稿", "启用", "零偏 (count)", "增益 / count")):
             heading = label(title)
@@ -122,14 +123,19 @@ class An706Panel(QGroupBox):
             grid.addWidget(channel, row, 0)
             grid.addWidget(use, row, 1)
             grid.addWidget(bias, row, 2)
-            grid.addWidget(gain, row, 3)
+            view = QStackedWidget()
+            view.setMaximumWidth(225)
+            view.addWidget(gain)
+            view.addWidget(label("", "diagValue"))
+            self.gain_views.append(view)
+            grid.addWidget(view, row, 3)
             self.columns.append((use, bias, gain))
         grid.setColumnStretch(3, 2)
         grid.setColumnStretch(2, 1)
         self.preview_text = label("填写需要启用的通道。增益使用实测值。")
         grid.addWidget(self.preview_text, 6, 0, 1, 4)
         self.apply = button("应用参数", self.configure, "primary")
-        self.zero = button("电流零点校准", self.start_zero)
+        self.zero = button("三相零偏校准", self.start_zero)
         self.abort = button("取消标定", self.cancel)
         self.qep = button("开启编码器反馈", self.enable_qep)
         self.clear = button("清除标定", self.clear_calibration)
@@ -161,7 +167,7 @@ class An706Panel(QGroupBox):
         self.t11 = t11
         was_unified, self.unified = self.unified, unified
         was_nominal, self.nominal = self.nominal, enabled
-        self.apply.setText("应用名义参数" if enabled else "应用参数")
+        self.apply.setText("应用采样参数" if enabled else "应用参数")
         if enabled or was_nominal:
             for index, (use, bias, gain) in enumerate(self.columns):
                 phase = enabled and index < 3
@@ -178,6 +184,12 @@ class An706Panel(QGroupBox):
                     scale = c["phase_sign"][index] * c["i_gain"] if phase else c["dc_gain" if index == 3 else "u_gain"]
                     gain.setText(str(scale))
                 gain.setCursorPosition(0)
+                view = self.gain_views[index]
+                if mbdl4:
+                    unit = "mV" if index == 4 else "mA"
+                    view.widget(1).setText(f"{scale*1000:.6f} {unit}/count")
+                    view.widget(1).setToolTip(f"{gain.text()} {'V' if index == 4 else 'A'}/count · 本地名义值")
+                view.setCurrentIndex(int(bool(mbdl4)))
 
     def confirm_for(self, source, title, text):
         return self.confirm_e4(source, text) if self.e4 else self.confirmation(title, text)

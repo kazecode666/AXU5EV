@@ -154,8 +154,8 @@ class Studio(QMainWindow):
         self.records.download.clicked.connect(self.library.download)
         self.back_page = self.live
         self.pages = {}
-        for title, widget in (("连接详情", self.connection),
-                              ("控制器参数", self.params), ("实验准备", self.prepare),
+        for title, widget in (("连接与显示设置", self.connection),
+                              ("控制器参数", self.params), ("旧版候选与脚本", self.prepare),
                               ("变量监视", self.watch)):
             self.add_tool(title, widget)
         self.tabs.currentChanged.connect(self.page_changed)
@@ -361,15 +361,24 @@ class Studio(QMainWindow):
         self.checklist = label("", "warning")
         inner.addWidget(self.checklist)
         tools = QHBoxLayout()
-        self.prepare_button = button("实验准备", lambda: self.open_tool(self.prepare))
+        self.advanced_settings = QCheckBox("通信明细与开发工具")
+        inner.addWidget(self.advanced_settings)
+        self.prepare_button = button("旧版候选与脚本", lambda: self.open_tool(self.prepare))
         tools.addWidget(self.prepare_button)
-        tools.addWidget(button("控制器参数", lambda: self.open_tool(self.params)))
+        self.gain_preview_button = button("A/count ⇄ Q24 换算", self.preview_gains)
+        tools.addWidget(self.gain_preview_button)
         tools.addStretch()
-        tools.addWidget(button("刷新本次事件与通信明细", self.show_log))
-        inner.addLayout(tools)
+        tools.addWidget(button("刷新通信明细", self.show_log))
+        section = QWidget()
+        section.setLayout(tools)
+        inner.addWidget(section)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        inner.addWidget(self.log)
+        inner.addWidget(self.log, 1)
+        for item in (section, self.log, self.identity_line, self.checklist):
+            item.hide()
+            self.advanced_settings.toggled.connect(item.setVisible)
+        self.advanced_settings.toggled.connect(lambda expanded: self.show_log() if expanded else None)
         return panel
 
     def show_connection(self, text):
@@ -383,7 +392,7 @@ class Studio(QMainWindow):
         self.tabs.setCurrentWidget(self.device)
 
     def show_wave(self, task):
-        self.charts.choose((PHASES, ENCODER, (5, 6), MOTION, DQ)[task])
+        self.charts.choose((DQ, PHASES, ENCODER, (5, 6), MOTION)[task])
         self.tabs.setCurrentWidget(self.live)
 
     def fresh_status(self):
@@ -521,7 +530,7 @@ class Studio(QMainWindow):
         self.sections.append(details)
         self.conditions = []
         for i in range(4):
-            item = button("", lambda _, n=i: self.go_task(n), "check")
+            item = button("", lambda _, n=i: self.go_task(n + 1), "check")
             self.conditions.append(item)
             checks.addWidget(item)
             item.hide()
@@ -570,14 +579,13 @@ class Studio(QMainWindow):
         hint = label("REAL R03 须 J16 空置、真实零流。校准将请求打开共享缓冲。")
         hint.setToolTip("确认独立参考与 A/B 实测增益。A/count = 有符号 Q24 ÷ 2²⁴。详见 R03 首板步骤。")
         legacy_layout.addWidget(hint)
-        self.gain_preview_button = button("A/count ⇄ Q24 换算", self.preview_gains)
+
         self.gain_status = label("增益暂存待确认 · 固件无已应用增益回读")
         legacy_layout.addWidget(self.gain_status)
         setup_layout.addWidget(self.legacy_calibration)
         self.cal_read = button("读取 ADC 数据", lambda: self.diagnostics.request_once())
         cal_tools = QHBoxLayout()
         cal_tools.addWidget(self.cal_read)
-        cal_tools.addWidget(self.gain_preview_button)
         setup_layout.addLayout(cal_tools)
         self.cal_snapshot = label(feedback_table("等待手动读取"))
         setup_layout.addWidget(self.cal_snapshot)
@@ -1451,7 +1459,7 @@ class Studio(QMainWindow):
                 self.report("接口测试 · 等待双核身份与有效采样，尚未开放操作")
                 return
             self.profile_badge.setText("等待反馈" if data == E4_BUILD else
-                                       "E2 · 等待反馈" if data == "mbdl4-e2-1" else "E1 · 只读")
+                                       "等待反馈" if data == "mbdl4-e2-1" else "只读")
             self.identity_line.setText("等待 R5F_0 帧推进")
         elif topic == "invalid":
             self.identity_line.setText("A53 · R5F 数据失效")
@@ -1469,7 +1477,7 @@ class Studio(QMainWindow):
                 self.experiments.show_e3(False)
             if self.e4.active:
                 self.e4.reset()
-                self.device.bus.setChecked(True)
+                self.device.bus.setChecked(False)
             self.workspace.tuning.rebuild()
             app_id = data.get("application_id")
             self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d, E4_APP),

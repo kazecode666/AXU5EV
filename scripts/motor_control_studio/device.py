@@ -18,7 +18,7 @@ from .parameters import config_for, matched
 from .panels import button, label
 from .style import set_alert
 
-TASKS = ("采样与校准", "编码器反馈", "母线与驱动保护", "行程与对齐", "复位工具", "高级诊断")
+TASKS = ("设备概览", "采样与校准", "编码器", "驱动与保护", "行程与对齐", "高级诊断")
 E3_TASKS = ("设备概览", "采样与电流", "编码器反馈", "控制与联锁", "停机与回执", "高级诊断")
 
 
@@ -90,11 +90,6 @@ class Device(QSplitter):
         self.peek.setCheckable(True)
         left.addWidget(self.peek)
         left.addStretch()
-        left.addWidget(button("系统概览与通信", lambda: w.open_tool(w.connection)))
-        left.addWidget(button("变量与收藏", lambda: w.open_tool(w.watch)))
-        self.parameters = button("参数", lambda: w.open_tool(w.params))
-        self.prepare = button("实验准备", lambda: w.open_tool(w.prepare))
-        row(left, self.parameters, self.prepare)
         self.addWidget(nav)
         self.stack = QStackedWidget()
         self.addWidget(self.stack)
@@ -104,6 +99,7 @@ class Device(QSplitter):
         self.views = {}
         self.pages = [self.page(title, index) for index, title in enumerate(TASKS[:-1])]
         self.stack.addWidget(d)
+        self.system_page()
         self.sampling()
         self.encoder()
         self.drive_tools()
@@ -136,7 +132,55 @@ class Device(QSplitter):
         if saved:
             self.restoreState(saved)
         self.splitterMoved.connect(lambda *_: w.settings.setValue("deviceSplit", self.saveState()))
-        self.select(max(0, min(5, int(w.settings.value("task", 1)))))
+        self.select(self.saved_task())
+
+    def saved_task(self):
+        settings = self.w.settings
+        if settings.contains("deviceTask"):
+            name = settings.value("deviceTask")
+            return TASKS.index(name) if name in TASKS else 0
+        # Older task indices had no overview and index 4 was the reset tools.
+        return (1, 2, 3, 4, 5, 5)[max(0, min(5, int(settings.value("task"))))] if settings.contains("task") else 0
+
+    def system_page(self):
+        area = self.pages[0]
+        self.connection = label("", "sectionTitle")
+        area.addWidget(self.connection)
+        self.health = label()
+        area.addWidget(self.health)
+        area.addWidget(QLabel("系统信息", objectName="sectionTitle"))
+        grid = QGridLayout()
+        self.system = []
+        for i, name in enumerate(("固件构建", "App", "PL", "本地参数", "功率许可", "通信与控制", "采样时基")):
+            grid.addWidget(QLabel(name, objectName="metricName"), i, 0)
+            value = label("—", "diagValue")
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            grid.addWidget(value, i, 1)
+            self.system.append(value)
+        grid.setHorizontalSpacing(32)
+        grid.setVerticalSpacing(12)
+        grid.setColumnStretch(1, 1)
+        area.addLayout(grid)
+        area.addWidget(button("查看参数来源与指纹", lambda: self.w.open_tool(self.w.params), "link"),
+                       alignment=Qt.AlignmentFlag.AlignLeft)
+
+    def update_system(self):
+        w = self.w
+        info = w.identity
+        self.connection.setText("  ·  ".join(filter(None, (w.connection_state.text(),
+                                w.profile_badge.text() if info else "", f"{w.host.text()}  /  {w.port.value()}" if info else ""))))
+        self.health.setText(w.global_state.text() + "   ·   " + w.workspace.drive.fault.text()
+                            if info else "连接后可核对设备身份、故障输入和版本。")
+        revision = "版本匹配" if matched(info) else "版本不匹配" if "params" in info else "未核对"
+        power = ("禁止驱动 · trip_ready = false" if info.get("trip_ready") is False else
+                 "保护已配置 · trip_ready = true" if info.get("trip_ready") else
+                 "只读" if info.get("read_only") else "—")
+        fields = (info.get("build_id", "—"), *[f"0x{info[k]:08X}" if k in info else "—"
+                  for k in ("application_id", "pl_interface_id")], revision, power,
+                  "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),
+                  "控制 10 kHz · 发布约 1 kHz · PC 趋势约 10 Hz" if w.e4.active else "—")
+        for label_, text in zip(self.system, fields):
+            label_.setText(text)
 
     def page(self, title, wave=None):
         scroll = QScrollArea()
@@ -167,7 +211,7 @@ class Device(QSplitter):
         for i, item in enumerate(self.buttons):
             item.setChecked(index == i)
         if not self.e3:
-            self.w.settings.setValue("task", index)
+            self.w.settings.setValue("deviceTask", TASKS[index])
         self.arrange()
         self.refresh()
 
@@ -184,7 +228,7 @@ class Device(QSplitter):
         self.side.setVisible(not full and self.width() >= 1000 and self.peek.isChecked())
         compact = self.height() < 510
         for item in self.buttons:
-            item.setMinimumHeight(44 if compact else 55)
+            item.setMinimumHeight(38 if compact else 55)
         for area in (self.e3_sections if self.e3 else self.pages):
             area.setSpacing(4 if compact else 13)
         self.ruler.setFixedHeight(56 if compact else 72)
@@ -197,22 +241,29 @@ class Device(QSplitter):
                 item.show()
 
     def sampling(self):
-        page = self.pages[0]
+        page = self.pages[1]
         self.sample_status = label()
         page.addWidget(self.sample_status)
         self.adc = QWidget()
         grid = QGridLayout(self.adc)
         grid.setContentsMargins(0, 0, 0, 0)
-        for i, text in enumerate(("通道", "原码", "活动零偏 / count", "换算值", "状态")):
-            grid.addWidget(QLabel(text, objectName="metricName"), 0, i)
+        for i, text in enumerate(("通道", "原码 / count", "当前零偏 / count", "换算值", "状态")):
+            heading = QLabel(text, objectName="metricName")
+            if i in (1, 2, 3):
+                heading.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            grid.addWidget(heading, 0, i)
         self.cells = []
-        for i, name in enumerate(("CH1  ia", "CH2  ib", "CH3  ic", "CH4  idc", "CH5  Udc"), 1):
+        for i, name in enumerate(("CH1  ia", "CH2  ib", "CH3  ic", "CH4  idc · 选用", "CH5  Udc"), 1):
             cells = [QLabel(text, objectName="diagValue") for text in (name, "—", "—", "—", "—")]
             for j, cell in enumerate(cells):
+                if j in (1, 2, 3):
+                    cell.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 grid.addWidget(cell, i, j)
             self.cells.append(cells)
         page.addWidget(self.adc)
-        self.bus = QCheckBox("展开 CH4 / CH5 与参数来源")
+        self.voltage = label()
+        page.addWidget(self.voltage)
+        self.bus = QCheckBox("采样详情与可选通道设置")
         self.source = label()
         page.addWidget(self.bus)
         page.addWidget(self.source)
@@ -223,16 +274,13 @@ class Device(QSplitter):
 
     def show_bus(self, show):
         self.source.setVisible(show)
-        for cells in self.cells[3:]:
-            for item in cells:
-                item.setVisible(show)
         form = self.w.an706_panel.layout()
         for i in (4, 5):
             for j in range(4):
                 form.itemAtPosition(i, j).widget().setVisible(show)
 
     def encoder(self):
-        page = self.pages[1]
+        page = self.pages[2]
         self.direction = label("", "sectionTitle")
         status = QHBoxLayout()
         status.addWidget(self.direction)
@@ -306,7 +354,7 @@ class Device(QSplitter):
     def drive_tools(self):
         w = self.w
         actions = w.actions
-        page = self.pages[2]
+        page = self.pages[3]
         self.protection = label("", "warning")
         self.inputs = label()
         page.addWidget(self.protection)
@@ -341,20 +389,24 @@ class Device(QSplitter):
         page.addWidget(self.drive_actions)
         self.drive_reason = label()
         page.addWidget(self.drive_reason)
-        travel = self.pages[3]
+        travel = self.pages[4]
         travel.addWidget(label("相对位置从本次连续有效反馈起算。确认行程零点会设置机械基准，自动对齐另建电角度基准。"))
         self.travel = label("", "sectionTitle")
         travel.addWidget(self.travel)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
         row(travel, actions[Action.REFERENCE], compact=True)
         row(travel, button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)), compact=True)
-        reset = self.pages[4]
-        reset.addWidget(label("电流环 PI 复位只请求重置积分状态。对齐复位单独重置对齐流程，需重新核对电角度基准。两者均不代替停止或清除故障。"))
-        row(reset, actions[Action.PI_RESET], actions[Action.ALIGN_RESET], compact=True)
-        row(reset, button("前往驱动与保护清除故障  ›", lambda: self.select(2), "link"), compact=True)
         self.capabilities = label()
-        reset.addWidget(self.capabilities)
-        row(reset, actions[Action.DRIVER_RESET], w.fine, actions[Action.FINE_PHASE], compact=True)
+        travel.addWidget(self.capabilities)
+        row(travel, actions[Action.ALIGN_RESET], w.fine, actions[Action.FINE_PHASE], compact=True)
+        row(page, actions[Action.DRIVER_RESET], compact=True)
+        self.advanced_control = QCheckBox("控制器高级操作")
+        self.diag.layout().addWidget(self.advanced_control)
+        self.pi = actions[Action.PI_RESET]
+        self.pi.setToolTip("只重置电流环积分状态，不清除锁存或复位对齐。")
+        self.diag.layout().addWidget(self.pi, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.pi.hide()
+        self.advanced_control.toggled.connect(self.pi.setVisible)
 
     def refresh(self):
         w, d = self.w, self.diag
@@ -376,8 +428,13 @@ class Device(QSplitter):
         flags = control.get("position_flags")
         align = result(None if flags is None else flags & 2, "已对齐", "未对齐")
         trip = drive and not config_for(w.identity)["values"]["trip_ready"]
-        labels = (cal, enc, "保护未配置" if trip else w.workspace.drive.fault.text(),
-                  align, "仅查看" if readonly else "按需操作",
+        self.update_system()
+        writable = bool(w.identity and not readonly and (drive or w.identity.get("t11_preview") or w.identity.get("hardware_profile") == 1))
+        self.advanced_control.setVisible(writable)
+        if not writable:
+            self.advanced_control.setChecked(False)
+        w.actions[Action.ALIGN_RESET].setVisible(writable)
+        labels = (w.connection_state.text(), cal, enc, w.workspace.drive.fault.text(), align,
                   "历史" if d.historical else "已冻结" if d.freeze.isChecked() else "查看详情")
         for item, name, status in zip(self.buttons, TASKS, labels):
             item.setText(f"{name}\n{status}" if w.identity or d.historical else name)
@@ -385,8 +442,8 @@ class Device(QSplitter):
         self.age.setText(d.stamp.text())
         details = []
         if d.snapshot:
-            keys = (("an706_adc", "frozen_frame"), ("ctrl_request", "receiver_ready", "qep_count", "illegal"),
-                    ("r5_reference", "stop_reason"), ("encoder_angle", "foc_angle"), ("inhibit_latch",), ())[self.stack.currentIndex()]
+            keys = (("inhibit_latch",), ("an706_adc", "frozen_frame"), ("ctrl_request", "receiver_ready", "qep_count", "illegal"),
+                    ("r5_reference", "stop_reason"), ("encoder_angle", "foc_angle"), ())[self.stack.currentIndex()]
             for k in (*keys, "erri", "erru", "pwm_permission"):
                 if not d.fields[k].isHidden():
                     details.append(f"{d.names[k]}   {d.fields[k].text()}")
@@ -400,10 +457,10 @@ class Device(QSplitter):
         self.update_encoder(sample, requested, qualified, enc, align)
         self.protection.setText("实测电流、速度保护未配置，禁止启动。可继续查看有资格的反馈。" if trip else
                                 "控制器保护以当前回读为准 · 物理状态未测")
-        fault = sample.get("fault")
-        valid = fault is not None and (bool(fault & 8) if w.is_an706() else bool(sample.get("groups", 0) & 1))
+        fault = sample.get("measurement_fault" if w.e4.active else "fault")
+        valid = fault is not None and (bool(requested and fault & 8) if w.is_an706() else bool(sample.get("groups", 0) & 1))
         def line(bit):
-            return result(fault & bit, "判故障", "未判故障") if valid else "不可判定"
+            return result(fault & bit, "低", "高") if valid else "无效"
         reason = stop_reason(sample["stop_reason"]) if "stop_reason" in sample else "未知"
         self.inputs.setText(f"ERRI  {line(1)}      ERRU  {line(2)}      {w.workspace.drive.fault.text()}\n最近停机原因    {reason}")
         for cells, (flag, mask) in zip(self.outputs, ((16, 1), (32, 2), (2, 8))):
@@ -425,6 +482,7 @@ class Device(QSplitter):
             for i, cells in enumerate(self.outputs):
                 cells[1].setText(result(e["target"] & (1 << i) if e else None, "请求", "关闭"))
             self.output_stamp.setText(f"R5F 帧 {control.get('r5_frame', '未知')} · 触点及外部输出待现场确认")
+        self.request_heading.setText("控制器请求" if w.e4.active else "控制请求（快照）")
         self.raw_logic.setVisible(drive)
         w.drive_line.setVisible(drive and self.raw_logic.isChecked() and bits is not None)
         self.drive_reason.setText("只读配置 · 不允许写入" if readonly else
@@ -442,6 +500,7 @@ class Device(QSplitter):
         active = sample.get("active_enable", 0)
         self.adc.setVisible(w.is_an706())
         self.bus.setVisible(w.is_an706())
+        self.voltage.setVisible(w.e4.active and bool(sample))
         self.source.setVisible(w.is_an706() and self.bus.isChecked())
         self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
@@ -454,8 +513,10 @@ class Device(QSplitter):
             foc = result(foc_bus_valid(sample), "合格", "无资格")
             status = w.fresh_status().get("e4", {})
             charge = result(status["flags"] & 32 if status else None, "已人工确认", "未确认")
-            self.source.setText(f"采样 tick {sample['tick']} · CH5 ADC 端名义电压 {voltage}\n"
-                                f"FOC 电压 {foc} · 预充 {charge} · 增益来源 {sample.get('gain_source', '未知')}")
+            self.voltage.setText(f"CH5 ADC 端名义电压 {voltage}   ·   FOC 电压{foc}   ·   预充{charge}   ·   PL 时间 {sample['tick']/50_000_000:.6f} s")
+            versions = " / ".join(str(lane.get("active_version", "—")) for lane in sample["adc_lanes"])
+            self.source.setText(f"采样 tick {sample['tick']} · 掩码 {active} · 活动版本 {versions}\n"
+                                f"增益来源 {sample.get('gain_source', '未知')} · 精确增益与 Q16 零偏见悬停")
         for index, (cells, key) in enumerate(zip(self.cells, ("ia_a", "ib_a", "ic_a", "idc_a", "vdc_v"))):
             lanes = sample.get("adc_lanes", ())
             lane = lanes[index] if index < len(lanes) else {}
@@ -475,7 +536,8 @@ class Device(QSplitter):
                 if index == 4 and not active & 16:
                     cells[4].setText("未标定")
                 elif active & (1 << index):
-                    cells[4].setText(f"{cells[4].text()} · v{lane['active_version']}")
+                    cells[4].setText("旧值待核" if not w.an706_panel.applied else cells[4].text())
+            cells[2].setToolTip(f"Q16  {lane.get('bias_q16', '—')}")
 
     def update_encoder(self, sample, requested, qualified, enc, align):
         w, d = self.w, self.diag
@@ -568,7 +630,7 @@ class Device(QSplitter):
 
         advanced = self.page(E3_TASKS[5])
         advanced.addWidget(label("展开时保留当前快照，便于复制。更新快照只读取本机缓存。"))
-        self.expand_raw = QCheckBox("展开身份、位域与报文")
+        self.expand_raw = QCheckBox("显示原始数据")
         self.raw = QPlainTextEdit(readOnly=True)
         self.raw.hide()
         self.expand_raw.toggled.connect(self.show_raw)
@@ -577,11 +639,11 @@ class Device(QSplitter):
         row(advanced, self.expand_raw, self.raw_refresh, self.raw_copy, compact=True)
         advanced.addWidget(self.raw, 1)
         self.show_raw(False)
-        self.e3_sections = (page, *self.pages[:3], events, advanced)
+        self.e3_sections = (page, *self.pages[1:4], events, advanced)
 
     def set_e3(self, active):
         self.e3 = active
-        for widget in (self.parameters, self.prepare, self.encoder_actions, self.feedback,
+        for widget in (self.encoder_actions, self.feedback,
                        self.drive_actions, self.diag.period, self.diag.freeze, self.diag.read):
             widget.setVisible(not active)
         self.direction.setWordWrap(not active)
@@ -591,12 +653,12 @@ class Device(QSplitter):
             cell.setVisible(active)
         for cells in (*self.outputs, self.reset_cells):
             cells[3].setText("另行核实" if active else "未测")
-        self.headings[0].setText(E3_TASKS[1] if active else TASKS[0])
-        self.headings[2].setText(E3_TASKS[3] if active else TASKS[2])
+        self.headings[1].setText(E3_TASKS[1] if active else TASKS[1])
+        self.headings[3].setText(E3_TASKS[3] if active else TASKS[3])
         self.expand_raw.setChecked(False)
         self.raw.clear()
         self.receipts.clear()
-        self.select(0 if active else max(0, min(5, int(self.w.settings.value("task", 1)))))
+        self.select(0 if active else self.saved_task())
 
     def show_raw(self, expanded):
         self.raw.setVisible(expanded)
