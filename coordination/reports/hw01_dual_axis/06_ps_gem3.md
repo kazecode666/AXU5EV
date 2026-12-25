@@ -1,8 +1,8 @@
-# S06 · R11 单口 PS GEM3
+# S06 · R12 单口 PS GEM3
 
-[底板 04 页](HW01_R11.pdf#page=4) · [核心逐针表](07_function_pins.md) · [复位与后续 FW-01](54_R11_control.md) · [绑带和电平依据](39_R9_io.md) · [PHY、晶体与电感](24_R7_phy.md)
+[底板 04 页](HW01_R12.pdf#page=4) · [核心逐针表](07_function_pins.md) · [复位与后续 FW-01](54_R11_control.md) · [绑带和电平依据](39_R9_io.md) · [PHY、晶体与电感](24_R7_phy.md)
 
-R11 沿用 R10，保留原厂底板 D7 的 PS Ethernet1，U5、J6 对应 UETH、JNET。D8 的 PL 口及其复位、时钟和供电支路不装。选 **JL2121-N040I** 配 HR911130A，目标地址 1、收发各延时 2 ns。依据 [ALINX §3.5](https://docs.alinx.com/wiki/AMD-Dev-Board/MPSoC/AXU5EVB-E/AXU5EVB-E-User-Manual.html)、[板卡记录](../../../hardware/axu5ev/ALINX_BOARD_FACTS.md)及 [DS009 v1.09 预备版](https://pdf.elecfans.com/p/10990261.html)。目标板实装顶标和厂商终版资料仍待核。D 后缀采用不同的 0.9 V 稳压拓扑，不可直接代换。
+R12 沿用 R11，保留原厂底板 D7 的 PS Ethernet1，U5、J6 对应 UETH、JNET。D8 的 PL 口及其复位、时钟和供电支路不装。选 **JL2121-N040I** 配 HR911130A，目标地址 1、收发各延时 2 ns。依据 [ALINX §3.5](https://docs.alinx.com/wiki/AMD-Dev-Board/MPSoC/AXU5EVB-E/AXU5EVB-E-User-Manual.html)、[板卡记录](../../../hardware/axu5ev/ALINX_BOARD_FACTS.md)及 [DS009 v1.09 预备版](https://pdf.elecfans.com/p/10990261.html)。目标板实装顶标和厂商终版资料仍待核。D 后缀采用不同的 0.9 V 稳压拓扑，不可直接代换。
 
 ## PS 与 PHY 的连接
 

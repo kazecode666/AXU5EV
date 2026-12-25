@@ -1,6 +1,6 @@
 # HW-01 · 双轴接口主表
 
-**R11 · 480 针**　[01 原理图](HW01_R11.pdf#page=1)　[逐针电路及方向](07_function_pins.md)　[装配基准](56_R11_fit.md)。最右两列为底板原生位号与重开实读网络，核心网名和原厂网保留作追溯。以 [R10](HW01_R10.pdf#page=1) 为基线，四座同针同网，保留 X2.32、34、79、81。Bank 43/44 经 JAD 直连，按[电气与时序窗口](51_R11_adc.md)单独验收。P25 供 03 和 05、07 反馈。共 95 个信号、20 个供电触点、154 个回流地、1 个备电端接地、203 个明确不接和 7 个 TBD。TBD 保持开路。
+**R12 · 480 针**　[01 原理图](HW01_R12.pdf#page=1)　[逐针电路及方向](07_function_pins.md)　[装配基准](62_R12_fit.md)。最右两列为底板原生位号与重开实读网络，核心网名和原厂网保留作追溯。相对 [R11](HW01_R11.pdf#page=1)，X2.32、79、81 改作 2.5 V 推挽高有效回读，X2.34 释放为 NC。其余 476 触点原网不变。Bank 43/44 经 JAD 直连，按[电气与时序窗口](51_R11_adc.md)单独验收。P25 供 05 反馈及 07 整形和回读。共 94 个信号、20 个供电触点、154 个回流地、1 个备电端接地、204 个明确不接和 7 个 TBD。TBD 保持开路。
 
 ## 四座配合叠图
 
@@ -64,7 +64,7 @@ J16.1/37/38 为地，.2 为 5 V，.39/40 为 3.3 V，均无一一对应的核心
 
 ## J29 · K18 / D2
 
-核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R11 网络
+核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R12 网络
 ---|---|---|---|---|---|---|---|---|---|---
 J29.1|B65_L2_N|V9 / 65|1.2 V 候选，未启用|预留|空置 · 采集 AB ADC_AB_CONVST|—|—|—|X1.1|NC
 J29.2|B65_L22_P|K8 / 65|1.2 V 候选，未启用|预留|空置 · 采集 AB ADC_AB_SCLK|—|—|—|X1.2|NC
@@ -189,18 +189,18 @@ J29.120|GND|—|—|保留|回流 GND|—|—|—|X1.120|DGND
 
 ## J30 · K18 / D2
 
-核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R11 网络
+核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R12 网络
 ---|---|---|---|---|---|---|---|---|---|---
 J30.1|B66_L14_P|E5 / 66|1.8 V 候选，未启用|预留|空置 · 驱动 C C_QEPA|—|—|PHY2_RXCK|X2.1|NC
-J30.2|FPGA_TDI|R18|2.5 V → 503 3.3 V|保留|JTAG FPGA_TDI|入|—|FPGA_TDI|X2.2|FPGA_TDI
+J30.2|FPGA_TDI|R18|503 3.3 V|保留|JTAG FPGA_TDI|入|—|FPGA_TDI|X2.2|FPGA_TDI
 J30.3|B66_L14_N|D5 / 66|1.8 V 候选，未启用|预留|空置 · 驱动 C C_QEPB|—|—|PHY2_RESET|X2.3|NC
-J30.4|FPGA_TCK|R19|2.5 V → 503 3.3 V|保留|JTAG FPGA_TCK|入|—|FPGA_TCK|X2.4|FPGA_TCK
+J30.4|FPGA_TCK|R19|503 3.3 V|保留|JTAG FPGA_TCK|入|—|FPGA_TCK|X2.4|FPGA_TCK
 J30.5|GND|—|—|保留|回流 GND|—|—|GND|X2.5|DGND
 J30.6|GND|—|—|保留|回流 GND|—|—|GND|X2.6|DGND
 J30.7|B66_L22_P|C8 / 66|1.8 V 候选，未启用|预留|空置 · 驱动 C C_QEPZ|—|—|PHY2_MDIO|X2.7|NC
-J30.8|FPGA_TDO|T21|503 3.3 V → JT 2.5 V|保留|JTAG FPGA_TDO|出|—|FPGA_TDO|X2.8|FPGA_TDO
+J30.8|FPGA_TDO|T21|503 3.3 V|保留|JTAG FPGA_TDO|出|—|FPGA_TDO|X2.8|FPGA_TDO
 J30.9|B66_L22_N|B8 / 66|1.8 V 候选，未启用|预留|空置 · 驱动 C C_FAULT|—|—|PHY2_RXCTL|X2.9|NC
-J30.10|FPGA_TMS|N21|2.5 V → 503 3.3 V|保留|JTAG FPGA_TMS|入|—|FPGA_TMS|X2.10|FPGA_TMS
+J30.10|FPGA_TMS|N21|503 3.3 V|保留|JTAG FPGA_TMS|入|—|FPGA_TMS|X2.10|FPGA_TMS
 J30.11|GND|—|—|保留|回流 GND|—|—|GND|X2.11|DGND
 J30.12|GND|—|—|保留|回流 GND|—|—|GND|X2.12|DGND
 J30.13|B66_L19_N|A5 / 66|1.8 V 候选，未启用|预留|空置 · 驱动 D D_QEPA|—|—|PHY2_RXD0|X2.13|NC
@@ -222,9 +222,9 @@ J30.28|B45_L9_N|B10 / 45|3.3 V|改接|A_PWM_UH · J2.1|FPGA→MBDL4|J16.3|B45_L9
 J30.29|GND|—|—|保留|回流 GND|—|—|GND|X2.29|DGND
 J30.30|GND|—|—|保留|回流 GND|—|—|GND|X2.30|DGND
 J30.31|B45_L5_N|F10 / 45|3.3 V|改接|A_PWM_VH · J2.3|FPGA→MBDL4|J16.5|B45_L5_N|X2.31|A_PWM_VH
-J30.32|B45_L10_P|B11 / 45|3.3 V|改接|DRV_RDY_N · 07 低有效回读|接口板→FPGA|—|PL_485_DE1|X2.32|DRV_RDY_N
+J30.32|B45_L10_P|B11 / 45|2.5 V → PL|改接|DRV_RDY · 07 高有效回读|接口板→FPGA|—|PL_485_DE1|X2.32|DRV_RDY
 J30.33|B45_L5_P|G11 / 45|3.3 V|改接|A_PWM_VL · J2.4|FPGA→MBDL4|J16.6|B45_L5_P|X2.33|A_PWM_VL
-J30.34|B45_L10_N|A10 / 45|3.3 V|改接|PL_RB_BIAS · 07 偏置|FPGA→接口板|—|PL_485_DE2|X2.34|PL_RB_BIAS
+J30.34|B45_L10_N|A10 / 45|3.3 V|预留|释放，底板 NC|—|—|PL_485_DE2|X2.34|NC
 J30.35|GND|—|—|保留|回流 GND|—|—|GND|X2.35|DGND
 J30.36|GND|—|—|保留|回流 GND|—|—|GND|X2.36|DGND
 J30.37|B66_L18_N|D9 / 66|1.8 V 候选，未启用|预留|空置 · 驱动 F F_QEPZ|—|—|PHY2_TXD1|X2.37|NC
@@ -269,9 +269,9 @@ J30.75|B46_L5_P|D15 / 46|3.3 V|改接|B_CTRL_EN · 05 请求 → 07 新沿授权
 J30.76|B46_L4_P|C14 / 46|3.3 V|改接|B_PWM_UL · J2.2|FPGA→MBDL4|J16.20|B46_L4_P|X2.76|B_PWM_UL
 J30.77|GND|—|—|保留|回流 GND|—|—|GND|X2.77|DGND
 J30.78|GND|—|—|保留|回流 GND|—|—|GND|X2.78|DGND
-J30.79|B46_L1_P|B15 / 46|3.3 V|改接|A_CTRL_FB_N · 07 低有效回读|接口板→FPGA|J16.36|B46_L1_P|X2.79|A_CTRL_FB_N
+J30.79|B46_L1_P|B15 / 46|2.5 V → PL|改接|A_CTRL_FB · 07 高有效回读|接口板→FPGA|J16.36|B46_L1_P|X2.79|A_CTRL_FB
 J30.80|B46_L12_P|L14 / 46|3.3 V|改接|B_PWM_VL · J2.4|FPGA→MBDL4|J16.22|B46_L12_P|X2.80|B_PWM_VL
-J30.81|B46_L1_N|A15 / 46|3.3 V|改接|B_CTRL_FB_N · 07 低有效回读|接口板→FPGA|J16.35|B46_L1_N|X2.81|B_CTRL_FB_N
+J30.81|B46_L1_N|A15 / 46|2.5 V → PL|改接|B_CTRL_FB · 07 高有效回读|接口板→FPGA|J16.35|B46_L1_N|X2.81|B_CTRL_FB
 J30.82|B46_L12_N|L13 / 46|3.3 V|改接|B_PWM_VH · J2.3|FPGA→MBDL4|J16.21|B46_L12_N|X2.82|B_PWM_VH
 J30.83|GND|—|—|保留|回流 GND|—|—|GND|X2.83|DGND
 J30.84|GND|—|—|保留|回流 GND|—|—|GND|X2.84|DGND
@@ -314,7 +314,7 @@ J30.120|GND|—|—|保留|回流 GND|—|—|GND|X2.120|DGND
 
 ## J31 · K19 / D3
 
-核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R11 网络
+核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R12 网络
 ---|---|---|---|---|---|---|---|---|---|---
 J31.1|B44_L10_P|Y14 / 44|模块 3.3 V → PL|保留|AN706 adc_db_i[11]|入|J15.26|B44_L10_P|X3.1|ADC_DB_I_11
 J31.2|B44_L7_P|AA13 / 44|3.3 V|预留|空置 · 未分配 |—|—|B44_L7_P|X3.2|NC
@@ -439,7 +439,7 @@ J31.120|GND|—|—|保留|回流 GND|—|—|GND|X3.120|DGND
 
 ## J32 · K19 / D3
 
-核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R11 网络
+核心针|核心网|球 / Bank|电平|处置|双轴用途|方向|旧口追溯|原厂网|底板针|R12 网络
 ---|---|---|---|---|---|---|---|---|---|---
 J32.1|PS_MIO35_SDA|H17|1.8 V|预留|空置 · 其他专用资源 |—|—|PS_MIO35_SDA|X4.1|NC
 J32.2|PS_MIO30|F16|1.8 V|删除|取消原外围|—|—|MIO30_DP_AUX_IN|X4.2|NC
@@ -453,15 +453,15 @@ J32.9|—|—|—|预留|K19 明确 NC|—|—|—|X4.9|NC
 J32.10|PS_MIO53|D16|1.8 V|删除|取消原外围|—|—|USB_DIR|X4.10|NC
 J32.11|GND|—|—|保留|回流 GND|—|—|GND|X4.11|DGND
 J32.12|GND|—|—|保留|回流 GND|—|—|GND|X4.12|DGND
-J32.13|PS_MODE0|P19|2.5 V → 503 3.3 V|保留|启动复位 PS_MODE0|入|—|PS_MODE0|X4.13|PS_MODE0
+J32.13|PS_MODE0|P19|503 3.3 V|保留|启动复位 PS_MODE0|入|—|PS_MODE0|X4.13|PS_MODE0
 J32.14|PS_MIO52|G18|1.8 V|删除|取消原外围|—|—|USB_CLK|X4.14|NC
-J32.15|PS_MODE1|P20|2.5 V → 503 3.3 V|保留|启动复位 PS_MODE1|入|—|PS_MODE1|X4.15|PS_MODE1
+J32.15|PS_MODE1|P20|503 3.3 V|保留|启动复位 PS_MODE1|入|—|PS_MODE1|X4.15|PS_MODE1
 J32.16|PS_MIO55|B16|1.8 V|删除|取消原外围|—|—|USB_NXT|X4.16|NC
 J32.17|GND|—|—|保留|回流 GND|—|—|GND|X4.17|DGND
 J32.18|GND|—|—|保留|回流 GND|—|—|GND|X4.18|DGND
-J32.19|PS_MODE2|R20|2.5 V → 503 3.3 V|保留|启动复位 PS_MODE2|入|—|PS_MODE2|X4.19|PS_MODE2
+J32.19|PS_MODE2|R20|503 3.3 V|保留|启动复位 PS_MODE2|入|—|PS_MODE2|X4.19|PS_MODE2
 J32.20|PS_MIO56|C16|1.8 V|删除|取消原外围|—|—|USB_DATA0|X4.20|NC
-J32.21|PS_MODE3|T20|2.5 V → 503 3.3 V|保留|启动复位 PS_MODE3|入|—|PS_MODE3|X4.21|PS_MODE3
+J32.21|PS_MODE3|T20|503 3.3 V|保留|启动复位 PS_MODE3|入|—|PS_MODE3|X4.21|PS_MODE3
 J32.22|PS_MIO57|A16|1.8 V|删除|取消原外围|—|—|USB_DATA1|X4.22|NC
 J32.23|GND|—|—|保留|回流 GND|—|—|GND|X4.23|DGND
 J32.24|GND|—|—|保留|回流 GND|—|—|GND|X4.24|DGND
@@ -567,7 +567,7 @@ J32.120|+12V|—|12 V|保留|供电 12V|底板→核心|—|+12V|X4.120|V12
 | 页面 | 本版范围 | 冻结前必须确认 |
 |---|---|---|
 | J29～J32 与机械 | 连接器分区、保留和预留网；C～F 暂不布线 | 四座配合方向、Pin 1、中心距、配合高度与定位柱孔；核对候选球位及未定义触点 |
-| 启动、JTAG、UART、TF | MODE 4.7 kΩ 和 JT 分支保护，TF 保留 TXS0206A，UART 取 IO_RUN | [503 分源与反灌](52_R11_ports.md)、MR 和 POR 时序、[首读窗口](54_R11_control.md) |
+| 启动、JTAG、UART、TF | MODE 4.7 kΩ 和 JT 分支保护，TF 保留 TXS0206A，UART 取 IO_RUN | [D4 与 503 分源](59_R12_interfaces.md)、MR 和 POR 时序、[首读窗口](54_R11_control.md) |
 | PS GEM3 | 沿用 D7 总线，[复位加推挽隔离](54_R11_control.md) | 核对 PHY 时钟/绑带、复位和电源域；PL Ethernet2 不装 |
 | 电源 | 画各支路和负载分配 | VCCO_65 实装与新板设定分开，确认时序、峰值与掉电反灌；见 [电源树](02_power_tree.md) |
 | AN706 | 恢复 D18 与 R9 的 25 线直连 | 双驱动模拟参考、回流与逐轴标定。通道定义见 [采样与保护矩阵](03_sampling_protection.md)，不写入 J31 数字针行 |

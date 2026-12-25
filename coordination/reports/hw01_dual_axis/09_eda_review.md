@@ -1,14 +1,20 @@
 # S09 · HW-01 原理图复核索引
 
-## R11 当前评审
+## R12 当前评审
 
-[原生重开记录、校验值和前后图](57_R11_review.md) · [默认 BOM 与装配](58_R11_assembly.md) · [底板](HW01_R11.pdf) · [独立 H1](HW01_R11_H1.pdf) · [整板取舍](08_decisions.md)
+[重开与解压、校验值、逐页前后图](63_R12_review.md) · [默认装配 388 件](64_R12_assembly.md) · [原理图](HW01_R12.pdf) · [独立 H1](HW01_R12_H1.pdf) · [装配图](R12_fit.png) · [取舍表](08_decisions.md)
+
+基于 df6339f。新工程 396 位号、1802 脚、1499 已连、273 网，296 个明确 NC，原生 ERC 0 错、1 组七脚 TBD。JT、SW1 与 JAD 见[接口](59_R12_interfaces.md)，X2.34 释放及三路正逻辑见[状态表](60_R12_control.md)，P25 与公共许可见[电源](61_R12_power.md)，12 个返回端见[核线](62_R12_fit.md)。R82、R210 不装。以下版本的专用转接、罩具和旧授权流程仅作追溯。
+
+## R11 历史记录
+
+[原生重开记录、校验值和前后图](57_R11_review.md) · [默认 BOM 与装配](58_R11_assembly.md) · [底板](HW01_R11.pdf) · [独立 H1](HW01_R11_H1.pdf) · [整板取舍](https://github.com/kazecode666/AXU5EV/blob/df6339ffe9798b2c5fdc0922e317c8420ee2ee9c/coordination/reports/hw01_dual_axis/08_decisions.md)
 
 413 位号、1852 脚、1548 已连、284 网，297 个显式 NC，七个 X3 待定脚保留唯一一组 ERC 警告，0 错误。默认 405 件。H1 不进 BOM。R82、R210 不装，逻辑有效并清零后禁止 PWM。返回待核，禁止据此制束。
 
 |核查范围|入口|
 |---|---|
-|原厂针位、直连、时序与电源压差|[主表](01_connector_map.md)、[S07](07_function_pins.md)、[ADC](51_R11_adc.md)|
+|原厂针位、直连、时序与电源压差|[主表](https://github.com/kazecode666/AXU5EV/blob/df6339ffe9798b2c5fdc0922e317c8420ee2ee9c/coordination/reports/hw01_dual_axis/01_connector_map.md)、[S07](https://github.com/kazecode666/AXU5EV/blob/df6339ffe9798b2c5fdc0922e317c8420ee2ee9c/coordination/reports/hw01_dual_axis/07_function_pins.md)、[ADC](51_R11_adc.md)|
 |外部误接、驱动、断线和撤权|[端口](52_R11_ports.md)、[带载与脉宽](53_R11_drive.md)、[控制与 FW-01](54_R11_control.md)|
 |各轨、入口、扇座、导向及 H1|[电源与快跌](55_R11_power.md)、[装配与返回](56_R11_fit.md)、[规划图](R11_fit.png)|
 

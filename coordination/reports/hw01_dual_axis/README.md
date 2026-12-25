@@ -1,30 +1,28 @@
-# HW-01 · ACU5EV 双轴电机控制底板 R11
+# HW-01 · ACU5EV 双轴电机控制底板 R12
 
-**设计原则**　用 ACU5EV 稳定控制两套 MBDL4，共用一块 AN706。优先复用 AXU5EVB-E 和自有 J16 已验证的电路，删除实际不用的功能及其负载，只为明确缺陷或双轴需求改电路。保留 A 轴和采样映射，B 轴按同一规则扩展，C–F 只留资源。后续评审沿用这一原则。
+**回归原厂设计，复用已验证接口，改进明确缺陷，只增加实际需要的电路。** 日常继续使用现有 ALINX 下载器、AN706 和 26P 排线。以 ACU5EV 控制两套研旭 MBDL4，共用一块外置 AN706。保留 A 轴和采样映射，B 轴同规则扩展，C～F 只留资源。
 
-**Draft · 原理图与装配规划**　关联 #100，基于 [R10 d368d8b](https://github.com/kazecode666/AXU5EV/tree/d368d8bff082797707644fe087eb53b8411a3488/coordination/reports/hw01_dual_axis)。R82、R210 均不装。逻辑供电有效且清零后，双轴 PWM 禁止，控制和继电器仍可独立动作。**带载未通过。返回待核，禁止据此制束。**
+[底板 01–07 彩色 PDF](HW01_R12.pdf)　[独立 H1](HW01_R12_H1.pdf)　[装配图](R12_fit.png)　[改页对照与校验值](63_R12_review.md)　[默认 BOM](64_R12_assembly.md)
 
-[底板彩色 PDF · 01–07](HW01_R11.pdf)　[独立 H1](HW01_R11_H1.pdf)　[装配图](R11_fit.png)　[原生核对与八页前后图](57_R11_review.md)　[完整 BOM](58_R11_assembly.md)
+**Draft · 仅原理图与装配规划。** 关联 #100，基于 [R11 df6339f](https://github.com/kazecode666/AXU5EV/tree/df6339ffe9798b2c5fdc0922e317c8420ee2ee9c/coordination/reports/hw01_dual_axis)。R82、R210 不装。逻辑有效并完成清零后双轴 PWM 禁止，控制和继电器仍能动作。未放行功率试验。**返回待核，禁止据此制束。**
 
-## 这次改变了什么
+## 本轮审查
 
-|复核重点|已完成的设计和剩余条件|
+|入口|重点|
 |---|---|
-|[06 恢复原厂直连](51_R11_adc.md)|JAD 40P 恢复 R9 针网，25 信号为 7 出、18 入。撤四片 LXC、JREF、USAD 和相关外围，补控制偏置。保留 C72/73、JAD.2 检测及三地，J14 不接底板。原外部预算恢复到 50 ns，未重跑 STA。核心与模块独立供电，不能保证全角电压和单侧失电，DRV_READY 无法物理切断总线。|
-|[03、05、06 误接](52_R11_ports.md)|MODE 恢复 4.7 kΩ。JT 参考防反送，TDO 增串阻，原版 HS1 不直插。JAD 只配 AN706，须先导向再接触、罩住焊尾。直连 PL 不耐信号脚持续接 5 V。双轴 PWM 和板外采样 26P 须以配套护套防混插。|
-|[05 带载与截止](53_R11_drive.md)|十二路 PWM、两路 F_Reset 增配置期偏置。REL/EN 改 1 kΩ，200 pF 模型被动过渡约 375 ns。F_Reset 只用驱动端上拉，200 pF 不过。六高算例 4.981 V、约 6.91 mA，低于 CA 分支 7 mA 要求。须认实际驱动、核 Q7、C51 与末脉冲。|
-|[07 授权和 FW-01](54_R11_control.md)|四路开漏。保留公共双停、本轴清锁、真实控制 OE 命令回读和新沿授权。控制自检、正式运行分别授权。FW-01 须实现 111→011、复位与首帧丢弃、逐轴诊断、故障锁存、位置重建及最小脉宽。现有单轴程序未实现。|
-|[供电与快跌](55_R11_power.md)|P5 目标 5.10 V。默认峰 367、六高 440、压力 513 mA。压力阶跃 2 µs 模型恢复余 11.88 mV。突然失补能无噪声只余约 1.61 µs，未证明能在掉电前截止。低线压力启动约 3.964 A。|
-|[装配与板外返回](56_R11_fit.md)|208 × 130 mm，JAD 同面转 180°，两柱同板，孔距照片疑点约 1.5–1.6 mm。保留 J18 位置、FAN8060 和默认运转，核 1.376 mm 名义净隙。按 IU/IV/IW/Vdc，A 取 CH1/2/3/5，B 拟取 CH6/7/8/4，CH4 不接 Idc。|
+|[整板取舍和交接表](08_decisions.md)|按页列改动、保留原因、已撤问题、E4、首板及 FW-01 的责任|
+|[原厂和 J16 接口](59_R12_interfaces.md)|恢复 D4 的 J8 直连、钳位与拨码，换 10P、40P 标准简牛。两轴沿用 J16 有效电路与同号排线，AN706 的 25 条数字线保持直连|
+|[授权与状态表](60_R12_control.md)|三路回读改为高有效，释放 X2.34。去掉外送偏置及专用监控，保留故障整形和本轴异步关断。允许在动力隔离条件下人工诊断冷启锁存|
+|[电源与热](61_R12_power.md)|保留 P25 供反馈、整形及回读，JAD.2 欠压撤双轴。按默认、双轴和短时压力分别核负载|
+|[同板承托与 H1](62_R12_fit.md)|按 J9.1/.2 和针列轴线核两柱。实测护墙配合、孔位、风扇与 12 个返回端前不定孔或制束|
+|[原生复核](63_R12_review.md)|396 位号，273 网，默认装 388 件，比 R11 少 17 件。原生 ERC 0 错误，唯一警告组为七个 X3 待定脚。压缩包已独立解压重开|
 
-## 复核入口
+## 逐针与专题
 
-[480 针主表](01_connector_map.md) · [电源树](02_power_tree.md) · [采样与保护](03_sampling_protection.md) · [四座朝向](04_connector_zones.md) · [启动调试](05_boot_debug.md) · [PS GEM3](06_ps_gem3.md) · [S07 功能逐针表](07_function_pins.md) · [逐页取舍](08_decisions.md) · [各版复核索引](09_eda_review.md)
+[480 针主表](01_connector_map.md) · [电源树](02_power_tree.md) · [两轴采样及保护](03_sampling_protection.md) · [四座方向](04_connector_zones.md) · [启动与调试](05_boot_debug.md) · [PS GEM3](06_ps_gem3.md) · [94 条功能与板外端子](07_function_pins.md) · [历次复核](09_eda_review.md)
 
-四座 480 针与 95 条核心功能未变。原生重开后 413 位号、284 网、默认装 405 件，较 R10 减 21。ERC 0 错误，1 组警告仅七个 X3 待定脚。C–F 和 Bank 65/66 不扩成外接排针。无新增通用 GPIO、限位、原点、外部急停或专用数字调试口。
+[原厂逐页研究](17_R7_board.md) · [R11 原入口](https://github.com/kazecode666/AXU5EV/blob/df6339ffe9798b2c5fdc0922e317c8420ee2ee9c/coordination/reports/hw01_dual_axis/README.md) · [R11 底板](HW01_R11.pdf) · [R11 H1](HW01_R11_H1.pdf) · [R11 复核](57_R11_review.md) · [R11 BOM](58_R11_assembly.md)。历史材料用于追溯，装配与授权以本轮为准。
 
-本机目录 `D:\Project\PCB\ACU5EV-DualAxis`，嘉立创 EDA 专业版入口 `Carrier_R11\ACU5EV_HW01.eprj3`，同级 `ACU5EV_HW01_R11.zip` 已独立解压重开。[文件校验与差异](57_R11_review.md)含 SHA-256。原生工程、原始导出、厂商图和本地记录不上传。Carrier_R10 和 R10 原包完整保留。
+本机工程 `D:\Project\PCB\ACU5EV-DualAxis\Carrier_R12\ACU5EV_HW01.eprj3`，本机交付包 `D:\Project\PCB\ACU5EV-DualAxis\ACU5EV_HW01_R12.zip`。Carrier_R11 和 R11 原包完整保留。厂商图、原生工程、原始导出和实验原始记录不上传。
 
-[原厂研究](17_R7_board.md) · [R10 底板](HW01_R10.pdf) · [R10 H1](HW01_R10_H1.pdf) · [R10 复核](49_R10_review.md) · [R10 装配](50_R10_assembly.md)
-
-未改核心板、AN706、研旭板、J16、现有单轴工程、RTL、XDC、固件或 #99。PCB、制板、制束、接板、误接注入、上电、下载和实测均为 NOT_RUN。保持 Draft，等待审查。
+未改核心、模块、研旭板、J16、单轴工程、RTL、XDC、固件、#99 或其他 PR。PCB、制板、制束、接板、上电、下载、误接、掉电及双轴带载均 NOT_RUN。等待审查，不合并。
