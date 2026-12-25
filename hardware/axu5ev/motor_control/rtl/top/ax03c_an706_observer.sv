@@ -49,7 +49,7 @@ module ax03c_an706_observer #(
     output wire ax04b_p0_o, ax04b_frame_o, ax04b_fault_o, ax04b_invalidate_o,
     output wire [31:0] ax04b_p0_id_o,
     output wire [287:0] ax04b_frame_data_o,
-    output wire [95:0] e4_frame_o,
+    output wire [97:0] e4_frame_o,
     output wire ax04b_pwm_stop_o, ax04b_pwm_enable_o, ax04b_ctrl_enable_o,
     output wire [7:0] drive_status_o,
     input wire [31:0] mechanical_zero_i,
@@ -158,10 +158,12 @@ module ax03c_an706_observer #(
     reg [12:0] reset_left;
     reg reset_toggle;
 `ifdef E4_CONTROL
+    localparam signed [31:0] BUS_GAIN = `E4_U_Q24;
     localparam [31:0] CURRENT_LIMIT = `E4_I_TRIP_Q24;
     localparam bit E4_ENABLED = 1;
     localparam bit POWER_BUILD = CURRENT_LIMIT > 21810381 && CURRENT_LIMIT <= 32'd33554432;
 `else
+    localparam signed [31:0] BUS_GAIN = 0;
     localparam [31:0] CURRENT_LIMIT = 0;
     localparam bit E4_ENABLED = 0;
     localparam bit POWER_BUILD = 1;
@@ -318,10 +320,17 @@ module ax03c_an706_observer #(
         !ax04b_calibration_blocked_i && !ax04b_ps_revoke_i && !ax04b_fault_o &&
         enable_seed[3:0] == active_enable[3:0] && &active_enable[2:0] &&
         config_version_q != 0 && config_version_q != bus_version &&
-        (!enable_seed[4] || gain_seed[4] == 32'sd51200);
+        (!enable_seed[4] || (BUS_GAIN > 0 && gain_seed[4] == BUS_GAIN));
     // START 是显式零流确认。无功率配置允许驱动故障或关闭反馈缓冲时采样。
     wire cal_begin = cal_start && !cal_permit && !cal_busy &&
         !ax04b_calibration_blocked_i && !ax04b_ps_revoke_i;
+    // Each full APPLY toggles the tag, even if the generated core rejects it.
+    // The IRQ freezes the tag alongside the result bits. Only a disarmed,
+    // idle transaction can retire the previous calibration result.
+    reg config_tag;
+    wire retire_result = E4_ENABLED && (cal_clear || config_apply) &&
+        !cal_permit && !cal_busy && ax04b_inhibit_i && !ax04b_calibration_blocked_i &&
+        !ax04b_ps_revoke_i;
     wire cal_timeout = cal_permit && ax04b_p0_o && cal_slots == CAL_WINDOW_FRAMES-1;
     wire cal_cancel = cal_abort || cal_timeout ||
         (cal_permit && (ax04b_ps_revoke_i || ax04b_calibration_blocked_i));
@@ -329,6 +338,7 @@ module ax03c_an706_observer #(
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             cal_permit <= 0;
+            config_tag <= 0;
             cal_slots <= 0;
             cal_timed_out <= 0;
             cal_start_denied <= 0;
@@ -337,11 +347,17 @@ module ax03c_an706_observer #(
             cal_done_seen <= 0;
         end else begin
             // 生成核的单拍回执可能早于谷值快照。保留到相应的下一次显式命令。
-            if (config_apply || cal_clear) config_rejected_seen <= 0;
+            if (config_apply) config_tag <= !config_tag;
+            if (retire_result) begin
+                cal_timed_out <= 0;
+                cal_start_denied <= 0;
+                cal_failed_seen <= 0;
+            end
+            if (retire_result || (!E4_ENABLED && (config_apply || cal_clear))) config_rejected_seen <= 0;
             if (bus_apply) config_rejected_seen <= !bus_accept;
             if (config_rejected) config_rejected_seen <= 1;
             if (cal_begin || cal_clear) begin
-                cal_failed_seen <= 0;
+                if (!E4_ENABLED || cal_begin) cal_failed_seen <= 0;
                 cal_done_seen <= 0;
             end
             if (cal_failed) cal_failed_seen <= 1;
@@ -425,6 +441,8 @@ module ax03c_an706_observer #(
         assign active_version[lane] = common_version[lane];
         assign result_version[lane] = common_result[lane];
     end
+    reg [127:0] measured_raw;
+    wire negative_half_code;
     generate if (E4_ENABLED) begin : independent_bus
         wire vector_of_signed_logic_32 biases [0:4], gains [0:4];
         wire vector_of_unsigned_logic_32 versions [0:4], sampled [0:4];
@@ -448,8 +466,17 @@ module ax03c_an706_observer #(
         AX03C_AN706_DC_Bus_Measurements convert_bus (
             .rounded_q24(scaled), .quality(quality), .idc_q24(), .idc_valid(),
             .vdc_q24(vdc_q24), .vdc_valid(valid));
-        assign vdc_valid = valid && strobe && id == result_id && stamp == result_tick &&
+        wire aligned = strobe && id == result_id && stamp == result_tick &&
             sampled[4] == bus_version && active_enable[4];
+        assign vdc_valid = valid && aligned;
+        // In signed Q16 the high half is floor(bias), even for negative
+        // biases. Only a negative residual within half a converter code
+        // can be explained by quantisation alone. Never mark it valid.
+        wire [15:0] ch5 = measured_raw[79:64];
+        assign negative_half_code = aligned && !valid && !quality[4] &&
+            bus_version != 0 && bus_gain == BUS_GAIN && BUS_GAIN > 0 &&
+            ch5 != 16'h8000 && ch5 != 16'h7fff && ch5 == bus_bias[31:16] &&
+            bus_bias[15:0] != 0 && bus_bias[15:0] <= 16'h8000;
         AX03C_AN706_FOC_Qualification qualify_bus (
             .phase_valid(phase_valid), .vdc_valid(vdc_valid), .vdc_q24(vdc_q24),
             .foc_valid(foc_valid), .foc_vdc_q24(foc_voltage));
@@ -457,6 +484,7 @@ module ax03c_an706_observer #(
         assign active_version[4] = bus_version;
         assign result_version[4] = sampled[4];
     end else begin : legacy_bus
+        assign negative_half_code = 0;
         assign vdc_q24 = common_vdc;
         assign vdc_valid = common_valid;
         assign foc_valid = common_foc;
@@ -467,8 +495,7 @@ module ax03c_an706_observer #(
     end endgenerate
 
     reg [2:0] slot_adc_error, measured_phase_valid;
-    reg measured_idc_valid, measured_vdc_valid;
-    reg [127:0] measured_raw;
+    reg measured_idc_valid, measured_vdc_valid, measured_negative;
     reg [159:0] measured_versions;
     reg [31:0] measured_ia, measured_ib, measured_ic, measured_idc, measured_vdc, measured_foc_vdc;
     reg [63:0] measured_sum;
@@ -492,6 +519,7 @@ module ax03c_an706_observer #(
             measured_phase_valid <= 0;
             measured_idc_valid <= 0;
             measured_vdc_valid <= 0;
+            measured_negative <= 0;
             measured_raw <= 0;
             measured_versions <= 0;
             measured_ia <= 0;
@@ -524,6 +552,7 @@ module ax03c_an706_observer #(
                     measured_phase_valid <= phase_valid;
                     measured_idc_valid <= idc_valid;
                     measured_vdc_valid <= vdc_valid;
+                    measured_negative <= negative_half_code;
                     measured_foc_vdc <= foc_voltage;
                     {measured_ia,measured_ib,measured_ic} <= {phase_current[0],phase_current[1],phase_current[2]};
                     {measured_idc,measured_vdc,measured_sum} <= {idc_q24,vdc_q24,sum_q24};
@@ -588,12 +617,14 @@ module ax03c_an706_observer #(
     // is independent of the generated FOC bus window and precharge evidence.
     wire [31:0] clipped_sum = measured_sum[63:31] == {33{measured_sum[31]}} ?
         measured_sum[31:0] : (measured_sum[63] ? 32'h80000000 : 32'h7fffffff);
-    assign e4_frame_o = E4_ENABLED ? {cal_count, current_trip, active_enable,
+    wire near_zero = measurement_current && !slot_revoked && !revoke_now &&
+        !slot_phase_cal && !phase_cal && slot_adc_error == 0 && measured_negative;
+    assign e4_frame_o = E4_ENABLED ? {config_tag, near_zero, cal_count, current_trip, active_enable,
         config_rejected_seen, cal_start_denied || cal_timed_out || cal_failed_seen,
         ax04b_f_reset_n_o, ax04b_ctrl_enable_o, cal_done_seen, cal_busy || cal_permit,
         measurement_current && measured_vdc_valid, observed_phase_valid,
         (&observed_phase_valid ? clipped_sum : 32'd0),
-        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 96'd0;
+        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 98'd0;
     wire [31:0] frame_fault = {current_sample, fault_diag_valid, ax04b_fault_o,
         fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault,
@@ -765,7 +796,7 @@ module ax03c_an706_observer #(
         snapshot_payload = 0;
         snapshot_payload[0+:32] = 32'h41374331;
         snapshot_payload[1*32+:32] = 2;
-        snapshot_payload[2*32+:32] = {14'd0,cal_done_seen,cal_start_denied,cal_timed_out,cal_failed_seen,
+        snapshot_payload[2*32+:32] = {13'd0,near_zero,cal_done_seen,cal_start_denied,cal_timed_out,cal_failed_seen,
             config_rejected_seen,cal_busy,slot_revoked, (raw_seen ? slot_adc_error : 3'd0),
             raw_seen,result_seen,&observed_phase_valid,
             measurement_current && measured_vdc_valid,measurement_current && measured_idc_valid,

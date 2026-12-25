@@ -2,6 +2,7 @@
   "i_trip": 1.5,
   "v_trip": 30,
   "v_margin": 10,
+  "u_gain": 0.0030517578125,
   "policy": {
     "zero_ma": 100,
     "zero_um_s": 1000,

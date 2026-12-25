@@ -23,7 +23,18 @@ def validate_timing(p):
     return p
 
 
+def bus_gain_q24(value):
+    if type(value) not in (int, float) or not 0 < value < 128:
+        raise ValueError("Invalid CH5 slope")
+    gain = round(value * 2**24)  # nearest, ties to even
+    if not 0 < gain <= 0x7fffffff:
+        raise ValueError("CH5 slope outside signed Q24")
+    return gain
+
+
 def validate(c):
+    if c["u_q24"] != bus_gain_q24(c["u_gain"]):
+        raise ValueError("Inconsistent CH5 gain")
     if c["zero_n"] != 1024:
         raise ValueError("E4 requires 1024 zero samples")
     if not all(type(c[k]) in (int, float) and math.isfinite(c[k])
@@ -41,9 +52,9 @@ def validate(c):
 def design():
     spec = json.loads(SPEC.read_bytes())
     p = spec.pop("policy")
-    if set(spec) != {"i_trip", "v_trip", "v_margin"}:
+    if set(spec) != {"i_trip", "v_trip", "v_margin", "u_gain"}:
         raise ValueError("Incomplete E4 design")
-    c = dict(spec, trip_ready=True, trip_q24=math.floor(spec["i_trip"] * 2**24),
+    c = dict(spec, u_q24=bus_gain_q24(spec["u_gain"]), trip_ready=True, trip_q24=math.floor(spec["i_trip"] * 2**24),
              protection_source="e4-design-v1")
     if not (set(p) == KEYS and all(type(v) is int and 0 < v < 2**31 for v in p.values()) and
             12000 <= p["vdc_lo_mv"] < p["vdc_hi_mv"] <= 60000 and

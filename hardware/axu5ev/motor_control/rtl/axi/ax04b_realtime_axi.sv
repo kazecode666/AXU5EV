@@ -13,6 +13,7 @@ module ax04b_realtime_axi #(
     // 0 legacy, 1 RELCON, 2 ENCON, 3 complete no-bus controls.
     parameter integer E3_PROFILE = 0,
     parameter [31:0] SEQ_RESET = 0,
+    parameter integer E4_BUS_GAIN = 0,
     parameter integer E4_THRESHOLD = 0,
     parameter integer E4_HASH = 0
 ) (
@@ -45,7 +46,7 @@ module ax04b_realtime_axi #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi RREADY" *) input wire s_axi_rready,
     input wire frame_publish_i,
     input wire [287:0] frame_data_i,
-    input wire [95:0] e4_frame_i,
+    input wire [97:0] e4_frame_i,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
     input wire [7:0] drive_status_i,
@@ -104,12 +105,13 @@ module ax04b_realtime_axi #(
     // Bind the HWH-visible parameters to the actual compiled comparator.
     localparam bit POWER_BUILD = MBDL4 && AN706_PROFILE && E3_PROFILE == 0 &&
         E4_THRESHOLD > 21810381 && E4_THRESHOLD <= 33554432 &&
+        E4_BUS_GAIN > 0 && E4_BUS_GAIN == `E4_U_Q24 &&
         E4_THRESHOLD == `E4_I_TRIP_Q24 && E4_HASH == `MC_HASH;
 `else
     localparam bit E4_ENABLED = 0;
     localparam bit POWER_BUILD = 1;
 `endif
-    reg [95:0] e4_pending;
+    reg [97:0] e4_pending;
     reg [287:0] pending_frame;
     reg [31:0] pending_seq, event_seq, overrun_count;
     reg pending, overrun, frame_seen;
@@ -411,7 +413,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345002 :
+                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345003 :
                         E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= E4_ENABLED ? E4_HASH : `MC_HASH;
@@ -423,6 +425,8 @@ module ax04b_realtime_axi #(
                     'h7c: s_axi_rdata <= pending ? e4_pending[31:0] : 0;
                     'hc0: s_axi_rdata <= pending ? e4_pending[63:32] : 0;
                     'hc4: s_axi_rdata <= pending ? e4_pending[95:64] : 0;
+                    'hc8: s_axi_rdata <= {29'd0, e4_frame_i[97], pending ? e4_pending[97:96] : 2'b00};
+                    'hcc: s_axi_rdata <= E4_BUS_GAIN;
 `endif
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;
                     'h68: s_axi_rdata <= ID_LIMIT_Q24;

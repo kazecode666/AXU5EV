@@ -10,6 +10,7 @@ unified=nargin==3 && strcmp(protectionFile,'e4');
 if unified
     assert(~any(present) && isequaln(c,init_params()),'E4 requires current daily parameters');
     spec=jsondecode(fileread(fullfile(fileparts(mfilename('fullpath')),'e4.json')));
+    c.u_gain=spec.u_gain;
     for name=guard
         c.(name{1})=spec.(name{1});
     end
@@ -47,6 +48,12 @@ assert(c.nm_count==1000 && c.tau==30 && c.qep_sign==1 && c.zero_n==1024 && c.hos
 assert(c.udc_min==12 && c.udc_max==60 && c.mod_max==0.9 && c.udc==48 && c.trim==0 && c.theta_align==0);
 assert(isequal(size(c.phase_sign),[1 3]) && all(abs(c.phase_sign)==1));
 gains=round([c.i_gain c.dc_gain c.u_gain]*2^24);
+if unified
+    % Match the Studio fit and the offline generator at exact half codes.
+    scaled=c.u_gain*2^24;
+    base=floor(scaled);
+    gains(3)=base+(scaled-base>0.5 || (scaled-base==0.5 && mod(base,2)==1));
+end
 assert(all(gains>0 & gains<=intmax('int32')));
 assert(round(c.x_soft*1000)==c.x_soft*1000);
 cfg=axu5ev_experiment_parameters(c);

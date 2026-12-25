@@ -40,7 +40,7 @@ def check_pl_sources(candidate, cfg):
     source = json.loads((roots.pop() / "motor.json").read_bytes())
     assert all(source[k] == cfg[k] for k in ("values", "pl_hash", "pl_sha256"))
     c = cfg["values"]
-    expected = {"E4_CONTROL", "MC_ID=" + str(int(c["id_q24"])), "MC_IQ=" + str(int(c["iq_q24"])),
+    expected = {"E4_CONTROL", "E4_U_Q24=" + str(int(c["u_q24"])), "MC_ID=" + str(int(c["id_q24"])), "MC_IQ=" + str(int(c["iq_q24"])),
                 "MC_HASH=" + str(cfg["pl_hash"]), "E4_I_TRIP_Q24=" + str(int(c["trip_q24"]))}
     for ip in ("adc_observer", "ax04b_realtime"):
         name = "design_1_" + ip + "_0_0"
@@ -86,7 +86,8 @@ def hardware(candidate):
         tree = ElementTree.fromstring(z.read("design_1.hwh"))
     modules = {m.get("INSTANCE"): m for m in tree.iter("MODULE")}
     for instance, expected in {
-        "ax04b_realtime_0": dict(E4_THRESHOLD=str(int(c["trip_q24"])), E4_HASH=str(cfg["pl_hash"]),
+        "ax04b_realtime_0": dict(E4_BUS_GAIN=str(int(c["u_q24"])),
+                                 E4_THRESHOLD=str(int(c["trip_q24"])), E4_HASH=str(cfg["pl_hash"]),
                                  SELFTEST="0", E3_PROFILE="0", MBDL4="1", AN706_PROFILE="1",
                                  FRAME_CYCLES="5000", C_BASEADDR="0x80002000"),
         "adc_observer_0": dict(CAL_WINDOW_FRAMES="2048", MBDL4="1", T11_PREVIEW="0", C_BASEADDR="0x80000000"),

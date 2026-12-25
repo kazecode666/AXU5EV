@@ -21,7 +21,7 @@ def build(args):
     env = dict(os.environ, MC_FOC_DIR=str(run / "hdl/AXU5EV_Experiment_FOC"),
                MC_ID=str(int(values["id_q24"])), MC_IQ=str(int(values["iq_q24"])),
                MC_HASH=str(cfg["pl_hash"]), MC_TRIP=str(int(values["trip_q24"])),
-               MC_E4="1", MC_E3="0", MC_MBDL4="1", MC_T11="0", MC_QEP_DEBUG="0",
+               MC_U_Q24=str(int(values["u_q24"])), MC_E4="1", MC_E3="0", MC_MBDL4="1", MC_T11="0", MC_QEP_DEBUG="0",
                MC_AUTO="1", MC_ENCODER="1", MC_PWM="1", MC_AX05A="1", MC_AX04B="AN706",
                MC_AN706_PREPROCESS_LIST=str(ROOT / "verification/experiment/issue91/an706_candidate_sources.list"))
     subprocess.run([args.vivado, "-mode", "batch", "-source", ROOT / "hardware/axu5ev/motor_control/build.tcl",

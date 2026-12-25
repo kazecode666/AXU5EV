@@ -96,8 +96,8 @@
       "vdc_diff_mv": 1000
     }
   },
-  "fingerprint": "a849e18d11a4a2ce345abb987a13147187c0461e9778af76e1bf4d5d9b29dcce",
-  "pl_hash": 2046389379,
-  "pl_sha256": "f9f96c83dbb028b67900365f84509709db14cae4fdabd647337715e376141487",
+  "fingerprint": "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede",
+  "pl_hash": 803490539,
+  "pl_sha256": "2fe44aebf75a82c1875a664d765dd1ee22f125c427c2666bc5ca94d21e517080",
   "r5_sha256": "b69818d6b0cdaf2b5278885dee3f823bbe5fda6e137e95284b23e0fe6e8dff1e"
 }

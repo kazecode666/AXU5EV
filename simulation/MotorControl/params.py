@@ -40,7 +40,7 @@ def export(run, *, release=False, verify=False, e4=None):
             raise ValueError("Unclassified E4 generation")
         # Bind the register/comparator image to the entire E4 policy, not only the dq clamps.
         c["e4"] = e4
-        pl.update(b"AXU5EV-E4-UNIFIED-1:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
+        pl.update(b"AXU5EV-E4-UNIFIED-2:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
     sig = int(pl.hexdigest()[:8], 16) & 0x7fffffff
     ert = sha256(json.dumps({name: digest for name, digest in sources(run).items()
                              if name.startswith("r5/")}, sort_keys=True).encode())

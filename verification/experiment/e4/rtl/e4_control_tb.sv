@@ -204,7 +204,9 @@ module e4_control_tb;
         d.stimulus[47:0]=0;
         d.erri_n=0;
         logging=1;
-        d.read_rt(0,data); d.check(data==32'h45345002,"PL ID");
+        d.read_rt(0,data); d.check(data==32'h45345003,"PL ID");
+        d.read_rt('hcc,data); d.check(data==d.GAIN_V,"PL CH5 gain");
+        d.read_rt('hc8,data); d.check(data[2]==0,"initial config tag");
         d.read_rt('h6c,data); d.check(data==`E4_I_TRIP_Q24,"PL trip");
         d.read_rt('h60,data); d.check(data==`MC_HASH,"PL hash");
         d.receive_frame(); ack();
@@ -232,6 +234,32 @@ module e4_control_tb;
         d.put(0,'h128,15); d.put(0,'h12c,7); d.put(0,'h130,1);
         d.put(1,'h5c,7500);
         d.receive_frame(); ack();
+        if ($test$plusargs("E4_ZERO_REPLAY")) begin
+            force d.adc.ax04b_calibration_blocked_i=1;
+            d.put(0,'h130,2);
+            repeat(4) @(negedge d.clk);
+            release d.adc.ax04b_calibration_blocked_i;
+            d.receive_frame(); d.read_rt('hc4,data); ack();
+            d.check(data[8] && d.adc.cal_start_denied && !data[4],"START denied");
+            d.put(0,'h130,8);
+            d.receive_frame(); d.read_rt('hc4,data); ack();
+            d.check(!data[8] && !d.adc.cal_start_denied,"clear previous START denial");
+            d.put(0,'h12c,8); d.put(0,'h130,1);
+            d.receive_frame(); ack();
+            d.put(0,'h12c,9); d.put(0,'h130,2);
+            wait(d.adc.cal_busy);
+            // Advance only the slot counter. The terminal P0, abort and PL
+            // result latches run unmodified. R5 tests use the full interval.
+            force d.adc.cal_slots=2047;
+            wait(d.adc.cal_timed_out);
+            release d.adc.cal_slots;
+            d.receive_frame(); d.read_rt('hc4,data); ack();
+            d.check(data[8] && !data[4] && !d.armed,"timeout and revoke");
+            d.put(0,'h12c,10); d.put(0,'h130,1);
+            d.receive_frame(); d.read_rt('hc4,data); ack();
+            d.check(!data[9] && !data[8] && !d.adc.cal_timed_out,"new configuration retires timeout");
+            $display("E4_CAL_RECOVERY PASS denied->clear timeout(P0@2047)->apply");
+        end
         d.put(0,'h12c,19); d.put(0,'h130,2);
         d.stage="calibration";
         if ($test$plusargs("E4_ZERO_REPLAY")) begin
@@ -259,6 +287,11 @@ module e4_control_tb;
         d.read_rt('hc4,data);
         d.check(data==32'h04003ce7 && !d.quality[1],"calibrated without CH5");
         ack();
+        d.put(0,'h124,d.GAIN_V==51200 ? 51201 : 51200);
+        d.put(0,'h128,31); d.put(0,'h12c,20); d.put(0,'h130,16);
+        d.receive_frame(); d.read_rt('hc4,data); ack();
+        d.check(data[9] && !d.adc.active_enable[4] && !d.adc.bus_version,"reject mismatched CH5");
+        $display("CH5 gain=%0d rejected=%0d",d.GAIN_V,d.GAIN_V==51200 ? 51201 : 51200);
         d.put(0,'h124,d.GAIN_V);
         for (int seq=20;seq<=22;seq++) begin
             d.put(0,'h110,seq==20 ? 65536 : 0);
@@ -281,6 +314,22 @@ module e4_control_tb;
         d.check(data==0,"valid zero volts");
         mark("zero_done");
         ack();
+        if ($test$plusargs("E4_ZERO_REPLAY")) begin
+            d.put(0,'h110,32'h00648000);
+            d.put(0,'h12c,23); d.put(0,'h130,16);
+            for (int i=0; i<4; i++) begin
+                d.stimulus[79:64]=i==3 ? 16'h8000 : 101-i;
+                d.receive_frame(); d.read_rt('hc4,data);
+                d.check(data[3]==(i==0) && !d.armed && power_pins===0,"crossing quality");
+                d.read_rt('hc8,data);
+                d.check(data[0]==(i==1),"only minus half a code");
+                $display("CH5 raw=%0d bias=100.5 valid=%b residual=%b", $signed(d.adc.measured_raw[79:64]),
+                    d.adc.measured_vdc_valid,data[0]);
+                ack();
+            end
+            d.put(0,'h110,0);
+            d.put(0,'h12c,24); d.put(0,'h130,16);
+        end
         d.stimulus[79:64]=16'd15729;
         d.stimulus[47:0]={16'hffce,16'hffce,16'd100};
         if (`E4_I_TRIP_Q24==0) begin
