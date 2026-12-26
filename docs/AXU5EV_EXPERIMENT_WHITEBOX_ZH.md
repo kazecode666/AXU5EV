@@ -4,7 +4,7 @@
 
 ## E4 实际交付 · 1.175
 
-[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，[#108](../coordination/tasks/e4_2_preparation.md) 使用 app5 统一工程，现场尚未放行。先读本章。后面的编号 1–7 章保留 PR48 R1 模型内部接口和数值推导，属于历史版本。1.173、旧双路采样、历史限幅和单核启动项均不能代替本章 E4 参数与操作。
+[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，[#108](../coordination/tasks/e4_2_preparation.md) 使用 app6 统一工程，现场尚未放行。先读本章。后面的编号 1–7 章保留 PR48 R1 模型内部接口和数值推导，属于历史版本。1.173、旧双路采样、历史限幅和单核启动项均不能代替本章 E4 参数与操作。
 
 [系统](#architecture) · [参数与仿真对照](#profiles) · [R5F 与 PL](#loops) · [命令追踪](#actions) · [构建、下载与修改](#build) · [Studio 和定位](#debug) · [PR48 资料](#pr48)
 
@@ -30,7 +30,7 @@ flowchart LR
     G -.->|"实际响应另测"| X
 ```
 
-[网络](../firmware/a53_ro/network.c)和[核间读写](../firmware/a53_ro/reader.inc)负责单连接请求、应答、快照和 STOP。请求按 boot / net_boot 及各级请求号匹配。两核共享 ABI 0x45340004，协议 1，e4_schema=4，app5 App 0x45344105，PL 0x45345003。R5F 从本机镜像发布 r5_commit，A53 以自身 a53_commit 逐字比对。握手、运行和对端重启时均检查，错配或缺失保留 STOP。切换 boot、连接中断或身份不匹配均不得沿用旧许可。[R5F 主程序](../firmware/r5/motor_control/ax04b/ax04b_main.c)处理 10 kHz 中断和前台通信，[状态机](../firmware/r5/motor_control/ax04b/e4_control.h)判定控制与故障。A53 和 PC 不调度电流环。
+[网络](../firmware/a53_ro/network.c)和[核间读写](../firmware/a53_ro/reader.inc)负责单连接请求、应答、快照和 STOP。请求按 boot / net_boot 及各级请求号匹配。两核共享 ABI 0x45340004，协议 1，e4_schema=4，app6 App 0x45344105，PL 0x45345003。R5F 从本机镜像发布 r5_commit，A53 以自身 a53_commit 逐字比对。握手、运行和对端重启时均检查，错配或缺失保留 STOP。A53 只读旧 ABI 公共头，同一非零 boot 下两次稳定且推进的发布才报告 `R5_ABI_MISMATCH`。无有效帧的 E4 握手最多等 5 秒，再核对启动和配套。切换 boot、连接中断或身份不匹配均不得沿用旧许可。[R5F 主程序](../firmware/r5/motor_control/ax04b/ax04b_main.c)处理 10 kHz 中断和前台通信，[状态机](../firmware/r5/motor_control/ax04b/e4_control.h)判定控制与故障。A53 和 PC 不调度电流环。
 
 <a id="profiles"></a>
 
@@ -85,7 +85,7 @@ PAUSE 17 经停稳、卸流后撤 PWM、撤 ENCON，READY 保留 RELCON，无主
 
 ### 构建、下载边界和算法改动
 
-阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review13/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，手动项 MBDL4_E4_Unified_Manual 不自动编程，先 R5F_0 后 A53_0。实机 NOT_RUN。
+阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review14/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，手动项 MBDL4_E4_Unified_Manual 不自动编程，先 R5F_0 后 A53_0。实机 NOT_RUN。
 
 | 要改什么 | 修改源与复核范围，均须另行授权 |
 |---|---|
@@ -99,11 +99,11 @@ PAUSE 17 经停稳、卸流后撤 PWM、撤 ENCON，READY 保留 RELCON，无主
 
 ### Studio、数据与排障
 
-- 先比对标题、应用、指纹和两核启动代号。错包先按[入口与回退](../verification/experiment/e4/review13/README.md)找工作树及模块。指纹相同仍须检查应用代号。复位灰色先查 FEEDBACK、码 13、故障编号、数据新鲜度和禁止态。异常时 STOP，保存首因后查供电与反馈。
+- 先比对标题、应用、指纹和两核启动代号。错包先按[入口与回退](../verification/experiment/e4/review14/README.md)找工作树及模块。指纹相同仍须检查应用代号。复位灰色先查 FEEDBACK、码 13、故障编号、数据新鲜度和禁止态。异常时 STOP，保存首因后查供电与反馈。
 - 校准灰色核对 PL 请求响应、连续双高、独立灯态确认、QEP、掩码和活动版本。CH5 未标定只查原码及名义 ADC 端电压，见[标定表](../verification/experiment/e4/review13/CH5_ZH.md)。无资格时不应靠改参数使能。
 - [Studio 三页](MOTOR_CONTROL_STUDIO_ZH.md)按时间线、trend.csv 与 experiment.json 对照。先按 boot、net_boot、tick 分段，再按版本比较零偏和三相和。诊断计数用同次稳定增量。故障帧速度无效不可记零。PC 约 10 Hz、Trace 约 500 Hz、常规发布约 1 kHz 均无法验收 10 kHz 逐拍瞬态。外部波形、真实灯态和机械响应须另测。
 
-正常 END 在退出期间延续心跳。进入禁止状态后，Studio 用本次请求后的两份新读数独立核对，重新打开时只保留经过验证的恢复历史。预充只有未确认、未 ARM、输出关闭且同槽质量及版本核验通过才允许负半码清零稳定计数并继续计时。[状态边界与保护](../verification/experiment/e4/review13/control.md)列出失效处理和旧版差异。
+正常 END 在退出期间延续心跳。进入禁止状态后，Studio 校验 R5F 实际回执 tick，依据本次继电器释放采样号或首次终态后两槽排除跨槽旧采样，再用独立 status、sample 核对，重新打开时只保留经过验证的恢复历史。预充只有未确认、未 ARM、输出关闭且同槽质量及版本核验通过才允许负半码清零稳定计数并继续计时。[状态边界与保护](../verification/experiment/e4/review13/control.md)列出失效处理和旧版差异。
 
 ![离线三相版本和 CH5 未标定](../verification/experiment/e4/review13/ui/cal.png)
 

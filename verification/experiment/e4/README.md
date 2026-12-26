@@ -1,6 +1,6 @@
 # E4 统一工程
 
-[当前交付 app5](review13/README.md) · [迁移表与保护](review13/control.md) · [CH5 标定](review13/CH5_ZH.md) · [无母线操作卡](E4_2_ZH.md) · [构建入口](../../../simulation/MotorControl/README.md)。新 PL 与两核同套，现场 `NOT_RUN`，无台架放行。仅反馈结束走 STOP，后续功率流程另由用户决定。
+[当前交付 app6](review14/README.md) · [迁移表与保护](review13/control.md) · [CH5 标定](review13/CH5_ZH.md) · [无母线操作卡](E4_2_ZH.md) · [构建入口](../../../simulation/MotorControl/README.md)。新 PL 与两核同套，现场 `NOT_RUN`，无台架放行。仅反馈结束走 STOP，后续功率流程另由用户决定。
 
 [历史 app3](app3/README.md) · [首轮修订](app3/review1/README.md) · [旧版界面](app3/ui/README.md)。下文为旧版实验与复跑记录，现行统一工程不使用旧的参数分包命令。
 

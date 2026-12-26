@@ -1,0 +1,13 @@
+test_review_list (__main__.Interface.test_review_list) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 53.482s
+
+OK
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\2e251e122d6340eeaa046b6d17de54f2
+Studio scale 100 DPR 1.0
+list (1710, 1020) STOP (1551, 17)
+PASS legacy deleted ib_a upgrade/reconnect/restart/named/re-add
+PASS legacy deleted vdc_v upgrade/reconnect/restart/named/re-add
+PASS legacy manual=False deletion upgrade, reconnect, restart, named restore and re-add
+PASS +/- star ordering reconnect restart named layout and old aliases ['ia_a', 'ib_a', 'ic_a', 'current_sum_a', 'e4.cal', 'e4.raw', 'e4.adc', 'qep_count', 'encoder_angle_rad', 'speed_mm_s', 'position_mm']

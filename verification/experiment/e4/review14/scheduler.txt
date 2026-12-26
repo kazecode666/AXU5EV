@@ -1,0 +1,8 @@
+test_slow_round_trip (__main__.Scheduler.test_slow_round_trip) ... ok
+E4 scheduler (ms, phase, request): 0.0/0/version 16.3/0/status 17.0/4/ARM_MBDL4 17.4/9/drive-heartbeat 108.6/10/PAUSE 200.3/10/drive-heartbeat 291.5/8/sample 383.1/8/drive-heartbeat 474.2/10/END 566.2/10/drive-heartbeat 657.3/10/sample 748.5/10/drive-heartbeat 840.0/10/diagnostics 931.3/0/STOP 1022.6/0/sample 1113.8/0/STOP
+E4 enqueue to send (ms) {'PAUSE': 91.0, 'END': 90.8, 'STOP': 91.1}, maximum heartbeat gap 183.1 ms
+
+----------------------------------------------------------------------
+Ran 1 test in 1.220s
+
+OK

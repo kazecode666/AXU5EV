@@ -2,18 +2,26 @@
 import json
 import subprocess
 from zipfile import ZipFile
+from pathlib import Path
 from time import monotonic
 import unittest
 from unittest.mock import patch
 import uuid
 
 import test_motor_control_ethernet as protocol
-from test_motor_control_studio import (Action, QApplication, QSettings, ROOT, Studio,
+from test_motor_control_studio import (Action, QApplication, QFontDatabase, QSettings, ROOT, Studio,
                                        style, until, native_compiler, Loopback, build_fixture)
 from scripts.motor_control_studio.worker import E4_HANDSHAKE_SECONDS
 
 
 class Handshake(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        if Path("C:/Windows/Fonts/msyh.ttc").is_file():
+            QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
+        style(cls.app)
+
     def test_app5_reader_with_app4_header(self):
         # Exact rollback A53 sources. Keep the live fixture's header-only
         # publisher so the old R5F payload is never interpreted as app5.
@@ -29,8 +37,6 @@ class Handshake(unittest.TestCase):
         with patch.object(protocol, "ROOT", frozen), patch.object(protocol, "fixture_commit", return_value=commit):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
                                 run=ROOT / ".runtime/e4/r13/profiles/formal")
-        app = QApplication.instance() or QApplication([])
-        style(app)
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -63,8 +69,6 @@ class Handshake(unittest.TestCase):
                 until(lambda: w.worker is None and not w.library.jobs.pending)
 
     def test_prior_abi_timeout_and_reconnect(self):
-        app = QApplication.instance() or QApplication([])
-        style(app)
         root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)

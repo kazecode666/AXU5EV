@@ -1,8 +1,8 @@
 # AXU5EV · 双核与 PL 永磁直线电机研究平台
 
-**当前为 [#108 · E4 统一工程，Draft 待复审](https://github.com/kazecode666/AXU5EV/pull/108)。** 一套 app5 从辅助供电下的反馈、复位、三相校准延续至 CH5、预充和闭环。保护初值已配置，现场放行及实机验收均为 `NOT_RUN`。复审前不连接、不上电。此后 E4-2 仍仅限另获授权的无母线准备。
+**当前为 [#108 · E4 统一工程，Draft 待复审](https://github.com/kazecode666/AXU5EV/pull/108)。** 一套 app6 从辅助供电下的反馈、复位、三相校准延续至 CH5、预充和闭环。保护初值已配置，现场放行及实机验收均为 `NOT_RUN`。复审前不连接、不上电。此后 E4-2 仍仅限另获授权的无母线准备。
 
-[当前交接](coordination/HANDOFF.md) · [交付索引](coordination/tasks/e4_2_preparation.md) · [状态与参数](verification/experiment/e4/review13/control.md) · [配套与验证](verification/experiment/e4/review13/README.md) · [操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
+[当前交接](coordination/HANDOFF.md) · [交付索引](coordination/tasks/e4_2_preparation.md) · [状态与参数](verification/experiment/e4/review13/control.md) · [配套与验证](verification/experiment/e4/review14/README.md) · [操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
 
 ## 系统架构
 
@@ -29,7 +29,7 @@ flowchart LR
 | 查看和仿真 | [纯仿真](simulation/START_SIMULATION.m) 或 [实机分区](simulation/START_EXPERIMENT.m) | Hybrid 默认 AUM3。实机查看打开 R5 模型和实验 PL 总模型。两者按各自参数初始化，不调用正式生成器。[运行说明](simulation/README_运行说明.md) |
 | 重新生成算法 | [generate_motor.m](simulation/MotorControl/generate_motor.m) | 读取实机参数，**保存 R5 源模型和 Motor_PL 两份 SLX**，向全新目录导出 C、FOC HDL 和参数。只查资料时不运行。 |
 | 离线构建 E4 | [构建说明](simulation/MotorControl/README.md) | 核对冻结 T06 FOC、E4 模型 1.175 的 ERT、手写两核固件和 PL 联锁。按改动范围选用同套硬件平台，在新目录构建和核对两个 ELF。 |
-| 使用已配套工程 | [app5 证据与清单](verification/experiment/e4/review13/README.md) | `D:/Project/AXU5EV/.runtime/e4/d3`，应用 `app5`，手动项 `MBDL4_E4_Unified_Manual`。启动资格与现场授权分开核实。 |
+| 使用已配套工程 | [app6 证据与清单](verification/experiment/e4/review14/README.md) | `D:/Project/AXU5EV/.runtime/e4/d3`，应用 `app6`，手动项 `MBDL4_E4_Unified_Manual`。启动资格与现场授权分开核实。 |
 
 ## 阶段与证据
 

@@ -1,0 +1,40 @@
+test_review_list (__main__.Interface.test_review_list) ... FAIL
+
+======================================================================
+FAIL: test_review_list (__main__.Interface.test_review_list)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e42_ui.py", line 155, in test_review_list
+    self.assertEqual(list(t.rows), expected)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['ia_[63 chars]c', 'vdc_v', 'qep_count', 'encoder_angle_rad',[24 chars]_mm'] != ['ia_[63 chars]c', 'qep_count', 'encoder_angle_rad', 'speed_m[15 chars]_mm']
+
+First differing element 7:
+'vdc_v'
+'qep_count'
+
+First list contains 1 additional elements.
+First extra element 11:
+'position_mm'
+
+  ['ia_a',
+   'ib_a',
+   'ic_a',
+   'current_sum_a',
+   'e4.cal',
+   'e4.raw',
+   'e4.adc',
+-  'vdc_v',
+   'qep_count',
+   'encoder_angle_rad',
+   'speed_mm_s',
+   'position_mm']
+
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\fd0c744c71c84f989fca1e3c30cae935
+Studio scale 100 DPR 1.0
+list (1710, 1020) STOP (1551, 17)
+PASS legacy deleted ib_a upgrade/reconnect/restart/named/re-add
+----------------------------------------------------------------------
+Ran 1 test in 38.530s
+
+FAILED (failures=1)

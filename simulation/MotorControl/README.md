@@ -2,7 +2,7 @@
 
 ## E4 当前入口与构建范围
 
-[统一交付](../../verification/experiment/e4/review13/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
+[统一交付](../../verification/experiment/e4/review14/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
 
 实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
 
@@ -12,7 +12,7 @@ E4 的 CH5 认可斜率仅由 `e4.json` 的 `u_gain` 指定，电压增益由正
 
 ```powershell
 $base = 'D:/Project/AXU5EV'
-python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d3" app5
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d3" app6
 
 # 复建示例。输出目录须不存在
 $d = "$base/.runtime/e4/next"

@@ -1,0 +1,53 @@
+HOST A53 c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd R5F c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 751500 23 26 1024 55 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 26, 'sample_version': 26}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 761500 7 27 1024 39 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 0, 'active_version': 27, 'sample_version': 27}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 771500 23 28 1024 55 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 28, 'sample_version': 28}]
+STAGE 6 adopted 179 angle 0
+STAGE 8 adopted 177 angle 42000
+STAGE 6 adopted 179 angle 42000
+STAGE 9 adopted 191 angle 42000
+STAGE 8 adopted 177 angle 42000
+STAGE 6 adopted 179 angle 42000
+STAGE 9 adopted 191 angle 42000
+CONTINUOUS {(1, 1)} 57050 [0, 1, 3, 7, 3, 1, 3, 7, 3, 1, 3, 7, 3, 1, 0]
+HOST A53 c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd R5F c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 29186500 31 26 1024 63 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 26, 'sample_version': 26}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 29196500 15 27 1024 47 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 0, 'active_version': 27, 'sample_version': 27}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 29206500 31 28 1024 63 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 28, 'sample_version': 28}]
+PASS only explicit owner heartbeat renewed 5000
+PASS queued STOP preempted CONTACT during TX
+HOST A53 c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd R5F c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 32446500 31 26 1024 63 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 26, 'sample_version': 26}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 32456500 15 27 1024 47 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 0, 'active_version': 27, 'sample_version': 27}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 32466500 31 28 1024 63 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 28, 'sample_version': 28}]
+PASS END followed by a late heartbeat: NOT_ARMED, same connection reads STOP
+HOST A53 c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd R5F c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 35756500 31 26 1024 63 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 26, 'sample_version': 26}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 35766500 15 27 1024 47 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 0, 'active_version': 27, 'sample_version': 27}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 35776500 31 28 1024 63 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 28, 'sample_version': 28}]
+PASS disconnect and replacement: no relay, no heartbeat owner, no replay
+HOST A53 c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd R5F c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 39091500 23 26 1024 55 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 26, 'sample_version': 26}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 39101500 7 27 1024 39 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 0, 'active_version': 27, 'sample_version': 27}]
+BUS ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1 1 39111500 23 28 1024 55 [{'raw': 10813, 'bias_q16': 708640768, 'active_version': 25, 'sample_version': 25}, {'raw': 10812, 'bias_q16': 708575232, 'active_version': 25, 'sample_version': 25}, {'raw': 10814, 'bias_q16': 708706304, 'active_version': 25, 'sample_version': 25}, {'raw': 0, 'bias_q16': 0, 'active_version': 24, 'sample_version': 24}, {'raw': 2048, 'bias_q16': 134217728, 'active_version': 28, 'sample_version': 28}]
+PASS A53 reboot revoked relay
+PASS R5_COMMIT_MISMATCH STOP effective, mixed reboot blocked, correct reconnect ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1161035780
+PASS R5_COMMIT_MISSING STOP effective, mixed reboot blocked, correct reconnect ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1161035780
+PASS mismatched R5 rejected
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B CLEAR DENIED: stop first
+AX04B clear requested on the next clean frame
+MBDL4 armed, waiting for PL stage readback
+AX04B CLEAR DENIED: stop first
+AX04B clear requested on the next clean frame
+MBDL4 armed, waiting for PL stage readback
+AX04B CLEAR DENIED: stop first
+AX04B clear requested on the next clean frame
+MBDL4 armed, waiting for PL stage readback
+AX04B CLEAR DENIED: stop first
+AX04B clear requested on the next clean frame
+MBDL4 armed, waiting for PL stage readback
+AX04B CLEAR DENIED: stop first
+AX04B clear requested on the next clean frame
+MBDL4 armed, waiting for PL stage readback
