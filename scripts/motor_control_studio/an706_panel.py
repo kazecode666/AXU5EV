@@ -410,6 +410,10 @@ class An706Panel(QGroupBox):
     def enable_qep(self):
         prompt = ("确认已停机，驱动禁止，现场允许开启接口缓冲？" if self.mbdl4
                   else "确认动力已物理隔离，J16 控制输出已断开？")
+        if self.e4 and self.stop_check and self.stop_check.result == "passed":
+            prompt += ("\n仅在 24 V 连续时保持连接重开，重新核灯。"
+                       "\n若仅驱动板已重新上电，先取消并断开重连。"
+                       "\n按首次上电核查码 13、人工 F_Reset、双高后核灯。供电存疑或同次复发请 STOP。")
         if self.confirm_for(self.qep, "开启编码器反馈", prompt):
             self.begin("qep-feedback", "正在开启编码器反馈…", "enable")
 

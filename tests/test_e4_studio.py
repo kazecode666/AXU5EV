@@ -206,8 +206,9 @@ class Wire:
                          position_flags=3 if flags & 128 else 1 if active else 0)
             if verb == "command":
                 reply.update(decision=0, accepted_revision=self.selected, firmware_request_id=int(seq),
-                             ipc_request_id=self.frame,
-                             receipt_tick=self.frame*5000)
+                             ipc_request_id=self.frame)
+                if int(args[0]) in (Action.STOP, Action.END) and not reply["decision"]:
+                    reply["receipt_tick"] = self.frame * 5000
         else:
             raise AssertionError(verb)
         self.reply = json.dumps(reply).encode() + b"\n"
@@ -397,6 +398,7 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.an706_panel.qep.isEnabled())
         wire.phase, wire.step = 0, 0
         self.phase(0)
+        until(lambda: w.an706_panel.stop_check and w.an706_panel.stop_check.closed)
         check = w.an706_panel.stop_check
         self.assertTrue(check and check.result == "passed", check and check.record)
         self.assertFalse(w.e4.lamp_checked or w.an706_panel.applied)
@@ -677,7 +679,8 @@ class E4Studio(unittest.TestCase):
         w.charts.choose((13, 0))
         t = w.workspace.tuning
         t.filter.setCurrentText("控制与联锁")
-        self.assertEqual(t.table.item(t.rows["e4.relay"], 1).text(), "1 / 1")
+        # Rebuilding the table can outlive a status refresh on the offscreen backend.
+        until(lambda: w.fresh_status() and t.table.item(t.rows["e4.relay"], 1).text() == "1 / 1")
         self.assertIn("带电待机", w.reason.text())
         self.assertFalse(w.an706_panel.zero.isEnabled())
         self.assertFalse(w.actions[Action.RELAY].isEnabled())

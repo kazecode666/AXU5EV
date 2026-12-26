@@ -311,9 +311,12 @@ class Tuning(QFrame):
         elif any(k.startswith("e4.") for k in self.keys):
             # app3 shared the stock list. A missing member of the E4
             # defaults is a deletion, including before the first move.
-            keys = canonical(self.keys)
-            keep = set(keys)
+            # app3 preloaded e4.ch5 even when only vdc_v was visible.
+            # Do not let that hidden copy undo a deletion or a manual move.
             favorites = set(canonical(self.favorites))
+            keys = canonical(k for k in self.keys if k != "e4.ch5" or
+                             ("vdc_v" not in self.keys and "vdc_v" in favorites))
+            keep = set(keys)
             stock = set(DEFAULTS) | INTERLOCKS.keys() | E4_NAMES.keys()
             order = keys if data["manual"] else [*(k for k in MONITORING if k in keep), *keys]
             self.experiment = canonical(k for k in order if k in MONITORING or

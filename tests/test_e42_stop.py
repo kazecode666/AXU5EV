@@ -30,7 +30,7 @@ def acknowledged(**overrides):
 class StopTest(unittest.TestCase):
     def test_end_downgrade_and_fail_closed(self):
         request = dict(REQUEST, action=Action.END)
-        receipt = dict(ACK, armed=True, drive_status=63, e4=dict(STOP, state=10))
+        receipt = dict(ACK, armed=True, drive_status=63, e4=dict(STOP, state=10, exit_sample=50000))
         def ending():
             check = observe_stop(None, BOOTS, "traffic", request)
             return observe_stop(check, BOOTS, "reply", (Action.END, receipt))
@@ -38,7 +38,7 @@ class StopTest(unittest.TestCase):
         for stage in (7, 3, 1):
             check.status(dict(STATUS, armed=True, drive_status=stage, e4=dict(STOP, state=10, drive_status=stage)))
             self.assertFalse(check.record["fresh_status"])
-        check.sample(SAMPLE)
+        check.sample(dict(SAMPLE, e4=dict(STOP, exit_sample=50000, relay_off_sample=50500)))
         observe_stop(check, BOOTS, "status", dict(STATUS, heartbeat_reply=True))
         self.assertEqual(check.result, "pending")
         check.status(STATUS)
@@ -56,6 +56,67 @@ class StopTest(unittest.TestCase):
         check = observe_stop(None, BOOTS, "traffic", request)
         check.receipt(dict(receipt, decision=1))
         self.assertEqual(check.result, "conflict")
+
+    def test_end_requires_real_receipt_tick(self):
+        check = observe_stop(None, BOOTS, "traffic", dict(REQUEST, action=Action.END))
+        reply = dict(ACK, e4=STOP)
+        del reply["receipt_tick"]
+        check.receipt(reply)
+        check.status(STATUS)
+        check.sample(SAMPLE)
+        self.assertEqual(check.result, "unknown")
+        self.assertTrue(check.closed)
+
+    def test_end_lag_and_wrapping_release_boundary(self):
+        for release in (100000, 0, 2**32 - 500):
+            start = (release - 50000) % 2**32
+            end = dict(STOP, exit_sample=start, relay_off_sample=release)
+            ack = dict(ACK, e4=dict(end, state=10, relay_off_sample=0))
+            def begin():
+                check = observe_stop(None, BOOTS, "traffic", dict(REQUEST, action=Action.END))
+                check.receipt(ack)
+                return check
+            status = dict(STATUS, r5_frame=200, e4=end)
+            old = dict(SAMPLE, r5_frame=200, tick=995000, sample_id=(release-500) % 2**32,
+                       measurement_fault=8, qep_buffer_requested=True, e4=end)
+            new = dict(SAMPLE, r5_frame=201, tick=1005000, id=34,
+                       sample_id=(release+500) % 2**32, e4=end)
+            for early in (True, False):
+                check = begin()
+                if not early:
+                    check.status(status)
+                check.sample(old)
+                self.assertEqual(check.result, "pending")
+                self.assertEqual(check.record["pre_exit_sample"]["measurement_fault"], 8)
+                self.assertIsNone(check.record["fresh_sample"])
+                check.status(dict(status, id=34, r5_frame=201))
+                check.sample(dict(new, id=35))
+                self.assertEqual(check.result, "passed")
+            print("END lag PASS", release, json.dumps(check.record, ensure_ascii=False))
+            check = begin()
+            check.sample(dict(old, e4=dict(end, target=1)))
+            check.status(status)
+            check.sample(new)
+            self.assertEqual(check.result, "conflict")
+            self.assertEqual(check.record["conflict_sample"]["target"], 1)
+            for field in (dict(measurement_fault=8), dict(qep_feedback_qualified=True),
+                          dict(e4=dict(end, drive_status=1))):
+                check = begin()
+                check.sample(dict(new, **field))
+                check.status(dict(status, id=35, r5_frame=202))
+                check.sample(dict(new, id=36))
+                self.assertEqual(check.result, "conflict")
+                self.assertFalse(check.record["fresh_sample"]["idle_readback"])
+            print("END fresh contradiction retained", release, json.dumps(check.record["fresh_sample"]))
+
+    def test_end_terminal_frame_fallback(self):
+        check = observe_stop(None, BOOTS, "traffic", dict(REQUEST, action=Action.END))
+        check.receipt(dict(ACK, r5_frame=2**32-200, e4=dict(STOP, state=10)))
+        check.status(dict(STATUS, r5_frame=2**32-1))
+        check.sample(dict(SAMPLE, r5_frame=0, tick=1490000, measurement_fault=8))
+        self.assertEqual(check.result, "pending")
+        check.sample(dict(SAMPLE, r5_frame=1, id=34, tick=1500000))
+        self.assertEqual(check.result, "passed")
 
     def test_new_status_and_sample_required_in_either_order(self):
         for e4 in (STOP, FAULT):

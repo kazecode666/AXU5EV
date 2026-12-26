@@ -1,0 +1,150 @@
+"""E4 Qt handshake against a local C mailbox and TCP dispatcher only."""
+import json
+import subprocess
+from zipfile import ZipFile
+from time import monotonic
+import unittest
+from unittest.mock import patch
+import uuid
+
+import test_motor_control_ethernet as protocol
+from test_motor_control_studio import (Action, QApplication, QSettings, ROOT, Studio,
+                                       style, until, native_compiler, Loopback, build_fixture)
+from scripts.motor_control_studio.worker import E4_HANDSHAKE_SECONDS
+
+
+class Handshake(unittest.TestCase):
+    def test_app5_reader_with_app4_header(self):
+        # Exact rollback A53 sources. Keep the live fixture's header-only
+        # publisher so the old R5F payload is never interpreted as app5.
+        commit = "b4d17da11791fe952e33f39401316df386b42719"
+        root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
+        root.mkdir(parents=True)
+        frozen = root / "app5"
+        archive = root / "app5.zip"
+        subprocess.run(["git", "archive", "-o", str(archive), commit, "firmware/a53_ro",
+                        "firmware/r5", "integration/r5_ethernet"], cwd=ROOT, check=True)
+        with ZipFile(archive) as files:
+            files.extractall(frozen)
+        with patch.object(protocol, "ROOT", frozen), patch.object(protocol, "fixture_commit", return_value=commit):
+            lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                                run=ROOT / ".runtime/e4/r13/profiles/formal")
+        app = QApplication.instance() or QApplication([])
+        style(app)
+        settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(root / "records"))
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
+            replies = []
+
+            def publish(packet):
+                replies.append(json.loads(packet))
+                lib.fixture_app4_header()
+
+            with board.lock:
+                lib.fixture_e2_pause(1)
+                lib.fixture_app4_header()
+                board.reply_hook = publish
+            w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            w.show()
+            try:
+                start = monotonic()
+                w.connect_button.click()
+                until(lambda: w.worker is None, E4_HANDSHAKE_SECONDS + 2)
+                elapsed = monotonic() - start
+                self.assertIn("R5F 握手超时", w.notice.text())
+                self.assertFalse(w.actions[Action.ARM].isEnabled())
+                self.assertGreater(len(replies), 2)
+                self.assertTrue(all(row.get("data_valid") is False for row in replies))
+                self.assertGreaterEqual(elapsed, E4_HANDSHAKE_SECONDS - .1)
+                print("PASS app5 A53", commit, "app4 ABI 0x45340003", len(replies), "invalid",
+                      round(elapsed, 3), "s", replies[0], w.notice.text(), flush=True)
+            finally:
+                w.close()
+                until(lambda: w.worker is None and not w.library.jobs.pending)
+
+    def test_prior_abi_timeout_and_reconnect(self):
+        app = QApplication.instance() or QApplication([])
+        style(app)
+        root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
+        root.mkdir(parents=True)
+        print("Output", root, flush=True)
+        lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                            run=ROOT / ".runtime/e4/r13/profiles/formal")
+        settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(root / "records"))
+        replies = []
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
+            w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            w.resize(1710, 1020)
+            w.show()
+            try:
+                def waiting(packet):
+                    replies.append(json.loads(packet))
+                def old(packet):
+                    waiting(packet)
+                    lib.fixture_app4_header()
+
+                with board.lock:
+                    lib.fixture_e2_pause(1)
+                    lib.fixture_app4_header()
+                    board.reply_hook = old
+                w.connect_button.click()
+                until(lambda: w.worker is None)
+                self.assertIn("不兼容", w.notice.text())
+                self.assertEqual(replies[-1]["error"], "R5_ABI_MISMATCH")
+                self.assertFalse(w.actions[Action.ARM].isEnabled())
+                print("PASS app4 header", replies, w.notice.text(), flush=True)
+                w.grab().save(str(root / "abi.png"))
+                # STOP remains routable. An incompatible peer cannot confirm it.
+                with board.client() as client:
+                    with self.assertRaisesRegex(ConnectionError, "STOP_UNCONFIRMED"):
+                        client.command(Action.STOP)
+
+                # The old A53 can report only data_valid=false. A stationary
+                # residual mailbox is indistinguishable from a stopped R5F.
+                with board.lock:
+                    board.reply_hook = waiting
+                    lib.fixture_e2_restart()
+                    replies.clear()
+                start = monotonic()
+                w.connect_button.click()
+                until(lambda: len(replies) >= 2)
+                self.assertTrue(w.disconnect_button.isEnabled())
+                self.assertFalse(w.actions[Action.ARM].isEnabled())
+                until(lambda: w.worker is None, E4_HANDSHAKE_SECONDS + 2)
+                elapsed = monotonic() - start
+                self.assertIn("R5F 握手超时", w.notice.text())
+                self.assertIn("双核版本", w.notice.text())
+                self.assertLess(elapsed, E4_HANDSHAKE_SECONDS + 2)
+                self.assertTrue(all(row.get("data_valid") is False for row in replies))
+                print("PASS no valid frame", round(elapsed, 3), "s", len(replies), w.notice.text(), flush=True)
+                w.grab().save(str(root / "timeout.png"))
+
+                replies.clear()
+                w.connect_button.click()
+                until(lambda: len(replies) >= 2)
+                w.disconnect_button.click()
+                until(lambda: w.worker is None)
+                print("PASS waiting cancelled", w.notice.text())
+                replies.clear()
+                w.connect_button.click()
+                until(lambda: len(replies) >= 2)
+                with board.lock:
+                    lib.fixture_e2_pause(0)
+                    lib.fixture_e2_stream(1)
+                until(lambda: w.identity and w.control and w.latest)
+                self.assertTrue(any(row.get("data_valid") is True for row in replies))
+                self.assertEqual(w.identity["r5_commit"], w.identity["a53_commit"])
+                self.assertFalse(w.control["armed"])
+                self.assertTrue(w.actions[Action.STOP].isEnabled())
+                self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                print("PASS delayed start and recovered pair", w.identity["r5_commit"], "STOP available")
+                w.disconnect_button.click()
+                until(lambda: w.worker is None)
+            finally:
+                w.close()
+                until(lambda: w.worker is None and not w.library.jobs.pending)
+
+
+if __name__ == "__main__":
+    unittest.main()

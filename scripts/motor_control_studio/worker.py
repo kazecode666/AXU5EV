@@ -15,6 +15,8 @@ RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build
 E2_ID = dict(RO_ID, read_only=False, build_id="mbdl4-e2-1")
 E4_ID = dict(E2_ID, build_id=E4_BUILD)
 E4_HEARTBEAT = .080
+E4_HANDSHAKE_SECONDS = 5.0
+E4_WAIT_ERROR = "R5F 握手超时，请核对 R5F 启动及双核版本后重新连接"
 _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
@@ -114,6 +116,7 @@ class Connection(QThread):
         try:
             with ObservedClient(self.host, self.port, timeout=1.2) as client:
                 client.publish = self.event.emit
+                deadline = monotonic() + E4_HANDSHAKE_SECONDS
                 identity = client.request("version")
                 dual = candidate(identity)
                 if dual:
@@ -121,14 +124,29 @@ class Connection(QThread):
                     self.event.emit("waiting", build)
                     client.timeout = 0.35
                     while not identity["data_valid"]:
+                        remaining = deadline - monotonic() if build == E4_BUILD else .35
+                        if remaining <= 0:
+                            raise TimeoutError(E4_WAIT_ERROR)
                         try:
-                            if self._jobs.get(timeout=0.1)[2] == "disconnect":
+                            if self._jobs.get(timeout=min(.1, remaining))[2] == "disconnect":
                                 return
                         except Empty:
                             pass
-                        identity = client.request("version")
+                        if build == E4_BUILD:
+                            client.timeout = min(.35, deadline - monotonic())
+                            if client.timeout <= 0:
+                                raise TimeoutError(E4_WAIT_ERROR)
+                        try:
+                            identity = client.request("version")
+                        except TimeoutError as error:
+                            if build == E4_BUILD:
+                                raise TimeoutError(E4_WAIT_ERROR) from error
+                            raise
+                        if build == E4_BUILD and monotonic() >= deadline:
+                            raise TimeoutError(E4_WAIT_ERROR)
                         if not candidate(identity) or identity["build_id"] != build:
                             raise RequestError("A53 身份改变")
+                    client.timeout = .35
                 if identity.get("build_id") == BUILD:
                     self.e3.serve(client, identity)
                     return

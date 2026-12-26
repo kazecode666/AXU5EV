@@ -745,7 +745,10 @@ class E4Panel:
         elif panel.stop_check and panel.stop_check.result != "passed":
             reason = f"{exit_check.label} 核对{panel.stop_check.text} · 请独立核对断能。"
         elif phase == 0 and panel.stop_check and not s["stop_pending"]:
-            reason = f"{exit_check.label} 逻辑核对通过 · 现场实物待核实。\n保留诊断与趋势后独立核对断能。"
+            reason = (f"{exit_check.label} 逻辑核对通过 · 独立核实断能。\n"
+                      "24 V 连续请保持连接，重开后重新核灯。\n"
+                      "仅驱动板已重新上电请先断开重连。\n"
+                      "同次复发或供电存疑请 STOP 留证核查。")
         if s.get("stop_pending") or panel.operation and panel.operation.verb == "stop" or (
                 exit_check and exit_check.result != "passed" and not (ending and phase == 10)):
             w.global_state.setText("停机核对" + (panel.stop_check.text if panel.stop_check else "中"))

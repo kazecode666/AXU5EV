@@ -112,6 +112,8 @@ class MotorControlClient:
             response = json.loads(data)
             if response["id"] != self._request_id:
                 raise ConnectionError("reply ID does not match request")
+            if response.get("error") == "R5_ABI_MISMATCH":
+                raise ConnectionError("R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接")
             if response.get("error") in ("R5_INVALID", "R5_IDENTITY", "R5_COMMIT_MISSING",
                                          "R5_COMMIT_MISMATCH", "STOP_UNCONFIRMED", "STALE_REQUEST"):
                 raise ConnectionError(response["error"])

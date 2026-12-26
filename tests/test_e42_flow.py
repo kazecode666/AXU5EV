@@ -53,7 +53,13 @@ class Flow(unittest.TestCase):
     def test_independent_bus(self):
         self.run_unified(False, bus=True)
 
-    def run_unified(self, stop_before_lamp, restart=False, bus=False):
+    def test_end_with_c(self):
+        self.run_unified(False, bus=True, normal_end=True)
+
+    def test_board_only_restart(self):
+        self.run_unified(False, repower=True)
+
+    def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False):
         app = QApplication.instance() or QApplication([])
         if Path("C:/Windows/Fonts/msyh.ttc").is_file():
             QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
@@ -68,10 +74,13 @@ class Flow(unittest.TestCase):
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
             lib.fixture_e2_stream(1)
             lib.fixture_e4_fault(13)
+            replies, traffic = {}, []
             def advance_poll(packet):
                 # Space the synthetic trends by roughly 0.05 s of PL time per PC poll.
                 # Explicitly step recovery and busy calibration below.
                 row = json.loads(packet)
+                if normal_end or repower:
+                    replies[row["id"]] = row
                 if "sample" in row:
                     e4 = row["e4"]
                     if e4["state"] == 0 or (e4["state"] == 1 and
@@ -130,6 +139,8 @@ class Flow(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest)
+                w.worker.event.connect(lambda topic, data: traffic.append(data) if topic == "traffic" else None)
+                boots = w.identity["boot"], w.identity["net_boot"]
                 self.assertEqual(w.identity["application_id"], 0x45344105)
                 self.assertTrue(w.identity["trip_ready"])
                 self.assertFalse(e.review)
@@ -306,6 +317,63 @@ class Flow(unittest.TestCase):
                         until(lambda: w.fresh_status() and w.control["e4"]["flags"] & 4)
                         self.assertFalse(w.actions[Action.PREPARE].isEnabled())
                         self.assertTrue(w.actions[Action.END].isHidden())
+                        if normal_end:
+                            # Local test doubles only for the two field-review readers.
+                            # The real dispatcher, R5F state and readbacks are never patched.
+                            with patch("scripts.motor_control_studio.e4.bench_review", return_value="test double only"), \
+                                    patch("scripts.motor_control_studio.parameters.bench_review", return_value="test double only"):
+                                e.review_identity = None
+                                e.refresh()
+                                confirm(w.actions[Action.PREPARE])
+                                until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+                            e.review_identity = None
+                            e.refresh()
+                            self.assertFalse(e.review)
+                            self.assertTrue(w.actions[Action.STOP].isEnabled())
+                            until(w.actions[Action.END].isEnabled)
+                            w.actions[Action.END].click()
+                            until(lambda: a.stop_check and a.stop_check.closed)
+                            check = a.stop_check.record
+                            self.assertEqual(check["result"], "passed", check)
+                            self.assertEqual(check["operation"], "END")
+                            self.assertEqual(check["receipt"], replies[check["request"]["id"]])
+                            until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 0)
+                            self.assertFalse(a.applied or e.lamp_checked)
+                            self.assertIn("保持连接", w.reason.text())
+                            self.assertIn("断开重连", w.reason.text())
+                            capture(w, root/"idle.png", "正常结束后的新回读 · 区分供电连续与仅驱动板重新上电", w.reason)
+                            confirm(w.quick_prep["开启编码器反馈"])
+                            until(lambda: e.lamp.isEnabled() and w.latest["e4"]["healthy"] == 100)
+                            self.assertFalse(a.apply.isEnabled() or reset.isEnabled())
+                            e.lamp.click()
+                            self.assertIn("持续供电", e.prompt.text())
+                            capture(w, root/"lamp2.png", "第二轮 · 人工确认供电连续及灯态", e.prompt)
+                            if not e.pending:
+                                e.lamp.click()
+                            e.confirm.click()
+                            until(a.apply.isEnabled)
+                            confirm(w.quick_prep["应用采样参数"])
+                            until(lambda: a.applied and a.operation is None and w.latest["active_enable"] == 7)
+                            self.assertEqual(lib.fixture_e4_resets(), 1)
+                            self.assertEqual(lib.fixture_e4_power_requests(), 0)
+                            actions = [row["action"] for row in traffic if row["verb"] == "command"]
+                            self.assertEqual(actions.count(Action.END), 1)
+                            self.assertEqual(actions.count(Action.STOP), 0)
+                            self.assertEqual(actions.count(Action.CAUSE_CLEARED), 1)
+                            self.assertEqual(actions.count(Action.LAMP), 2)
+                            self.assertEqual(sum(row["verb"] == "an706-config" for row in traffic), 2)
+                            self.assertEqual((w.identity["boot"], w.identity["net_boot"]), boots)
+                            selected = [dict(request=row, reply=replies[row["id"]]) for row in traffic
+                                        if row["verb"] in ("command", "qep-feedback", "an706-config") or
+                                        row["id"] in (check["fresh_status"]["id"], check["fresh_sample"]["id"])]
+                            (root/"end.json").write_text(json.dumps(dict(check=check, selected=selected, latest=w.latest),
+                                                                   indent=1, ensure_ascii=False), encoding="utf8")
+                            print("PASS Qt+C END=1 STOP=0 resets=1/0 lamp=2 configs=2", boots, "healthy", w.latest["e4"]["healthy"])
+                            w.stop_trend_button.click()
+                            until(lambda: not w.library.jobs.pending)
+                            record = json.loads((path.parent/"experiment.json").read_bytes())
+                            self.assertEqual(record["e42"]["stop_checks"][0]["result"], "passed")
+                            break
                         w.actions[Action.STOP].click()
                         until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
                         w.stop_trend_button.click()
@@ -365,6 +433,43 @@ class Flow(unittest.TestCase):
                     w.actions[Action.STOP].click()
                     until(lambda: a.operation is None and w.latest["e4"]["state"] == 0 and not w.latest["qep_buffer_requested"])
                     samples()
+                    if repower:
+                        self.assertEqual(a.stop_check.result, "passed")
+                        self.assertIn("断开重连", w.reason.text())
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        w.disconnect_button.click()
+                        until(lambda: w.worker is None)
+                        with board.lock:
+                            lib.fixture_e4_fault(13)
+                        w.connect_button.click()
+                        until(lambda: w.control and w.latest)
+                        self.assertEqual((w.identity["boot"], w.identity["net_boot"]), boots)
+                        w.start_trend_button.click()
+                        until(lambda: w.trend_file is not None)
+                        confirm(w.quick_prep["开启编码器反馈"])
+                        until(reset.isEnabled)
+                        self.assertFalse(w.control["e4"]["flags"] & 16384)
+                        self.assertEqual(w.latest["measurement_fault"], 13)
+                        self.assertEqual(lib.fixture_e4_resets(), 1)
+                        print("PASS reconnect same boot pair", boots, "code 13, no automatic pulse")
+                        confirm(reset)
+                        until(lambda: lib.fixture_e4_resets() == 2 and w.control["e4"]["flags"] & 4096)
+                        with board.lock:
+                            lib.fixture_e4_fault(8)
+                            lib.fixture_advance(110, 0)
+                        until(e.lamp.isEnabled)
+                        self.assertFalse(e.gate.reopen)
+                        self.assertFalse(a.apply.isEnabled())
+                        confirm(e.lamp)
+                        until(a.apply.isEnabled)
+                        self.assertEqual(w.latest["e4"]["healthy"], 100)
+                        print("PASS simulated driver-only restart, manual resets 1/1, new double high and lamp", flush=True)
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.stop_check and a.stop_check.result == "passed")
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        break
                     refresh()
                     samples(2)
                     capture(w, root/"stop.png", "① 立即停止     ② 停止趋势，随后到实验记录回看", w.actions[Action.STOP], w.stop_trend_button)
@@ -433,7 +538,7 @@ class Flow(unittest.TestCase):
                           "reset events", kinds.count("pl_reset_ack"), flush=True)
                 w.disconnect_button.click()
                 until(lambda: w.worker is None)
-                self.assertEqual(lib.fixture_e4_resets(), 1)
+                self.assertEqual(lib.fixture_e4_resets(), 2 if repower else 1)
                 self.assertEqual(lib.fixture_e4_power_requests(), 0)
             except Exception:
                 print("Failure context", w.notice.text(), a.summary.text(), w.reason.text(), flush=True)

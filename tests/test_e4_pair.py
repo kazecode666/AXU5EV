@@ -15,6 +15,8 @@ class E4(Direct):
         buf = ctypes.create_string_buffer(6144)
         count = self.c.motor_control_reply(buf, len(buf), line, len(line))
         row = json.loads(buf.raw[:count])
+        if hasattr(self, "wire"):
+            self.wire.append(dict(request=line.decode(), reply=row))
         if getattr(self, "events", None) is not None:
             self.events.append(dict(request=line.decode(), **{k: row.get(k) for k in
                 ("boot", "net_boot", "r5_frame", "e4", "error", "decision", "receipt_tick", "armed",
@@ -30,7 +32,7 @@ class E4(Direct):
 
     reopen = False
 
-    def setup(self, run):
+    def setup(self, run, *, precharge_only=False):
         self.revision = 0
         v = self.handshake()
         cfg = json.loads((run / "motor.json").read_bytes())
@@ -89,6 +91,8 @@ class E4(Direct):
             print("BUS",v["params"],v["boot"],v["net_boot"],e["bus_sample"],enable,rev,s["cal_samples"],s["valid_mask"],s["adc_lanes"])
         self.revision = rev
         self.cmd(24)
+        if precharge_only:
+            return
         self.revision = self.cmd(0)["accepted_revision"]
         self.cmd(2)
         self.c.fixture_e4_bus(48000)

@@ -6,6 +6,7 @@ from scripts.motor_control_client import Action
 RESULTS = {"pending": "待确认", "unknown": "未知", "conflict": "待查", "passed": "核对通过"}
 HEALTHY, RESET_LOW, LATCHED = 1, 256, 1024
 CAL_BUSY = 1 << 12
+SAMPLES_PER_IRQ = 500
 
 
 def _uint(x, bits=32):
@@ -25,7 +26,7 @@ def _readback(row, sample):
     if not isinstance(e4, dict):
         e4 = {}
     point.update({k: e4.get(k) for k in ("state", "target", "flags", "first_reason", "cal_version",
-                                         "reset_epoch", "reset_fault")})
+                                         "reset_epoch", "reset_fault", "exit_sample", "relay_off_sample")})
     bits = e4.get("drive_status")
     point["drive_status" if sample else "e4_drive_status"] = bits
     point["pl_logic"] = (dict(stage=bits & 7, relcon=bool(bits & 1), encon=bool(bits & 2),
@@ -156,6 +157,8 @@ class StopCheck:
         source = "sample" if sample else "status"
         point = _readback(row, sample)
         required = ("tick",) if sample else ()
+        if sample and self.action == Action.END:
+            required += ("sample_id",)
         if not self._valid(point, source, *required):
             self.record.setdefault("invalid_" + source, point)
             return
@@ -169,13 +172,30 @@ class StopCheck:
             # Neither the command reply nor an unloading slot can prove exit.
             # A return to STOPPING after terminal evidence is contradictory.
             if (point["state"] == 10 and point["first_reason"] == 0
-                    and not self.record["fresh_sample"] and not self.record["fresh_status"]):
+                    and "terminal_frame" not in self.record and ack["e4"]["state"] == 10):
                 self.record["last_stopping"] = point
                 return
             if point["state"] != 0 or point["first_reason"] != 0:
                 self.record.setdefault("conflict_" + source, point)
                 self._problem("END 退出异常 · " + source, True)
                 self.closed = True
+                return
+            self.record.setdefault("terminal_frame", point["r5_frame"])
+            if not self.after_exit(point, ack, sample):
+                self.record.setdefault("pre_exit_sample", point)
+                # Only the acquisition can lag. A current output, target or
+                # latch contradiction still counts, even in the first slot.
+                missing, conflicts = _idle(point, True)
+                lagging = {"qep_buffer_requested", "qep_feedback_qualified"}
+                if point["measurement_fault"] == 8:
+                    lagging.add("measurement_fault")
+                conflicts = [k for k in conflicts if k not in lagging]
+                if conflicts:
+                    self.record.setdefault("conflict_sample", point)
+                    self._problem("sample 矛盾 " + ", ".join(conflicts), True)
+                if missing:
+                    self.record.setdefault("invalid_sample", point)
+                    self._problem("sample 缺失或无效 " + ", ".join(missing))
                 return
         missing, conflicts = _idle(point, sample)
         point["idle_readback"] = False if conflicts else None if missing else True
@@ -207,6 +227,29 @@ class StopCheck:
 class EndCheck(StopCheck):
     """Re-use the same idle checks only after a locally accepted END."""
     action = Action.END
+
+    def after_exit(self, point, ack, sample):
+        # PRECHARGE can go straight to idle in the command. The existing
+        # receipt_tick + two slots check already covers that transition.
+        if ack["e4"]["state"] == 0:
+            return True
+        start = ack["e4"].get("exit_sample")
+        off = point["relay_off_sample"]
+        if (_uint(start) and _uint(off) and _uint(point["exit_sample"]) and point["exit_sample"] == start
+                and _ahead(off, start) and ((off - start) % 2**32) % SAMPLES_PER_IRQ == 0):
+            # Same exit, in PL sample units (500 per IRQ). Zero is possible
+            # at wrap. A measurement in the release slot is not post-exit.
+            if self.record.setdefault("relay_off_sample", off) != off:
+                self.record.setdefault("conflict_release", point)
+                self._problem("END 继电器退出帧不一致", True)
+        if not sample:
+            return True
+        if "relay_off_sample" in self.record:
+            return _ahead(point["sample_id"], self.record["relay_off_sample"])
+        # No reliable edge. Diagnostics and the previous-slot acquisition
+        # can straddle the first terminal state. Wait for two IRQ advances.
+        delta = (point["r5_frame"] - self.record["terminal_frame"]) % 2**32
+        return 2 <= delta < 2**31
 
 
 def observe_stop(current, identity, topic, data):
