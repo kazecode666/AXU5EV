@@ -1,0 +1,5 @@
+D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe
+C:\Users\lww\.codex\worktrees\t11\AXU5EV
+-m scripts.motor_control_studio
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\window.py mbdl4-e4-unified-2 ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede
+c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd

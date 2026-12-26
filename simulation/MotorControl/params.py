@@ -19,7 +19,7 @@ def export(run, *, release=False, verify=False, e4=None):
         raise ValueError("Mixed generation: regenerate ERT, HDL and parameters together")
     data = (run / "params.json").read_bytes()
     c = json.loads(data)
-    if release:
+    if release and e4 is None:
         if c["trip_ready"] is True:
             if c.get("protection_source") != "bench-v1" or not re.fullmatch(
                     r"reviewed:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", c.get("protection_record", "")):
@@ -36,9 +36,11 @@ def export(run, *, release=False, verify=False, e4=None):
             if line.strip() and not line.strip().startswith("//"):
                 pl.update(line.strip().encode() + b"\n")
     if e4 is not None:
+        if release and (c.get("protection_source") != "e4-design-v1" or not c["trip_ready"]):
+            raise ValueError("Unclassified E4 generation")
         # Bind the register/comparator image to the entire E4 policy, not only the dq clamps.
         c["e4"] = e4
-        pl.update(b"AXU5EV-E4-1:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
+        pl.update(b"AXU5EV-E4-UNIFIED-2:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
     sig = int(pl.hexdigest()[:8], 16) & 0x7fffffff
     ert = sha256(json.dumps({name: digest for name, digest in sources(run).items()
                              if name.startswith("r5/")}, sort_keys=True).encode())
@@ -53,6 +55,7 @@ def export(run, *, release=False, verify=False, e4=None):
                    f"#define MC_V_TRIP {float(c['v_trip'])!r}"])
     header.append("#define MC_PHASE_SIGN {" + ",".join(map(str, c["phase_sign"])) + "}")
     if e4 is not None:
+        header += [f"#define MC_I_TRIP {float(c['i_trip'])!r}", f"#define MC_V_MARGIN {float(c['v_margin'])!r}"]
         header.extend(f"#define MC_{key.upper()} {value}u" for key, value in e4.items())
         header += ['#define MC_PROTECTION_SOURCE "' + c.get("protection_source", "disabled") + '"',
                    '#define MC_PROTECTION_RECORD "' + c.get("protection_record", "") + '"']

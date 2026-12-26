@@ -1,0 +1,415 @@
+"""E4-2 traceability on the existing PC trend and archive. No connection."""
+
+import csv
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+
+from test_e42_stop import ACK, BOOTS, REQUEST, SAMPLE, STATUS
+from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio.an706_panel import AppliedConfig, An706Panel, CAL_DONE
+from scripts.motor_control_studio.charts import Charts
+from scripts.motor_control_studio.e4 import FeedbackGate
+from scripts.motor_control_studio.e42_recording import Evidence, summary
+from scripts.motor_control_studio.telemetry import TrendCsv, bus_valid, foc_bus_valid
+from scripts.motor_control_studio.trend_reader import PageStart, read_page
+
+
+def sample(frame, mask=7, calibrated=False, offset=0):
+    ver = 4 if calibrated else 3
+    return dict(reference_permitted=False, tick=frame*5000, sample_id=frame*500, r5_frame=frame, groups=7, raw_valid=True,
+                active_enable=mask, valid_mask=55, measurement_fault=8, adc_schema=2, adc_quality=CAL_DONE if calibrated else 0,
+                qep_feedback_epoch=9, gain_source="nominal",
+                adc_lanes=[dict(active_version=ver, sample_version=ver, bias_q16=32768,
+                                raw=raw + offset) for raw in (10, -12, 2, 0, -3656)],
+                cal_samples=1024 if calibrated else 0, qep_buffer_requested=True,
+                qep_feedback_qualified=True, current_valid=True, position_valid=True,
+                speed_valid=True, ia_a=.1, ib_a=-.12, ic_a=.02, current_sum_a=0,
+                vdc_v=48, foc_vdc_valid=True, foc_vdc_v=48,
+                e4=dict(state=1, target=0, flags=4096 | 512 | (3 if calibrated else 1),
+                        cal_version=ver if calibrated else 0, drive_status=0))
+
+
+class Recording(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        cls.root = ROOT / ".runtime/e4/unified_records" / uuid.uuid4().hex
+        cls.root.mkdir(parents=True)
+        print("E4 simulated PC trend", cls.root)
+
+    def test_ch5_fit(self):
+        from decimal import Decimal
+        from scripts.motor_control_studio.ch5 import fit, quantize
+        for n in (-3, -2, 2, 3):
+            self.assertEqual(quantize((Decimal(n)+Decimal(".5")) / 65536, 16), n + n % 2)
+        points = [["5", "1738.4"], ["30", "9930.4"], ["49", "16156.32"]]
+        result = fit(points, False, "simulated", 51200)
+        self.assertEqual((result["gain_q24"], result["bias_q16"]), (51200, 100 << 16))
+        self.assertEqual(Decimal(result["check_error_v"]), 0)
+        for bad in (points[:2]+[points[1]], points[:2]+[["49","17156.16"]],
+                    [["0","100"]]+points[1:], [["5","1800"]]+points[1:],
+                    [["5","-32768"]]+points[1:]):
+            with self.assertRaises(ValueError):
+                fit(bad, False, "simulated", 51200)
+
+    def test_sidecar(self):
+        from types import SimpleNamespace
+        from scripts.motor_control_studio.experiments import Experiments
+        def capture():
+            return SimpleNamespace(time=7, duration=None, evidence=Evidence(BOOTS))
+        pc, trace = capture(), capture()
+        view = SimpleNamespace(pc=pc, trace=trace, w=SimpleNamespace(
+            an706_panel=SimpleNamespace(verified_for=lambda _: None)))
+        for action in (Action.PREPARE, Action.PRECHARGE, Action.CONTACT):
+            Experiments.observe_packet(view, "reply", (action, dict(decision=0, r5_frame=20),
+                                       0, 5, dict(position_mm=48, speed_mm_s=48)))
+        row = sample(25)
+        Experiments.observe_packet(view, "sample", row)
+        self.assertEqual(row["e4_events"].count("确认预充"), 1)
+        for cap in (pc, trace):
+            data = cap.evidence.report
+            self.assertEqual(len([e for e in data["events"] if e["kind"] == "receipt"]), 3)
+            detail = "\n".join(summary(dict(e42=data)))
+            self.assertIn("电源侧 48 V · 电容侧 48 V", detail)
+            self.assertIn("触点确认 · 受理", detail)
+        trace.duration = 2
+        Experiments.observe_packet(view, "sample_gap", None)
+        self.assertEqual(len(pc.evidence.report["events"]), 1 + len(trace.evidence.report["events"]))
+
+    def test_conversion_and_markers(self):
+        path = self.root / "trend.csv"
+        trend = TrendCsv(path, e4=True)
+        evidence = Evidence(dict(boot=7, net_boot=9))
+        try:
+            for i, row in enumerate((sample(1000, 23), sample(2000), sample(3000, 15),
+                                     sample(4000, 31), sample(5000, 23)), 1):
+                if i == 4:
+                    row["adc_lanes"][4]["sample_version"] -= 1
+                if i == 5:
+                    row.update(raw_valid=False)
+                    evidence.observe("sample_gap", None)
+                self.assertEqual(bus_valid(row), i == 1)
+                self.assertEqual(foc_bus_valid(row), i == 1)
+                evidence.observe("sample", row)
+                trend.append(row)
+        finally:
+            trend.close()
+        with path.open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([r["vdc_v [V]"] for r in rows], ["48", "", "", "", ""])
+        self.assertEqual([r["foc_vdc_v [V]"] for r in rows], ["48", "", "", "", ""])
+        self.assertEqual([r["vdc_v_valid"] for r in rows], ["1", "0", "0", "0", "0"])
+        self.assertEqual(rows[1]["adc_ch5_raw [count]"], "-3656")
+        self.assertEqual(float(rows[1]["adc_ch5_input_v [V]"]), -3656*10/65536)
+        self.assertEqual(rows[1]["e4_ch5_foc_valid"], "False")
+        self.assertEqual(rows[1]["e4_precharged"], "False")
+        self.assertEqual(rows[-1]["adc_ch5_raw [count]"], "")
+        charts = Charts()
+        self.addCleanup(charts.close)
+        page, _ = read_page(path, PageStart())
+        self.assertIsNone(page[1][1]["vdc_v"])
+        self.assertIn("采样中断", page[-1][1]["e4_events"])
+        charts.show_rows(page)
+        self.assertTrue(any("采样中断" in e for _, _, e in charts.event_lines))
+        charts.show_rows(())
+        self.assertFalse(charts.event_lines)
+        self.assertIsNone(bus_valid({}))
+        self.assertIn("未知", "\n".join(summary(dict(device=dict(e4_schema=3)))))
+
+    def test_phases_and_reset_receipt_first(self):
+        e = Evidence(dict(boot=7, net_boot=9))
+        reply = dict(decision=0, r5_frame=900, e4=dict(state=1, flags=4096 | 512))
+        e.observe("reply", (Action.CAUSE_CLEARED, reply, Mode.IDLE, 19, {"position_mm": 13}))
+        self.assertIsNone(e.report["fault_i_observation"])
+        for f in range(1, 5):
+            config = AppliedConfig(7, 3, (32768,) * 5, 9, 4 if f >= 3 else 0)
+            e.observe("sample", sample(f * 1000, calibrated=f >= 3, offset=f % 2), config)
+        report = e.report
+        self.assertEqual([r["kind"] for r in report["events"]][:3],
+                         ["receipt", "pl_reset_ack", "healthy_after_reset"])
+        self.assertEqual([w["stage"] for w in report["phase_windows"]], ["before", "after"])
+        before, after = report["phase_windows"]
+        self.assertEqual(before["pc"]["adc_ch1_raw"]["mean"], 10.5)
+        self.assertEqual(before["pc"]["adc_ch1_raw"]["sigma"], .5)
+        self.assertEqual(after["pc"]["current_sum_a"]["mean"], 0)
+        self.assertEqual(after["cal_samples"], 1024)
+        self.assertEqual(after["bias_count"], [.5, .5, .5])
+        self.assertEqual(after["pc"]["ia_a"]["n"], 2)
+        self.assertEqual(report["baseline"]["origin"], "本轮复位回执")
+        json.dumps(report, allow_nan=False)
+
+    def test_feedback_windows_end_before_power(self):
+        evidence = Evidence(BOOTS)
+        path = self.root / "zero_to_run.csv"
+        writer = TrendCsv(path, e4=True)
+        try:
+            for i, state in enumerate((1, 1, 1, 1, 1, 1, 3, 7, 9, 10, 8, 10, 0), 1):
+                mask = 7 if i <= 4 else 23
+                config = AppliedConfig(mask, 3, (32768,)*5, 9, 4 if i>2 else 0, 5 if i>4 else 0)
+                row = sample(i, mask, i>2)
+                if i>4:
+                    row["adc_lanes"][4].update(active_version=5, sample_version=5)
+                    row["e4"]["bus_version"] = 5
+                drive = {1:16, 3:48, 7:63, 9:63, 8:49, 10:51, 0:0}[state]
+                row["e4"].update(state=state, drive_status=drive, target=drive & 7)
+                row.update(ia_a=(0.0625 if i%2 else -0.0625) if i<=6 else 1.25,
+                           reference_permitted=state in (7, 9))
+                if state not in (0, 1):
+                    self.assertTrue(config.matches(row))
+                evidence.observe("sample", row, config)
+                writer.append(row)
+                if i == 6:
+                    baseline = json.dumps(evidence.report["phase_windows"])
+        finally:
+            writer.close()
+        archive = path.with_name("experiment.json")
+        archive.write_text(json.dumps(dict(e42=evidence.report), allow_nan=False), encoding="utf8")
+        saved = json.loads(archive.read_bytes())
+        windows = saved["e42"]["phase_windows"]
+        self.assertEqual(json.dumps(windows), baseline)
+        self.assertEqual([w["origin"] for w in windows], ["配置生效", "校准生效", "CH5 更新"])
+        for i, w in enumerate(windows):
+            self.assertEqual((w["observations"], w["first_tick"], w["last_tick"]),
+                             (2, 5000+i*10000, 10000+i*10000))
+            stat = w["pc"]["ia_a"]
+            self.assertEqual((stat["n"], stat["mean"], stat["sigma"], stat["peak_to_peak"]), (2, 0, .0625, .125))
+        self.assertIn("PC 观测 2 帧", "\n".join(summary(saved)))
+        page = read_page(path, PageStart())[0]
+        self.assertEqual([x["e4"]["state"] for _, x in page[6:]], [3,7,9,10,8,10,0])
+        self.assertEqual(page[8][1]["ia_a"], 1.25)
+        print("PASS zero windows before/after/bus", [(w["first_tick"], w["last_tick"], w["pc"]["ia_a"])
+                                                       for w in windows], "RUN replay", page[8][1]["ia_a"])
+        for bad in (dict(drive_status=49), dict(target=1), dict(drive_status=80)):
+            row = sample(14, calibrated=True)
+            row["e4"].update(bad)
+            other = Evidence(BOOTS)
+            other.observe("sample", row, AppliedConfig(7,3,(32768,)*5,9,4))
+            self.assertFalse(other.report["phase_windows"])
+
+    def test_first_current_in_legacy_records(self):
+        from scripts.motor_control_studio.e4 import first_fault
+        from scripts.motor_control_studio.telemetry import first_peak_q24
+        e = dict(first_peak_q24=0, first_sample=500, first_reason=22, first_i_limit_q24=25165824,
+                 first_v_limit_um_s=30000, first_speed_valid=0)
+        self.assertIn("峰值 / 阈值 未知 /", first_fault(e))
+        for bad in (-1, True, 0.5, 2**27, None):
+            self.assertIsNone(first_peak_q24(dict(e, first_current_valid=1, first_peak_q24=bad)))
+        path = self.root / "legacy.csv"
+        writer = TrendCsv(path, e4=True)
+        row = sample(1)
+        row["e4"].update(e)
+        writer.append(row)
+        writer.close()
+        with path.open(encoding="utf-8-sig") as f:
+            old = next(csv.DictReader(f))
+        for key in ("e4_first_current_valid", "e4_first_peak_raw_q24"):
+            old.pop(key)
+        old["e4_first_peak_q24"] = "0"
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(f, old)
+            writer.writeheader()
+            writer.writerow(old)
+        restored = read_page(path, PageStart())[0][0][1]["e4"]
+        self.assertEqual(restored["first_peak_raw_q24"], 0)
+        self.assertIsNone(restored["first_peak_q24"])
+        self.assertIn("峰值 / 阈值 未知 /", first_fault(restored))
+
+    def test_short_recovery_between_pc_samples(self):
+        low = dict(state=1, flags=0, healthy=0, reset_fault=13, reset_epoch=37)
+        for interruption in (dict(low, reset_epoch=38), dict(low, reset_epoch=0, reset_fault=0, healthy=20)):
+            gate = FeedbackGate()
+            gate.observe(dict(e4=low))
+            self.assertFalse(gate.blocked)
+            gate.observe(dict(e4=interruption))
+            self.assertTrue(gate.blocked)
+
+    def test_history_and_repeated_packets(self):
+        def reset_events(evidence):
+            return [x["kind"] for x in evidence.report["events"]
+                    if x["kind"] in ("pl_reset_ack", "healthy_after_reset")]
+        for state, flags in ((0, 4608), (1, 4609)):
+            e = Evidence(dict(boot=7, net_boot=9))
+            initial = dict(state=state, flags=flags)
+            e.observe("status", dict(e4=initial, r5_frame=11))
+            self.assertEqual(e.report["baseline"]["flags"], flags)
+            self.assertEqual(e.report["baseline"]["r5_frame"], 11)
+            self.assertIn("记录开始前已存在", "\n".join(summary(dict(e42=e.report))))
+            e.observe("reply", (Action.STOP, dict(decision=0, e4=initial, r5_frame=12), Mode.IDLE, 0, {}))
+            for n in (13, 14):
+                row = sample(n)
+                row["e4"]["flags"] = 1
+                e.observe("sample", row)
+                self.assertNotIn("PL复位", row.get("e4_events", ""))
+            self.assertFalse(reset_events(e))
+            self.assertFalse(e.report["phase_windows"])
+        e = Evidence(dict(boot=7, net_boot=9))
+        e.observe("status", dict(e4=dict(state=1, flags=0), r5_frame=2**32-1))
+        row = dict(decision=0, e4=dict(state=1, flags=4608), r5_frame=0)
+        e.observe("status", row)
+        e.observe("reply", (Action.CAUSE_CLEARED, row, Mode.IDLE, 2, {"position_mm": 13}))
+        e.observe("sample", sample(1))
+        e.observe("status", row)  # old snapshot cannot rearm the edge
+        e.observe("sample", sample(2))
+        self.assertEqual(reset_events(e), ["pl_reset_ack", "healthy_after_reset"])
+
+    def test_application_readback_and_invalidation(self):
+        a = An706Panel(lambda *args: None)
+        self.addCleanup(a.close)
+        a.e4 = a.nominal = True
+        a.sample = sample(9, 7)
+        def request():
+            return a.new_operation("an706-config", "test", 3, 7, (32768,)*5)
+        ack = dict(gain_source="nominal", version=3, submitted=True, receipt_tick=50000)
+        a.receipt(request(), "an706-config", dict(ack, version=4))
+        a.update_sample(sample(12, 7))
+        self.assertIsNone(a.applied)
+        a.receipt(request(), "an706-config", ack)
+        a.update_sample(sample(11, 7))  # within two-slot watermark
+        self.assertIsNone(a.applied)
+        for key in ("active_version", "sample_version", "bias_q16"):
+            row = sample(12, 7)
+            row["adc_lanes"][2][key] += 1
+            a.update_sample(row)
+            self.assertIsNone(a.applied)
+        row = sample(13, 7)
+        row["adc_lanes"][3]["sample_version"] = 0  # disabled CH4
+        a.update_sample(row)
+        self.assertTrue(a.can_zero(row))
+        a.update_sample(sample(14, 15))
+        a.update_sample(sample(15, 7))
+        self.assertFalse(a.can_zero(a.sample))
+        self.assertIsNone(a.applied)
+        a.receipt(request(), "an706-config", ack)
+        a.update_sample(sample(16, 7))
+        self.assertTrue(a.applied)
+        ticket = a.new_operation("an706-zero", "test", 4)
+        a.receipt(ticket, "an706-zero", dict(submitted=True, version=5, receipt_tick=90000))
+        self.assertIsNone(a.applied)
+        self.assertIsNone(a.operation)
+
+    def test_window_requires_current_readback(self):
+        e = Evidence(dict(boot=7, net_boot=9))
+        config = AppliedConfig(31, 3, (32768,) * 5, 9, 4, 5)
+        for i, changes in enumerate((dict(cal_samples=1023), dict(valid_mask=7),
+                                     dict(current_valid=False), dict(adc_quality=0),
+                                     dict(qep_feedback_epoch=10), dict(raw_valid=False), {}), 1):
+            row = sample(i, 31, True)
+            row["adc_lanes"][3].update(active_version=3, sample_version=3)
+            row["adc_lanes"][4].update(active_version=5, sample_version=5)
+            row["e4"]["bus_version"] = 5
+            row.update(changes)
+            e.observe("sample", row, config)
+            self.assertEqual(len(e.report["phase_windows"]), int(not changes))
+        e.observe("sample_gap", None)
+        e.observe("sample", dict(row, tick=40000, r5_frame=8), config)
+        self.assertEqual(len(e.report["phase_windows"]), 2)
+        e.report["stop_checks"] = [dict(fresh_sample=dict(idle_readback=True))]
+        self.assertIn("STOP 逻辑核对 · 未知", "\n".join(summary(dict(e42=e.report))))
+
+    def test_reopen_trend_does_not_reapply_or_recalibrate(self):
+        for calibrated in (False, True):
+            config = AppliedConfig(7, 3, (32768,) * 5, 9, 4 if calibrated else 0)
+            e = Evidence(BOOTS, existing=config)
+            for frame in (1, 2, 3):
+                s = sample(frame, calibrated=calibrated)
+                if frame == 1:
+                    s["raw_valid"] = False
+                e.observe("sample", s, config)
+                if frame == 1:
+                    self.assertFalse(e.report["phase_windows"])
+                elif frame == 2:
+                    self.assertIn("记录前已生效", s["e4_events"])
+                    e.observe("sample_gap", None)
+                else:
+                    self.assertIn("恢复统计", s["e4_events"])
+                self.assertNotIn("配置生效", s.get("e4_events", ""))
+                self.assertNotIn("校准生效", s.get("e4_events", ""))
+            windows = e.report["phase_windows"]
+            self.assertEqual([(x["origin"], x["first_tick"]) for x in windows],
+                             [("记录前已生效", 10000), ("恢复统计", 15000)])
+            self.assertEqual(windows[0]["pc"]["ia_a"]["n"], 1)
+            if not calibrated:
+                s = sample(4, calibrated=True)
+                e.observe("sample", s, AppliedConfig(7, 3, config.biases, 9, 4))
+                self.assertIn("校准生效", s["e4_events"])
+                self.assertEqual(windows[-1]["first_tick"], s["tick"])
+
+    def test_first_eligible_frame_immediately_followed_by_next_operation(self):
+        a = An706Panel(lambda *args: None)
+        self.addCleanup(a.close)
+        a.e4 = a.nominal = True
+        a.sample = sample(5)
+        evidence = Evidence(BOOTS)
+        for frame, verb in ((10, "an706-config"), (12, "an706-zero")):
+            version = 3 if frame == 10 else 4
+            ticket = a.new_operation(verb, "test", version, 7, (32768,)*5)
+            a.receipt(ticket, verb, dict(gain_source="nominal", version=version,
+                                         submitted=True, receipt_tick=(frame-2)*5000))
+            s = sample(frame, calibrated=frame == 12)
+            evidence.observe("sample", s, a.verified_for(s))
+            a.update_sample(s)
+            self.assertEqual(a.applied.version, 3)
+            self.assertEqual(a.applied.cal_version, 4 if frame == 12 else 0)
+        a.start_stop()
+        self.assertIsNone(a.applied)
+        self.assertEqual([w["stage"] for w in evidence.report["phase_windows"]], ["before", "after"])
+        self.assertTrue(all(w["pc"]["adc_ch1_raw"]["n"] == 1 for w in evidence.report["phase_windows"]))
+
+    def test_incomplete_stop_ui_and_archive(self):
+        for pending, result, label in ((None, "unknown", "未知"), (True, "conflict", "待查")):
+            panel = An706Panel(lambda *args: None)
+            self.addCleanup(panel.close)
+            panel.e4 = True
+            evidence = Evidence(BOOTS)
+            def packet(topic, data):
+                panel.observe_stop(BOOTS, topic, data)
+                evidence.observe(topic, data)
+            ticket = panel.start_stop()
+            packet("traffic", REQUEST)
+            panel.receipt(ticket, "stop", ACK)
+            packet("reply", (Action.STOP, ACK, Mode.IDLE, 0, {}))
+            s = dict(sample(102), **SAMPLE)
+            packet("sample", s)
+            panel.update_sample(s)
+            self.assertEqual(panel.stop_check.text, "待确认")
+            self.assertIn("停机待确认", s["e4_events"])
+            if pending:
+                packet("status", dict(STATUS, stop_pending=True))
+                packet("status", dict(STATUS, id=34, r5_frame=103))
+            else:
+                panel.operation.deadline = 0
+                panel.tick()
+                evidence.finish()
+            self.assertIn(label, panel.summary.text())
+            self.assertIsNotNone(panel.operation)
+            saved = json.loads(json.dumps(evidence.report))
+            self.assertEqual(saved["stop_checks"][0]["result"], result)
+            self.assertIn("STOP 逻辑核对 · " + label, "\n".join(summary(dict(e42=saved))))
+            self.assertNotIn("核对通过", str(saved))
+            self.assertEqual([x["result"] for x in saved["events"] if x["kind"] == "post_stop"], [result])
+
+    def test_diagnostic_endpoints(self):
+        e = Evidence(dict(boot=7, net_boot=9))
+        for i, boot in enumerate((7, 7, 8, 7)):
+            e.observe("diagnostics", dict(boot=boot, net_boot=9, status=64, diagnostic_epoch=0x41374301,
+                      words=[0x41374331, 2], rt_tick=i*5000, rt_sample_id=i*500,
+                      irq_frames=i, exact_ack_count=i, commits=0, overruns=8, rejects=1))
+        rows = e.report["diagnostics"]
+        self.assertIsNone(rows[0]["delta"])
+        self.assertEqual(rows[1]["delta"], dict(irq_frames=1, exact_ack_count=1, commits=0, overruns=0, rejects=0))
+        self.assertIsNone(rows[2]["delta"])
+        self.assertIsNone(rows[3]["delta"])
+
+
+if __name__ == "__main__":
+    unittest.main()

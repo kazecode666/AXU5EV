@@ -99,7 +99,7 @@ class Diagnostics(QWidget):
             controls.addWidget(item)
         self.stamp = label("等待手动读取")
         controls.addWidget(self.stamp, 1)
-        self.advanced_toggle = QCheckBox("高级诊断")
+        self.advanced_toggle = QCheckBox("显示原始数据")
         controls.addWidget(self.advanced_toggle)
         layout.addLayout(controls)
 
@@ -142,7 +142,7 @@ class Diagnostics(QWidget):
         adc.addWidget(label("相电流 A / B / C"), 7, 0)
         self.field(adc, "currents", 7, 1, span=2,
                    tooltip="A、B 相来自 ADC。C 相按 Ic = −(Ia + Ib) 计算。")
-        adc.addWidget(label("查看增益暂存与换算，请转到实时运行 · 反馈标定。"), 8, 0, 1, 3)
+        adc.addWidget(label("增益与零偏见设备状态中的采样与校准。"), 8, 0, 1, 3)
         self.legacy_adc_widgets = [adc.itemAt(index).widget() for index in range(adc.count())]
         self.field(adc, "an706_adc", 0, 0, span=3)
         self.field(adc, "an706_raw", 1, 0, span=3,
@@ -267,7 +267,7 @@ class Diagnostics(QWidget):
         display = self.source if self.snapshot is not None else identity
         an706 = display.get("hardware_profile") == 3
         for widget in self.legacy_adc_widgets:
-            widget.setVisible(not an706)
+            widget.setVisible(display.get("hardware_profile") in (1, 2))
         self.fields["an706_adc"].setVisible(an706)
         self.fields["an706_raw"].setVisible(an706)
         for row, (key, _, _) in enumerate(DRIVE_FIELDS):

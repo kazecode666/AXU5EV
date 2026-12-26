@@ -1,0 +1,31 @@
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\4675de1bc50c4d2ea2bff2110f64f2c9
+Operator SELECT 3
+Operator CONFIRM 3
+Operator PRECHARGE 3
+Operator CLEAR 3
+Operator ARM 3
+Operator RELAY 4
+Operator CONTACT 5
+Operator ENABLE 5
+Operator ALIGN_START 6
+Operator SELECT 8
+Operator CONFIRM 8
+Operator ENABLE 8
+Operator START 6
+Operator PAUSE 9
+Operator SELECT 8
+Operator CONFIRM 8
+Operator ENABLE 8
+Operator START 6
+Operator SETPOINT 9
+Operator END 9
+Heartbeat intervals ms 50 80.127 347.247
+Export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\4675de1bc50c4d2ea2bff2110f64f2c9\experiments\03_驱动与 PWM\20261225_183120_E4 离线操作_001\trend.csv
+Commands ['SELECT', 'CONFIRM', 'PRECHARGE', 'CLEAR', 'ARM_MBDL4', 'RELAY', 'CONTACT', 'ENABLE', 'ALIGN_START', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'PAUSE', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'SETPOINT', 'END']
+Capture 51 states ['0', '10', '3', '4', '5', '6', '7', '8', '9']
+test_hold_and_exit (__main__.E4Studio.test_hold_and_exit) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 17.989s
+
+OK

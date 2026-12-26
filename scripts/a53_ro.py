@@ -19,6 +19,13 @@ if e4:
     assert not e3 and 'E2_RUN' not in os.environ
     candidate = Path(os.environ['E4_CANDIDATE']).resolve()
     profile = hardware(candidate)
+    import subprocess
+    source_id = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    assert re.fullmatch('[0-9a-f]{40}', source_id)
+    subprocess.run(['git', 'diff', '--quiet', source_id, '--', 'firmware/a53_ro',
+                    'firmware/r5/motor_control', 'generated/experiment/e4_01',
+                    'scripts/a53_ro.py', 'scripts/e4_pair.py', 'scripts/e4_params.py'],
+                   cwd=root, check=True)
 elif e3:
     from e3_pair import NAMES, hardware, make_bsp, hashes, binaries
     candidate = Path(os.environ['E3_CANDIDATE']).resolve()
@@ -89,7 +96,7 @@ try:
     if independent:
         bsp = make_bsp(bsp, apps, profile)
         (apps/'hardware.json').write_text(json.dumps(hashes(candidate/'hardware'), indent=2))
-        entry['name'] = 'MBDL4_E4_Manual' if e4 else f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
+        entry['name'] = 'MBDL4_E4_Unified_Manual' if e4 else f'MBDL4_E3_{NAMES[profile].upper()}_Manual'
     setup = entry['targetSetup']
     if independent:
         assert not setup['programDevice'] and len(launch['configurations']) == 1
@@ -107,7 +114,7 @@ try:
         if e2:
             flags += ' -DE2_DUAL'
             if e4:
-                flags += ' -DE4_CONTROL=1'
+                flags += f' -DE4_CONTROL=1 -DE4_SOURCE_GIT={source_id}'
             elif e3:
                 flags += f' -DE3_PROFILE={profile}'
             if name == 'control':

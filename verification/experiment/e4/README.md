@@ -1,6 +1,12 @@
-# E4-1 双核控制与禁驱动工程
+# E4 统一工程
 
-[kazecode666/AXU5EV · Draft #107](https://github.com/kazecode666/AXU5EV/pull/107) · [提交与任务](../../../coordination/tasks/e4_1_drive_control.md) · [E4-2 无母线操作卡](E4_2_ZH.md) · [当前清单](review1/manifest.json) · [首轮复审证据](review1/README.md)
+[当前交付 app6](review14/README.md) · [迁移表与保护](review13/control.md) · [CH5 标定](review13/CH5_ZH.md) · [无母线操作卡](E4_2_ZH.md) · [构建入口](../../../simulation/MotorControl/README.md)。新 PL 与两核同套，现场 `NOT_RUN`，无台架放行。仅反馈结束走 STOP，后续功率流程另由用户决定。
+
+[历史 app3](app3/README.md) · [首轮修订](app3/review1/README.md) · [旧版界面](app3/ui/README.md)。下文为旧版实验与复跑记录，现行统一工程不使用旧的参数分包命令。
+
+## 历史报告 · E4-1 双核控制与禁驱动工程
+
+以下内容及复跑命令均对应 #107 当时的版本。[原报告快照](https://github.com/kazecode666/AXU5EV/blob/640c6ddaf3b2694df65ce81558fc8a320230f417/verification/experiment/e4/README.md) · [提交与任务](../../../coordination/tasks/e4_1_drive_control.md) · [首轮复审证据](review1/README.md)
 
 交付对象是 **E4-2 无母线禁驱动包**。实板接入、JTAG、下载、引脚、功率和运动均为 `NOT_RUN`。没有生成带模拟阈值的可上板工程。正式功率包 `NOT_GENERATED`，需台架证据和独立评审。旧 [E2 双核](../../../coordination/reports/e2_dual_control.md)与 [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106)继续作为分工和接口依据。
 

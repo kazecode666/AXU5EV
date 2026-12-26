@@ -1,0 +1,11 @@
+PASS disabled ERRI epochs 1 2 stale/wrong/replay=0 writes=1 flags 4609
+PASS mask 7 zero 25 N=1024 sum=0 CH5 None
+PASS mask 15 zero 27 N=1024 sum=0 CH5 None
+PASS mask 23 zero 29 N=1024 sum=0 CH5 0
+PASS mask 31 zero 31 N=1024 sum=0 CH5 0
+PASS mask 7 zero 33 N=1024 sum=0 CH5 None
+PASS STOP and reconnect, CLEAR/ARM requests=0, relay/EN/PWM never enabled
+PASS old R5 0x45344102 rejected
+PASS power profile refused masks 7/15
+PASS ERRI->ERRU->high->ERRU->STOP->ERRU epochs 1 2 3 4 stale/wrong/replay writes=0 matched=1 healthy rechecked, no CLEAR/ARM
+PASS fault frame 3626500 speed unavailable retained across STOP and sample

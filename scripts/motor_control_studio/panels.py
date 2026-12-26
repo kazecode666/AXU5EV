@@ -82,7 +82,7 @@ class Records(QWidget):
         self.progress.hide()
         layout.addWidget(self.progress)
         files = QHBoxLayout()
-        self.open_file = button("打开记录…", self.choose_record)
+        self.open_file = button("导入文件…", self.choose_record)
         files.addWidget(self.open_file)
         self.png_timer = QTimer(self, interval=50)
         self.png_timer.timeout.connect(self.finish_png)
@@ -102,6 +102,7 @@ class Records(QWidget):
         self.flat_adc.setToolTip("Trace CSV 追加 CH1–5 原码和名义输入电压")
         self.flat_adc.hide()
         self.charts = Charts()
+        self.charts.hint = lambda _: "暂无有效采样"
         files.addWidget(self.charts.channel_button())
         icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
         files.addWidget(self.charts.mode_button)
@@ -260,12 +261,17 @@ class Records(QWidget):
         if path:
             self.open_record(Path(path))
 
-    def open_record(self, path):
+    def cancel_page(self):
         self.csv_timer.stop()
         self.open_file.setEnabled(True)
         if self.csv_job:
             self.csv_job.cancel()
             self.csv_job = None
+            self.prev_page.setEnabled(bool(self.csv_pages) and self.csv_index > 0)
+            self.next_page.setEnabled(self.csv_next is not None)
+
+    def open_record(self, path):
+        self.cancel_page()
         if path.suffix.lower() == ".csv":
             self.load_csv(path, 0, PageStart())
             return
@@ -377,7 +383,7 @@ class Preparation(QWidget):
         self.details.setReadOnly(True)
         layout.addWidget(self.details, 1)
         self.profile.currentIndexChanged.connect(self.refresh)
-        self.refresh()
+        self.save.setEnabled(False)
 
     def refresh(self):
         try:

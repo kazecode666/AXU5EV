@@ -1,0 +1,73 @@
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\35df1a1831784043bbb5a6df113e585f
+Operator CAUSE_CLEARED 1
+test_precharge_end (__main__.E4Studio.test_precharge_end) ... FAIL
+Operator CAUSE_CLEARED 1
+test_ready_end (__main__.E4Studio.test_ready_end) ... FAIL
+Operator CAUSE_CLEARED 1
+Operator END 9
+END_REOPEN 9 STOP=0 END=1 resets=1/0 configs=2 {"operation": "END", "request": {"id": 47, "verb": "command", "action": 20, "command_args": [20, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0], "queued": 5791.2780667, "started": 5791.2890531, "sent": 5791.289288, "received": 5791.2893096, "finished": 5791.2894182, "tick": 50000000, "advanced": 5791.257873, "error": null, "boot": 101, "net_boot": 202}, "receipt": {"id": 47, "boot": 101, "net_boot": 202, "r5_frame": 10400, "e4": {"state": 10, "step": 1, "drive_status": 63, "target": 7, "flags": 12831, "wait": 0, "healthy": 100, "cal_version": 2, "settled": 0, "bus_version": 3, "bus_pending": 0, "bus_sample": 0, "heartbeat": 4950, "stable": 5000, "first_reason": 0, "first_sample": 0, "first_peak_q24": 0, "first_i_limit_q24": 0, "first_fault": 0, "reset_fault": 0, "reset_epoch": 0, "first_speed_valid": 0, "first_speed_um_s": 0, "first_v_limit_um_s": 0, "exit_sample": 10400, "pwm_off_sample": 0, "en_off_sample": 0, "relay_off_sample": 0, "align_frames": 0, "hold_count": 0, "drop_count": 0, "hold_speed_um_s": 0, "drop_speed_um_s": 0, "angle_switched": 0, "supply_mv": 0, "capacitor_mv": 0}, "armed": true, "stop_pending": false, "selected_mode": 0, "selected_revision": 0, "selection_confirmed": false, "confirmed_revision": 0, "clear_confirmed": false, "dispatched_revision": 0, "drive_status": 63, "position_flags": 1, "decision": 0, "accepted_revision": 0, "firmware_request_id": 47, "ipc_request_id": 10400, "receipt_tick": 52000000}, "fresh_status": {"id": 51, "boot": 101, "net_boot": 202, "r5_frame": 11200, "armed": false, "stop_pending": false, "drive_status": 0, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "fresh_sample": {"id": 50, "boot": 101, "net_boot": 202, "r5_frame": 11000, "sample_id": 5500000, "tick": 55000000, "qep_buffer_requested": false, "qep_feedback_qualified": false, "measurement_fault": 0, "adc_quality": 131072, "raw_valid": true, "active_enable": 7, "valid_mask": 39, "cal_samples": 1024, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "result": "passed", "reasons": [], "physical": "NOT_RUN", "last_stopping": {"id": 49, "boot": 101, "net_boot": 202, "r5_frame": 10800, "armed": true, "stop_pending": false, "drive_status": 63, "state": 10, "target": 7, "flags": 12831, "first_reason": 0, "cal_version": 2, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 63, "pl_logic": {"stage": 7, "relcon": true, "encon": true, "pwm_en": true, "f_reset_low": false}}}
+test_run_end (__main__.E4Studio.test_run_end) ... ok
+Operator SELECT 3
+Operator CONFIRM 3
+Operator PRECHARGE 3
+Operator CLEAR 3
+Operator ARM 3
+Operator RELAY 4
+Operator CONTACT 5
+Operator ENABLE 5
+Operator ALIGN_START 6
+Operator SELECT 8
+Operator CONFIRM 8
+Operator ENABLE 8
+Operator START 6
+Operator PAUSE 9
+Operator SELECT 8
+Operator CONFIRM 8
+Operator ENABLE 8
+Operator START 6
+Operator SETPOINT 9
+Operator END 9
+Heartbeat intervals ms 52 80.178 299.884
+Export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\35df1a1831784043bbb5a6df113e585f\experiments\03_驱动与 PWM\20261225_225503_E4 离线操作_001\trend.csv
+Commands ['SELECT', 'CONFIRM', 'PRECHARGE', 'CLEAR', 'ARM_MBDL4', 'RELAY', 'CONTACT', 'ENABLE', 'ALIGN_START', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'PAUSE', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'SETPOINT', 'END']
+Capture 52 states ['0', '10', '3', '5', '6', '7', '8', '9']
+test_hold_and_exit (__main__.E4Studio.test_hold_and_exit) ... ok
+
+======================================================================
+FAIL: test_precharge_end (__main__.E4Studio.test_precharge_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_studio.py", line 410, in test_precharge_end
+    self.normal_end(3)
+    ~~~~~~~~~~~~~~~^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_studio.py", line 386, in normal_end
+    self.lamp_and_config(False)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_studio.py", line 377, in lamp_and_config
+    until(lambda: w.e4.pending and w.e4.confirm.isEnabled())
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_motor_control_studio.py", line 44, in until
+    raise AssertionError("Studio event did not arrive before timeout")
+AssertionError: Studio event did not arrive before timeout
+
+======================================================================
+FAIL: test_ready_end (__main__.E4Studio.test_ready_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_studio.py", line 413, in test_ready_end
+    self.normal_end(8)
+    ~~~~~~~~~~~~~~~^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_studio.py", line 386, in normal_end
+    self.lamp_and_config(False)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_studio.py", line 377, in lamp_and_config
+    until(lambda: w.e4.pending and w.e4.confirm.isEnabled())
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_motor_control_studio.py", line 44, in until
+    raise AssertionError("Studio event did not arrive before timeout")
+AssertionError: Studio event did not arrive before timeout
+
+----------------------------------------------------------------------
+Ran 4 tests in 56.212s
+
+FAILED (failures=2)

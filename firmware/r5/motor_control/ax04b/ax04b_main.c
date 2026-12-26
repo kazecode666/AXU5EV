@@ -87,7 +87,7 @@ typedef enum {
     AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
 #ifdef E4_CONTROL
     , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK,
-    AX04B_STOP_EXIT_CONDITION
+    AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK
 #endif
 } StopReason;
 
@@ -1303,6 +1303,9 @@ static void disarm(void)
 void mbdl4_disconnected(void)
 {
     disarm();
+#ifdef E4_CONTROL
+    same_power = false;
+#endif
 }
 #endif
 
@@ -1331,7 +1334,7 @@ bool motor_control_qep_feedback_enable(void)
     }
 #ifdef E4_CONTROL
     else {
-        e4 = (E4Status){.state = E4_FEEDBACK};
+        e4 = (E4Status){.state = E4_FEEDBACK, .flags = same_power ? E4_REOPEN : 0};
         memset(&drive, 0, sizeof(drive));
     }
 #endif
@@ -1968,7 +1971,7 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
 #ifdef E4_CONTROL
-    if (request->action == AX05A_REFERENCE && !e4_snapshot_matches(true)) {
+    if ((request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE) && !e4_snapshot_matches(true)) {
         reply.decision = AX05A_NOT_READY;
         return reply;
     }
@@ -2356,6 +2359,19 @@ bool ax05a_read_sample(Ax05aSample *sample)
 #endif
     if (an706) {
         sample->an706.active_version[4] = last_word;
+#ifdef E4_CONTROL
+        /* A snapshot may still contain the preceding configuration. A stale
+         * CH5 result must never become a bus reading in this session. */
+        Ax05aAn706 *adc = &sample->an706;
+        const uint32_t key = irq_lock();
+        const bool bus = e4.state != E4_STOP && e4.state != E4_FAULT &&
+            drive.config && !e4.bus_pending && e4.bus_version && (drive.expected_enable & 16u) &&
+            adc->active_enable == drive.expected_enable && adc->raw_valid &&
+            adc->active_version[4] == e4.bus_version && adc->sample_version[4] == e4.bus_version &&
+            adc->active_bias_q16[4] == drive.bus_bias;
+        irq_unlock(key);
+        if (!bus) adc->valid_mask &= ~16u;
+#endif
         if (!an706_sample_fresh(sample)) {
             return false;
         }
@@ -2377,6 +2393,9 @@ bool ax05a_read_sample(Ax05aSample *sample)
     if ((foc_flags & 6u) == 2u && foc_id == sample->sample_id && foc_tick == sample->tick) {
         sample->groups |= AX05A_FOC_REF;
         sample->an706.foc_vdc_valid = an706;
+#ifdef E4_CONTROL
+        if (!(sample->an706.valid_mask & 16u)) sample->an706.foc_vdc_valid = false;
+#endif
         if (dq_extension && (foc_flags & 1u) != 0u) {
             sample->groups |= AX05A_DQ;
         }
@@ -2804,7 +2823,7 @@ int main(void)
         read_rt(0x60u) != MC_PL_HASH || read_rt(0x64u) != MC_IQ_Q24 ||
         read_rt(0x68u) != MC_ID_Q24 ||
 #ifdef E4_CONTROL
-        read_rt(E4_TRIP_Q24) != MC_TRIP_Q24 ||
+        read_rt(E4_TRIP_Q24) != MC_TRIP_Q24 || read_rt(E4_BUS_GAIN) != MC_U_Q24 ||
 #endif
 #endif
         read_rt(AX04B_MODE) != ax04b_build_mode ||

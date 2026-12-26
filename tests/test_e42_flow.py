@@ -1,0 +1,555 @@
+"""Unified E4, real Qt controls and both C endpoints. In-process PL stimuli, localhost only."""
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+import uuid
+
+from test_motor_control_studio import (Action, QApplication, QFontDatabase, QSettings, ROOT,
+                                       Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QFont
+
+
+def capture(w, path, caption, *targets):
+    """Render a labelled test capture. Keep the unannotated grab alongside it locally."""
+    w.update_shared()
+    QApplication.processEvents()
+    view = w.grab()
+    w.test_images[path.with_suffix(".original.png")] = view
+    out = QPixmap(view.width(), view.height()+52)
+    out.fill(QColor("#102f45"))
+    painter = QPainter(out)
+    try:
+        painter.drawPixmap(0, 52, view)
+        painter.setFont(QFont("Microsoft YaHei", 12))
+        painter.setPen(Qt.GlobalColor.white)
+        painter.drawText(20, 34, "E4-2   |   离线 Qt · 双核 C 回环 · 模拟 PL · 无实板     " + caption)
+        for i, target in enumerate(targets, 1):
+            assert target.isVisible(), target.objectName()
+            pos = target.mapTo(w, QPoint(0, 0)) + QPoint(0, 52)
+            box = QRect(pos, target.size()).adjusted(-2, -2, 2, 2)
+            painter.setPen(QPen(QColor("#e65a17"), 3))
+            painter.drawRoundedRect(box, 4, 4)
+            dot = QRect(max(box.left()-10, 0), box.top()-12, 22, 22)
+            painter.fillRect(dot, QColor("#a33107"))
+            painter.setPen(Qt.GlobalColor.white)
+            painter.drawText(dot, Qt.AlignmentFlag.AlignCenter, str(i))
+    finally:
+        painter.end()
+    w.test_images[path] = out
+
+
+class Flow(unittest.TestCase):
+    def test_stop_before_lamp(self):
+        self.run_unified(stop_before_lamp=True)
+
+    def test_two_recordings(self):
+        self.run_unified(stop_before_lamp=False)
+
+    def test_trend_only_restart(self):
+        self.run_unified(stop_before_lamp=False, restart=True)
+
+    def test_independent_bus(self):
+        self.run_unified(False, bus=True)
+
+    def test_end_with_c(self):
+        self.run_unified(False, bus=True, normal_end=True)
+
+    def test_board_only_restart(self):
+        self.run_unified(False, repower=True)
+
+    def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False):
+        app = QApplication.instance() or QApplication([])
+        if Path("C:/Windows/Fonts/msyh.ttc").is_file():
+            QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
+        style(app)
+        root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
+        root.mkdir(parents=True)
+        print("Output", root, flush=True)
+        lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                            run=ROOT / ".runtime/e4/r13/profiles/formal")
+        settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(root / "records"))
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
+            lib.fixture_e2_stream(1)
+            lib.fixture_e4_fault(13)
+            replies, traffic = {}, []
+            def advance_poll(packet):
+                # Space the synthetic trends by roughly 0.05 s of PL time per PC poll.
+                # Explicitly step recovery and busy calibration below.
+                row = json.loads(packet)
+                if normal_end or repower:
+                    replies[row["id"]] = row
+                if "sample" in row:
+                    e4 = row["e4"]
+                    if e4["state"] == 0 or (e4["state"] == 1 and
+                                            (e4["flags"] & 1 or not e4["flags"] & 512)):
+                        lib.fixture_advance(470, 0)
+
+            board.reply_hook = advance_poll
+            w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            w.test_images = {}
+            w.resize(1710, 1020)
+            w.show()
+            a, e = w.an706_panel, w.e4
+
+            def refresh():
+                d = w.diagnostics
+                d.period.setCurrentIndex(0)
+                until(lambda: not d.pending)
+                old = d.snapshot
+                d.read.click()
+                until(lambda: d.snapshot is not old and not d.pending)
+
+            def confirm(button):
+                samples(2)
+                until(lambda: button.isEnabled() and e.fresh_sample() and w.fresh_status())
+                button.click()
+                self.assertTrue(e.pending and e.confirm.isEnabled())
+                e.confirm.click()
+
+            def samples(count=3):
+                before = w.experiments.pc.count
+                until(lambda: w.experiments.pc.count >= before + count)
+
+            def new_trend(title):
+                existing = a.applied
+                previous = w.trend_file.path
+                w.stop_trend_button.click()
+                until(lambda: str(previous.absolute()) in w.experiments.index and not w.library.jobs.pending)
+                w.library.name.setText(title)
+                w.start_trend_button.click()
+                until(lambda: w.trend_file is not None)
+                samples()
+                self.assertEqual(w.latest["e4"]["state"], 1)
+                self.assertEqual(a.applied, existing)
+                self.assertTrue(e.lamp_checked)
+                self.assertEqual(lib.fixture_e4_resets(), 1)
+                self.assertEqual(lib.fixture_e4_power_requests(), 0)
+                evidence = w.experiments.pc.evidence.report
+                slot, = evidence["phase_windows"]
+                self.assertEqual(slot["origin"], "记录前已生效")
+                self.assertGreaterEqual(slot["pc"]["ia_a"]["n"], 2)
+                until(lambda: any("记录前已生效" in key[2] for key in w.charts.event_lines))
+                self.assertFalse(any("配置生效" in key[2] or "校准生效" in key[2] for key in w.charts.event_lines))
+                print("PASS FEEDBACK trend restart", title, slot["first_tick"], slot["origin"], flush=True)
+                return w.trend_file.path
+
+            try:
+                w.connect_button.click()
+                until(lambda: w.control and w.latest)
+                w.worker.event.connect(lambda topic, data: traffic.append(data) if topic == "traffic" else None)
+                boots = w.identity["boot"], w.identity["net_boot"]
+                self.assertEqual(w.identity["application_id"], 0x45344105)
+                self.assertTrue(w.identity["trip_ready"])
+                self.assertFalse(e.review)
+                w.library.name.setText("E4-2 离线模拟 · 无实板")
+                w.trend_flat_adc.setChecked(True)
+                w.trend_window.setCurrentIndex(w.trend_window.findData(10))
+                until(lambda: w.quick_prep["开启编码器反馈"].isEnabled() and
+                      w.latest.get("qep_buffer_requested") is False and w.control["e4"]["state"] == 0)
+                self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled() or a.apply.isEnabled())
+                self.assertEqual(w.charts.hints[0].toPlainText(), "等待校准")
+                capture(w, root/"start.png", "① 监测与校准     ② 开始趋势     ③ CTRL_EN 请求",
+                        w.profile_badge, w.record_button, w.quick_prep["开启编码器反馈"])
+                w.nav[1].click()
+                w.device.select(0)
+                w.device.show_ids.setChecked(True)
+                capture(w, root/"system.png", "设备概览 · 系统信息", w.device.system[0])
+                w.nav[0].click()
+                w.start_trend_button.click()
+                until(lambda: w.trend_file is not None)
+                path = w.trend_file.path
+                samples()
+                refresh()
+                confirm(w.quick_prep["开启编码器反馈"])
+                until(lambda: a.operation is None and w.actions[Action.CAUSE_CLEARED].isEnabled())
+                self.assertFalse(a.apply.isEnabled())
+                self.assertEqual(w.latest["measurement_fault"], 13)
+                self.assertEqual(lib.fixture_e4_resets(), 0)
+                reset = w.actions[Action.CAUSE_CLEARED]
+                reset.click()
+                until(lambda: e.pending and e.confirm.isEnabled())
+                capture(w, root/"reset.png", "① 本次故障与复位条件     ② 人工确认一次", e.prompt, e.confirm)
+                # Check for new feedback after rendering. Never reuse an expired confirmation.
+                samples(2)
+                if not e.pending:
+                    reset.click()
+                self.assertTrue(e.pending and e.confirm.isEnabled())
+                e.confirm.click()
+                until(lambda: lib.fixture_e4_resets() == 1 and w.control["e4"]["flags"] & 4096)
+                self.assertFalse(reset.isEnabled() or a.apply.isEnabled())
+                print("PASS ERRI low, token bound, one PL write; still waiting for healthy feedback", flush=True)
+                with board.lock:
+                    lib.fixture_e4_fault(8)
+                    lib.fixture_advance(110, 0)
+                until(e.lamp.isEnabled)
+                self.assertFalse(a.apply.isEnabled())
+                samples()
+                capture(w, root/"lamp.png", "① 连续双高后，独立核实实物灯态并确认     ② 异常时立即停止", e.lamp, w.actions[Action.STOP])
+                if stop_before_lamp:
+                    # STOP after recovery but before the first human lamp check.
+                    w.actions[Action.STOP].click()
+                    until(lambda: a.operation is None and not w.latest["qep_buffer_requested"])
+                    self.assertEqual(a.stop_check.result, "passed")
+                    self.assertFalse(e.lamp_checked or a.applied)
+                for number in (1, 2):
+                    if number == 2:
+                        w.nav[0].click()
+                        w.library.name.setText("E4-2 离线模拟 · 第二轮")
+                        w.start_trend_button.click()
+                        until(lambda: w.trend_file is not None)
+                        path = w.trend_file.path
+                        samples()
+                        refresh()
+                        self.assertEqual(w.latest["active_enable"], 7)
+                        self.assertEqual(w.latest["cal_samples"], 1024)
+                        self.assertIn(w.latest["e4"]["flags"], (0, 4608))
+                    print("Round", number, path, flush=True)
+                    if number == 1 and not stop_before_lamp:
+                        confirm(e.lamp)
+                    else:
+                        confirm(w.quick_prep["开启编码器反馈"])
+                        until(lambda: e.lamp.isEnabled() and w.latest["qep_feedback_qualified"])
+                        self.assertFalse(e.lamp_checked or reset.isEnabled() or a.apply.isEnabled() or a.zero.isEnabled())
+                        self.assertFalse(w.quick_prep["应用采样参数"].isEnabled() or w.quick_prep["三相零点校准"].isEnabled())
+                        self.assertIn("同次", w.reason.text())
+                        e.lamp.click()
+                        self.assertIn("持续供电", e.prompt.text())
+                        if number == 1:
+                            capture(w, root/"reopen.png", "① 重开须核实供电连续及本次灯灭     ② 不补复位，存疑 STOP",
+                                    e.prompt, w.actions[Action.STOP])
+                        samples(2)
+                        if not e.pending:
+                            e.lamp.click()
+                        self.assertTrue(e.confirm.isEnabled())
+                        e.confirm.click()  # Simulated human confirmation, no physical observations.
+                        until(a.apply.isEnabled)
+                    self.assertEqual(lib.fixture_e4_resets(), 1)
+                    self.assertFalse(a.zero.isEnabled() or w.quick_prep["三相零点校准"].isEnabled() or a.applied)
+                    self.assertFalse(w.experiments.pc.evidence.report["phase_windows"])
+                    if stop_before_lamp:
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.operation is None and not w.latest["qep_buffer_requested"])
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        self.assertEqual(lib.fixture_e4_resets(), 1)
+                        self.assertEqual(lib.fixture_e4_power_requests(), 0)
+                        print("PASS STOP before lamp, reopen, operator checks continuity/lamp, reset writes=1", flush=True)
+                        break
+                    if number == 2:
+                        self.assertFalse(e.calibrated(w.fresh_status(), e.fresh_sample()))
+                        self.assertIn("PL 回读", a.active.text())
+                        labels = " ".join(event for _, _, event in w.charts.event_lines)
+                        self.assertNotIn("PL复位", labels)
+                        self.assertNotIn("配置生效", labels)
+                        self.assertEqual(w.latest["active_enable"], 7)
+                        self.assertEqual(w.latest["cal_samples"], 1024)
+                        capture(w, root/"retained.png", "① 旧值仅供核对     ② 先重新应用，校准尚不可用",
+                                w.reason, w.quick_prep["应用采样参数"])
+                    print("PASS independent lamp step; no stale calibration/window", flush=True)
+                    self.assertFalse(a.columns[4][0].isChecked() or a.columns[4][1].text())
+                    confirm(w.quick_prep["应用采样参数"])
+                    until(lambda: a.operation is None and w.latest["active_enable"] == 7)
+                    samples()
+                    self.assertIsNone(w.latest["vdc_v"])
+                    self.assertEqual(w.latest["adc_lanes"][4]["raw"], 3656)
+                    self.assertFalse(w.latest["foc_vdc_valid"])
+                    print("PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null", flush=True)
+                    if restart:
+                        before_path = new_trend("仅重开趋势 · 配置后")
+                    confirm(w.quick_prep["三相零点校准"])
+                    until(lambda: w.control["e4"]["state"] == 2)
+                    with board.lock:
+                        lib.fixture_advance(480, 0)
+                    samples(2)
+                    with board.lock:
+                        lib.fixture_advance(550, 0)
+                    until(lambda: a.operation is None and w.latest["e4"]["flags"] & 2)
+                    samples()
+                    self.assertEqual(w.latest["e4"]["state"], 1)
+                    self.assertFalse(w.latest["reference_permitted"])
+                    self.assertEqual(w.latest["cal_samples"], 1024)
+                    self.assertEqual(w.latest["current_sum_a"], 0)
+                    self.assertFalse(w.actions[Action.ARM].isEnabled() or w.actions[Action.CLEAR].isEnabled())
+                    self.assertFalse(a.zero.isEnabled() or w.quick_prep["三相零点校准"].isEnabled())
+                    self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
+                    self.assertTrue(a.apply.isEnabled())
+                    self.assertIn("CH5", w.reason.text())
+                    if bus:
+                        self.assertTrue(w.actions[Action.END].isHidden())
+                        before = a.applied
+                        form = a.bus
+                        e.bus_link.click()
+                        form.zero.setChecked(True)
+                        form.source.setText("模拟测量 · OFFLINE")
+                        for pair, values in zip(form.inputs, (("0","3656"), ("25","11848"), ("48","19384.64"))):
+                            for edit, value in zip(pair, values):
+                                edit.setText(value)
+                        form.compute.click()
+                        self.assertEqual(form.draft["gain_q24"], 51200)
+                        for active in (True, False, True):
+                            w.nav[1].click()
+                            w.device.select(1)
+                            samples(2)
+                            confirm(form.apply if active else form.revoke)
+                            until(lambda: a.operation is None and a.applied and a.applied.mask == (23 if active else 7))
+                            samples()
+                            self.assertEqual(a.applied.biases[:3], before.biases[:3])
+                            self.assertEqual(a.applied.cal_version, before.cal_version)
+                            self.assertEqual(w.latest["cal_samples"], 1024)
+                            self.assertEqual(w.latest["vdc_v"], 0.0 if active else None)
+                            self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                            print("PASS CH5", a.applied.mask, a.applied.bus_version, a.applied.biases, flush=True)
+                        w.nav[1].click()
+                        w.device.select(1)
+                        from PySide6.QtWidgets import QScrollArea
+                        area = form.parentWidget()
+                        while area and not isinstance(area, QScrollArea):
+                            area = area.parentWidget()
+                        if area:
+                            area.ensureWidgetVisible(form.apply)
+                        samples(2)
+                        capture(w, root/"bus.png", "CH5 独立标定 · 模拟零窗与第三点 · 三相资格保留", form.readback, form.apply)
+                        w.nav[0].click()
+                        confirm(w.quick_prep["确认行程零点"])
+                        until(lambda: w.fresh_status() and w.control["e4"]["flags"] & 4)
+                        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                        self.assertTrue(w.actions[Action.END].isHidden())
+                        if normal_end:
+                            # Local test doubles only for the two field-review readers.
+                            # The real dispatcher, R5F state and readbacks are never patched.
+                            with patch("scripts.motor_control_studio.e4.bench_review", return_value="test double only"), \
+                                    patch("scripts.motor_control_studio.parameters.bench_review", return_value="test double only"):
+                                e.review_identity = None
+                                e.refresh()
+                                confirm(w.actions[Action.PREPARE])
+                                until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+                            e.review_identity = None
+                            e.refresh()
+                            self.assertFalse(e.review)
+                            self.assertTrue(w.actions[Action.STOP].isEnabled())
+                            until(w.actions[Action.END].isEnabled)
+                            w.actions[Action.END].click()
+                            until(lambda: a.stop_check and a.stop_check.closed)
+                            check = a.stop_check.record
+                            self.assertEqual(check["result"], "passed", check)
+                            self.assertEqual(check["operation"], "END")
+                            self.assertEqual(check["receipt"], replies[check["request"]["id"]])
+                            until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 0)
+                            self.assertFalse(a.applied or e.lamp_checked)
+                            self.assertIn("保持连接", w.reason.text())
+                            self.assertIn("断开重连", w.reason.text())
+                            capture(w, root/"idle.png", "正常结束后的新回读 · 区分供电连续与仅驱动板重新上电", w.reason)
+                            confirm(w.quick_prep["开启编码器反馈"])
+                            until(lambda: e.lamp.isEnabled() and w.latest["e4"]["healthy"] == 100)
+                            self.assertFalse(a.apply.isEnabled() or reset.isEnabled())
+                            e.lamp.click()
+                            self.assertIn("持续供电", e.prompt.text())
+                            capture(w, root/"lamp2.png", "第二轮 · 人工确认供电连续及灯态", e.prompt)
+                            if not e.pending:
+                                e.lamp.click()
+                            e.confirm.click()
+                            until(a.apply.isEnabled)
+                            confirm(w.quick_prep["应用采样参数"])
+                            until(lambda: a.applied and a.operation is None and w.latest["active_enable"] == 7)
+                            self.assertEqual(lib.fixture_e4_resets(), 1)
+                            self.assertEqual(lib.fixture_e4_power_requests(), 0)
+                            actions = [row["action"] for row in traffic if row["verb"] == "command"]
+                            self.assertEqual(actions.count(Action.END), 1)
+                            self.assertEqual(actions.count(Action.STOP), 0)
+                            self.assertEqual(actions.count(Action.CAUSE_CLEARED), 1)
+                            self.assertEqual(actions.count(Action.LAMP), 2)
+                            self.assertEqual(sum(row["verb"] == "an706-config" for row in traffic), 2)
+                            self.assertEqual((w.identity["boot"], w.identity["net_boot"]), boots)
+                            selected = [dict(request=row, reply=replies[row["id"]]) for row in traffic
+                                        if row["verb"] in ("command", "qep-feedback", "an706-config") or
+                                        row["id"] in (check["fresh_status"]["id"], check["fresh_sample"]["id"])]
+                            (root/"end.json").write_text(json.dumps(dict(check=check, selected=selected, latest=w.latest),
+                                                                   indent=1, ensure_ascii=False), encoding="utf8")
+                            print("PASS Qt+C END=1 STOP=0 resets=1/0 lamp=2 configs=2", boots, "healthy", w.latest["e4"]["healthy"])
+                            w.stop_trend_button.click()
+                            until(lambda: not w.library.jobs.pending)
+                            record = json.loads((path.parent/"experiment.json").read_bytes())
+                            self.assertEqual(record["e42"]["stop_checks"][0]["result"], "passed")
+                            break
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        record = json.loads((path.parent/"experiment.json").read_bytes())
+                        origins = [m["origin"] for m in record["e42"]["phase_windows"]]
+                        self.assertEqual(origins, ["配置生效","校准生效","CH5 更新","CH5 撤销","CH5 更新"])
+                        self.assertEqual(record["e42"]["phase_windows"][-1]["ch5"]["gain_q24"],51200)
+                        print("PASS CH5 events", origins)
+                        break
+                    if restart:
+                        after_path = new_trend("仅重开趋势 · 校准后")
+                        self.assertFalse(a.zero.isEnabled())
+                        w.pause_draw.click()
+                        drawn = w.charts.last_drawn_time
+                        samples()
+                        self.assertEqual(w.charts.last_drawn_time, drawn)
+                        w.nav[2].click()
+                        w.records.open_record(before_path)
+                        until(lambda: w.records.raw_path == before_path and w.records.csv_job is None)
+                        samples()
+                        self.assertEqual(w.trend_file.path, after_path)
+                        self.assertTrue(w.actions[Action.STOP].isEnabled())
+                        w.stop_trend_button.click()
+                        until(lambda: str(after_path.absolute()) in w.experiments.index and not w.library.jobs.pending)
+                        for p, expected in ((path, ["配置生效"]), (before_path, ["记录前已生效", "校准生效"]),
+                                            (after_path, ["记录前已生效"])):
+                            data = json.loads((p.parent/"experiment.json").read_text(encoding="utf-8-sig"))
+                            ev = data["e42"]
+                            self.assertFalse(ev["stop_checks"])
+                            self.assertEqual([x["origin"] for x in ev["phase_windows"]], expected)
+                            self.assertEqual([x["origin"] for x in ev["events"] if x["kind"] == "phase_window"], expected)
+                            w.records.open_record(p)
+                            until(lambda: w.records.raw_path == p and w.records.csv_job is None)
+                            labels = [key[2] for key in w.records.charts.event_lines]
+                            rows = csv_rows(p)
+                            for mark in ("记录前已生效", "配置生效", "校准生效"):
+                                self.assertEqual(sum(mark in row["e4_events"] for row in rows), expected.count(mark))
+                                self.assertEqual(sum(mark in label for label in labels), expected.count(mark))
+                            print("PASS JSON, CSV, replay", p.parent.name, expected, len(rows), flush=True)
+                        self.assertEqual(w.latest["e4"]["state"], 1)
+                        self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
+                        break
+                    w.nav[1].click()
+                    w.device.select(1)
+                    samples(2)
+                    capture(w, root/"cal.png", "① 仅应用三相参数     ② 已完成，重校须重新应用     ③ 核对活动零偏", a.apply, a.zero, a.active)
+                    refresh()
+                    w.nav[0].click()
+                    samples(2)
+                    w.charts.choose((0, 11))
+                    samples(2)
+                    capture(w, root/"waves.png", "① 已校准采样     ② 三相和真实零值", w.workspace.tuning.table, w.charts)
+                    print("PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied", flush=True)
+                    w.actions[Action.STOP].click()
+                    until(lambda: a.operation is None and w.latest["e4"]["state"] == 0 and not w.latest["qep_buffer_requested"])
+                    samples()
+                    if repower:
+                        self.assertEqual(a.stop_check.result, "passed")
+                        self.assertIn("断开重连", w.reason.text())
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        w.disconnect_button.click()
+                        until(lambda: w.worker is None)
+                        with board.lock:
+                            lib.fixture_e4_fault(13)
+                        w.connect_button.click()
+                        until(lambda: w.control and w.latest)
+                        self.assertEqual((w.identity["boot"], w.identity["net_boot"]), boots)
+                        w.start_trend_button.click()
+                        until(lambda: w.trend_file is not None)
+                        confirm(w.quick_prep["开启编码器反馈"])
+                        until(reset.isEnabled)
+                        self.assertFalse(w.control["e4"]["flags"] & 16384)
+                        self.assertEqual(w.latest["measurement_fault"], 13)
+                        self.assertEqual(lib.fixture_e4_resets(), 1)
+                        print("PASS reconnect same boot pair", boots, "code 13, no automatic pulse")
+                        confirm(reset)
+                        until(lambda: lib.fixture_e4_resets() == 2 and w.control["e4"]["flags"] & 4096)
+                        with board.lock:
+                            lib.fixture_e4_fault(8)
+                            lib.fixture_advance(110, 0)
+                        until(e.lamp.isEnabled)
+                        self.assertFalse(e.gate.reopen)
+                        self.assertFalse(a.apply.isEnabled())
+                        confirm(e.lamp)
+                        until(a.apply.isEnabled)
+                        self.assertEqual(w.latest["e4"]["healthy"], 100)
+                        print("PASS simulated driver-only restart, manual resets 1/1, new double high and lamp", flush=True)
+                        w.actions[Action.STOP].click()
+                        until(lambda: a.stop_check and a.stop_check.result == "passed")
+                        w.stop_trend_button.click()
+                        until(lambda: not w.library.jobs.pending)
+                        break
+                    refresh()
+                    samples(2)
+                    capture(w, root/"stop.png", "① 立即停止     ② 停止趋势，随后到实验记录回看", w.actions[Action.STOP], w.stop_trend_button)
+                    w.stop_trend_button.click()
+                    key = str(path.absolute())
+                    until(lambda: key in w.experiments.index and not w.library.jobs.pending)
+                    w.nav[2].click()
+                    w.experiments.note.setText("全流程为离线模拟，现场灯态、引脚及仪表均 NOT_RUN")
+                    w.experiments.save()
+                    w.experiments.open_entry()
+                    until(lambda: w.records.raw_path == path and w.records.export.isEnabled())
+                    capture(w, root/"records.png", "① 记录现场备注     ② 导出本次记录", w.experiments.note, w.records.export)
+                    w.experiments.notes.setCurrentIndex(1)
+                    capture(w, root/"params.png", "本次记录的参数快照", w.experiments.params)
+                    w.records.export.click()
+                    until(lambda: w.experiments.index[key].get("exports") and not w.library.jobs.pending)
+                    data = json.loads((path.parent/"experiment.json").read_text(encoding="utf-8-sig"))
+                    ev = data["e42"]
+                    print("Events", [x["kind"] for x in ev["events"]], flush=True)
+                    self.assertEqual({p["stage"] for p in ev["phase_windows"]}, {"before", "after"})
+                    self.assertTrue(ev["stop_checks"][-1]["fresh_sample"]["idle_readback"])
+                    self.assertTrue(len(ev["diagnostics"]) >= 3)
+                    self.assertTrue(all(s["delta"] and not s["delta"]["overruns"] and not s["delta"]["rejects"]
+                                        for s in ev["diagnostics"][1:]))
+                    self.assertEqual(ev["phase_windows"][-1]["bias_count"], [10813, 10812, 10814])
+                    rows = csv_rows(path)
+                    self.assertEqual(rows[-1]["e4_state"], "0")
+                    self.assertTrue(all(not int(row["e4_drive_status"]) & 31 for row in rows))
+                    self.assertTrue(all(row["vdc_v_valid"] == "0" and not row["vdc_v [V]"]
+                                        and row["e4_precharged"] == "False" for row in rows))
+                    stops = ev["stop_checks"]
+                    self.assertEqual(len(stops), 1)
+                    for check in stops:
+                        self.assertEqual(check["result"], "passed", check)
+                        ack, status, point = (check[k] for k in ("receipt", "fresh_status", "fresh_sample"))
+                        self.assertEqual(ack["id"], check["request"]["id"])
+                        self.assertFalse(status["stop_pending"])
+                        self.assertGreater(min(status["r5_frame"], point["r5_frame"]), ack["r5_frame"])
+                        self.assertGreaterEqual(point["tick"] - ack["receipt_tick"], 10000)
+                        print("STOP", ack["id"], ack["r5_frame"], "pending", ack["stop_pending"], "->",
+                              status["r5_frame"], status["stop_pending"], "sample", point["r5_frame"], check["result"])
+                    before, after = ev["phase_windows"]
+                    self.assertEqual(before["config_version"], after["config_version"])
+                    self.assertEqual(before["versions"], [number * 2 - 1] * 3)
+                    self.assertEqual(after["versions"], [number * 2] * 3)
+                    self.assertEqual(after["cal_samples"], 1024)
+                    self.assertTrue(all(window["pc"]["adc_ch1_raw"]["n"] >= 2 for window in (before, after)))
+                    if number == 2:
+                        self.assertIn("连续供电", ev["fault_i_observation"])
+                    marks = " ".join(row["e4_events"] for row in rows)
+                    kinds = [x["kind"] for x in ev["events"]]
+                    for kind, label in (("pl_reset_ack", "PL复位"), ("healthy_after_reset", "双高")):
+                        self.assertEqual(kinds.count(kind), 2 - number)
+                        self.assertEqual(marks.count(label), 2 - number)
+                    self.assertEqual(marks.count("配置生效"), 1)
+                    self.assertEqual(marks.count("校准生效"), 1)
+                    self.assertEqual(marks.count("停机核对通过"), len(stops))
+                    if number == 2:
+                        self.assertEqual(ev["baseline"]["flags"], 4608)
+                        self.assertFalse(any(r.get("operation") == "CAUSE_CLEARED" for r in ev["events"]))
+                    copy = csv_rows(path.parent/data["exports"][-1])
+                    self.assertTrue(copy == rows)
+                    self.assertEqual(w.experiments.index[key]["e42"], ev)
+                    print("PASS STOP status + sample, reopened/exported", len(rows), "samples", len(rows[0]),
+                          "columns, config / zero", before["config_version"], after["cal_version"],
+                          "reset events", kinds.count("pl_reset_ack"), flush=True)
+                w.disconnect_button.click()
+                until(lambda: w.worker is None)
+                self.assertEqual(lib.fixture_e4_resets(), 2 if repower else 1)
+                self.assertEqual(lib.fixture_e4_power_requests(), 0)
+            except Exception:
+                print("Failure context", w.notice.text(), a.summary.text(), w.reason.text(), flush=True)
+                w.grab().save(str(root/"failure.png"))
+                raise
+            finally:
+                w.close()
+                until(lambda: w.worker is None and not w.library.jobs.pending)
+                for target, image in w.test_images.items():
+                    self.assertTrue(image.save(str(target)))
+
+
+if __name__ == "__main__":
+    unittest.main()

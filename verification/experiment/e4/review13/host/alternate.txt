@@ -1,0 +1,16 @@
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51201 rejected=51200
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19

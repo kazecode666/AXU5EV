@@ -1,0 +1,8 @@
+TargetPath       : D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe
+Arguments        : -m scripts.motor_control_studio
+WorkingDirectory : C:\Users\lww\.codex\worktrees\t11\AXU5EV
+
+D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe C:\Users\lww\.codex\worktrees\t11\AXU5EV C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\window.py
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\e4_motor.json d990ce185b0a13f68ddb44dc7eaf2cc29709b94dfa0b2aebcaa076f8a5bf2288 mbdl4-e4-unified-1 a849e18d11a4a2ce345abb987a13147187c0461e9778af76e1bf4d5d9b29dcce 2046389379
+{'i_trip': 1.5, 'v_trip': 30, 'v_margin': 10, 'trip_q24': 25165824, 'protection_source': 'e4-design-v1'}
+PASS disconnected AXU5EV Motor Control Studio size (990, 744) isolated settings

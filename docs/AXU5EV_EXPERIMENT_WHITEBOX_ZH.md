@@ -2,9 +2,118 @@
 
 本说明对应 `simulation/experiment/AXU5EV_Motor_Control_System.slx` 及同目录的独立实机算法。以下字段编号采用 Simulink/MATLAB 的 **1 起始**编号，C 数组下标需减一。位置统一用 mm，速度用 mm/s，电角度用 rad，电流用 Apeak，时间用 s。状态字段采用 bool 或以 double 表示的 0/1，具体以各端口定义为准。[实机主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx)
 
-## 当前离线基线（2026-11-19，PR48 R1）
+## E4 实际交付 · 1.175
 
-本文当前算法对照为 PR48 已复审提交 `f31aa8c` 中的主模型及 Cortex-R ERT **1.173**，生成源位于 `generated/experiment/ax04b_r1_01/r5`。SELFTEST 与 REAL 固件候选分别为 `.runtime/experiment/ax04b/selftest_r1_02` 和 `.runtime/experiment/ax04b/real_r1_02`，应用身份均为 **`0x41585203`**。各自复用原 `*_02/hardware` 的未变 bit/ltx/XSA；旧 `*_02/vitis` 与 PR46 的 1.95 C 是历史来源，不是当前R5部署选择。[当前生成头文件](../generated/experiment/ax04b_r1_01/r5/AXU5EV_Motor_Control_System.h) · [模型基线记录](../verification/experiment/ax04b/r1_model_baseline.json) · [当前候选索引](../verification/experiment/ax04b/results.json) · [首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)
+[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，[#108](../coordination/tasks/e4_2_preparation.md) 使用 app6 统一工程，现场尚未放行。先读本章。后面的编号 1–7 章保留 PR48 R1 模型内部接口和数值推导，属于历史版本。1.173、旧双路采样、历史限幅和单核启动项均不能代替本章 E4 参数与操作。
+
+[系统](#architecture) · [参数与仿真对照](#profiles) · [R5F 与 PL](#loops) · [命令追踪](#actions) · [构建、下载与修改](#build) · [Studio 和定位](#debug) · [PR48 资料](#pr48)
+
+<a id="architecture"></a>
+
+### 目录、工具链与信号方向
+
+从[工作区](WORKSPACE_GUIDE_ZH.md)确认所在工作树，再选[Simulink 双入口](../simulation/README_运行说明.md)。纯仿真使用 closed_loop 模型和对象。experiment 里的 R5F 模型在 MATLAB/Simulink 生成 ERT。正式 PL 的 FOC 由 [Motor_PL.slx](../simulation/MotorControl/Motor_PL.slx) 的 FOC/FOC_DUT 生成，实验 [PL 总模型](../simulation/experiment/pl/AXU5EV_Experiment_PL_HDL.slx)还覆盖采样预处理、角度和比较值等独立验证边界。两种 HDL 输出不能整目录替换。手写联锁及 AXI 在 hardware 下，Vivado/Vitis 2026.1 对应 AXU5EVB-E。现场入口为 Windows 桌面 Studio 3。
+
+```mermaid
+flowchart LR
+    U["Studio 3"] <-->|"GEM3 / TCP"| A["A53_0 网络"]
+    A <-->|"双启动代号 · 邮箱 / 快照"| R["R5F_0 手写状态机"]
+    R <-->|"测量、命令 / 参考"| M["1.175 ERT 外环和对齐"]
+    X["AN706 三相与 CH5 · ABI-51X QEP"] --> O["观察器和资格"]
+    O -->|"P300 IRQ"| R
+    R -->|"ACK / 下帧参考"| P["实时 AXI"]
+    P -->|"P0 采用"| F["角度 · FOC · SVPWM"]
+    O -->|"本帧采样"| F
+    R -->|"配置、校准、人工复位"| O
+    F --> G["独立禁止链 · J16"]
+    O --> G
+    G -.->|"实际响应另测"| X
+```
+
+[网络](../firmware/a53_ro/network.c)和[核间读写](../firmware/a53_ro/reader.inc)负责单连接请求、应答、快照和 STOP。请求按 boot / net_boot 及各级请求号匹配。两核共享 ABI 0x45340004，协议 1，e4_schema=4，app6 App 0x45344105，PL 0x45345003。R5F 从本机镜像发布 r5_commit，A53 以自身 a53_commit 逐字比对。握手、运行和对端重启时均检查，错配或缺失保留 STOP。A53 只读旧 ABI 公共头，同一非零 boot 下两次稳定且推进的发布才报告 `R5_ABI_MISMATCH`。无有效帧的 E4 握手最多等 5 秒，再核对启动和配套。切换 boot、连接中断或身份不匹配均不得沿用旧许可。[R5F 主程序](../firmware/r5/motor_control/ax04b/ax04b_main.c)处理 10 kHz 中断和前台通信，[状态机](../firmware/r5/motor_control/ax04b/e4_control.h)判定控制与故障。A53 和 PC 不调度电流环。
+
+<a id="profiles"></a>
+
+### 三个参数来源怎样区分
+
+| 项目 | 纯仿真默认 AUM3 | 纯仿真 AQM30-B2 研究配置 | E4 实机 AQM30-B2 并联 |
+|---|---|---|---|
+| 电机与对象 | 2.37 Ω，1.745 mH，60 mm，0.91 kg | 1.45 Ω，11.8 mH，30 mm，暂用 1.9 kg | 电参数同研究配置，1.9 kg 仅为线圈，运动总质量未知 |
+| 电流 PI | design_PMLSM_three_loop，ξ=1/√2 | ξ=1，Tc=100+15 µs，Kp≈25.65，Ki≈3152 | ξ=1/√2，Ts=100 µs，Kp=59，Ki=7250，KiTs=0.725 |
+| 速度 PI 与 Iq | 设计函数，积分 ±0.5 A，输出 ±1 A | 按质量、闭环带宽与估算延迟设计，积分 ±0.20 A，输出 ±0.30 A | 沿用 AQM 备份外环候选 Kp=0.03，Ki=0.05，积分 ±0.20 A，输出及最终给定 ±1.20 A |
+| 速度斜率与测速 | 50 mm/s²，对象速度 | 50 mm/s²，对象速度，设计估算含 50 间隔的半窗 | 100 mm/s²，编码器 5 ms 差分窗，窗中心约滞后 2.5 ms |
+| 启动与对齐 | 自动发起首段 10 mm，后续手动发送，默认旁路对齐 | 与 AUM3 共用仿真 Host 默认值 | 正式功率流程须人工授权、五态对齐，再单独手动 Start。E4-2 现场只做无母线准备 |
+
+**纯仿真从首段到下一段。** [混合闭环模型](../simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)的 `Simple_Host` 通过 `R5_Input_Snapshot` 将命令送入 `R5_Execution`。模型后端的 `Model_Runtime` 引用 [AXU5EV_R5_Runtime](../simulation/closed_loop/components/AXU5EV_R5_Runtime.slx)，其中 `Host_Core` 调用[点位状态机](../simulation/closed_loop/components/pmlsm_point_move_step.m)。
+
+- 新 Run 按默认参数 `Host_Target_mm=10`、`Host_AutoStart_EN=1`、`Alignment_Enable=0` 初始化，自动接受首个 10 mm 绝对目标，轨迹从 `Host_Start_s=0.05` s 起算。即使 `Host_Move_Request=0` 也无需先点 Send。
+- `Host_Ready_Ticks=5` 用于后续到位判定。轨迹完成且许可保持有效，位置误差连续 5 个位置事件（每 10 ms 一次）不超过 0.02 mm 后，等 Ready=1 再改目标并翻转一次 `Send_Move_Toggle`。核对接收回执，见[同次 Run 操作](../simulation/closed_loop/README_闭环操作.md)。
+- `Host_Replay_EN=0` 表示关闭回放。选 1 时回放速度、PWM 和 PI_Reset，首段是否自动发起仍由 AutoStart 和对齐开关决定。仿真若启用对齐，需手动触发 `Init_Start`，首段也要等对齐完成且 Ready 后发送。[E4 参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)固定 `Host_AutoStart_EN=0`，不沿用仿真的自动首段。
+
+来源为[仿真初始化和启动开关](../simulation/closed_loop/parameters/init_AXU5EV.m)、[研究配置公式](../simulation/closed_loop/parameters/axu5ev_aqm30b2_initial.m)与[正式参数表](../simulation/MotorControl/README.md#参数速查)。AQM 两条公式均为 Kp=L/(4ξ²T)，Ki=Kp·R/L，选取的 T、ξ 不同。仿真从 [START_SIMULATION.m](../simulation/START_SIMULATION.m) 打开 Hybrid ClosedLoop，Host → 外环 → FOC → 逆变器与对象 → 位置速度及相电流反馈，控制 100 µs、对象步长 1 µs、PWM 更新延迟半周期。仿真中的负载和可选对齐不证明台架已具备这些条件。本轮不改两条路径。
+
+[init_params.m](../simulation/MotorControl/init_params.m)给出实机日常参数。[motor_config.m](../simulation/MotorControl/motor_config.m)检查数值、固化定点值及保护来源，[参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)把物理量送到模型工作区。ERT 和 HDL 体现生成当时的参数。[E4 打包](../scripts/e4_params.py)核对冻结 HDL 与生成 C，叠加 E4 专用计数，产出部署头、JSON 和指纹。Studio 的 [e4_motor.json](../scripts/motor_control_studio/e4_motor.json)用于比对身份和构建值。R5F 另读 PL 标识、限幅与门限，逐路版本和实际零偏还要看采样回读。[e4.json](../simulation/MotorControl/e4.json) 指定 1.5 Apeak、30 mm/s 和 10 mm/s，Q24 向下量化为 25165824。trip_ready 表示配置有效。PL 同槽取三相峰值，R5F 另判峰值和有效测速，达到即停。余量只在生成与构建校验。见[参数、保护及完整迁移表](../verification/experiment/e4/review13/control.md)。Iq 给定和积分限幅均不能替代真实过流保护。
+
+<a id="loops"></a>
+
+### 从采样到 iq_ref 和六路输出
+
+1. ABI-51X 20 倍细分后 1 µm/count。相对机械零点每 1000 count 为 1 mm，30000 count 为 2π，电角为机械位移 × 2π/30 mm 加电角偏置再归一。相邻有效位置相隔 50 个控制间隔做差，分辨率 0.2 mm/s。机械零点、Z 和对齐锁存角分别记录。48 V 只作名义值。
+2. [观察器](../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv)按选中槽对齐 CH1–3 三相，CH4 可选，CH5 母线另判。原码有符号，按 (N−B16/65536)×G24/2²⁴ 解释名义物理量，先看有效位、方向和采样版本。电流 G24 为 58182，电压由 e4.json 的 u_gain 就近取偶量化，本版 51200。cc 回读综合常量，c8 bit0 仅指示原码相对偏置处于 [−0.5,0) count，仍属换算无效。三相和单独核对。FOC 还要求实测母线在 12–60 V 窗口内。无实测不能拿 48 V 补值。
+3. [1.175 速度 PI](../generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System.c#L1621-L1655)由 PL_Frame_IRQ 驱动。Host 选择速度给定或位置轨迹。位置环 100 Hz，0.02 mm 死区、P=5，输出限 ±20 mm/s。给定经斜率与行程限制得 v_safe，速度环 1 kHz 用 e=v_safe−v_actual，iq_ref=sat(0.03e+x_s, ±1.2 A)。积分用 KiTs=0.00005、Kaw=0.4 和前拍饱和差，独立限 ±0.20 A。对齐、PWM 请求撤销或 PI_Reset 等按生成逻辑复位。看[最终参考封装](../generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System.c#L1962-L1982)及手写层再次核对的许可。
+4. [实时 AXI](../hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv)以 0xa0/0xa4 传 Id/Iq Q24，伴随速度、角偏置、标志和版本，目标为本 sample_id+500。PL 本帧 P300 IRQ 后，R5F 最迟应在 P4984 完成接受，下帧 P0 才采用。当前 k 帧电流环使用已经采用的参考，P334 会合，P351 锁存，P667 出结果。Clarke/Park、dq PI 及解耦、电压矢量限幅与反变换、SVPWM、三相比较值映射依次推进。10 kHz PWM，死区 1 µs，谷值 P2500 采用，P2504 返回身份。逻辑许可、六路端子与驱动器实际响应分开取证。见[分版本接口](../integration/ps_pl/AX04B_INTERFACE.md)和[RTL 波形](../verification/experiment/e4/rtl/README.md)。
+
+<a id="actions"></a>
+
+### 四条命令的去向
+
+[按钮资格](../scripts/motor_control_studio/e4.py) → [发送前核对](../scripts/motor_control_studio/window.py) → [命令字段及动作号](../scripts/motor_control_client.py) → A53 邮箱 → R5F 状态机与实时端点。版本、回执、PL 采用和现场响应均要分别核对。
+
+| 动作 | 命令和手写层 | 生成算法、PL、反馈 |
+|---|---|---|
+| 上电人工 F_Reset | FEEDBACK，指令 21，mode 0，revision 携带本次 reset_epoch，position_mm 字段复用为 reset_fault。A53 原样转发。R5F 要求本次稳定低、无在途待处理帧、未校准、禁止态。只收 13，恢复后人工核灯指令 23 | 不调用对齐或 PI 复位。写观察器 0x134，检查实时 0x58 bit7 翻转。5000 个逻辑拍限时低，STOP 可中断。反馈有效双高 100 帧后另由人确认灯灭。锁存确认 22 与控制器 CLEAR 11 独立 |
+| 三相配置和校准 | an706-config 携带版本、掩码、来源及各路 B16/G24。R5F 复核健康、QEP、已启用路增益。an706-zero 请求新版本 | 观察器 0x100 起写偏置、0x114 起写增益、0x128 掩码、0x12c 版本、0x130 写 1 应用或 2 校准。PL 同步累计 1024 点，R5F 独立限 2048 帧，全配翻转位区分旧结果和新事务。核对 c4、三相和、活动与采样版本。外环不产生启动许可 |
+| CH5 独立变更 | `an706-bus` 经 A53 转 R5F。保留 CH1–4 当前掩码，仅在反馈态已核灯、校准合格及无在途动作时受理 | 只写 0x110、124、128、12c 和 130=16。用独立影子寄存器和原生成换算单元，切换槽不可拼帧。核对 0x4c、新采样、实际系数和掩码。更改三相走全量配置并重校 |
+| 正常启动，待另行授权 | 机械基准 16 保持 FEEDBACK，匹配标定版本、方向和净空后指令 24 才进入 PRECHARGE。人工核实两侧电压，用 18 的 position_mm、speed_mm_s 槽传两侧 V。选择 0、确认 2、CLEAR 11、ARM_MBDL4 15、继电器 13，另查触点并确认 19，使能 14、对齐启动 6 | 人工确认后不重复套用旧预充计时或旧读数，保持越界与采样保护。实时 0x84 负责 CLEAR/ARM，正常参考阶段按 1→3→7 提交并查 0x58。ERT 的 IDLE → RAMP_ID → HOLD_ALIGN → RAMP_DOWN_ID → DONE，0.5 A，10000/30000/2000 拍。READY 后速度或位置重新选模、确认、使能、人工 Start 3，核对派发版本、下帧采用和 PWM_EN |
+| 立即停止 | 常驻 STOP 4 优先，A53 走停机路径。R5F 撤权，不等待速度 PI 或 Host。首故障留存 | 实时 0x84 写 1，撤参考与共享缓冲，打断脉冲。查回执后新帧、阶段 0、CTRL_EN 与 PWM_EN，再独立检查实物。STOP 不自动清故障或重启 |
+
+PAUSE 17 经停稳、卸流后撤 PWM、撤 ENCON，READY 保留 RELCON，无主动位置保持。RUN 可直接 END 20，按上述顺序继续释放继电器、关闭缓冲。退级标志为 0xb8 bit8，提交帧重查。启动取消不补开 PWM。故障或紧急 STOP 立即撤权。正式流程需专属心跳，E4 候选 5000 控制帧，与旧 host_ms 2500 及启动反馈诊断定时彼此独立。[复审边界](../verification/experiment/e4/review1/README.md)
+
+![统一版离线界面，本次编号和人工复位](../verification/experiment/e4/review13/ui/reset.png)
+
+<a id="build"></a>
+
+### 构建、下载边界和算法改动
+
+阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review14/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，手动项 MBDL4_E4_Unified_Manual 不自动编程，先 R5F_0 后 A53_0。实机 NOT_RUN。
+
+| 要改什么 | 修改源与复核范围，均须另行授权 |
+|---|---|
+| 电流 Kp | init_params 的 ξ、L、Ts 和派生 Ki、抗饱和、定点 Q40 一并核对。变更映射与 Motor_PL 的 FOC 输出后，用新生成批次比对数值、饱和、定点与 RTL，复核 PI 复位、延迟、时序、门控。更新冻结输入、重建硬件与配套双核，不能沿用旧指纹 |
+| 速度 PI | init_params → 参数映射 → R5F Motion_Control → 新 ERT。比对 KiTs、抗饱和、限幅、分频、参考、重入和停止。更新 E4 生成来源、部署配置、两核和 Studio。只在 PL 参数、HDL 和接口不变且校验通过时复用硬件。纯仿真另用自己的入口 |
+| PWM 频率 | motor_config 当前锁定 10 kHz。先评审新时基，连同采样、P 相位、死区计数、FOC 周期、外环分频、测速窗、校准与保护定时、超时、记录时标设计。两份模型重新生成，RTL/CDC/STA、平台、应用和端到端延迟全部重验 |
+
+算法在 Simulink/Stateflow 源上改，不直接改生成 C/SV。纯仿真和实机独立维护，本轮保留原整定与布局。
+
+<a id="debug"></a>
+
+### Studio、数据与排障
+
+- 先比对标题、应用、指纹和两核启动代号。错包先按[入口与回退](../verification/experiment/e4/review14/README.md)找工作树及模块。指纹相同仍须检查应用代号。复位灰色先查 FEEDBACK、码 13、故障编号、数据新鲜度和禁止态。异常时 STOP，保存首因后查供电与反馈。
+- 校准灰色核对 PL 请求响应、连续双高、独立灯态确认、QEP、掩码和活动版本。CH5 未标定只查原码及名义 ADC 端电压，见[标定表](../verification/experiment/e4/review13/CH5_ZH.md)。无资格时不应靠改参数使能。
+- [Studio 三页](MOTOR_CONTROL_STUDIO_ZH.md)按时间线、trend.csv 与 experiment.json 对照。先按 boot、net_boot、tick 分段，再按版本比较零偏和三相和。诊断计数用同次稳定增量。故障帧速度无效不可记零。PC 约 10 Hz、Trace 约 500 Hz、常规发布约 1 kHz 均无法验收 10 kHz 逐拍瞬态。外部波形、真实灯态和机械响应须另测。
+
+正常 END 在退出期间延续心跳。进入禁止状态后，Studio 校验 R5F 实际回执 tick，依据本次继电器释放采样号或首次终态后两槽排除跨槽旧采样，再用独立 status、sample 核对，重新打开时只保留经过验证的恢复历史。预充只有未确认、未 ARM、输出关闭且同槽质量及版本核验通过才允许负半码清零稳定计数并继续计时。[状态边界与保护](../verification/experiment/e4/review13/control.md)列出失效处理和旧版差异。
+
+![离线三相版本和 CH5 未标定](../verification/experiment/e4/review13/ui/cal.png)
+
+<a id="pr48"></a>
+
+## 历史参考 · 2026-11-19，PR48 R1
+
+> 以下第 1–7 章中的“当前”均指当时的 AX-04B 版本。特别是 1.173、±0.3 A、旧单核启动、双路电流和固定母线的做法仅供历史追踪。E4 使用上面的 1.175 双核说明。
+
+本历史章节的算法对照为 PR48 已复审提交 `f31aa8c` 中的主模型及 Cortex-R ERT **1.173**，生成源位于 `generated/experiment/ax04b_r1_01/r5`。SELFTEST 与 REAL 固件候选分别为 `.runtime/experiment/ax04b/selftest_r1_02` 和 `.runtime/experiment/ax04b/real_r1_02`，应用身份均为 **`0x41585203`**。各自复用原 `*_02/hardware` 的未变 bit/ltx/XSA；旧 `*_02/vitis` 与 PR46 的 1.95 C 是历史来源，不是当前R5部署选择。[当前生成头文件](../generated/experiment/ax04b_r1_01/r5/AXU5EV_Motor_Control_System.h) · [模型基线记录](../verification/experiment/ax04b/r1_model_baseline.json) · [当前候选索引](../verification/experiment/ax04b/results.json) · [首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)
 
 IRQ/GIC、原子 AXI、许可撤销与显式恢复的代码绑定及成套构建已经离线完成。**ARM 实际执行、IRQ/COMMIT 实测时延、板内 SELFTEST、真实 IO 和功率运动仍为 NOT_RUN**。两种候选均保持外部功率输出硬禁止，REAL 当前用于后续获授权的真实输入及禁止态检查。PR49 独立验证 J16-MBDL4 接口板，实测范围见[首板静态记录](https://github.com/kazecode666/J16-MBDL4-Module/blob/main/docs/writing/interface_board_static_test_record.md)。
 
@@ -23,7 +132,7 @@ AX-04B 部署使用上述 1.173 R5 生成源和独立的 PL 实机源。控制�
 
 `AXU5EV_Motor_Control_System_initialize()` 完成后，既有生成 C 测得参考初值 `[0 0 0 0 0 0 1 0]`，驱动初值 `[0 0 0 1 0]`，即 PWM 禁止、PI 复位、参考无效、REL/EN 关闭、OE 禁止。帧版本、服务计数、连续计数、反馈有效性及历史长度从零开始。软件 `Initialized` 由一次初始化事件建立，反馈与当前限额的物理有效性由后续接口提供。[生成头文件](../generated/experiment/ax04b_r1_01/r5/AXU5EV_Motor_Control_System.h) · [初始化断言](../simulation/tests/experiment/ax04_validate_generated_control.m)
 
-实机参数版本为 `20261117`。R5 外环候选参数为 `Kp_pos=5`、`Kp_ASR=0.03`、`Ki_ASR=0.05`、`Kaw_s=0.4`。位置容差 0.02 mm，位置环和速度给定限幅均为 20 mm/s。速度输出限幅 ±0.3 A，积分状态限幅 ±0.20 A。总运动质量尚未测定，位置和速度增益沿用 AQM 备份候选。48 V 是控制参考常量，遥测中的位置与速度来自编码器，`runtime_frame` 的母线与负载字段分别来自参数 `Udc` 与 `Host_Load_N`。[实验参数源](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)
+实机参数版本为 `20261117`。R5 外环候选参数为 `Kp_pos=5`、`Kp_ASR=0.03`、`Ki_ASR=0.05`、`Kaw_s=0.4`。位置容差 0.02 mm，位置环和速度给定限幅均为 20 mm/s。PR48 速度输出限幅 ±0.3 A，积分状态限幅 ±0.20 A。总运动质量尚未测定，位置和速度增益沿用 AQM 备份候选。48 V 是控制参考常量，遥测中的位置与速度来自编码器，`runtime_frame` 的母线与负载字段分别来自参数 `Udc` 与 `Host_Load_N`。[实验参数源](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)
 
 数值型 0/1 Switch 统一采用严格的 `> 0.5`，因此 `0.5` 和零附近的微小值走假分支。原生 `boolean` 控制线只有真、假两种值，编译后的 Switch 直接按布尔值选择。`CommandFrame` 第 9 项 PI_Reset 仍按 PR46 的非零立即复位协议解释，包含正的非整数和负值。常量和初始化参数在使用点用 Constant 引用，局部标签用于运行时信号。[Switch 控制口规则](https://www.mathworks.com/help/simulink/slref/switch.html)
 
@@ -177,7 +286,7 @@ ISR 的 `Alignment_Permit` 要求初始化已完成、位置与电流有效、�
 2. `Position_Loop` 用给定减实测，经过 ±0.02 mm Dead Zone，乘 `Kp_pos=5` 后限幅至 ±20 mm/s。位置速度前馈口在上级接零，位置复位口终止于 Terminator，位置环实现为 P。
 3. `Reference_Manager` 在位置环输出和手动速度给定间选择。内部速度斜率限制每次 Motion_Control 调用步进不超过 ±0.01 mm/s，速度再限幅到 ±20 mm/s，速度环关闭或对齐未完成时输出门控为零。Id 一般沿用 Id 命令，Iq 从 ASR 或直接 Iq 测试选取，随后叠加对齐和故障选择。
 4. `Travel_Safety_Manager` 位于最终速度参考与 Speed_Loop 之间。机械位置 ≥+110 mm 时正速度给定置零，≤−110 mm 时负速度给定置零，向内给定继续通过。直接 Iq 测试绕过这条软限速度路径。机械位置 ≥+120 mm 或 ≤−120 mm 触发行程锁存并把速度给定置零，同时上层资格在同一极限锁存软件故障。上层 `clear_allowed` 单独清除行程状态。参考封装检查行程锁存，未清除时拒发有效参考并禁止 PWM。
-5. `Speed_Loop` 计算 `e_v = v_safe − v_actual`。当前速度环输出为 `sat(0.03 × e_v + x_s, ±0.3 A)`。摩擦补偿子系统在图中标为注释禁用。令 `ΔIq = Iq_unsat − Iq_sat`，积分更新为 `sat(x_s + 0.00005 × e_v − 0.4 × ΔIq_prev, ±0.20 A)`，饱和差通过一拍延迟反馈。硬复位由对齐态、有效 PI_Reset、Iq 测试或速度闭环关闭触发，速度 PI 的输出和积分归零。超速分支在 `abs(v_safe)>0.5` 且 `sign(v_safe)×e_v<−3` 时额外清积分。零速积分比较是 `abs(v_safe)<v_ref_zero_eps`，当前阈值为 0，比较恒假。
+5. `Speed_Loop` 计算 `e_v = v_safe − v_actual`。PR48 的速度环输出为 `sat(0.03 × e_v + x_s, ±0.3 A)`。摩擦补偿子系统在图中标为注释禁用。令 `ΔIq = Iq_unsat − Iq_sat`，积分更新为 `sat(x_s + 0.00005 × e_v − 0.4 × ΔIq_prev, ±0.20 A)`，饱和差通过一拍延迟反馈。硬复位由对齐态、有效 PI_Reset、Iq 测试或速度闭环关闭触发，速度 PI 的输出和积分归零。超速分支在 `abs(v_safe)>0.5` 且 `sign(v_safe)×e_v<−3` 时额外清积分。零速积分比较是 `abs(v_safe)<v_ref_zero_eps`，当前阈值为 0，比较恒假。
 
 Runtime 对速度 PI 的有效复位组合使用绑定后的 PI_Reset、无 PWM 请求和开启对齐时的故障。上述内部复位作用在各自子系统事件上。参考封装直接由本次资格撤销 PWM，故障停发不等待 1 kHz PI 触发。[实验参数源](../simulation/experiment/parameters/axu5ev_experiment_parameters.m) · [PR46 历史行程离线验证](../verification/experiment/pr46_review_01/travel_control_result.json) · [当前生成算法对照](../generated/experiment/ax04b_r1_01/r5/AXU5EV_Motor_Control_System.c)
 
@@ -202,7 +311,7 @@ Runtime 对速度 PI 的有效复位组合使用绑定后的 PI_Reset、无 PWM 
 
 | 参考槽 | 含义和条件 |
 |---|---|
-| 1、2 | Runtime 的 Id、Iq 限幅至 ±0.50 A、±0.30 A，参考无效时归零 |
+| 1、2 | PR48 Runtime 的 Id、Iq 限幅至 ±0.50 A、±0.30 A，参考无效时归零 |
 | 3 | `speed_mm_s × 2π / Tau_e_mm`，速度无效或结果非有限时归零 |
 | 4、5 | Runtime 自动角度偏置和固定角使能，Runtime 有任一非有限字段时归零 |
 | 6 | PWM permit 要求参考有效、Host PWM 非零、REL/EN 均为真，并且 OE 禁止、F_Reset、Init_Reset 均为假 |

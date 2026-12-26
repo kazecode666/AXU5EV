@@ -1,0 +1,73 @@
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e
+test_broken_epoch_requires_stop (__main__.E4Studio.test_broken_epoch_requires_stop) ... ok
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+C loopback ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede frame 512 drive 0 控制器已停止 · 反馈请求已撤销 · 物理状态待测
+C export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e\c\01_编码器反馈\20261225_225915_E4 默认包 C 回环_001\trend.csv 10 samples
+test_default_c_studio (__main__.E4Studio.test_default_c_studio) ... ok
+Operator CAUSE_CLEARED 1
+Operator STOP 1
+Disabled export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e\experiments\01_编码器反馈\20261225_225927_E4 仅反馈_001\trend.csv
+test_default_denied_and_stop (__main__.E4Studio.test_default_denied_and_stop) ... ok
+Operator STOP 1
+test_default_direct_high_requires_stop (__main__.E4Studio.test_default_direct_high_requires_stop) ... ok
+test_default_erru_low_requires_stop (__main__.E4Studio.test_default_erru_low_requires_stop) ... ok
+Operator CAUSE_CLEARED 1
+test_default_feedback_restart_cancels_apply (__main__.E4Studio.test_default_feedback_restart_cancels_apply) ... ok
+Operator STOP 1
+test_default_spontaneous_high_cancels_reset (__main__.E4Studio.test_default_spontaneous_high_cancels_reset) ... ok
+Operator STOP 11
+Fault export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e\experiments\01_编码器反馈\20261225_230014_E4 首故障与 STOP_002\trend.csv
+Operator ACK_FAULT 11
+test_fault_and_stop_preemption (__main__.E4Studio.test_fault_and_stop_preemption) ... ok
+Operator ACK_FAULT 11
+Operator ACK_FAULT 11
+Operator ACK_FAULT 11
+Fault current export [('13', '1', '0', '0'), ('19', '1', '16777216', '16777216'), ('22', '0', '', '0')]
+Fault speed export [('13', '1', '0'), ('19', '1', '0'), ('22', '0', '')] C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e\experiments\01_编码器反馈\20261225_230025_E4 首故障测速_003\trend.csv
+test_first_speed_validity (__main__.E4Studio.test_first_speed_validity) ... ok
+Operator SELECT 3
+Operator CONFIRM 3
+Operator PRECHARGE 3
+Operator CLEAR 3
+Operator ARM 3
+Operator RELAY 4
+Operator CONTACT 5
+Operator ENABLE 5
+Operator ALIGN_START 6
+Operator SELECT 8
+Operator CONFIRM 8
+Operator ENABLE 8
+Operator START 6
+Operator PAUSE 9
+Operator SELECT 8
+Operator CONFIRM 8
+Operator ENABLE 8
+Operator START 6
+Operator SETPOINT 9
+Operator END 9
+Heartbeat intervals ms 47 80.173 309.832
+Export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e\experiments\03_驱动与 PWM\20261225_230038_E4 离线操作_001\trend.csv
+Commands ['SELECT', 'CONFIRM', 'PRECHARGE', 'CLEAR', 'ARM_MBDL4', 'RELAY', 'CONTACT', 'ENABLE', 'ALIGN_START', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'PAUSE', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'SETPOINT', 'END']
+Capture 48 states ['0', '10', '3', '5', '6', '7', '8', '9']
+test_hold_and_exit (__main__.E4Studio.test_hold_and_exit) ... ok
+Operator CAUSE_CLEARED 1
+Operator END 3
+END_REOPEN 3 STOP=0 END=1 resets=1/0 configs=2 {"operation": "END", "request": {"id": 49, "verb": "command", "action": 20, "command_args": [20, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0], "queued": 6153.0679556, "started": 6153.0682227, "sent": 6153.0684496, "received": 6153.0684709, "finished": 6153.0685735, "tick": 52000000, "advanced": 6153.0205765, "error": null, "boot": 101, "net_boot": 202}, "receipt": {"id": 49, "boot": 101, "net_boot": 202, "r5_frame": 10800, "e4": {"state": 10, "step": 1, "drive_status": 63, "target": 7, "flags": 12831, "wait": 0, "healthy": 100, "cal_version": 2, "settled": 0, "bus_version": 3, "bus_pending": 0, "bus_sample": 0, "heartbeat": 4950, "stable": 5000, "first_reason": 0, "first_sample": 0, "first_peak_q24": 0, "first_current_valid": 0, "first_i_limit_q24": 0, "first_fault": 0, "reset_fault": 0, "reset_epoch": 0, "first_speed_valid": 0, "first_speed_um_s": 0, "first_v_limit_um_s": 0, "exit_sample": 10800, "pwm_off_sample": 0, "en_off_sample": 0, "relay_off_sample": 0, "align_frames": 0, "hold_count": 0, "drop_count": 0, "hold_speed_um_s": 0, "drop_speed_um_s": 0, "angle_switched": 0, "supply_mv": 0, "capacitor_mv": 0}, "armed": true, "stop_pending": false, "selected_mode": 0, "selected_revision": 0, "selection_confirmed": false, "confirmed_revision": 0, "clear_confirmed": false, "dispatched_revision": 0, "drive_status": 63, "position_flags": 1, "decision": 0, "accepted_revision": 0, "firmware_request_id": 49, "ipc_request_id": 10800, "receipt_tick": 54000000}, "fresh_status": {"id": 53, "boot": 101, "net_boot": 202, "r5_frame": 11600, "armed": false, "stop_pending": false, "drive_status": 0, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "fresh_sample": {"id": 52, "boot": 101, "net_boot": 202, "r5_frame": 11400, "sample_id": 5700000, "tick": 57000000, "qep_buffer_requested": false, "qep_feedback_qualified": false, "measurement_fault": 0, "adc_quality": 131072, "raw_valid": true, "active_enable": 7, "valid_mask": 39, "cal_samples": 1024, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "result": "passed", "reasons": [], "physical": "NOT_RUN", "last_stopping": {"id": 51, "boot": 101, "net_boot": 202, "r5_frame": 11200, "armed": true, "stop_pending": false, "drive_status": 63, "state": 10, "target": 7, "flags": 12831, "first_reason": 0, "cal_version": 2, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 63, "pl_logic": {"stage": 7, "relcon": true, "encon": true, "pwm_en": true, "f_reset_low": false}}}
+test_precharge_end (__main__.E4Studio.test_precharge_end) ... ok
+Operator CAUSE_CLEARED 1
+Operator END 8
+END_REOPEN 8 STOP=0 END=1 resets=1/0 configs=2 {"operation": "END", "request": {"id": 51, "verb": "command", "action": 20, "command_args": [20, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0], "queued": 6163.9806663, "started": 6163.9809296, "sent": 6163.9811563, "received": 6163.9811789, "finished": 6163.9812909, "tick": 54000000, "advanced": 6163.9333098, "error": null, "boot": 101, "net_boot": 202}, "receipt": {"id": 51, "boot": 101, "net_boot": 202, "r5_frame": 11200, "e4": {"state": 10, "step": 1, "drive_status": 63, "target": 7, "flags": 12831, "wait": 0, "healthy": 100, "cal_version": 2, "settled": 0, "bus_version": 3, "bus_pending": 0, "bus_sample": 0, "heartbeat": 4950, "stable": 5000, "first_reason": 0, "first_sample": 0, "first_peak_q24": 0, "first_current_valid": 0, "first_i_limit_q24": 0, "first_fault": 0, "reset_fault": 0, "reset_epoch": 0, "first_speed_valid": 0, "first_speed_um_s": 0, "first_v_limit_um_s": 0, "exit_sample": 11200, "pwm_off_sample": 0, "en_off_sample": 0, "relay_off_sample": 0, "align_frames": 42000, "hold_count": 4294967294, "drop_count": 3, "hold_speed_um_s": 0, "drop_speed_um_s": 0, "angle_switched": 1, "supply_mv": 0, "capacitor_mv": 0}, "armed": true, "stop_pending": false, "selected_mode": 0, "selected_revision": 0, "selection_confirmed": false, "confirmed_revision": 0, "clear_confirmed": false, "dispatched_revision": 0, "drive_status": 63, "position_flags": 1, "decision": 0, "accepted_revision": 0, "firmware_request_id": 51, "ipc_request_id": 11200, "receipt_tick": 56000000}, "fresh_status": {"id": 55, "boot": 101, "net_boot": 202, "r5_frame": 12000, "armed": false, "stop_pending": false, "drive_status": 0, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "fresh_sample": {"id": 54, "boot": 101, "net_boot": 202, "r5_frame": 11800, "sample_id": 5900000, "tick": 59000000, "qep_buffer_requested": false, "qep_feedback_qualified": false, "measurement_fault": 0, "adc_quality": 131072, "raw_valid": true, "active_enable": 7, "valid_mask": 39, "cal_samples": 1024, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "result": "passed", "reasons": [], "physical": "NOT_RUN", "last_stopping": {"id": 53, "boot": 101, "net_boot": 202, "r5_frame": 11600, "armed": true, "stop_pending": false, "drive_status": 63, "state": 10, "target": 7, "flags": 12831, "first_reason": 0, "cal_version": 2, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 63, "pl_logic": {"stage": 7, "relcon": true, "encon": true, "pwm_en": true, "f_reset_low": false}}}
+test_ready_end (__main__.E4Studio.test_ready_end) ... ok
+Operator CAUSE_CLEARED 1
+Confirmed fault only [['21', '0', '4294967295', '13', '0.0', '0.0', '0.0', '0.0']] C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\673dc09d54814348bd2aa0a9a254194e\experiments\01_编码器反馈\20261225_230116_E4 驱动复位确认_004\trend.csv
+test_reset_binds_continuous_fault (__main__.E4Studio.test_reset_binds_continuous_fault) ... ok
+Operator CAUSE_CLEARED 1
+Operator END 9
+END_REOPEN 9 STOP=0 END=1 resets=1/0 configs=2 {"operation": "END", "request": {"id": 49, "verb": "command", "action": 20, "command_args": [20, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0], "queued": 6185.7568426, "started": 6185.7570841, "sent": 6185.7572847, "received": 6185.7573071, "finished": 6185.7574336, "tick": 52000000, "advanced": 6185.7408019, "error": null, "boot": 101, "net_boot": 202}, "receipt": {"id": 49, "boot": 101, "net_boot": 202, "r5_frame": 10800, "e4": {"state": 10, "step": 1, "drive_status": 63, "target": 7, "flags": 12831, "wait": 0, "healthy": 100, "cal_version": 2, "settled": 0, "bus_version": 3, "bus_pending": 0, "bus_sample": 0, "heartbeat": 4950, "stable": 5000, "first_reason": 0, "first_sample": 0, "first_peak_q24": 0, "first_current_valid": 0, "first_i_limit_q24": 0, "first_fault": 0, "reset_fault": 0, "reset_epoch": 0, "first_speed_valid": 0, "first_speed_um_s": 0, "first_v_limit_um_s": 0, "exit_sample": 10800, "pwm_off_sample": 0, "en_off_sample": 0, "relay_off_sample": 0, "align_frames": 0, "hold_count": 0, "drop_count": 0, "hold_speed_um_s": 0, "drop_speed_um_s": 0, "angle_switched": 0, "supply_mv": 0, "capacitor_mv": 0}, "armed": true, "stop_pending": false, "selected_mode": 0, "selected_revision": 0, "selection_confirmed": false, "confirmed_revision": 0, "clear_confirmed": false, "dispatched_revision": 0, "drive_status": 63, "position_flags": 1, "decision": 0, "accepted_revision": 0, "firmware_request_id": 49, "ipc_request_id": 10800, "receipt_tick": 54000000}, "fresh_status": {"id": 55, "boot": 101, "net_boot": 202, "r5_frame": 12000, "armed": false, "stop_pending": false, "drive_status": 0, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "fresh_sample": {"id": 54, "boot": 101, "net_boot": 202, "r5_frame": 11800, "sample_id": 5900000, "tick": 59000000, "qep_buffer_requested": false, "qep_feedback_qualified": false, "measurement_fault": 0, "adc_quality": 131072, "raw_valid": true, "active_enable": 7, "valid_mask": 39, "cal_samples": 1024, "state": 0, "target": 0, "flags": 12800, "first_reason": 0, "cal_version": 0, "reset_epoch": 0, "reset_fault": 0, "drive_status": 0, "pl_logic": {"stage": 0, "relcon": false, "encon": false, "pwm_en": false, "f_reset_low": false}, "idle_readback": true}, "result": "passed", "reasons": [], "physical": "NOT_RUN", "last_stopping": {"id": 53, "boot": 101, "net_boot": 202, "r5_frame": 11600, "armed": true, "stop_pending": false, "drive_status": 63, "state": 10, "target": 7, "flags": 12831, "first_reason": 0, "cal_version": 2, "reset_epoch": 0, "reset_fault": 0, "e4_drive_status": 63, "pl_logic": {"stage": 7, "relcon": true, "encon": true, "pwm_en": true, "f_reset_low": false}}}
+test_run_end (__main__.E4Studio.test_run_end) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 163.677s
+
+OK

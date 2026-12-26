@@ -15,6 +15,8 @@ RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build
 E2_ID = dict(RO_ID, read_only=False, build_id="mbdl4-e2-1")
 E4_ID = dict(E2_ID, build_id=E4_BUILD)
 E4_HEARTBEAT = .080
+E4_HANDSHAKE_SECONDS = 5.0
+E4_WAIT_ERROR = "R5F 握手超时，请核对 R5F 启动及双核版本后重新连接"
 _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
@@ -31,7 +33,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and (info.get("e4_schema") != 2 or info.get("application_id") != E4_APP
+    if e4 and (info.get("e4_schema") != 4 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -75,6 +77,7 @@ class ObservedClient(MotorControlClient):
         finally:
             self.publish("traffic", dict(
                 id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
+                command_args=list(args) if verb == "command" and args[0] in (Action.STOP, Action.END) else None,
                 queued=queued if queued is not None else started, started=started,
                 sent=self.sent_at, received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
@@ -113,6 +116,7 @@ class Connection(QThread):
         try:
             with ObservedClient(self.host, self.port, timeout=1.2) as client:
                 client.publish = self.event.emit
+                deadline = monotonic() + E4_HANDSHAKE_SECONDS
                 identity = client.request("version")
                 dual = candidate(identity)
                 if dual:
@@ -120,14 +124,29 @@ class Connection(QThread):
                     self.event.emit("waiting", build)
                     client.timeout = 0.35
                     while not identity["data_valid"]:
+                        remaining = deadline - monotonic() if build == E4_BUILD else .35
+                        if remaining <= 0:
+                            raise TimeoutError(E4_WAIT_ERROR)
                         try:
-                            if self._jobs.get(timeout=0.1)[2] == "disconnect":
+                            if self._jobs.get(timeout=min(.1, remaining))[2] == "disconnect":
                                 return
                         except Empty:
                             pass
-                        identity = client.request("version")
+                        if build == E4_BUILD:
+                            client.timeout = min(.35, deadline - monotonic())
+                            if client.timeout <= 0:
+                                raise TimeoutError(E4_WAIT_ERROR)
+                        try:
+                            identity = client.request("version")
+                        except TimeoutError as error:
+                            if build == E4_BUILD:
+                                raise TimeoutError(E4_WAIT_ERROR) from error
+                            raise
+                        if build == E4_BUILD and monotonic() >= deadline:
+                            raise TimeoutError(E4_WAIT_ERROR)
                         if not candidate(identity) or identity["build_id"] != build:
                             raise RequestError("A53 身份改变")
+                    client.timeout = .35
                 if identity.get("build_id") == BUILD:
                     self.e3.serve(client, identity)
                     return
@@ -249,6 +268,8 @@ class Connection(QThread):
                             elif (action == Action.STOP or action == Action.PAUSE and not e4) and identity.get("mbdl4_control"):
                                 if action == Action.STOP and (reply["decision"] or reply["armed"]
                                                               or reply["drive_status"] & 31):
+                                    if e4:
+                                        self.event.emit("reply", (action, reply, mode, revision, values))
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
                                 if reply["decision"] == 0 or not reply["armed"]:
                                     operator = False
@@ -302,7 +323,8 @@ class Connection(QThread):
                                 try:
                                     if e4:
                                         row = client.request("sample")
-                                        sample = dict(row["sample"], e4=row["e4"], r5_frame=row["r5_frame"])
+                                        sample = dict(row["sample"], e4=row["e4"], r5_frame=row["r5_frame"],
+                                                      id=row.get("id"), boot=row.get("boot"), net_boot=row.get("net_boot"))
                                         self.event.emit("sample", sample)
                                     else:
                                         self.event.emit("sample", client.sample())
@@ -319,7 +341,8 @@ class Connection(QThread):
                                 # the last confirmed exit. Polls and Trace never renew it.
                                 next_status = now + ((E4_HEARTBEAT if operator else .1) if e4 else 1)
                                 try:
-                                    state = client.request("drive-heartbeat" if operator else "status")
+                                    status_verb = "drive-heartbeat" if operator else "status"
+                                    state = client.request(status_verb)
                                 except RequestError as error:
                                     if verify_exit:
                                         raise ConnectionError("心跳被拒绝，驱动退出未确认") from error
@@ -342,6 +365,8 @@ class Connection(QThread):
                                         raise ConnectionError("心跳被拒绝，驱动退出未确认")
                                     verify_exit = False
                                 operator = operator and state["armed"]
+                                if e4 and "drive-heartbeat" == status_verb:
+                                    state["heartbeat_reply"] = True
                                 self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:

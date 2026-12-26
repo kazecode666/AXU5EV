@@ -1,0 +1,15 @@
+PASS disabled
+PASS reset-timeout writes=1 toggle=1 reason=23 fault=13 sample=2556500 outputs=0
+PASS reset-stop writes=1 toggle=1 reason=0 fault=0 sample=0 outputs=0
+PASS reset-return writes=1 toggle=1 reason=23 fault=13 sample=106500 outputs=0
+PASS reset-loss writes=1 toggle=1 reason=23 fault=0 sample=56500 outputs=0
+PASS reset-erru writes=0 toggle=0 reason=23 fault=14 sample=1500 outputs=0
+PASS reset-denied writes=1 toggle=0 reason=23 fault=13 sample=56000 outputs=0
+PASS reset-stall writes=0 toggle=0 reason=23 fault=0 sample=2501500 outputs=0
+PASS cal-sum reason=20 outputs=0
+PASS cal-mask reason=20 outputs=0
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19
+PASS cycle state=0 reason=0 frame=57747
+PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=19
+PASS short-cal exit=1000 window=2048 age=1025 referenced=1 reason=0
+PASS missing-cal exit=1000 window=2048 age=2049 referenced=0 reason=20

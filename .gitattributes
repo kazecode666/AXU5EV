@@ -26,3 +26,5 @@ generated/experiment/e4_01/r5/** whitespace=cr-at-eol
 verification/experiment/e4/studio/**/trend.csv whitespace=cr-at-eol
 verification/experiment/e4/studio/**/experiment.json whitespace=cr-at-eol
 verification/experiment/e4/studio/commands.csv whitespace=cr-at-eol
+# Preserve Xsim CRLF timing and edge logs.
+verification/experiment/e4/unified/rtl/*.csv whitespace=cr-at-eol

@@ -1,0 +1,147 @@
+****** Xilinx Vitis Development Environment
+****** Vitis v2026.1 (64-bit)
+****** SW Build 6511674 on 2026-06-16-13:14:45
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+
+E4 FOC inputs 29/29 and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=803490539 MC_ID=8388608 MC_IQ=20132659
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.643, 'adc_input_min': 18.521, 'adc_output_max': 1.196, 'adc_output_min': 3.344, 'bus_skew': 9.62}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.23, 'WHS': 0.011, 'WPWS': 4.0} {'bit': 'b97ed7153aa5215985d39d88d93cb50433d18ccdbeed52bf558feaded07e2277', 'xsa': 'ec8e0eaeb873620038f107ad561de81130447c24556bdcdb9f41cb5989944c78', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+Vitis Server started on port '12610'.
+Vitis Server for Embedded Edition. Only embedded component related functions are supported.
+Initiating build for the control component.
+Command: cmd.exe /C set CC= && set CXX= && empyro.bat build_app -s D:\Project\AXU5EV\.runtime\e4\d3\app6\control\src -b D:\Project\AXU5EV\.runtime\e4\d3\app6\control\build
+The log will be written to the file: D:\Project\AXU5EV\.runtime\e4\d3\app6\control\build\build.log
+[INFO]: Starting Application build process
+[INFO]: Building Application
+[1/10] ==========Application Build Information ==========
+
+
+
+Compiler Flags:   -DSDT -mcpu=cortex-r5 -mfloat-abi=hard -mfpu=vfpv3-d16 -DARMR5  -MMD -MP -specs=D:
+
+/Project/AXU5EV/.runtime/e4/d3/platform/dual/export/dual/sw/rt/Xilinx.spec -ID:/Project/AXU5EV/.runt
+
+ime/e4/d3/platform/dual/export/dual/sw/rt/include -Wall -Wextra      -O2  -g3    -DAX05A_ONLINE=1 -D
+
+MOTOR_CONTROL_AN706=1 -DMOTOR_CONTROL_AN706_NOMINAL=1 -DMBDL4_CONTROL=1 -DMOTOR_CONTROL_AN706_UNIFIE
+
+D=1 -DE2_DUAL -DE4_CONTROL=1 -DE4_SOURCE_GIT=c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd -DRO_CONTROL -
+
+mcpu=cortex-r5 -mfpu=vfpv3-d16 -mfloat-abi=hard -fno-fast-math -ffp-contract=off -U__clang__
+
+
+
+Linker Flags:      -Wl,-Map=control.map -Wl,-T -Wl,"D:/Project/AXU5EV/.runtime/e4/d3/app6/control/sr
+
+c/lscript.ld" -L"D:/Project/AXU5EV/.runtime/e4/d3/app6/control/src/" -L"D:/Project/AXU5EV/.runtime/e
+
+4/d3/platform/dual/export/dual/sw/rt/lib/" -L"/" -Wl,--start-group,-lxilstandalone,-lxiltimer,-lxil,
+
+-lgcc,-lc,-lm -Wl,--end-group
+
+
+
+===========================================
+
+[2/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/rtGetNaN.c.obj
+
+[3/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/rtGetInf.c.obj
+
+[4/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/rt_nonfinite.c.obj
+
+[5/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/AXU5EV_Motor_Control_System_data.c.obj
+
+[6/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/publish.c.obj
+
+[7/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/ax04b_adapter.c.obj
+
+[8/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/AXU5EV_Motor_Control_System.c.obj
+
+[9/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/control/ax04b_main.c.obj
+
+[10/10] Linking C executable control.elf
+
+   text	   data	    bss	    dec	    hex	filename
+
+
+  74888	   5020	 484808	 564716	  89dec	control.elf
+
+
+Build Finished successfully
+Initiating build for the network component.
+Command: cmd.exe /C set CC= && set CXX= && empyro.bat build_app -s D:\Project\AXU5EV\.runtime\e4\d3\app6\network\src -b D:\Project\AXU5EV\.runtime\e4\d3\app6\network\build
+The log will be written to the file: D:\Project\AXU5EV\.runtime\e4\d3\app6\network\build\build.log
+[INFO]: Starting Application build process
+[INFO]: Building Application
+[1/6] ==========Application Build Information ==========
+
+
+
+Compiler Flags:  -DSDT  -MMD -MP -specs=D:/Project/AXU5EV/.runtime/e4/d3/platform/dual/export/dual/s
+
+w/net/Xilinx.spec -ID:/Project/AXU5EV/.runtime/e4/d3/platform/dual/export/dual/sw/net/include -Wall
+
+-Wextra      -O2  -g3    -DAX05A_ONLINE=1 -DMOTOR_CONTROL_AN706=1 -DMOTOR_CONTROL_AN706_NOMINAL=1 -D
+
+MBDL4_CONTROL=1 -DMOTOR_CONTROL_AN706_UNIFIED=1 -DE2_DUAL -DE4_CONTROL=1 -DE4_SOURCE_GIT=c919ccd6b6c
+
+01d0e5c325258eaa2cd92e0266fdd -DRO_NETWORK -DMOTOR_CONTROL_ETHERNET=1 -U__clang__
+
+
+
+
+
+Linker Flags:      -Wl,-Map=network.map -Wl,--wrap=outbyte -Wl,-T -Wl,"D:/Project/AXU5EV/.runtime/e4
+
+
+
+/d3/app6/network/src/lscript.ld" -L"D:/Project/AXU5EV/.runtime/e4/d3/app6/network/src/" -L"D:/Projec
+
+
+
+t/AXU5EV/.runtime/e4/d3/platform/dual/export/dual/sw/net/lib/" -L"/" -Wl,--start-group,-lxilstandalo
+
+
+
+ne,-lxiltimer,-llwip220,-lxil,-lgcc,-lc,-lm -Wl,--end-group
+
+
+
+
+
+===========================================
+
+[2/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/network/eth_service.c.obj
+
+[3/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/network/eth_platform.c.obj
+
+[4/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/network/network.c.obj
+
+[5/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d3/app6/network/motor_control_ethernet.c.obj
+
+[6/6] Linking C executable network.elf
+
+   text	   data	    bss	    dec	    hex	filename
+ 197672	   9696	6624256	6831624	 683e08	network.elf
+
+
+Build Finished successfully
+Shutting down Vitis server running on port '12610'
+E4 FOC inputs 29/29 and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=803490539 MC_ID=8388608 MC_IQ=20132659
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.643, 'adc_input_min': 18.521, 'adc_output_max': 1.196, 'adc_output_min': 3.344, 'bus_skew': 9.62}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.23, 'WHS': 0.011, 'WPWS': 4.0} {'bit': 'b97ed7153aa5215985d39d88d93cb50433d18ccdbeed52bf558feaded07e2277', 'xsa': 'ec8e0eaeb873620038f107ad561de81130447c24556bdcdb9f41cb5989944c78', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 firmware source c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539 trip_ready True
+network 0x10000000 0x100349c0
+network 0x10200000 0x10851380
+network loaded commit c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+AArch64 0x10000000 4e09a21b03966a000ab209473c72a19a84d7951ee9a3b8710318f4a6f059d3a9
+control 0x0 0x7d8
+control 0x100000 0x189620
+control loaded commit c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+ARM 0x3c 8a838ba94753a59ea36172d87116a20dc3b54be4dee081ee99d5647f949b5721
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d3\app6\manifest.json dfcb30e891d5cd60e2d2a5d755fb9e12fa6fad9feed1715a32b995ab0faf8222
+PASS
