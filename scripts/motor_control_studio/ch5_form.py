@@ -75,6 +75,7 @@ class BusForm(QGroupBox):
         self.panel = panel
         self.studio = self.draft = self.context = None
         self.windows = [None] * 3
+        self.voltage_state = None
         self.setMaximumWidth(1000)
         body = QGridLayout(self)
         self.readback = label("未标定")
@@ -195,13 +196,27 @@ class BusForm(QGroupBox):
         self.revoke.setEnabled(False)
         self.invalidate()
 
+    def update_voltage(self, version, valid, initial=False):
+        state = version, valid
+        if initial or self.voltage_state is not None and self.voltage_state != state:
+            self.voltage_state = state
+            text = "已应用 · 三相校准保持" if valid else "配置已回读 · 当前电压无效"
+            self.result.setText(f"CH5 #{version} {text}")
+        return self.result.text()
+
     def withdraw(self):
+        self.voltage_state = None
         self.draft = self.context = None
         self.apply.setEnabled(False)
         controller = getattr(self.studio, "e4", None)
         if controller and controller.pending and controller.pending[0] in (self.apply, self.revoke):
             controller.cancel()
         self.result.setText("待计算 · 两点拟合，第三点独立复核")
+
+    def unconfirm(self, message):
+        self.invalidate()
+        self.revoke.setEnabled(False)
+        self.result.setText(message)
 
     def invalidate(self):
         self.withdraw()

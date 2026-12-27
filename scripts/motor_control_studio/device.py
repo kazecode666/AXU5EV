@@ -531,7 +531,10 @@ class Device(QSplitter):
                      else f"{sample['vdc_v']:.5f} V · " + ("工作范围内" if in_range else "未在工作范围"))
             cfg = w.an706_panel.applied
             if active & 16:
-                value = ("已标定 · " if cfg and cfg.bus_version and cfg.matches(sample) else "本轮待核 · ") + value
+                if cfg and cfg.bus_version and cfg.matches(sample):
+                    value = "已标定 · " + value if valid else "配置已回读 · 当前电压无效"
+                else:
+                    value = "本轮待核 · " + value
             form.readback.setText(value + " · FOC " + result(foc_bus_valid(sample), "有资格", "无资格"))
             form.actual.setText(f"设备回读 · 活动 / 采样 #{lane.get('active_version','—')} / "
                                 f"{lane.get('sample_version','—')} · B16 {lane.get('bias_q16','—')} · "

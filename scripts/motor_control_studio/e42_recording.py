@@ -352,11 +352,16 @@ class Evidence:
                 bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
                 bus_sample=sample["e4"].get("bus_sample"), valid_mask=sample.get("valid_mask"),
                 sample_id=sample.get("sample_id"), vdc_v=sample.get("vdc_v") if bus_valid(sample) else None,
-                ch5_converted=bus_valid(sample), ch5_foc=foc_bus_valid(sample),
+                ch5_converted=bus_valid(sample), ch5_foc=foc_bus_valid(sample), first_conversion=None,
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,
                 bias_count=[b/65536 if type(b) is int else None for b in biases],
                 cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))
             self.event("phase_window", origin, origin=origin, tick=sample["tick"])
+        window = self.report["phase_windows"][-1]
+        if applied.bus_version and applied.mask & 16 and applied.evidence and applied.boots and (
+                window["first_conversion"] is None and bus_valid(sample)):
+            window["first_conversion"] = dict(tick=sample["tick"], sample_id=sample.get("sample_id"),
+                                               raw=adc_value(sample, "adc_ch5_raw"), vdc_v=sample["vdc_v"])
         for field in CHANNELS:
             self.phase_stats[field].add(adc_value(sample, field))
         for key, line in PHASES.items():
