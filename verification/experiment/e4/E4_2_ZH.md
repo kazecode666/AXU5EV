@@ -1,13 +1,15 @@
-# E4-2 无母线操作卡 · 待另行授权
+# E4-2 无母线操作卡
 
-**本轮现场结果全部为 `NOT_RUN`。** 这张卡用于复审通过、现场条件另行确认后的无母线核对。只用统一 app6，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
+**[Vitis 下载与双核启动](../../../README.md#e4-vitis-debug) · [现场进度](../../../coordination/HANDOFF.md)**
+
+只用统一 app6，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
 
 [三页界面与前轮验收](review13/README.md) · [第 9 节离线复核](app3/review1/README.md) · [app6 配套清单](review14/manifest.json) · [工程与回退](review14/README.md) · [桌面 Studio 3](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [接口依据](https://github.com/kazecode666/J16-MBDL4-Module/blob/22e5c67c94de88c4c7b50a6e7286e6700a51fe8e/docs/interface_evidence.md)
 
 ## 开始前
 
 - 现场负责人先核实独立断能、母线物理隔离、电机动力线断开、残余储能和反送电风险。沿用已核对的 AXU5EVB-E、AN706、J16 V0.3 和 FC2.54 26 针同号整口。两侧 5 V 独立。仅在断电并确认安全后处理接线或测点。R90 为跨触点的 47 Ω 预充路径。E3 仅接 24 V 时曾测得 DC1+ 对母线负端约 11.9 V。电位或地参考不清、不能确认隔离和真实零流时停止，不据灯态判断。
-- 按[清单](review14/manifest.json)核对 `D:/Project/AXU5EV/.runtime/e4/d3` 和其中的 `app6`。只用 `MBDL4_E4_Unified_Manual`，禁止混入 E2/E3、单核、模拟或旧版参数。手动启动项不自动编程 PL。现场获准人员独立核实 PL 与本套 BIT 一致，使用同套平台，一次系统初始化、RPU split、A53 FSBL 至 `XFsbl_Exit`、先 R5F_0 control 再 A53_0 network。任何版本或启动状态存疑则停止。
+- 从 [app6 清单](review14/manifest.json)核对配套，按 [Vitis Debug 流程](../../../README.md#e4-vitis-debug)手选器件下载 PL，再执行一次双核 Debug。按加载顺序处理 PS–PL 隔离与复位，先继续 R5F_0，再继续 A53_0。不要混用 E2/E3、单核、模拟或旧版参数。
 - 提前安排独立采集，覆盖初态、启动、缓冲开关和 STOP。U1 的 /OE 应为高，六路 A 侧逻辑低，B 侧为高阻下拉。需核对驱动口 1–6 实际无有效脉冲，7 RELCON、8 ENCON 空闲低，9 F_Reset 空闲高。区分板内 PWM_EN 与最终六路，不能用一个信号代替其余信号。仪器条件不足的项目保留 `NOT_RUN`。
 
 ## 桌面连接与记录
@@ -89,7 +91,7 @@
 
 ![离线记录页，保存备注和导出](review13/ui/records.png)
 
-## 现场填写 · 全部 NOT_RUN
+## 现场填写 · 未测项记为 NOT_RUN
 
 | 取证项 | 观察值、时间窗、测点、仪器、文件与签名 |
 |---|---|
