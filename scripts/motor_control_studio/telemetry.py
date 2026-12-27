@@ -313,6 +313,14 @@ class Timeline:
         if self.rows and self.rows[-1][1] is not None:
             self.rows.append((self.rows[-1][0], None))
 
+    def repeats_last(self, tick, sample_id, *, an706):
+        """CSV pagination and insertion must agree on which rows share a point."""
+        if self.last_tick is None:
+            return False
+        delta = (tick - self.last_tick) & TICK_MASK
+        return not delta or (an706 and delta <= TICK_MASK // 2
+                             and sample_id is not None and sample_id == self.last_id)
+
     def append(self, sample):
         """Return True when this sample starts a new tick epoch."""
         restarted = False
@@ -320,10 +328,7 @@ class Timeline:
         sample_id = sample.get("sample_id")
         qep_epoch = sample.get("qep_feedback_epoch")
         if self.last_tick is not None:
-            delta = (tick - self.last_tick) & TICK_MASK
-            repeated_raw_id = (sample.get("adc_schema") == 2 and delta <= TICK_MASK // 2
-                               and sample_id is not None and sample_id == self.last_id)
-            if not delta or repeated_raw_id:
+            if self.repeats_last(tick, sample_id, an706=sample.get("adc_schema") == 2):
                 # The chart keeps one point. Retain duplicate provenance for
                 # CH5 window review without mutating the original sample.
                 if self.rows and self.rows[-1][1] and sample.get("e4"):
@@ -338,6 +343,7 @@ class Timeline:
                     self.rows[-1] = (time, dict(previous, ch5_duplicates=previous.get("ch5_duplicates", 0) + 1,
                                                 ch5_conflict=previous.get("ch5_conflict", False) or conflict))
                 return False
+            delta = (tick - self.last_tick) & TICK_MASK
             if delta > TICK_MASK // 2:
                 restarted = True
                 self.rows.clear()

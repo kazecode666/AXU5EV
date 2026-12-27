@@ -92,30 +92,51 @@ class Recording(unittest.TestCase):
 
     def test_ch5_duplicate_csv_provenance(self):
         from copy import deepcopy
-        from test_ch5 import device
-        from scripts.motor_control_studio.ch5_window import stats
-        for kind in ("same", "clipped", "event"):
-            trend = TrendCsv(self.root / f"ch5_{kind}.csv", e4=True)
-            first, last = sample(1, calibrated=True), sample(2, calibrated=True)
-            for row in (first, last):
-                row["e4"].update(first_reason=0, reset_epoch=0, bus_version=0, bus_pending=0)
-            second = deepcopy(first)
-            if kind == "clipped":
-                second["adc_lanes"][4]["raw"] = 32767
-            elif kind == "event":
-                second["e4_events"] = "STOP"
-            for row in (first, second, last):
-                trend.append(row)
-            trend.close()
-            rows, _ = read_page(trend.path, PageStart())
-            def selected():
-                return stats([s for _, s in rows], device(), record="模拟", supply="模拟",
-                             meter_range="200", fluctuation_v="0.01")
-            if kind == "same":
-                self.assertEqual((selected()["n"], selected()["duplicates"]), (2, 1))
-            else:
-                with self.assertRaisesRegex(ValueError, "重复帧"):
-                    selected()
+        from test_ch5 import interval
+        rows = [sample(i, calibrated=True) for i in range(1, 402)]
+        for row in rows:
+            row["e4"].update(first_reason=0, reset_epoch=0, bus_version=0, bus_pending=0)
+        rows[398]["adc_lanes"][4]["raw"] += 2
+        for kind in ("same", "multiple", "changed", "clipped", "event", "late_event", "same_id", "same_tick"):
+            with self.subTest(kind=kind):
+                duplicate = deepcopy(rows[399])
+                if kind in ("changed", "clipped"):
+                    duplicate["adc_lanes"][4]["raw"] = 32767 if kind == "clipped" else -3655
+                elif kind in ("event", "late_event"):
+                    duplicate["e4_events"] = "STOP"
+                elif kind == "same_id":
+                    duplicate["tick"] += 1
+                elif kind == "same_tick":
+                    duplicate["sample_id"] += 1
+                repeats = ([rows[399], duplicate, rows[399]] if kind in ("multiple", "late_event")
+                           else [duplicate])
+                trend = TrendCsv(self.root / f"ch5_{kind}.csv", e4=True)
+                try:
+                    for row in (*rows[:400], *repeats, rows[400]):
+                        trend.append(row)
+                finally:
+                    trend.close()
+
+                # Check the very same selection before the operator opens page two.
+                whole, end = read_page(trend.path, PageStart(), limit=500)
+                self.assertIsNone(end)
+                first, following = read_page(trend.path, PageStart())
+                self.assertEqual((len(whole), len(first)), (401, 400))
+                for selection in (whole[398:400], first[-2:]):
+                    points = [s for _, s in selection]
+                    if kind in ("same", "multiple"):
+                        v = interval(points)
+                        self.assertEqual((v["n"], v["observed"], v["duplicates"], v["mean"], v["valid_rate"]),
+                                         (2, 2, len(repeats), "-3655", 1.0))
+                        self.assertFalse(v["reasons"])
+                    else:
+                        with self.assertRaisesRegex(ValueError, "重复帧"):
+                            interval(points)
+                self.assertEqual(first[-1][1]["ch5_duplicates"], len(repeats))
+                second, end = read_page(trend.path, following)
+                self.assertIsNone(end)
+                self.assertEqual([s["tick"] for _, s in second], [rows[400]["tick"]])
+                self.assertEqual(first + second, whole)
 
     def test_ch5_reply_session_and_readback(self):
         from copy import deepcopy

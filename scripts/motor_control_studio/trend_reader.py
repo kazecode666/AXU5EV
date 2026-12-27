@@ -3,6 +3,7 @@
 import csv
 import json
 from dataclasses import dataclass
+from itertools import count
 
 from .telemetry import (first_peak_q24, AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
@@ -36,11 +37,11 @@ def read_page(path, start, limit=400):
             raise ValueError("需要 Studio 的 PC 趋势 CSV（含 tick、有效位和带单位的通道）")
         if start.offset:
             stream.seek(start.offset)
-        for count in range(limit + 1):
+        for index in count():
             offset = stream.tell()
             line = stream.readline(8192)
             if not line:
-                if count == 0 and start.offset == 0:
+                if index == 0 and start.offset == 0:
                     raise ValueError("趋势 CSV 没有样本行")
                 return tuple(timeline.rows), None
             fields = next(csv.reader([line], strict=True))
@@ -52,7 +53,9 @@ def read_page(path, start, limit=400):
                 raise ValueError("趋势帧身份或有效组无效")
             if timeline.last_tick is not None and ((tick - timeline.last_tick) & TICK_MASK) > TICK_MASK // 2:
                 return tuple(timeline.rows), PageStart(offset=offset, segment=start.segment+1)
-            if count == limit:
+            # Fold the complete duplicate run into the last point before this
+            # page can be used for CH5. Leave the first independent row unread.
+            if index >= limit and not timeline.repeats_last(tick, sid, an706=row.get("adc_schema") == "2"):
                 return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
                                                        timeline.last_id, start.segment, timeline.last_qep_epoch)
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
