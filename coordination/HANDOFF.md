@@ -7,6 +7,8 @@
 
 **2026-12-27 现场进度**　[本轮记录](../verification/experiment/e4/review109/field.md)已核对一键启动、双核联机、24 V 复位、灯灭与三相 1024 点。CH5 仅有观察。首故障码 20 待查，三次历史 STOP 逻辑通过，末次断开 R5_INVALID 与物理断能仍待核实。功率操作未放行。
 
+**PR #109 离线进度**　[CH5 标定与刷新复核](../verification/experiment/e4/review109/README.md)共 47 项通过，Draft 待审。实机系数、应用与界面复测均为 `NOT_RUN`。
+
 1. [交付索引](tasks/e4_2_preparation.md) → [app6 配套、启动与证据](../verification/experiment/e4/review14/README.md)。`.runtime/e4/d3` 下使用 `app6`，PL `45345003`、App `45344105`、schema 4。核对 A53 与 R5F 两个独立提交值及清单，同目录 app5 整套回退，禁止混用双核或借用 d2、d1。双核构建提交为 `c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd`。
 2. [桌面 Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) 使用[工作区指南](../docs/WORKSPACE_GUIDE_ZH.md)指定的桌面入口启动，保留工作树、主目录未提交模型和实验记录。旧版整体回退见[工作区](../docs/WORKSPACE_GUIDE_ZH.md)。
 3. 保护已配置，台架依据仍缺。E4-2 按[无母线卡](../verification/experiment/e4/E4_2_ZH.md)做到三相与 STOP 核对。码 13 绑定一次复位，灯灭另确认。同一连接同次供电须核对停机及新双高，重新核灯与应用配置。若确认仅驱动板重新上电，先断开重连再走首次流程。复发或存疑 STOP 留证。END 仅适用于后续功率流程，不能代替仅反馈 STOP。CH5 后补，确认基准不会触发预充。[参数、许可及状态表](../verification/experiment/e4/review13/control.md)列出后续分级流程与未决实测。

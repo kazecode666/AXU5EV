@@ -6,7 +6,9 @@
 
 [现场记录与三次 STOP 核对](../../verification/experiment/e4/review109/field.md) · [一键 Debug](../../README.md#e4-vitis-debug) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
 
-app6 一键 Debug、双核联机、24 V 复位与三相校准已观察。CH5 仅有原码与单工况仪表读数，码 20、末次断开及物理断能仍待查。未放行功率。以下为 #108 历史记录。
+app6 一键 Debug、双核联机、24 V 复位与三相校准已观察。CH5 仅有原码与单工况仪表读数，码 20、末次断开及物理断能仍待查。未放行功率。
+
+[离线复核与回退](../../verification/experiment/e4/review109/README.md) · [CH5 标定](../../verification/experiment/e4/review109/CH5_ZH.md) · [实时刷新对照](../../verification/experiment/e4/review109/refresh.md)。47 项定向离线通过，Draft 待审。以下为 #108 历史记录。
 
 ## 第 14 节 · app6 交付
 
