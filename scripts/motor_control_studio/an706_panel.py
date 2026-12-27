@@ -11,6 +11,7 @@ from .ch5_form import BusForm
 from .ch5 import valid_zero_load
 from .telemetry import adc_value, bus_valid
 from .e42_stop import observe_stop
+from .e42_recording import BusCheck
 from .panels import button, label
 from .style import set_alert
 
@@ -89,6 +90,7 @@ class Operation:
     stopped_status: bool = False
     timed_out: bool = False
     receipt_frame: int | None = None
+    check: BusCheck | None = None
 
     @property
     def acknowledged(self):
@@ -399,9 +401,26 @@ class An706Panel(QGroupBox):
         self.begin("an706-bus", "CH5 已请求 · 等待新采样", version, mask, bias, gain,
                    version=version, mask=mask, biases=(*old.biases[:4], bias))
 
+    @property
+    def bus_check(self):
+        return self.operation.check if self.operation else None
+
+    def bind_bus(self, args):
+        w, op = self.bus.studio, self.operation
+        cap = w.experiments.pc
+        boots = w.identity.get("boot"), w.identity.get("net_boot")
+        if (not w.trend_file or not cap or not cap.evidence or cap.duration is not None
+                or op.config.boots != boots or getattr(w.trend_file, "error", None)
+                or cap.evidence.boots != dict(boot=boots[0], net_boot=boots[1])):
+            self.finish("CH5 记录或会话已变化 · 未提交", True)
+            return False
+        op.check = BusCheck(cap, op, args)
+        w.refresh_trend_stop()
+        return True
+
     def interrupt_bus(self, reason):
         if self.operation and self.operation.verb == "an706-bus":
-            self.finish(f"已中断 · 结果未确认 · {reason}", True)
+            self.finish(f"已中断 · 结果未确认 · {reason}", True, outcome="interrupted")
             return True
         return False
 
@@ -520,7 +539,7 @@ class An706Panel(QGroupBox):
                 set_alert(self.summary, True)
                 self.update_controls()
                 return
-            self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True)
+            self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True, outcome="rejected")
             return
         if verb == "an706-bus":
             op.receipt_frame = response.get("r5_frame")
@@ -543,6 +562,8 @@ class An706Panel(QGroupBox):
         if type(receipt_tick) is not int or not 0 <= receipt_tick <= MASK64:
             return
         op.receipt_tick = receipt_tick
+        if op.check:
+            op.check.accepted(response)
         if not op.timed_out:
             self.summary.setText({
                 "stop": "STOP 已接受 · 正在确认停机",
@@ -627,7 +648,7 @@ class An706Panel(QGroupBox):
         if op.verb == "an706-bus":
             self.applied = self.verified_for(sample)
             if quality & (1 << 13):
-                self.finish("CH5 未生效 · 配置拒绝", True)
+                self.finish("CH5 未生效 · 配置拒绝", True, outcome="rejected")
             elif self.applied:
                 self.show_active_biases(sample)
                 if op.mask & 16:
@@ -721,18 +742,23 @@ class An706Panel(QGroupBox):
                                      ("可重试 STOP。" if op.verb == "stop" else "可取消标定或按 STOP。"))
                 set_alert(self.summary, True)
             else:
-                self.finish("等待结果超时，无法确认生效。请检查连接或按 STOP。", True)
+                self.finish("等待结果超时，无法确认生效。请检查连接或按 STOP。", True, outcome="timeout")
         if self.sample is None or monotonic() - self.received >= .75:
             self.active.setText("生效零偏 · 反馈不可用")
         self.update_controls()
 
-    def finish(self, message, failed=False):
+    def finish(self, message, failed=False, *, outcome="unconfirmed"):
+        check = self.bus_check
+        if check:
+            check.finish(outcome if failed else "verified", message, self.sample)
         if self.operation and self.operation.verb == "an706-bus":
             if failed:
                 self.bus.unconfirm(message)
             else:
                 self.bus.result.setText(message)
         self.operation = None
+        if check:
+            self.bus.studio.refresh_trend_stop()
         self.progress.hide()
         self.summary.setText(message)
         set_alert(self.summary, failed)

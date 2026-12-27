@@ -125,10 +125,11 @@ class Library(QWidget):
         self.category.setCurrentText(text)
         self.w.settings.setValue("categories", json.dumps(self.categories, ensure_ascii=False))
 
-    def save(self, path, data):
+    def save(self, path, data, cap=None):
         if data.get("raw"):
             record = deepcopy(data)
-            self.jobs.submit(lambda: write_manifest(Path(path).parent, record))
+            self.jobs.submit(lambda: write_manifest(Path(path).parent, record),
+                             failed=lambda message: self.w.recording_failed(cap, message))
 
     def fail(self, message):
         self.busy = False
@@ -196,7 +197,7 @@ class Library(QWidget):
                 cap.record["e42"] = cap.evidence.report
             cap.record.update(state=state, events=cap.events, snapshot=cap.params,
                               sampling=f"{state} · {cap.elapsed():.2f} s", capture_id=cap.capture_id)
-            self.save(cap.path, cap.record)
+            self.save(cap.path, cap.record, cap)
 
     def download(self):
         cap = self.e.trace
@@ -214,14 +215,17 @@ class Library(QWidget):
 
     def finish_pc(self, recording, cap):
         def failed(message):
+            cap.record.update(interrupted=True, incomplete=True)
             self.checkpoint(cap, "写入中止 · 保留已有数据")
-            self.fail(message)
+            self.fail(f"记录不完整 · {message}")
 
         def done(stat):
             self.e.register(recording.path, cap, stat=stat)
             if not self.e.pc:
-                state = "采集中断 · 已保存" if cap.record.get("interrupted") else "已保存"
+                state = ("记录不完整" if cap.record.get("incomplete") else
+                         "采集中断 · 已保存" if cap.record.get("interrupted") else "已保存")
                 self.w.trend_status.setText(f"{state} · {cap.count} 新帧")
-            self.w.report(f"趋势已保存 · {recording.path.name}")
+            self.w.report(("记录不完整 · 保留已有数据" if cap.record.get("incomplete") else "趋势已保存")
+                          + f" · {recording.path.name}")
 
         self.jobs.submit(recording.close, done, failed)

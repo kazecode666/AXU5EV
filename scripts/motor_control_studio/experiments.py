@@ -578,7 +578,8 @@ class Experiments(QSplitter):
         if cap and cap.evidence:
             self.index[key]["e42"] = cap.evidence.report
         if cap and hasattr(cap, "record") and cap.path.absolute() == path:
-            cap.record.update(file=identity, state="已保存", sampling=sampling, events=cap.events)
+            state = "记录不完整" if cap.record.get("incomplete") else "已保存"
+            cap.record.update(file=identity, state=state, sampling=sampling, events=cap.events)
             self.index[key] = cap.record
             self.library.save(key, cap.record)
         else:
@@ -663,7 +664,11 @@ class Experiments(QSplitter):
             self.w.charts.show_events()
 
     def observe_packet(self, topic, data):
+        bus = (topic == "traffic" and data["verb"] == "an706-bus"
+               or topic == "an706-operation-reply" and data[1] == "an706-bus")
         for cap in (self.trace, self.pc):
+            if bus and cap is not self.pc:
+                continue
             if not cap or not cap.evidence or cap.duration is not None:
                 continue
             applied = None
@@ -688,8 +693,8 @@ class Experiments(QSplitter):
                 cap.evidence.lamp(message)
         self.log(message)
 
-    def log(self, message):
-        for cap in (self.pc, self.trace):
+    def log(self, message, *, pc_only=False):
+        for cap in ((self.pc,) if pc_only else (self.pc, self.trace)):
             if cap:
                 cap.log(message)
                 if cap.duration is None and hasattr(cap, "record"):
