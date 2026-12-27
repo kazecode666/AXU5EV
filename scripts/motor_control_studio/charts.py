@@ -144,6 +144,9 @@ class Charts(ScopeTools, QWidget):
             chart.getAxis("left").setWidth(76)
             chart.getAxis("left").enableAutoSIPrefix(False)
             chart.getAxis("bottom").enableAutoSIPrefix(False)
+            # Keep the width/span-dependent major labels and minor grid.
+            # Automatic minor labels flicker as edge labels scroll out of view.
+            chart.getAxis("bottom").setStyle(maxTextLevel=0)
             chart.showGrid(x=True, y=True, alpha=0.16)
             chart.hideButtons()
             for name, key, _, _, color in series:

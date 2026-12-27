@@ -626,7 +626,9 @@ class E4Panel:
             if not self.active:
                 item.hide()
                 item.setEnabled(False)
-        w.actions[Action.PAUSE].setText("暂停运行" if self.active else "暂停驱动并保留反馈")
+        pause = "暂停运行" if self.active else "暂停驱动并保留反馈"
+        if w.actions[Action.PAUSE].text() != pause:
+            w.actions[Action.PAUSE].setText(pause)
         if not self.active:
             w.run_title.setVisible(bool(w.identity and not w.identity.get("read_only")))
             self.lamp.hide()
@@ -714,7 +716,8 @@ class E4Panel:
             w.quick_prep[title].setVisible(self.lamp_checked and phase in (1, 2) and not done)
         w.prep_summary.parentWidget().setVisible(phase in (3, 5) or not self.lamp.isHidden()
                                                 or self.lamp_checked and phase in (1, 2))
-        w.prep_summary.setText("实验准备")
+        if w.prep_summary.text() != "实验准备":
+            w.prep_summary.setText("实验准备")
         w.prep_result.setVisible(bool(panel.operation and panel.operation.verb not in ("stop", "qep-feedback")))
         for item in w.conditions:
             item.setVisible(w.sections[1].isChecked() and not self.pending)
@@ -731,9 +734,10 @@ class E4Panel:
         panel.setEnabled(prepare and not self.pending and phase in (0, 1, 2))
         panel.e4_allowed = allowed
         panel.update_controls()
-        w.global_state.setText(name(DISPLAY_STATES, phase))
         align = "已对齐" if e.get("flags", 0) & 128 else "已定基准 · 待对齐" if e.get("flags", 0) & 4 else "待定基准"
-        w.conditions[3].setText(f"行程与对齐        {align}    ›")
+        alignment = f"行程与对齐        {align}    ›"
+        if w.conditions[3].text() != alignment:
+            w.conditions[3].setText(alignment)
         reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
         exit_check = panel.stop_check
         ending = bool(exit_check and exit_check.action == Action.END)
@@ -749,14 +753,20 @@ class E4Panel:
                       "24 V 连续请保持连接，重开后重新核灯。\n"
                       "仅驱动板已重新上电请先断开重连。\n"
                       "同次复发或供电存疑请 STOP 留证核查。")
+        state = name(DISPLAY_STATES, phase)
         if s.get("stop_pending") or panel.operation and panel.operation.verb == "stop" or (
                 exit_check and exit_check.result != "passed" and not (ending and phase == 10)):
-            w.global_state.setText("停机核对" + (panel.stop_check.text if panel.stop_check else "中"))
-        w.reason.setText(reason)
+            state = "停机核对" + (panel.stop_check.text if panel.stop_check else "中")
+        if w.global_state.text() != state:
+            w.global_state.setText(state)
+        if w.reason.text() != reason:
+            w.reason.setText(reason)
         # The left column may shrink wrapped instructions to one line when
         # the confirmation panel opens. Keep all safety text scrollable.
         if w.reason.width() > 100:
-            w.reason.setMinimumHeight(max(0, w.reason.heightForWidth(w.reason.width())))
+            height = max(0, w.reason.heightForWidth(w.reason.width()))
+            if w.reason.minimumHeight() != height:
+                w.reason.setMinimumHeight(height)
         for action in (Action.START, Action.ARM):
             w.actions[action].setToolTip(w.reason.text())
         w.reason.setVisible(not self.pending or phase == 11)

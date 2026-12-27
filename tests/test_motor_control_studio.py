@@ -2255,6 +2255,8 @@ class StudioTests(unittest.TestCase):
             self.close_window(window)
 
     def test_e2_dual_studio(self):
+        from scripts.motor_control_studio.device import TASKS
+
         with Loopback(build_fixture(self.compiler, self.output, 3, unified=True, mbdl4=True, e2=True)) as board:
             board.c.fixture_e2_stream(1)
             window = self.setup_window(board)
@@ -2292,7 +2294,8 @@ class StudioTests(unittest.TestCase):
                     window.workspace.activate(layout)
                     self.assertTrue(window.actions[Action.STOP].isVisible())
                 window.conditions[1].click()
-                self.assertEqual(window.device.stack.currentIndex(), 1)
+                encoder = TASKS.index("编码器")
+                self.assertEqual(window.device.stack.currentIndex(), encoder)
                 until(lambda: window.diagnostics.snapshot is not None)
                 diag = window.diagnostics
                 diag.freeze.click()
@@ -2304,7 +2307,7 @@ class StudioTests(unittest.TestCase):
                 diag.read.click()
                 until(lambda: diag.snapshot is not frozen)
                 count = recording.count
-                self.click_wave(window, 1)
+                self.click_wave(window, encoder)
                 self.assertEqual(c.indices, (9, 10))
                 for key in ("qep_count", "encoder_angle_rad"):
                     self.assertTrue(c.channels[key].isChecked())
