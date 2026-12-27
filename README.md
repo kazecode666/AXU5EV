@@ -1,6 +1,6 @@
 # AXU5EV · 双核与 PL 永磁直线电机研究平台
 
-**[#108 统一工程已合并](https://github.com/kazecode666/AXU5EV/pull/108)，E4-2 正在进行无母线验证。** 使用 d3/app6。[Vitis 下载与双核启动](#e4-vitis-debug) · [当前进度](coordination/HANDOFF.md)。保护初值已配置，功率操作未放行。
+**[#108 统一工程已合并](https://github.com/kazecode666/AXU5EV/pull/108)，[E4-2 已完成三相零偏，末次断开待查](verification/experiment/e4/review109/field.md)。** 使用 d3/app6。[Vitis 下载与双核启动](#e4-vitis-debug) · [当前进度](coordination/HANDOFF.md)。保护初值已配置，功率操作未放行。
 
 [交付索引](coordination/tasks/e4_2_preparation.md) · [状态与参数](verification/experiment/e4/review13/control.md) · [配套与验证](verification/experiment/e4/review14/README.md) · [操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
 
@@ -12,7 +12,7 @@
 
 ### 一键 Debug 与双核运行
 
-1. 在 **FLOW → network** 选择 `MBDL4_E4_Unified_Auto`（首次使用见[下方设置](#首次设置一键-debug)），只点一次 **Debug**。Vitis 会下载 PL 位流、运行 FSBL 并加载两份 ELF。无需另点 **Vitis → Program Device**，也不用再为 `control` 启动 Debug。
+1. 在 **FLOW → network** 选择已配置自动下载的启动项（首次使用见[下方设置](#首次设置一键-debug)），只点一次 **Debug**。Vitis 会下载 PL 位流、运行 FSBL 并加载两份 ELF。无需另点 **Vitis → Program Device**，也不用再为 `control` 启动 Debug。
 2. 下载和初始化无报错、双核停在[应用入口](verification/experiment/e4/review14/check.txt)后，即使当前高亮的是 A53，也先选 **Cortex-R5 #0**（`control.elf`）点 **Continue**。若停在 `main`，在该核再点一次 **Continue**。
 3. 等 R5F_0 显示 **Running**，再选 **Cortex-A53 #0**（`network.elf`）点 **Continue**。若停在 `main`，在该核再点一次 **Continue**。
 4. 两核均为 **Running** 后，从桌面打开 **Motor Control Studio**，单客户端连接 GEM3。按[无母线操作卡](verification/experiment/e4/E4_2_ZH.md#桌面连接与记录)核对设备与停机状态，开始记录并接续 24 V 辅助上电流程。
@@ -21,13 +21,13 @@
 
 ### 首次设置一键 Debug
 
-[app6 原包](verification/experiment/e4/review14/package.json#L27-L96)只带 `MBDL4_E4_Unified_Manual`。先将 `app6/network/_ide/launch.json` 原件另存备份。在 **FLOW → network → Debug** 旁打开 **Open Settings**，悬停在原配置名上，点 [Duplicate](https://docs.amd.com/r/2026.1-English/ug1400-vitis-embedded/Launch-Configurations)。将副本命名为 `MBDL4_E4_Unified_Auto`，仅修改副本，保存后日常使用这一项。
+[app6 原包](verification/experiment/e4/review14/package.json#L27-L96)只带 `MBDL4_E4_Unified_Manual`。本轮直接在 **FLOW → network → Debug → Open Settings** 中配置该项。已有配置可直接使用，按下表核实 **Program Device** 与位流路径。若希望保留单独的备用项，可用 [Duplicate](https://docs.amd.com/r/2026.1-English/ug1400-vitis-embedded/Launch-Configurations) 另建 `MBDL4_E4_Unified_Auto`。名称不决定是否下载。
 
-| 副本设置 | 取值 |
+| 启动项设置 | 取值 |
 |---|---|
 | Target Connection / Target Setup Mode | `Local` / Baremetal Debug |
 | Device → Select | 取消 Auto Detect，选择现场的 Digilent JTAG-HS1 和同板的 PL、PS。本次 PL 为 `2-xczu5`，换板或换线后按实际枚举选择 |
-| Bitstream File | 点 **Browse** 选仓库下的 `.runtime/e4/d3/hardware/ax04b_an706.bit`，替换副本继承的 `network/_ide/bitstream/` 路径 |
+| Bitstream File | 点 **Browse** 选仓库下的 `.runtime/e4/d3/hardware/ax04b_an706.bit`，替换原来的 `network/_ide/bitstream/` 路径 |
 | **[Program Device](https://docs.amd.com/r/2026.1-English/ug1400-vitis-embedded/Main-Page?contentId=OkRrtLaJgJ9Y4Q8V7FV90A)** | **勾选**，让 Debug 自动下载上述位流。Partial Bitstream、Skip Revision Check 均不勾选 |
 | 初始化 | 勾选 Reset Entire System、Enable RPU Split Mode、Init With FSBL。Reset APU、Reset RPU 不勾选 |
 | Board Initialization | FSBL，沿用 `.runtime/e4/d3/platform/dual/export/dual/sw/boot/fsbl.elf`，退出符号 `XFsbl_Exit` |
@@ -37,13 +37,13 @@
 **预期顺序**　系统复位 → 配置 PL → FSBL 初始化及交接 → 加载双核 ELF。[AMD 2026.1 的 JTAG 分支](https://github.com/Xilinx/embeddedsw/blob/b5cd5477bb44b9fadd98be10ea2f12705b9287f3/lib/sw_apps/zynqmp_fsbl/src/xfsbl_handoff.c#L784-L793)在交接时检测到 `PL_DONE` 后，依次解除 PS–PL 隔离、释放 PL 复位。正常启动无需手动执行 Tcl 或读取隔离寄存器。保留两核的 Stop At Entry，由操作者决定何时继续运行。
 
 <details>
-<summary>备用 · 单独下载 PL，再用原 Manual 启动双核</summary>
+<summary>备用 · 单独下载 PL，再用关闭自动下载的启动项运行双核</summary>
 
 沿用此前多次使用的手动流程。若从一键模式切换，先结束已打开的调试会话。
 
 1. 打开 **Vitis → Program Device**，选项目 `network`、连接 `Local`。点 **Device → Select**，[取消 Auto Detect 并手选器件](https://docs.amd.com/r/2026.1-English/ug1400-vitis-embedded/Multi-Cable-and-Multi-Device-Support?contentId=TpY54qTgxBf_0P5ZsC1O5g)。本次选 Digilent JTAG-HS1 和 PL `2-xczu5`（IDCODE `04720093`），再点 **Select**。
 2. **Bitstream/PDI** 选同一份 `.runtime/e4/d3/hardware/ax04b_an706.bit`。Partial Bitstream、Skip Revision Check 均不勾选。点 **Program**，本次 Output 出现 `FPGA configuration complete.` 表示位流下载成功。
-3. 回到 **FLOW → network**，用原 `MBDL4_E4_Unified_Manual` 启动一次 Debug。该项保留 Auto Detect，**Program Device 不勾选**。双核加载正常后，按上文顺序先继续 R5F_0，再继续 A53_0。
+3. 回到 **FLOW → network**，先核实备用项 **Program Device 不勾选**，避免重复下载，再启动一次 Debug。双核加载正常后，按上文顺序先继续 R5F_0，再继续 A53_0。
 
 2026-12-27 现场记录中，Local 测试成功，自动选取时报 `Connection not found with name`，手选后下载成功。原手动项启用了 Reset Entire System。[系统复位可能清除 PL 配置](https://docs.amd.com/r/en-US/ug1085-zynq-ultrascale-trm/PL-Clearing)，FSBL 能否自动处理隔离和复位取决于交接时的 `PL_DONE`。若复位清掉位流，优先改用上面的一键 Debug。
 
@@ -68,9 +68,9 @@ psu_ps_pl_reset_config
 <details>
 <summary>交付记录与离线复核</summary>
 
-一键项由操作者在本地首次创建，本版 app6 一键启动尚未记录实测结果。[本版 ELF 入口](verification/experiment/e4/review14/check.txt)为 R5F_0 `0x3C`、A53_0 `0x10000000`。
+[本轮一键启动与双核运行已实测](verification/experiment/e4/review109/field.md)。[本版 ELF 入口](verification/experiment/e4/review14/check.txt)为 R5F_0 `0x3C`、A53_0 `0x10000000`。
 
-复制配置会改变工作区的 `launch.json`。[原离线脚本](scripts/check_a53_ro.py#L91-L98)要求文件中只有一个启动项，[原清单](verification/experiment/e4/review14/manifest.json)也记录了该文件的哈希。仅在复核原交付包时使用留存的原始文件。日常 Debug 无需运行离线脚本。
+编辑或复制配置会改变工作区的 `launch.json`。[原离线脚本](scripts/check_a53_ro.py#L91-L98)要求文件中只有一个启动项，[原清单](verification/experiment/e4/review14/manifest.json)也记录了该文件的哈希。仅在复核原交付包时使用留存的原始文件。日常 Debug 无需运行离线脚本。
 
 </details>
 

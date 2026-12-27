@@ -1,11 +1,11 @@
 # AXU5EV 当前交接 · 统一 E4
 
-**E4 上板首选[一键 Debug](../README.md#e4-vitis-debug)。** [#108](https://github.com/kazecode666/AXU5EV/pull/108) 已合并，当前为 d3/app6。首次按[配置说明](../README.md#首次设置一键-debug)复制原手动项，在本地副本 `MBDL4_E4_Unified_Auto` 中指定 d3 位流并勾选 **Program Device**。
+**E4 上板首选[一键 Debug](../README.md#e4-vitis-debug)。** [#108](https://github.com/kazecode666/AXU5EV/pull/108) 已合并，当前为 d3/app6。按[配置说明](../README.md#首次设置一键-debug)核实 d3 位流和 **Program Device** 勾选状态。可直接使用已配置好的 `MBDL4_E4_Unified_Manual`，另建 Auto 可选。
 
 - **日常启动**　选 `network` 的一键项，只点一次 **Debug**。JTAG FSBL 检测到 `PL_DONE` 后解除 PS–PL 隔离并释放 PL 复位。下载和初始化无报错、两核停在入口后，先继续 R5F_0，等它显示 **Running** 再继续 A53_0。两核均为 **Running** 后连接 Studio。正常启动无需手动执行 Tcl 或读取隔离寄存器。
-- **备用**　仅在一键方式不可用时，按 README 单独下载 PL，再用原 `MBDL4_E4_Unified_Manual` 启动双核。该项的 **Program Device** 保持不勾选。
+- **备用**　仅在一键方式不可用时，按 README 单独下载 PL，再用 **Program Device** 未勾选的备用项启动双核。
 
-**2026-12-27 现场进度**　本轮已下电。操作者截图记录了手动下载 d3 位流成功，R5 #0 暂停，A53 #0 停在 `0x10000000`。app6 一键启动、双核运行、Studio 联机和三相校准尚无本轮实测记录。功率操作未放行。
+**2026-12-27 现场进度**　[本轮记录](../verification/experiment/e4/review109/field.md)已核对一键启动、双核联机、24 V 复位、灯灭与三相 1024 点。CH5 仅有观察。首故障码 20 待查，三次历史 STOP 逻辑通过，末次断开 R5_INVALID 与物理断能仍待核实。功率操作未放行。
 
 1. [交付索引](tasks/e4_2_preparation.md) → [app6 配套、启动与证据](../verification/experiment/e4/review14/README.md)。`.runtime/e4/d3` 下使用 `app6`，PL `45345003`、App `45344105`、schema 4。核对 A53 与 R5F 两个独立提交值及清单，同目录 app5 整套回退，禁止混用双核或借用 d2、d1。双核构建提交为 `c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd`。
 2. [桌面 Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) 使用[工作区指南](../docs/WORKSPACE_GUIDE_ZH.md)指定的桌面入口启动，保留工作树、主目录未提交模型和实验记录。旧版整体回退见[工作区](../docs/WORKSPACE_GUIDE_ZH.md)。

@@ -2,11 +2,17 @@
 
 [执行任务书与审查意见](https://github.com/kazecode666/AXU5EV/pull/108) · [E4-1 合并基线](https://github.com/kazecode666/AXU5EV/commit/640c6ddaf3b2694df65ce81558fc8a320230f417) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [app2 回退清单](../../verification/experiment/e4/review1/manifest.json)
 
-## 第 14 节 · 当前交付
+## [PR #109](https://github.com/kazecode666/AXU5EV/pull/109) · 2026-12-27
+
+[现场记录与三次 STOP 核对](../../verification/experiment/e4/review109/field.md) · [一键 Debug](../../README.md#e4-vitis-debug) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
+
+app6 一键 Debug、双核联机、24 V 复位与三相校准已观察。CH5 仅有原码与单工况仪表读数，码 20、末次断开及物理断能仍待查。未放行功率。以下为 #108 历史记录。
+
+## 第 14 节 · app6 交付
 
 [app6 逐项复核、原始读数与构建](../../verification/experiment/e4/review14/README.md) · [清单](../../verification/experiment/e4/review14/manifest.json) · [无母线卡](../../verification/experiment/e4/E4_2_ZH.md)
 
-在 `90a24b9` 上完成正常 END 与同连接重开、可见变量迁移、24 V 分支提示和旧 ABI 握手。d3 平台复用，app6 双核源码 `c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd`。保留 d3/app5 回退，Draft 待复审，现场 `NOT_RUN`。
+在 `90a24b9` 上完成正常 END 与同连接重开、可见变量迁移、24 V 分支提示和旧 ABI 握手。d3 平台复用，app6 双核源码 `c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd`。保留 d3/app5 回退，当时现场 `NOT_RUN`。
 
 ## 第 13 节 · 回退基线
 

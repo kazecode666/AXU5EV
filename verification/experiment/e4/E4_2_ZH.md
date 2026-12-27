@@ -2,7 +2,7 @@
 
 **[Vitis 一键 Debug 与双核启动](../../../README.md#e4-vitis-debug) · [现场进度](../../../coordination/HANDOFF.md)**
 
-只用统一 app6，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
+[12 月 27 日记录](review109/field.md)已完成三相零偏，CH5 未标定，码 20 和断开告警待查。以下供另获许可后使用，先独立核实故障处置、断能及残压。仅接 24 V 时测点也可带电。只用统一 app6，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
 
 [三页界面与前轮验收](review13/README.md) · [第 9 节离线复核](app3/review1/README.md) · [app6 配套清单](review14/manifest.json) · [工程与回退](review14/README.md) · [桌面 Studio 3](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [接口依据](https://github.com/kazecode666/J16-MBDL4-Module/blob/22e5c67c94de88c4c7b50a6e7286e6700a51fe8e/docs/interface_evidence.md)
 
@@ -14,13 +14,13 @@
 
 ## Vitis 启动
 
-**首选一键 Debug。** 下载期间只给控制板上电，驱动板 24 V 先关。打开 `.runtime/e4/d3/app6` 工作区。首次使用按 [README](../../../README.md#首次设置一键-debug)备份 `launch.json` 并复制原手动项，为副本指定 d3 位流并勾选 **Program Device**。
+**首选一键 Debug。** 下载期间只给控制板上电，驱动板 24 V 先关。打开 `.runtime/e4/d3/app6` 工作区。首次使用按 [README](../../../README.md#首次设置一键-debug)核实 d3 位流并勾选 **Program Device**。本轮直接用已配置的 `MBDL4_E4_Unified_Manual`，另建 Auto 可选。
 
-1. 在 **FLOW → network** 选择 `MBDL4_E4_Unified_Auto`，点一次 **Debug**。Vitis 自动下载 PL 位流、运行 FSBL 并加载两份 ELF。无需单独下载 PL 或再为 `control` 启动 Debug。
+1. 在 **FLOW → network** 选择已核实的一键项，点一次 **Debug**。Vitis 自动下载 PL 位流、运行 FSBL 并加载两份 ELF。无需单独下载 PL 或再为 `control` 启动 Debug。
 2. 下载和初始化无报错、两核停在入口后，选 **Cortex-R5 #0**（R5F_0）点 **Continue**。等它显示 **Running**，再选 **Cortex-A53 #0**（A53_0）点 **Continue**。若停在预设的 `main` 断点，在该核再点一次 **Continue**。
 3. 两核均为 **Running** 后，进入下节连接 Studio。正常启动无需手动执行 Tcl 或读取隔离寄存器。
 
-**备用 · 手动下载 PL**　仅在一键方式不可用时采用。先结束已有调试会话，按 [README 的备用步骤](../../../README.md#e4-vitis-debug)用 **Vitis → Program Device** 手动下载同一份位流，再用 `MBDL4_E4_Unified_Manual` 启动一次 Debug。原手动项的 **Program Device** 保持不勾选，双核运行顺序同上。
+**备用 · 手动下载 PL**　仅在一键方式不可用时采用。先结束已有调试会话，按 [README 的备用步骤](../../../README.md#e4-vitis-debug)用 **Vitis → Program Device** 手动下载同一份位流，再用 **Program Device** 未勾选的备用项启动一次 Debug，双核运行顺序同上。
 
 ## 桌面连接与记录
 
