@@ -283,6 +283,9 @@ class Device(QSplitter):
         page.addWidget(self.bus)
         page.addWidget(self.source)
         page.addWidget(self.w.an706_panel)
+        # Preview and read-only history are also available without a controller.
+        self.w.an706_panel.bus.studio = self.w
+        page.addWidget(self.w.an706_panel.bus)
         page.addWidget(self.w.legacy_setup)
         self.bus.toggled.connect(self.show_bus)
         self.show_bus(False)
@@ -514,6 +517,10 @@ class Device(QSplitter):
         self.adc.setVisible(w.is_an706())
         self.bus.setVisible(w.is_an706())
         self.voltage.setVisible(w.e4.active and bool(sample))
+        form = w.an706_panel.bus
+        form.setVisible(w.e4.active or not w.identity)
+        if not w.identity:
+            form.readback.setText("设备未连接 · 仅离线预览")
         if w.e4.active:
             self.show_bus(self.bus.isChecked())
             lane = (sample.get("adc_lanes") or [{}]*5)[4]
@@ -522,8 +529,16 @@ class Device(QSplitter):
             in_range = valid and policy["vdc_lo_mv"] <= 1000 * sample["vdc_v"] <= policy["vdc_hi_mv"]
             value = ("未知" if not sample else "未标定" if not active & 16 else "当前无效" if not valid
                      else f"{sample['vdc_v']:.5f} V · " + ("工作范围内" if in_range else "未在工作范围"))
-            w.an706_panel.bus.readback.setText(f"{value}    ·    活动 / 采样 #{lane.get('active_version','—')} / "
-                                               f"{lane.get('sample_version','—')}    ·    采样号 {sample.get('sample_id','—')}")
+            cfg = w.an706_panel.applied
+            if active & 16:
+                if cfg and cfg.bus_version and cfg.matches(sample):
+                    value = "已标定 · " + value if valid else "配置已回读 · 当前电压无效"
+                else:
+                    value = "本轮待核 · " + value
+            form.readback.setText(value + " · FOC " + result(foc_bus_valid(sample), "有资格", "无资格"))
+            form.actual.setText(f"设备回读 · 活动 / 采样 #{lane.get('active_version','—')} / "
+                                f"{lane.get('sample_version','—')} · B16 {lane.get('bias_q16','—')} · "
+                                f"采样号 {sample.get('sample_id','—')} · 掩码 {sample.get('active_enable','—')}")
         self.source.setVisible(w.is_an706() and self.bus.isChecked())
         self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"

@@ -860,6 +860,7 @@ class Studio(QMainWindow):
         if self.worker is not None:
             self.disconnecting = True
             self.worker.submit("disconnect")
+            self.an706_panel.interrupt_bus("主动断开")
             self.refresh_controls()
 
     def connection_finished(self):
@@ -884,6 +885,7 @@ class Studio(QMainWindow):
         if not was_e3 and self.is_an706() and not self.e4.active:
             self.drafts[self.identity["application_id"]] = [
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
+        self.an706_panel.interrupt_bus("连接中断")
         self.experiments.log("断开连接 · " + reason)
         if self.experiments.pc and hasattr(self.experiments.pc, "record"):
             self.experiments.pc.record["interrupted"] = True
@@ -980,18 +982,24 @@ class Studio(QMainWindow):
             limit = cfg["values"][key] if drive else legacy
             self.refs[field].setRange(-limit, limit)
         self.drive_line.setVisible(drive and self.device.raw_logic.isChecked())
-        for action in (Action.REFERENCE, Action.PAUSE):
-            self.actions[action].setVisible(drive)
+        self.actions[Action.REFERENCE].setVisible(drive)
+        # In E4 the stage owns these rows. Even a show/hide within a single
+        # status callback can resize the grid before the next paint.
+        if not self.e4.active:
+            self.actions[Action.PAUSE].setVisible(drive)
+            self.quick_prep["确认行程零点"].setVisible(drive)
         for action in (Action.ARM, Action.RELAY, Action.ENABLE):
-            self.actions[action].setText((DRIVE_ACTIONS if drive else ACTION_NAMES)[action])
+            title = (DRIVE_ACTIONS if drive else ACTION_NAMES)[action]
+            if self.actions[action].text() != title:
+                self.actions[action].setText(title)
         self.an706_panel.setVisible(connected and not self.e3.enabled and profile == 3)
-        self.quick_prep["确认行程零点"].setVisible(drive)
-        self.an706_panel.setEnabled(ready)
         self.legacy_setup.setVisible(profile in (1, 2))
         self.legacy_calibration.setVisible(profile == 2)
         self.an706_panel.qep.setVisible((profile == 3 or not self.identity) and not self.e3.enabled)
         self.an706_panel.writable = ready and profile == 3 and not self.identity.get("read_only")
-        self.an706_panel.update_controls()
+        if not self.e4.active:
+            self.an706_panel.setEnabled(ready)
+            self.an706_panel.update_controls()
         self.start_trend_button.setVisible(self.trend_file is None)
         self.stop_trend_button.setVisible(self.trend_file is not None)
         self.connect_button.setVisible(self.worker is None)
@@ -1007,16 +1015,28 @@ class Studio(QMainWindow):
         self.start_trend_button.setEnabled(connected and not self.e3.enabled and self.trend_file is None)
         self.trend_flat_adc.setVisible(profile == 3)
         self.trend_flat_adc.setEnabled(self.trend_file is None)
-        self.stop_trend_button.setEnabled(self.trend_file is not None)
-        draft = Mode(self.mode.currentData())
-        board_mode = self.control.get("selected_mode")
-        for action, item in self.actions.items():
-            enabled = ready and not (real and action in REAL_DISABLED)
-            item.setEnabled(enabled)
-            item.setToolTip("REAL IO 功率动作受限" if real and action in REAL_DISABLED else "")
+        self.refresh_trend_stop()
         self.actions[Action.STOP].setEnabled(connected)
         self.actions[Action.STOP].setToolTip("停止并撤销反馈 · 不代表机械静止或断电")
         self.actions[Action.CALIBRATE].setVisible(profile in (1, 2))
+        for widget in (self.gain_a, self.gain_b, self.gain_button):
+            widget.setEnabled(ready and profile == 2)
+        for widget in (self.fine, self.actions[Action.FINE_PHASE], self.actions[Action.DRIVER_RESET]):
+            widget.setVisible(connected and not drive and not real)
+        self.fine.setEnabled(not drive)
+        for action in (Action.RELAY, Action.ENABLE):
+            self.actions[action].setVisible(preview or drive)
+        if self.e4.active:
+            # E4Panel.refresh evaluates fresh status/sample and permissions on
+            # every update. Don't apply legacy permissions between evaluations.
+            self.update_run()
+            return
+        draft = Mode(self.mode.currentData())
+        board_mode = self.control.get("selected_mode")
+        for action, item in self.actions.items():
+            if action != Action.STOP:
+                item.setEnabled(ready and not (real and action in REAL_DISABLED))
+                item.setToolTip("REAL IO 功率动作受限" if real and action in REAL_DISABLED else "")
         self.checklist.setText(
             "J15  采样板与接地  →  主板     |     J16  共享缓冲  →  控制输出 / 编码器输入\n"
             "分别核对接口板安装、驱动器端控制线、控制电源、动力隔离与独立停机条件。"
@@ -1038,18 +1058,12 @@ class Studio(QMainWindow):
         self.actions[Action.ALIGN_START].setEnabled(ready and not real and selected and board_mode == Mode.ALIGNMENT)
         self.actions[Action.SETPOINT].setEnabled(ready and not real and selected and board_mode == draft
                                                  and draft in (Mode.POSITION, Mode.CURRENT, Mode.SPEED))
-        for widget in (self.gain_a, self.gain_b, self.gain_button):
-            widget.setEnabled(ready and profile == 2)
         for action in (Action.RELAY, Action.ENABLE):
-            self.actions[action].setVisible(preview or drive)
             self.actions[action].setEnabled(ready and preview and self.control.get("armed", False))
         if profile == 3:
             self.actions[Action.CALIBRATE].setEnabled(False)
             self.actions[Action.DRIVER_RESET].setEnabled(False)
-        for widget in (self.fine, self.actions[Action.FINE_PHASE], self.actions[Action.DRIVER_RESET]):
-            widget.setVisible(connected and not drive and not real)
-        self.fine.setEnabled(not drive)
-        if drive and not self.e4.active:
+        if drive:
             self.fine.setValue(0)
             self.actions[Action.FINE_PHASE].setEnabled(False)
             self.actions[Action.FINE_PHASE].setToolTip("首轮实机控制仅使用自动对齐角，微调固定为零")
@@ -1147,7 +1161,8 @@ class Studio(QMainWindow):
         self.actual.setVisible(bool(self.identity))
         self.actual.setToolTip("最新有效帧中的运行模式")
         permission = "未知" if not state else "已授予" if state["armed"] else "未授予"
-        self.global_state.setText(f"{actual_name} · 许可{permission}")
+        if not self.e4.active:
+            self.global_state.setText(f"{actual_name} · 许可{permission}")
         mode = self.mode.currentData()
         target = state.get("selected_mode")
         confirmed = state.get("selection_confirmed")
@@ -1186,13 +1201,14 @@ class Studio(QMainWindow):
                 number.setText(value)
                 number.setToolTip(meaning(key, name) + f"  ·  {value} {unit}")
         writable = bool(self.identity) and not readonly and (not self.is_an706() or drive or self.identity.get("t11_preview"))
-        for action in (Action.SELECT, Action.CONFIRM):
-            self.actions[action].setVisible(not self.identity or bool(writable and not (drive and running)))
-        for action in (Action.ARM, Action.START, Action.SETPOINT, Action.PAUSE):
-            item = self.actions[action]
-            item.setVisible((not self.identity and action in (Action.ARM, Action.START)) or bool(writable and (item.isEnabled() or
-                                 drive and action in (Action.ARM, Action.START) and not running or
-                                 drive and running and action in (Action.SETPOINT, Action.PAUSE))))
+        if not self.e4.active:
+            for action in (Action.SELECT, Action.CONFIRM):
+                self.actions[action].setVisible(not self.identity or bool(writable and not (drive and running)))
+            for action in (Action.ARM, Action.START, Action.SETPOINT, Action.PAUSE):
+                item = self.actions[action]
+                item.setVisible((not self.identity and action in (Action.ARM, Action.START)) or bool(writable and (item.isEnabled() or
+                                     drive and action in (Action.ARM, Action.START) and not running or
+                                     drive and running and action in (Action.SETPOINT, Action.PAUSE))))
         required = bool(drive) and mode in (Mode.SPEED, Mode.POSITION, Mode.ALIGNMENT)
         calibrated = bits is not None and bits & 32
         if self.e4.active:
@@ -1208,11 +1224,15 @@ class Studio(QMainWindow):
                   ("编码器反馈", "有效" if enc else "等待反馈" if sample.get("qep_buffer_requested") else "未开启" if sample else "未知"),
                   ("保护条件", protection), ("行程与对齐", alignment))
         for item, (title, text) in zip(self.conditions, checks):
+            if self.e4.active and item is self.conditions[3]:
+                continue
             if not self.identity:
                 text = "—"
             elif readonly or not drive:
                 text = "不适用"
-            item.setText(f"{title}        {text}    ›")
+            caption = f"{title}        {text}    ›"
+            if item.text() != caption:
+                item.setText(caption)
         if not self.identity:
             reason = ""
         elif self.an706_panel.operation and self.an706_panel.operation.verb == "stop":
@@ -1262,7 +1282,7 @@ class Studio(QMainWindow):
         self.prep_result.setText(self.an706_panel.summary.text())
         if not self.e4.active:
             self.prep_result.setVisible(self.workspace.height() >= 600 or bool(self.an706_panel.operation))
-        if not readonly and drive and not running and self.identity:
+        if not self.e4.active and not readonly and drive and not running and self.identity:
             self.actions[Action.START].setToolTip(reason)
             self.actions[Action.ARM].setToolTip(reason)
         if self.workspace.height() < 490 and confirmed:
@@ -1307,7 +1327,9 @@ class Studio(QMainWindow):
                         detail += " · " + format_values(values)
                 self.experiments.log(f"本机提交 · {self.action_name(action)} · {detail}")
             elif kind == "an706-operation":
-                self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}")
+                if args[1] == "an706-bus" and not self.an706_panel.bind_bus(args[2:]):
+                    return
+                self.experiments.log(f"本机提交 · {args[1]} #{args[0]} {args[2:]}", pc_only=args[1] == "an706-bus")
             elif kind == "request" and args[0] == "calibration-gains":
                 self.experiments.log(f"本机提交 · Q24 {args[1:]}")
             self.worker.submit(kind, *args)
@@ -1449,6 +1471,28 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
+        panel = self.an706_panel
+        check = panel.bus_check
+        if check:
+            if monotonic() >= panel.operation.deadline:
+                panel.tick()
+            elif topic in ("sample_gap", "error", "invalid"):
+                panel.interrupt_bus("采样中断" if topic == "sample_gap" else "通信异常")
+            elif check.owner is not self.experiments.pc or check.owner.duration is not None or self.disconnecting:
+                panel.interrupt_bus("记录或连接已中断")
+            elif topic in ("sample", "status") and (data.get("boot"), data.get("net_boot")) != check.boots:
+                panel.interrupt_bus("启动对变化")
+            elif topic == "sample":
+                # Do not label stale data or an unwritable sample as a new readback.
+                self.expire_live_feedback()
+                if self.sample_time is not None and monotonic() - self.sample_time >= self.monitor.stale_seconds:
+                    panel.interrupt_bus("采样已过期")
+                if getattr(self.trend_file, "error", None):
+                    panel.interrupt_bus("趋势写入失败 · 记录不完整")
+        if (topic == "traffic" and data["verb"] == "an706-bus"
+                or topic == "an706-operation-reply" and data[1] == "an706-bus"):
+            if not panel.bus_check or panel.operation.acknowledged or not panel.bus_check.accept(topic, data):
+                return
         if self.e4.active:
             self.e4.on_packet(topic, data)
         self.experiments.observe_packet(topic, data)
@@ -1655,7 +1699,8 @@ class Studio(QMainWindow):
                 if self.sample_time:
                     self.an706_panel.received = self.sample_time
                 if stop and self.an706_panel.operation is None:
-                    self.experiments.log(f"{stop.verb} #{stop.ticket} · {self.an706_panel.summary.text()}")
+                    self.experiments.log(f"{stop.verb} #{stop.ticket} · {self.an706_panel.summary.text()}",
+                                         pc_only=stop.verb == "an706-bus")
                 if stopping and self.an706_panel.operation is None:
                     self.report(self.an706_panel.summary.text())
                 self.sample_line.setText("实时反馈")
@@ -1710,7 +1755,8 @@ class Studio(QMainWindow):
             if verb != "stop":
                 self.diagnostics.set_feedback_reply(verb, response)
             self.an706_panel.receipt(ticket, verb, response)
-            self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}")
+            self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}",
+                                 pc_only=verb == "an706-bus")
         elif topic == "error":
             self.e4.busy = None
             if self.library.pending_trace:
@@ -1750,6 +1796,8 @@ class Studio(QMainWindow):
         now = monotonic()
         self.timer_lag = round(max(0, now - self.timer_due), 4)
         self.timer_due = now + .1
+        if getattr(self.trend_file, "error", None):
+            self.recording_failed(self.experiments.pc, str(self.trend_file.error))
         if self.e3.enabled:
             self.e3.refresh()
             return
@@ -1867,11 +1915,26 @@ class Studio(QMainWindow):
         try:
             recording.append(sample)
         except OSError as error:
+            self.recording_failed(self.experiments.pc, f"趋势 CSV 写入失败：{error}")
+
+    def recording_failed(self, cap, message):
+        if cap is self.experiments.pc and cap is not None:
+            self.an706_panel.interrupt_bus("写入失败 · 记录不完整")
+            if hasattr(cap, "record"):
+                cap.record.update(interrupted=True, incomplete=True)
             self.stop_trend()
-            self.trend_status.setText(f"写入中止 ｜ {recording.path.name}")
-            self.report(f"趋势 CSV 写入失败：{error}")
+            self.trend_status.setText("写入中止 · 记录不完整")
+        self.report(f"记录不完整 · {message}")
+
+    def refresh_trend_stop(self):
+        waiting = self.an706_panel.bus_check is not None
+        self.stop_trend_button.setEnabled(self.trend_file is not None and not waiting)
+        self.stop_trend_button.setToolTip("CH5 正在核对，请等待结果。STOP 和断开仍可用。" if waiting else "")
 
     def stop_trend(self):
+        if self.an706_panel.bus_check:
+            self.report("CH5 正在核对，暂不能结束趋势。STOP 和断开仍可用。")
+            return
         recording = self.trend_file
         if recording is None:
             return
@@ -1889,5 +1952,5 @@ class Studio(QMainWindow):
             self.experiments.register(recording.path, cap)
         except OSError as error:
             self.trend_status.setText(f"关闭失败 ｜ {recording.path.name}")
-            self.report(f"趋势 CSV 关闭失败：{error}")
+            self.report(f"记录不完整 · 趋势 CSV 关闭失败：{error}")
         self.refresh_controls()

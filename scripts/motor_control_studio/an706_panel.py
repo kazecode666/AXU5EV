@@ -7,8 +7,11 @@ from time import monotonic
 
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
-from .ch5 import BusForm
+from .ch5_form import BusForm
+from .ch5 import valid_zero_load
+from .telemetry import adc_value, bus_valid
 from .e42_stop import observe_stop
+from .e42_recording import BusCheck
 from .panels import button, label
 from .style import set_alert
 
@@ -38,12 +41,15 @@ class AppliedConfig:
     cal_version: int = 0
     bus_version: int = 0
     evidence: dict | None = None
+    boots: tuple = ()
 
     def matches(self, sample):
         e = sample.get("e4", {})
         lanes = sample.get("adc_lanes", ())
         flags = e.get("flags", 0)
         quality = sample.get("adc_quality", CAL_BUSY)
+        if self.boots and (sample.get("boot"), sample.get("net_boot")) != self.boots:
+            return False
         if (not self.version or self.mask not in (7, 15, 23, 31) or len(lanes) != 5
                 or sample.get("active_enable") != self.mask or sample.get("gain_source") != "nominal"
                 or not sample.get("raw_valid") or quality & (CAL_BUSY | CAL_DENIED | CAL_FAILED | CAL_TIMEOUT | (1 << 13))
@@ -60,6 +66,10 @@ class AppliedConfig:
                 if (lane.get("active_version") != version or lane.get("sample_version") != version
                         or lane.get("bias_q16") != self.biases[i]):
                     return False
+        # A verified CH5 slot can temporarily have no voltage. Never carry a
+        # successful conversion over a new raw code, including after recovery.
+        if self.bus_version and self.boots and not bus_value_matches(self, sample):
+            return False
         return not self.cal_version or bool(
             sample.get("cal_samples") == 1024 and quality & CAL_DONE
             and not quality & (CAL_DENIED | CAL_FAILED | CAL_TIMEOUT)
@@ -79,10 +89,29 @@ class Operation:
     config: AppliedConfig | None = None
     stopped_status: bool = False
     timed_out: bool = False
+    receipt_frame: int | None = None
+    check: BusCheck | None = None
 
     @property
     def acknowledged(self):
         return self.receipt_tick is not None
+
+
+def bus_value_matches(cfg, sample):
+    """Accept an explicitly invalid frame, never a missing or contradictory value."""
+    raw = adc_value(sample, "adc_ch5_raw")
+    flags = sample.get("e4", {}).get("flags", 0)
+    mask = sample.get("valid_mask")
+    if (raw is None or type(mask) is not int or "vdc_v" not in sample
+            or bool(mask & 16) != bool(flags & 8) or cfg.mask & 16 and not cfg.evidence):
+        return False
+    if not mask & 16:
+        return sample["vdc_v"] is None and sample.get("foc_vdc_valid") is False
+    if not cfg.mask & 16 or not bus_valid(sample):
+        return False
+    expected = (raw * 65536 - cfg.biases[4]) * cfg.evidence["gain_q24"] / 2**40
+    # Allow one Q24 LSB plus the controller's float/JSON representation.
+    return expected >= 0 and abs(sample["vdc_v"] - expected) <= 2**-24 + abs(expected) * 2**-22
 
 
 class An706Panel(QGroupBox):
@@ -159,7 +188,10 @@ class An706Panel(QGroupBox):
         self.sync_bias = button("同步生效零偏", self.sync_phase_biases)
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.bus = BusForm(self)
-        grid.addWidget(self.bus, 15, 0, 1, 4)
+        for use, bias, gain in self.columns[:4]:
+            use.toggled.connect(self.bus.invalidate)
+            bias.textChanged.connect(self.bus.invalidate)
+            gain.textChanged.connect(self.bus.invalidate)
         self.bus.hide()
         self.update_controls()
 
@@ -253,10 +285,7 @@ class An706Panel(QGroupBox):
         if self.e4:
             self.columns[4][0].setEnabled(False)
             self.columns[3][0].setEnabled(not pending)
-            self.bus.apply.setEnabled(bool(available and not pending and self.bus.draft and
-                                           self.bus.apply in self.e4_allowed))
-            self.bus.revoke.setEnabled(bool(available and not pending and self.applied and
-                                            self.applied.mask & 16 and self.bus.revoke in self.e4_allowed))
+            self.bus.refresh_permissions(available and not pending)
             for item in (self.apply, self.zero, self.clear, self.qep):
                 item.setEnabled(item.isEnabled() and item in self.e4_allowed)
         self.preview()
@@ -274,6 +303,9 @@ class An706Panel(QGroupBox):
     def new_operation(self, verb, status, version=0, mask=0, biases=(), phase_before=()):
         op = Operation(verb, next(self.tickets), monotonic() + 3.0, version, mask, biases, phase_before)
         if self.e4:
+            interrupted = self.interrupt_bus("STOP 抢占" if verb == "stop" else "操作被替换")
+            if verb != "an706-bus" and not interrupted:
+                self.bus.unconfirm("本轮待核")
             if verb == "an706-config":
                 op.config = AppliedConfig(mask, version, biases, self.sample.get("qep_feedback_epoch"))
             elif verb == "an706-zero":
@@ -281,9 +313,15 @@ class An706Panel(QGroupBox):
             elif verb == "an706-bus":
                 old = self.applied
                 op.config = AppliedConfig(mask, old.version, biases, old.epoch, old.cal_version,
-                                          version, self.bus.draft if mask & 16 else None)
+                                          version, self.bus.draft if mask & 16 else None,
+                                          (self.sample["boot"], self.sample["net_boot"]))
             self.applied = None
         self.operation = op
+        if verb == "an706-bus":
+            # Keep the calculation visible, but consume this approval before dispatch.
+            self.bus.withdraw()
+            self.bus.reviewed.setChecked(False)
+            self.bus.result.setText("待回执及本轮新采样 · 暂未确认生效")
         self.summary.setText(status)
         set_alert(self.summary, False)
         self.progress.setVisible(verb == "an706-zero")
@@ -350,18 +388,45 @@ class An706Panel(QGroupBox):
         source = self.bus.apply if enable else self.bus.revoke
         if not (source.isEnabled() and old and old.cal_version and old.matches(self.sample or {})):
             return
-        if enable and not draft:
+        if not self.bus.recheck(enable):
             return
         bias, gain = (draft["bias_q16"], draft["gain_q24"]) if enable else (0, 0)
         mask = (old.mask & 15) | (16 if enable else 0)
         question = ("已独立复核三组同窗记录、仪表误差、极性及无削顶？" if enable else "撤销本轮母线换算？")
         if not self.confirm_for(source, "CH5", f"{question}\n仅改 CH5 · Q16 {bias} · Q24 {gain} · 掩码 {mask}"):
             return
+        if not self.bus.recheck(enable) or self.applied != old:
+            return
         version = self.next_version()
         self.begin("an706-bus", "CH5 已请求 · 等待新采样", version, mask, bias, gain,
                    version=version, mask=mask, biases=(*old.biases[:4], bias))
 
+    @property
+    def bus_check(self):
+        return self.operation.check if self.operation else None
+
+    def bind_bus(self, args):
+        w, op = self.bus.studio, self.operation
+        cap = w.experiments.pc
+        boots = w.identity.get("boot"), w.identity.get("net_boot")
+        if (not w.trend_file or not cap or not cap.evidence or cap.duration is not None
+                or op.config.boots != boots or getattr(w.trend_file, "error", None)
+                or cap.evidence.boots != dict(boot=boots[0], net_boot=boots[1])):
+            self.finish("CH5 记录或会话已变化 · 未提交", True)
+            return False
+        op.check = BusCheck(cap, op, args)
+        w.refresh_trend_stop()
+        return True
+
+    def interrupt_bus(self, reason):
+        if self.operation and self.operation.verb == "an706-bus":
+            self.finish(f"已中断 · 结果未确认 · {reason}", True, outcome="interrupted")
+            return True
+        return False
+
     def invalidate_config(self):
+        if self.e4 and not self.interrupt_bus("反馈或配置失效") and (self.applied or self.bus.draft):
+            self.bus.unconfirm("本轮待核")
         self.applied = None
         if self.operation:
             self.operation.config = None
@@ -375,6 +440,14 @@ class An706Panel(QGroupBox):
         if (not cfg or op.timed_out or not op.acknowledged
                 or not 10000 <= (sample["tick"] - op.receipt_tick) & MASK64 < 2**63):
             return None
+        if op.verb == "an706-bus":
+            frame, state = sample.get("r5_frame"), sample.get("e4", {})
+            if (op.receipt_frame is None or type(frame) is not int or not 0 <= frame <= MASK32
+                    or not 0 < (frame - op.receipt_frame) & MASK32 < 2**31
+                    or not valid_zero_load(sample) or state.get("state") != 1 or state.get("bus_pending") != 0
+                    or not state.get("flags", 0) & 8192 or state.get("target") != 0
+                    or state.get("drive_status", 255) & 95):
+                return None
         if op.verb == "an706-zero":
             biases = tuple(lane.get("bias_q16") for lane in sample["adc_lanes"][:3]) + cfg.biases[3:]
             cfg = AppliedConfig(cfg.mask, cfg.version, biases, cfg.epoch, op.version)
@@ -466,12 +539,16 @@ class An706Panel(QGroupBox):
                 set_alert(self.summary, True)
                 self.update_controls()
                 return
-            self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True)
+            self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True, outcome="rejected")
             return
-        if verb == "an706-bus" and (response.get("version") != op.version or
-                response.get("mask") != op.mask or response.get("submitted") is not True):
-            self.finish("CH5 回执不符 · 请核查", True)
-            return
+        if verb == "an706-bus":
+            op.receipt_frame = response.get("r5_frame")
+            if (not op.config or (response.get("boot"), response.get("net_boot")) != op.config.boots
+                    or type(op.receipt_frame) is not int or not 0 <= op.receipt_frame <= MASK32
+                    or response.get("version") != op.version or response.get("mask") != op.mask
+                    or response.get("submitted") is not True):
+                self.finish("CH5 回执不符 · 请核查", True)
+                return
         if verb == "an706-config" and self.nominal and (
                 response.get("gain_source") != "nominal" or response.get("version") != op.version or
                 response.get("submitted") is not True):
@@ -485,6 +562,8 @@ class An706Panel(QGroupBox):
         if type(receipt_tick) is not int or not 0 <= receipt_tick <= MASK64:
             return
         op.receipt_tick = receipt_tick
+        if op.check:
+            op.check.accepted(response)
         if not op.timed_out:
             self.summary.setText({
                 "stop": "STOP 已接受 · 正在确认停机",
@@ -541,6 +620,11 @@ class An706Panel(QGroupBox):
         if self.applied and not self.applied.matches(sample):
             self.invalidate_config()
             self.summary.setText("本轮配置回读失效 · 请核实后重新应用")
+        if self.applied and self.applied.mask & 16:
+            previous = self.bus.voltage_state
+            text = self.bus.update_voltage(self.applied.bus_version, bus_valid(sample))
+            if previous != self.bus.voltage_state:
+                self.summary.setText(text)
         self.show_active_biases(sample)
         if not sample.get("qep_buffer_requested"):
             self.feedback.setText("编码器反馈未开启")
@@ -564,9 +648,13 @@ class An706Panel(QGroupBox):
         if op.verb == "an706-bus":
             self.applied = self.verified_for(sample)
             if quality & (1 << 13):
-                self.finish("CH5 未生效 · 配置拒绝", True)
+                self.finish("CH5 未生效 · 配置拒绝", True, outcome="rejected")
             elif self.applied:
-                self.finish(f"CH5 #{op.version} 已{'应用' if op.mask & 16 else '撤销'} · 三相校准保持")
+                self.show_active_biases(sample)
+                if op.mask & 16:
+                    self.finish(self.bus.update_voltage(op.version, bus_valid(sample), initial=True))
+                else:
+                    self.finish(f"CH5 #{op.version} 已撤销 · 三相校准保持")
         elif op.verb == "an706-config":
             if quality & (1 << 13):
                 self.finish("参数未生效，控制器拒绝了配置。", True)
@@ -580,6 +668,8 @@ class An706Panel(QGroupBox):
                   or any(lane["active_version"] != op.version or lane["bias_q16"] != bias
                          for lane, bias in zip(active, op.biases))):
                 return
+            if self.e4:
+                self.bus.unconfirm("未标定")
             self.finish("名义参数已生效 · 增益与极性待实测" if self.nominal else
                         "测量参数已生效 · 增益来源由操作者确认")
         elif op.verb == "an706-zero":
@@ -602,6 +692,8 @@ class An706Panel(QGroupBox):
                     self.show_active_biases(sample)
                 self.copy_biases(sample, 3)
                 self.bias_sync_required = False
+                if self.e4:
+                    self.bus.unconfirm("未标定")
                 self.finish("三相零偏标定完成 · 已核对活动结果")
         elif op.verb == "an706-abort" and not quality & CAL_BUSY:
             # ABORT can clear the sample counter after an already committed result.
@@ -615,6 +707,8 @@ class An706Panel(QGroupBox):
                 self.bias_sync_required = True
                 self.finish("标定已停止，结果未知。应用参数前请同步生效零偏。", True)
         elif op.verb == "an706-clear" and sample["active_enable"] == 0:
+            if self.e4:
+                self.bus.unconfirm("未标定")
             self.finish("标定已清除，五路换算已停用")
         elif op.verb == "qep-feedback":
             if self.e4:
@@ -648,13 +742,23 @@ class An706Panel(QGroupBox):
                                      ("可重试 STOP。" if op.verb == "stop" else "可取消标定或按 STOP。"))
                 set_alert(self.summary, True)
             else:
-                self.finish("等待结果超时，无法确认生效。请检查连接或按 STOP。", True)
+                self.finish("等待结果超时，无法确认生效。请检查连接或按 STOP。", True, outcome="timeout")
         if self.sample is None or monotonic() - self.received >= .75:
             self.active.setText("生效零偏 · 反馈不可用")
         self.update_controls()
 
-    def finish(self, message, failed=False):
+    def finish(self, message, failed=False, *, outcome="unconfirmed"):
+        check = self.bus_check
+        if check:
+            check.finish(outcome if failed else "verified", message, self.sample)
+        if self.operation and self.operation.verb == "an706-bus":
+            if failed:
+                self.bus.unconfirm(message)
+            else:
+                self.bus.result.setText(message)
         self.operation = None
+        if check:
+            self.bus.studio.refresh_trend_stop()
         self.progress.hide()
         self.summary.setText(message)
         set_alert(self.summary, failed)

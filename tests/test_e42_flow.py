@@ -1,6 +1,7 @@
 """Unified E4, real Qt controls and both C endpoints. In-process PL stimuli, localhost only."""
 import json
 from pathlib import Path
+from time import monotonic
 import unittest
 from unittest.mock import patch
 import uuid
@@ -40,7 +41,144 @@ def capture(w, path, caption, *targets):
     w.test_images[path] = out
 
 
+class HalfCountStudio(Studio):
+    """Inject synthetic CH5 measurements at the Qt boundary only.
+
+    The C fixture's zero is 2048 with a permanently valid enabled lane. Leave
+    all C commands, receipts, masks, versions, biases, clocks and phases intact.
+    """
+    alternating = 0
+    recover = False
+
+    def on_event(self, topic, data):
+        if topic == "sample" and data["cal_samples"] == 1024:
+            lane = data["adc_lanes"][4]
+            if data["active_enable"] & 16:
+                raw = 101 if self.recover else 100
+                if self.recover:
+                    data = dict(data, vdc_v=25600 / 2**24)
+                else:
+                    data = dict(data, vdc_v=None, valid_mask=data["valid_mask"] & ~16,
+                                adc_quality=data["adc_quality"] & ~16)
+            else:
+                self.alternating ^= 1
+                raw = lane["raw"] - 2048 + 100 + self.alternating
+            data = dict(data, adc_lanes=[*data["adc_lanes"][:4], dict(lane, raw=raw)])
+        if topic in ("sample", "status") and not self.recover:
+            data = dict(data, e4=dict(data["e4"], flags=data["e4"]["flags"] & ~8))
+        super().on_event(topic, data)
+
+
 class Flow(unittest.TestCase):
+    def fractional_cycles(self, w, base, traffic, confirm, samples):
+        """Apply twice without recalibrating. Revoke while invalid, then after recovery."""
+        a, e = w.an706_panel, w.e4
+        form, original = a.bus, a.applied
+        phases = w.latest["adc_lanes"][:4]
+        boots = w.identity["boot"], w.identity["net_boot"]
+
+        def check_config(mask, version):
+            point = w.latest
+            lane = point["adc_lanes"][4]
+            self.assertEqual((point["boot"], point["net_boot"]), boots)
+            self.assertEqual(point["qep_feedback_epoch"], original.epoch)
+            self.assertEqual(point["active_enable"], mask)
+            self.assertEqual(point["e4"]["bus_pending"], 0)
+            self.assertEqual(point["e4"]["bus_version"], version)
+            self.assertEqual((lane["active_version"], lane["sample_version"]), (version, version))
+            self.assertEqual(lane["bias_q16"], 6586368 if mask & 16 else 0)
+            self.assertEqual(point["adc_lanes"][:4], phases)
+            self.assertEqual(point["cal_samples"], 1024)
+            self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()), form.result.text())
+            self.assertEqual(a.applied.cal_version, original.cal_version)
+            self.assertEqual(a.applied.biases[:4], original.biases[:4])
+            self.assertEqual(a.applied.mask, mask)
+            self.assertEqual(a.applied.bus_version, version)
+            self.assertFalse(a.operation or form.draft or form.apply.isEnabled())
+            self.assertEqual(form.revoke.isEnabled(), bool(mask & 16))
+            self.assertTrue(w.stop_trend_button.isEnabled() and w.actions[Action.STOP].isEnabled())
+            self.assertFalse(point["foc_vdc_valid"] or w.actions[Action.PREPARE].isEnabled()
+                             or w.actions[Action.PRECHARGE].isEnabled())
+
+        for version, recover in ((3, False), (5, True)):
+            w.recover = False
+            if recover:
+                form.reviewed.setChecked(True)
+                form.compute.click()
+                self.assertIsNotNone(form.draft, form.result.text())
+            confirm(form.apply)
+            until(lambda: w.latest["active_enable"] == base + 16 and not w.latest["e4"]["bus_pending"])
+            start, first_tick = monotonic(), w.latest["tick"]
+            w.go_task(1)
+            # Exceed both the Studio deadline and 3 s on the simulated PL clock.
+            until(lambda: monotonic() - start > 3.1 and w.latest["tick"] - first_tick > 3 * 50_000_000, 10)
+            samples(2)
+            check_config(base + 16, version)
+            self.assertEqual(w.latest["adc_lanes"][4]["raw"], 100)
+            self.assertIsNone(w.latest["vdc_v"])
+            self.assertFalse(w.latest["valid_mask"] & 16)
+            for label in (form.readback, form.result):
+                self.assertIn("配置已回读 · 当前电压无效", label.text())
+            print("CH5 synthetic raw 100", base + 16, version, round(monotonic() - start, 3),
+                  "s", form.result.text(), form.readback.text(), flush=True)
+            if recover:
+                w.recover = True
+                samples()
+                check_config(base + 16, version)
+                self.assertEqual(w.latest["adc_lanes"][4]["raw"], 101)
+                self.assertTrue(w.latest["valid_mask"] & 16)
+                self.assertEqual(w.latest["vdc_v"], (101 - 100.5) * 51200 / 2**24)
+                self.assertIn("已标定", form.readback.text())
+                self.assertIn("已应用", form.result.text())
+            confirm(form.revoke)
+            until(lambda: not a.operation and w.latest["active_enable"] == base)
+            w.go_task(1)
+            samples(2)
+            check_config(base, version + 1)
+            self.assertIsNone(w.latest["vdc_v"])
+            self.assertFalse(w.latest["valid_mask"] & 16)
+            self.assertIn("未标定", form.readback.text())
+            print("CH5 revoke", "after 101" if recover else "direct", base, version + 1, flush=True)
+        self.assertEqual(sum(x["verb"] == "an706-bus" for x in traffic), 4)
+        for verb in ("an706-config", "an706-zero"):
+            self.assertEqual(sum(x["verb"] == verb for x in traffic), 1)
+        w.actions[Action.STOP].click()
+        until(lambda: a.stop_check and a.stop_check.result == "passed")
+        path = w.trend_file.path
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending)
+        report = json.loads((path.parent/"experiment.json").read_bytes())["e42"]
+        slots = [s for s in report["phase_windows"] if s["bus_version"]]
+        self.assertEqual([s["bus_version"] for s in slots], [3, 4, 5, 6])
+        self.assertEqual([s["mask"] for s in slots], [base + 16, base] * 2)
+        self.assertTrue(all(s["ch5_converted"] is False and s["vdc_v"] is None for s in slots))
+        receipts = [x for x in report["events"] if x["kind"] == "receipt" and x["operation"] == "an706-bus"]
+        requests = [x for x in report["events"] if x["kind"] == "ch5_request"]
+        self.assertEqual([x["id"] for x in requests], [x["id"] for x in receipts])
+        self.assertEqual(len(receipts), len(slots))
+        for ack, slot in zip(receipts, slots):
+            self.assertEqual((ack["boot"], ack["net_boot"]), boots)
+            self.assertEqual((ack["mask"], ack["version"]), (slot["mask"], slot["bus_version"]))
+            self.assertGreaterEqual(slot["first_tick"] - ack["receipt_tick"], 10000)
+            self.assertEqual(slot["cal_samples"], 1024)
+            self.assertEqual(slot["active_lanes"][:4], phases)
+        for index in (0, 1, 3):
+            self.assertIsNone(slots[index]["first_conversion"])
+        conversion = slots[2]["first_conversion"]
+        self.assertGreater(conversion["tick"], slots[2]["first_tick"])
+        self.assertEqual((conversion["raw"], conversion["vdc_v"]), (101, 0.00152587890625))
+        rows = csv_rows(path)
+        valid = [row for row in rows if row["e4_ch5_converted_valid"] == "True"]
+        self.assertTrue(valid and all(row["e4_bus_version"] == "5" for row in valid))
+        self.assertEqual(int(valid[0]["sample_id"]), conversion["sample_id"])
+        self.assertEqual(int(valid[0]["pl_tick [50 MHz ticks]"]), conversion["tick"])
+        for version in ("3", "5"):
+            invalid = [r for r in rows if r["e4_bus_version"] == version and r["adc_ch5_raw [count]"] == "100"]
+            ticks = [int(r["pl_tick [50 MHz ticks]"]) for r in invalid]
+            self.assertGreater(ticks[-1] - ticks[0], 3 * 50_000_000)
+            self.assertTrue(all(r["e4_ch5_converted_valid"] == "False" and r["vdc_v [V]"] == "" and
+                                r["e4_ch5_foc_valid"] == "False" for r in invalid))
+
     def test_stop_before_lamp(self):
         self.run_unified(stop_before_lamp=True)
 
@@ -53,13 +191,23 @@ class Flow(unittest.TestCase):
     def test_independent_bus(self):
         self.run_unified(False, bus=True)
 
+    def test_bus_with_ch4(self):
+        self.run_unified(False, bus=True, ch4=True)
+
+    def test_fractional_zero(self):
+        self.run_unified(False, bus=True, fractional=True)
+
+    def test_fractional_zero_with_ch4(self):
+        self.run_unified(False, bus=True, fractional=True, ch4=True)
+
     def test_end_with_c(self):
         self.run_unified(False, bus=True, normal_end=True)
 
     def test_board_only_restart(self):
         self.run_unified(False, repower=True)
 
-    def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False):
+    def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False,
+                    ch4=False, fractional=False):
         app = QApplication.instance() or QApplication([])
         if Path("C:/Windows/Fonts/msyh.ttc").is_file():
             QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
@@ -76,7 +224,7 @@ class Flow(unittest.TestCase):
             lib.fixture_e4_fault(13)
             replies, traffic = {}, []
             def advance_poll(packet):
-                # Space the synthetic trends by roughly 0.05 s of PL time per PC poll.
+                # About 0.05 s of PL time per PC poll, or 0.1 s for the long invalid window.
                 # Explicitly step recovery and busy calibration below.
                 row = json.loads(packet)
                 if normal_end or repower:
@@ -85,10 +233,11 @@ class Flow(unittest.TestCase):
                     e4 = row["e4"]
                     if e4["state"] == 0 or (e4["state"] == 1 and
                                             (e4["flags"] & 1 or not e4["flags"] & 512)):
-                        lib.fixture_advance(470, 0)
+                        lib.fixture_advance(970 if fractional else 470, 0)
 
             board.reply_hook = advance_poll
-            w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            studio = HalfCountStudio if fractional else Studio
+            w = studio("127.0.0.1", board.port, demo_port=board.port)
             w.test_images = {}
             w.resize(1710, 1020)
             w.show()
@@ -250,13 +399,17 @@ class Flow(unittest.TestCase):
                                 w.reason, w.quick_prep["应用采样参数"])
                     print("PASS independent lamp step; no stale calibration/window", flush=True)
                     self.assertFalse(a.columns[4][0].isChecked() or a.columns[4][1].text())
+                    base = 15 if ch4 else 7
+                    if ch4:
+                        a.columns[3][0].setChecked(True)
+                        a.columns[3][1].setText("0")
                     confirm(w.quick_prep["应用采样参数"])
-                    until(lambda: a.operation is None and w.latest["active_enable"] == 7)
+                    until(lambda: a.operation is None and w.latest["active_enable"] == base)
                     samples()
                     self.assertIsNone(w.latest["vdc_v"])
                     self.assertEqual(w.latest["adc_lanes"][4]["raw"], 3656)
                     self.assertFalse(w.latest["foc_vdc_valid"])
-                    print("PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null", flush=True)
+                    print("PASS double high, simulated lamp, raw=3656 bus=null, mask", base, flush=True)
                     if restart:
                         before_path = new_trend("仅重开趋势 · 配置后")
                     confirm(w.quick_prep["三相零点校准"])
@@ -282,24 +435,93 @@ class Flow(unittest.TestCase):
                         before = a.applied
                         form = a.bus
                         e.bus_link.click()
+                        from test_ch5 import REVIEW
+                        # Read synthetic windows from the real PC trend. The in-process
+                        # fixture has a known origin of 2048 and a nominal Q24 slope.
+                        for i, mv in enumerate((0, 25000, 46875)):
+                            with board.lock:
+                                lib.fixture_e4_bus(mv)
+                            samples(6)
+                            w.charts.show_rows(w.timeline.rows, 10)
+                            w.charts.positions[:] = [len(w.charts.rows)-4, len(w.charts.rows)-1]
+                            for item, text in zip(form.conditions[i], ("模拟隔离", "200", "0.01")):
+                                item.setText(text)
+                            form.take[i].click()
+                            self.assertIsNotNone(form.windows[i], form.result.text())
+                            self.assertEqual(form.windows[i]["n"], 4)
+                            self.assertFalse(form.windows[i]["reasons"], form.summaries[i].text())
+                            form.inputs[i][0].setText(str(mv/1000))
+                            if i == 1:
+                                form.zero.setChecked(True)
+                                form.compute.click()
+                                self.assertIn("待独立复核", form.result.text())
+                                self.assertIsNone(form.draft)
+                        with board.lock:
+                            lib.fixture_e4_bus(0)
+                        samples(3)
+                        for field, value in REVIEW.items():
+                            if field != "reviewed":
+                                getattr(form, field).setText(value)
+                        self.assertFalse(form.zero.isChecked())
                         form.zero.setChecked(True)
-                        form.source.setText("模拟测量 · OFFLINE")
-                        for pair, values in zip(form.inputs, (("0","3656"), ("25","11848"), ("48","19384.64"))):
-                            for edit, value in zip(pair, values):
-                                edit.setText(value)
+                        form.reviewed.setChecked(True)
                         form.compute.click()
+                        self.assertIsNotNone(form.draft, (form.result.text(), form.calculation.text()))
                         self.assertEqual(form.draft["gain_q24"], 51200)
-                        for active in (True, False, True):
+                        self.assertEqual(form.draft["bias_q16"], 6586368 if fractional else 2048 << 16)
+                        if fractional:
+                            self.fractional_cycles(w, base, traffic, confirm, samples)
+                            break
+                        form.apply.click()
+                        self.assertIsNotNone(e.pending)
+                        form.inputs[1][0].setText("25.01")
+                        self.assertIsNone(e.pending)
+                        self.assertIsNone(form.draft)
+                        e.confirm.click()
+                        form.reviewed.setChecked(True)
+                        form.compute.click()
+                        self.assertIn("51220", form.calculation.text())
+                        self.assertIn("量化复核", form.calculation.text())
+                        self.assertFalse(form.apply.isEnabled())
+                        samples(2)
+                        self.assertFalse(any(x["verb"] == "an706-bus" for x in traffic))
+                        form.inputs[1][0].setText("25")
+                        # With a confirmation open, a transient bad current sum
+                        # consumes the draft. Recovery alone must not re-enable it.
+                        form.reviewed.setChecked(True)
+                        form.compute.click()
+                        form.apply.click()
+                        self.assertIsNotNone(e.pending)
+                        with patch.dict(w.latest, current_sum_a=0.101):
+                            e.refresh()
+                        e.refresh()
+                        self.assertFalse(e.pending or form.draft or form.apply.isEnabled())
+                        e.confirm.click()
+                        self.assertFalse(any(x["verb"] == "an706-bus" for x in traffic))
+                        for k, active in enumerate((True, False, True), 1):
                             w.nav[1].click()
                             w.device.select(1)
                             samples(2)
+                            if active:
+                                form.reviewed.setChecked(True)
+                                form.compute.click()
+                                self.assertIsNotNone(form.draft, form.result.text())
                             confirm(form.apply if active else form.revoke)
-                            until(lambda: a.operation is None and a.applied and a.applied.mask == (23 if active else 7))
+                            e.confirm.click()  # A second click cannot resend the request.
+                            mask = base | (16 if active else 0)
+                            until(lambda: a.operation is None and a.applied and a.applied.mask == mask)
                             samples()
-                            self.assertEqual(a.applied.biases[:3], before.biases[:3])
+                            self.assertIsNone(form.draft)
+                            self.assertEqual(sum(x["verb"] == "an706-bus" for x in traffic), k)
+                            self.assertEqual(a.applied.biases[:4], before.biases[:4])
                             self.assertEqual(a.applied.cal_version, before.cal_version)
                             self.assertEqual(w.latest["cal_samples"], 1024)
                             self.assertEqual(w.latest["vdc_v"], 0.0 if active else None)
+                            self.assertEqual(bool(w.latest["valid_mask"] & 16), active)
+                            lane = w.latest["adc_lanes"][4]
+                            self.assertEqual(lane["active_version"], a.applied.bus_version)
+                            self.assertEqual(lane["sample_version"], a.applied.bus_version)
+                            self.assertEqual(lane["bias_q16"], 2048 << 16 if active else 0)
                             self.assertFalse(w.actions[Action.PREPARE].isEnabled())
                             print("PASS CH5", a.applied.mask, a.applied.bus_version, a.applied.biases, flush=True)
                         w.nav[1].click()
@@ -374,14 +596,65 @@ class Flow(unittest.TestCase):
                             record = json.loads((path.parent/"experiment.json").read_bytes())
                             self.assertEqual(record["e42"]["stop_checks"][0]["result"], "passed")
                             break
+                        if ch4:
+                            form.reviewed.setChecked(True)
+                            form.compute.click()
+                            form.apply.click()
+                            self.assertIsNotNone(e.pending)
+                        else:
+                            self.assertIn("已应用", form.result.text())
                         w.actions[Action.STOP].click()
                         until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
+                        w.go_task(1)
+                        w.nav[0].click()
+                        w.go_task(1)
+                        samples(2)
+                        print("STOP status", form.result.text(), form.readback.text())
+                        self.assertIn("本轮待核", form.result.text())
+                        self.assertIn("本轮待核", form.readback.text())
+                        self.assertNotIn("待回执", form.result.text())
+                        self.assertNotIn("已应用", form.result.text())
+                        self.assertFalse(e.pending or form.draft or form.apply.isEnabled() or form.revoke.isEnabled())
+                        self.assertEqual(sum(x["verb"] == "an706-bus" for x in traffic), 3)
                         w.stop_trend_button.click()
                         until(lambda: not w.library.jobs.pending)
                         record = json.loads((path.parent/"experiment.json").read_bytes())
                         origins = [m["origin"] for m in record["e42"]["phase_windows"]]
                         self.assertEqual(origins, ["配置生效","校准生效","CH5 更新","CH5 撤销","CH5 更新"])
                         self.assertEqual(record["e42"]["phase_windows"][-1]["ch5"]["gain_q24"],51200)
+                        report = record["e42"]
+                        self.assertEqual([m["mask"] for m in report["phase_windows"][-3:]], [base+16, base, base+16])
+                        previews = [x["preview"] for x in report["events"] if x["kind"] == "ch5_preview"]
+                        self.assertTrue(any(not v["eligible"] and v["gain_q24"] == 51220 for v in previews))
+                        receipts = [x for x in report["events"] if x.get("operation") == "an706-bus"]
+                        self.assertEqual([x["mask"] for x in receipts], [base+16, base, base+16])
+                        requests = [x for x in report["events"] if x["kind"] == "ch5_request"]
+                        self.assertEqual([x["id"] for x in requests], [x["id"] for x in receipts])
+                        self.assertEqual([x["gain_q24"] for x in requests], [51200, 0, 51200])
+                        for slot, ack in zip(report["phase_windows"][-3:], receipts):
+                            self.assertEqual(slot["bus_version"], ack["version"])
+                            self.assertGreaterEqual(slot["first_tick"]-ack["receipt_tick"], 10000)
+                            if slot["mask"] & 16:
+                                self.assertEqual(len(slot["ch5"]["windows"]), 3)
+                                self.assertTrue(slot["ch5"]["eligible"])
+                        w.nav[2].click()
+                        w.records.open_record(path)
+                        until(lambda: w.records.raw_path == path and w.records.csv_job is None)
+                        marks = [key[2] for key in w.records.charts.event_lines]
+                        self.assertEqual(sum("CH5 更新" in text for text in marks), 2)
+                        self.assertTrue(any("CH5 撤销" in text for text in marks))
+                        self.assertFalse(form.draft or form.apply.isEnabled() or a.applied)
+                        # Read the same stable interval back from the archived CSV.
+                        original = form.windows[0]
+                        history = w.records.charts
+                        history.positions[:] = [j for j, (_, x) in enumerate(history.rows) if x and
+                                                x["tick"] in (original["first_tick"], original["last_tick"])]
+                        self.assertEqual(len(history.positions), 2)
+                        w.go_task(1)
+                        form.origin.setCurrentIndex(1)
+                        form.take[0].click()
+                        self.assertEqual(form.windows[0], original, form.result.text())
+                        self.assertFalse(form.draft or form.apply.isEnabled())
                         print("PASS CH5 events", origins)
                         break
                     if restart:

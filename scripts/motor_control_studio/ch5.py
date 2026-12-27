@@ -1,123 +1,187 @@
-"""CH5 independent meter pairs and fixed-point deployment."""
+"""CH5 meter fit, independent verification and candidate eligibility. No I/O."""
+from copy import deepcopy
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
+from itertools import combinations
 
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit
-from .panels import button, label
 from .parameters import E4_BUILD, config_for
 
 
+def valid_zero_load(sample):
+    limit = config_for({"build_id": E4_BUILD})["values"]["e4"]["sum_ma"]
+    current_sum = sample.get("current_sum_a")
+    return (sample.get("reference_permitted") is False and type(current_sum) in (int, float)
+            and abs(current_sum) * 1000 <= limit)
+
+
 def quantize(value, bits):
-    code = int((value * (1 << bits)).to_integral_value(rounding=ROUND_HALF_EVEN))
-    if not -2**31 <= code < 2**31:
+    code = (value * (1 << bits)).to_integral_value(rounding=ROUND_HALF_EVEN)
+    if not code.is_finite() or not -2**31 <= code < 2**31:
         raise ValueError("定点系数越界")
-    return code
+    return int(code)
 
 
-def fit(rows, zero, source, nominal):
-    if not source.strip() or len(rows) != 3:
-        raise ValueError("填写同窗记录编号和三个独立测量点")
+def _number(text):
+    try:
+        value = Decimal(str(text).strip())
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or abs(value.adjusted()) > 100:
+        return None
+    return value
+
+
+def meter_problem(meter_range, fluctuation_v, voltage=None):
+    """With only a peak-to-peak swing, use its full width as a conservative bound."""
+    span, swing = _number(meter_range), _number(fluctuation_v)
+    if (voltage is not None or meter_range) and (span is None or span <= 0):
+        return "缺少有效仪表量程"
+    if (voltage is not None or fluctuation_v) and (swing is None or swing < 0):
+        return "缺少有效仪表峰峰波动"
+    if span is not None and (voltage or 0) + (swing or 0) > span:
+        return "读数与峰峰波动超出仪表量程"
+    return ""
+
+
+def _point(row, name, maximum):
+    if not isinstance(row, (list, tuple)) or len(row) != 2:
+        raise ValueError(f"{name}需填写电压和同窗原码均值")
+    u, n = map(_number, row)
+    if u is None or not 0 <= u <= maximum:
+        raise ValueError(f"{name}电压应在 0～{maximum} V")
+    if n is None or not -32768 < n < 32767:
+        raise ValueError(f"{name}有符号原码缺失、越界或削顶")
+    return u, n
+
+
+def _check(g, b, u, n):
+    predicted = g * (n - b)
+    error = predicted - u
+    return dict(predicted_v=str(predicted), error_v=str(error), abs_error_v=str(abs(error)),
+                relative_pct=str(100 * error / u) if u else None)
+
+
+def _check_windows(points, windows, uncertainty, cfg, reasons):
+    """Check each selected interval separately. Never pool different operating conditions."""
+    usable = []
+    for i, (u, n) in enumerate(points):
+        name = ("拟合 1", "拟合 2", "复核点")[i]
+        w = windows[i] if i < len(windows) else None
+        if not w:
+            reasons.append(f"{name}缺少同窗统计")
+            continue
+        if (not isinstance(w, dict) or not isinstance(w.get("reasons"), list)
+                or w.get("params") != cfg["fingerprint"]):
+            reasons.append(f"{name}窗口缺少配套依据")
+            continue
+        if w["reasons"]:
+            reasons.append(f"{name} · " + "、".join(map(str, w["reasons"])))
+            continue
+        if (not all(type(w.get(k)) is int and 0 < w[k] < 2**32 for k in ("boot", "net_boot"))
+                or not all(type(w.get(k)) is int for k in ("first_tick", "last_tick", "peak_to_peak", "n"))
+                or not w.get("firmware_commit") or w["first_tick"] >= w["last_tick"] or w["n"] < 2
+                or w.get("observed") != w["n"] or w.get("clipped") != 0):
+            reasons.append(f"{name}窗口证据不完整或含无效观测")
+            continue
+        if not w.get("record") or not w.get("supply"):
+            reasons.append(f"{name}缺少记录编号或供电状态")
+        if _number(w.get("mean")) != n:
+            reasons.append(f"{name}原码与所选窗口均值不符")
+        if problem := meter_problem(w.get("meter_range"), w.get("fluctuation_v"), u):
+            reasons.append(name + problem)
+            continue
+        usable.append((name, u, n, w, _number(w["fluctuation_v"])))
+
+    for (a, u1, n1, w1, s1), (b, u2, n2, w2, s2) in combinations(usable, 2):
+        if w1["firmware_commit"] != w2["firmware_commit"]:
+            reasons.append(f"{a}和{b}固件来源不一致")
+        if ((w1["boot"], w1["net_boot"]) == (w2["boot"], w2["net_boot"])
+                and max(w1["first_tick"], w2["first_tick"]) <= min(w1["last_tick"], w2["last_tick"])):
+            reasons.append(f"{a}和{b}窗口重叠")
+        if (abs(n1 - n2) <= w1["peak_to_peak"] + w2["peak_to_peak"]
+                or uncertainty and abs(u1 - u2) <= s1 + s2 + 2 * uncertainty):
+            reasons.append(f"{a}和{b}间距不足，请核实波动与不确定度")
+
+
+def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_v="",
+        tolerance_v="", basis="", reviewed=False):
+    """Two points define the line. The third can only check it, never change it.
+
+    Eligibility covers measurement evidence only. The live session and actual
+    device readback must be checked independently by the submission path.
+    """
+    if not isinstance(rows, (list, tuple)) or len(rows) not in (2, 3):
+        raise ValueError("请填写两个拟合点，另留独立复核点")
+    cfg = config_for({"build_id": E4_BUILD})
+    c = cfg["values"]
+    policy = c["e4"]
+    reasons = []
+    windows = deepcopy(windows) if isinstance(windows, (list, tuple)) else []
     with localcontext() as ctx:
         ctx.prec = 50
-        c = config_for(dict(build_id=E4_BUILD))["values"]
-        policy = c["e4"]
-        points = [(Decimal(u), Decimal(n)) for u, n in rows]
-        if any(not u.is_finite() or not n.is_finite() or not 0 <= u <= c["udc_max"] or
-               not -32768 < n < 32767 for u, n in points):
-            raise ValueError("检查量程、原码与削顶")
-        (u1, n1), (u2, n2), (u3, n3) = points
-        if len({n1, n2, n3}) < 3 or len({u1, u2, u3}) < 3 or not policy["vdc_lo_mv"] <= u3 * 1000 <= policy["vdc_hi_mv"]:
-            raise ValueError("测量点须独立，复核点取工作区")
-        if (u1 == 0 or u2 == 0) and not (zero and u1 == 0) or zero and u1 != 0:
-            raise ValueError("仅在独立核实真实零输入且未削顶时使用零窗")
+        points = [_point(row, f"拟合 {i+1} ", c["udc_max"]) for i, row in enumerate(rows[:2])]
+        (u1, n1), (u2, n2) = points
+        if (u1 == 0) is not zero or u2 == 0:
+            raise ValueError("仅在独立核实首点为真零、量程有效且未削顶时勾选真零")
+        if u1 == u2 or n1 == n2:
+            raise ValueError("拟合点重复，请取彼此分离的两个点")
         g = (u2 - u1) / (n2 - n1)
         if g <= 0:
             raise ValueError("斜率异常，请检查测点与极性")
         b = n1 if zero else n1 - u1 / g
-        gain, bias = quantize(g, 24), quantize(b, 16)
-        if gain != nominal:
-            raise ValueError(f"斜率 Q24 {gain} ≠ {nominal}，核查来源并重建配套参数")
-        gd, bd = Decimal(gain) / 2**24, Decimal(bias) / 2**16
-        residual = gd * (n3 - bd) - u3
-        if abs(residual) * 1000 > policy["vdc_diff_mv"]:
-            raise ValueError(f"第三点偏差 {residual:+.5f} V 超出预充压差预算，请核查")
-        return dict(source=source.strip(), pairs=rows, zero=zero, bias_q16=bias, gain_q24=gain,
-                    b=str(b), g=str(g), deployed_b=str(bd), deployed_g=str(gd),
-                    delta_b=str(bd-b), delta_g=str(gd-g), check_error_v=str(residual))
-
-
-class BusForm(QGroupBox):
-    def __init__(self, panel):
-        super().__init__("CH5 标定")
-        self.panel = panel
-        grid = QGridLayout(self)
-        self.readback = label("未标定")
-        grid.addWidget(self.readback, 0, 0, 1, 3)
-        self.details = QCheckBox("同窗实测与部署详情")
-        grid.addWidget(self.details, 1, 0, 1, 3)
-        grid.addWidget(label("DCIN1+ 对 MOT_GND / V"), 2, 1)
-        grid.addWidget(label("同窗原码均值 / count"), 2, 2)
-        self.inputs = []
-        for i, title in enumerate(("拟合 1", "拟合 2", "独立复核"), 3):
-            grid.addWidget(label(title), i, 0)
-            pair = []
-            for j, hint in enumerate(("DCIN1+ 对 MOT_GND / V", "同窗 CH5 原码均值 / count"), 1):
-                edit = QLineEdit()
-                edit.setPlaceholderText(hint)
-                edit.setMaxLength(28)
-                edit.textChanged.connect(self.invalidate)
-                grid.addWidget(edit, i, j)
-                pair.append(edit)
-            self.inputs.append(pair)
-        self.source = QLineEdit()
-        self.source.setPlaceholderText("仪表与窗口记录编号")
-        self.source.textChanged.connect(self.invalidate)
-        grid.addWidget(self.source, 6, 0, 1, 2)
-        self.zero = QCheckBox("首点真零且未削顶")
-        self.zero.toggled.connect(self.invalidate)
-        grid.addWidget(self.zero, 6, 2)
-        self.result = label("测量未知时留空")
-        grid.addWidget(self.result, 7, 0, 1, 3)
-        self.compute = button("计算并复核", self.calculate)
-        self.apply = button("仅应用 CH5", lambda: panel.submit_bus(True), "primary")
-        self.revoke = button("撤销换算", lambda: panel.submit_bus(False))
-        for j, item in enumerate((self.compute, self.apply, self.revoke)):
-            grid.addWidget(item, 8, j)
-        self.details.toggled.connect(self.expand)
-        self.draft = None
-        self.expand(False)
-
-    def expand(self, show):
-        grid = self.layout()
-        for i in range(grid.count()):
-            if grid.getItemPosition(i)[0] >= 2:
-                grid.itemAt(i).widget().setVisible(show)
-
-    def reset(self):
-        for pair in self.inputs:
-            for field in pair:
-                field.clear()
-        self.source.clear()
-        self.zero.setChecked(False)
-        self.details.setChecked(False)
-        self.invalidate()
-
-    def invalidate(self):
-        self.draft = None
-        self.apply.setEnabled(False)
-        self.result.setText("待计算 · 核实窗口一致、无削顶")
-
-    def calculate(self):
-        self.invalidate()
-        c = config_for(dict(build_id=E4_BUILD))["values"]
+        evidence = {k: v.strip() if isinstance(v, str) else ""
+                    for k, v in dict(source=source, meter=meter, accuracy=accuracy, basis=basis).items()}
+        result = dict(**evidence, pairs=deepcopy(rows), zero=zero, windows=windows,
+                      uncertainty_v=str(uncertainty_v).strip(), tolerance_v=str(tolerance_v).strip(), reviewed=reviewed,
+                      measurement="DCIN1+ 对 MOT_GND", adc_range="AN706 CH5 ±5 V",
+                      params=cfg["fingerprint"], nominal_g=str(c["u_gain"]), nominal_q24=c["u_q24"],
+                      b=str(b), g=str(g), bias_q16=None, gain_q24=None, deployed_b=None, deployed_g=None,
+                      delta_b=None, delta_g=None, fit_check=None, quantized_check=None, check_error_v=None,
+                      coarse_limit_v=str(Decimal(policy["vdc_diff_mv"]) / 1000))
         try:
-            rows = [[edit.text() for edit in pair] for pair in self.inputs]
-            v = fit(rows, self.zero.isChecked(), self.source.text(), c["u_q24"])
-        except (InvalidOperation, ArithmeticError, ValueError) as error:
-            self.result.setText(str(error) if isinstance(error, ValueError) else "请填写有效的电压和原码")
-            return
-        self.draft = v
-        self.result.setText(f"拟合 b {float(v['b']):.7f} · g {float(v['g']):.12g} V/count\n"
-                            f"部署 Q16 {v['bias_q16']} · Q24 {v['gain_q24']}    "
-                            f"Δb {float(v['delta_b']):.3g} · Δg {float(v['delta_g']):.3g}\n"
-                            f"第三点偏差 {float(v['check_error_v']):+.6f} V · 按仪表与记录复核")
-        self.panel.update_controls()
+            gain, bias = quantize(g, 24), quantize(b, 16)
+        except ValueError as error:
+            reasons.append(str(error))
+        else:
+            gd, bd = Decimal(gain) / 2**24, Decimal(bias) / 2**16
+            result.update(bias_q16=bias, gain_q24=gain, deployed_b=str(bd), deployed_g=str(gd),
+                          delta_b=str(bd - b), delta_g=str(gd - g))
+            if gain != c["u_q24"]:
+                reasons.append(f"增益不匹配 · G24 {gain} ≠ {c['u_q24']}，请核查测量与配套来源")
+
+        third = rows[2] if len(rows) == 3 else None
+        if third is None or (isinstance(third, (list, tuple)) and not any(str(x).strip() for x in third)):
+            reasons.append("待独立复核")
+        else:
+            try:
+                u3, n3 = _point(third, "独立复核点", c["udc_max"])
+            except ValueError as error:
+                reasons.append(str(error))
+            else:
+                if u3 in (u1, u2) or n3 in (n1, n2):
+                    reasons.append("复核点与拟合点重复")
+                if not policy["vdc_lo_mv"] <= u3 * 1000 <= policy["vdc_hi_mv"]:
+                    reasons.append("复核点须在工作区")
+                points.append((u3, n3))
+                result["fit_check"] = _check(g, b, u3, n3)
+                if result["gain_q24"] is not None:
+                    result["quantized_check"] = _check(gd, bd, u3, n3)
+                    result["check_error_v"] = result["quantized_check"]["error_v"]
+
+        uncertainty, tolerance = _number(uncertainty_v), _number(tolerance_v)
+        if uncertainty is None or uncertainty <= 0:
+            reasons.append("缺少有效仪表不确定度")
+            uncertainty = None
+        if tolerance is None or tolerance <= 0 or not result["basis"]:
+            reasons.append("缺少允许误差或评审依据")
+        if result["quantized_check"]:
+            error = max(Decimal(result[k]["abs_error_v"]) for k in ("fit_check", "quantized_check"))
+            if error * 1000 > policy["vdc_diff_mv"]:
+                reasons.append("第三点偏差超出预充压差粗筛")
+            if tolerance and uncertainty and error + uncertainty > tolerance:
+                reasons.append("第三点最大绝对误差加仪表不确定度超出允许误差")
+        if not result["source"] or not result["meter"] or not result["accuracy"]:
+            reasons.append("缺少来源、仪表型号或精度")
+        _check_windows(points, windows, uncertainty, cfg, reasons)
+        if reviewed is not True:
+            reasons.append("待人工核对同窗、线性区与独立复核依据")
+        return dict(result, reasons=reasons, eligible=not reasons)

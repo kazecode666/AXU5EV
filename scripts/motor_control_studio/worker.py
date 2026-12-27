@@ -56,7 +56,7 @@ def check_frame(identity, reply, previous):
 class ObservedClient(MotorControlClient):
     """Time the actual wire requests, including nested Trace transfers."""
 
-    queued = None
+    queued = bus_ticket = None
     last_tick = last_advance = None
 
     def request(self, verb, *args):
@@ -78,6 +78,7 @@ class ObservedClient(MotorControlClient):
             self.publish("traffic", dict(
                 id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
                 command_args=list(args) if verb == "command" and args[0] in (Action.STOP, Action.END) else None,
+                bus_args=list(args) if verb == "an706-bus" else None, bus_ticket=self.bus_ticket,
                 queued=queued if queued is not None else started, started=started,
                 sent=self.sent_at, received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
@@ -283,10 +284,14 @@ class Connection(QThread):
                             self.event.emit("reply", (action, reply, mode, revision, values))
                         elif kind == "an706-operation":
                             ticket, verb, *params = args
+                            # Local provenance only. Never add a ticket to the wire protocol.
+                            client.bus_ticket = ticket if verb == "an706-bus" else None
                             try:
                                 data = client.request(verb, *params)
                             except RequestError as error:
                                 data = {"error": error.code}
+                            finally:
+                                client.bus_ticket = None
                             self.event.emit("an706-operation-reply", (ticket, verb, data))
                         elif kind == "request":
                             verb, *params = args

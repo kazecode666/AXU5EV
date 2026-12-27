@@ -449,6 +449,7 @@ class Experiments(QSplitter):
         return item.data(self.path_role)
 
     def show_entry(self):
+        self.w.an706_panel.bus.history_changed()
         self.selection_epoch += 1
         key = self.selected()
         r = self.w.records
@@ -494,6 +495,7 @@ class Experiments(QSplitter):
         self.details.setPlainText("\n".join([key, *summary(data), json.dumps(data, ensure_ascii=False, indent=2)]))
 
     def page_ready(self, path, segment):
+        self.w.an706_panel.bus.history_changed()
         self.opened_path = str(path.absolute())
         self.span = record_view.time_span(self.w.records.charts.rows, "当前页")
         # A CSV job can finish after selection has changed.
@@ -576,7 +578,8 @@ class Experiments(QSplitter):
         if cap and cap.evidence:
             self.index[key]["e42"] = cap.evidence.report
         if cap and hasattr(cap, "record") and cap.path.absolute() == path:
-            cap.record.update(file=identity, state="已保存", sampling=sampling, events=cap.events)
+            state = "记录不完整" if cap.record.get("incomplete") else "已保存"
+            cap.record.update(file=identity, state=state, sampling=sampling, events=cap.events)
             self.index[key] = cap.record
             self.library.save(key, cap.record)
         else:
@@ -661,7 +664,11 @@ class Experiments(QSplitter):
             self.w.charts.show_events()
 
     def observe_packet(self, topic, data):
+        bus = (topic == "traffic" and data["verb"] == "an706-bus"
+               or topic == "an706-operation-reply" and data[1] == "an706-bus")
         for cap in (self.trace, self.pc):
+            if bus and cap is not self.pc:
+                continue
             if not cap or not cap.evidence or cap.duration is not None:
                 continue
             applied = None
@@ -674,6 +681,11 @@ class Experiments(QSplitter):
             packet = dict(data) if topic == "sample" and cap is self.trace else data
             cap.evidence.observe(topic, packet, applied)
 
+    def ch5_event(self, kind, **fields):
+        for cap in (self.pc, self.trace):
+            if cap and cap.evidence and cap.duration is None:
+                cap.evidence.event(kind, **fields)
+
     def confirm_lamp(self, message):
         self.w.events.append(f"{stamp()[11:]}  {message}")
         for cap in (self.pc, self.trace):
@@ -681,8 +693,8 @@ class Experiments(QSplitter):
                 cap.evidence.lamp(message)
         self.log(message)
 
-    def log(self, message):
-        for cap in (self.pc, self.trace):
+    def log(self, message, *, pc_only=False):
+        for cap in ((self.pc,) if pc_only else (self.pc, self.trace)):
             if cap:
                 cap.log(message)
                 if cap.duration is None and hasattr(cap, "record"):

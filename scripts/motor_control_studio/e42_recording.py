@@ -39,6 +39,55 @@ def pick(row, fields):
     return {key: row.get(key) for key in fields.split()}
 
 
+class BusCheck:
+    """One PC recording owns a dispatch until its first verified sample or interruption."""
+
+    def __init__(self, cap, op, args):
+        self.owner = cap
+        self.args = tuple(args)
+        self.boots = op.config.boots
+        self.ticket = op.ticket
+        self.request_id = None
+        self.record = dict(ticket=op.ticket, boot=self.boots[0], net_boot=self.boots[1],
+                           version=op.version, mask=op.mask, bias_q16=args[2], gain_q24=args[3],
+                           result="pending", last_verified="本机提交", started=stamp())
+        cap.evidence.report.setdefault("ch5_checks", []).append(self.record)
+
+    def accept(self, topic, data):
+        # Traffic is delivered in the worker's finally block, possibly after
+        # a STOP has already replaced this operation. Match before recording.
+        if topic == "traffic":
+            if (self.request_id is not None or data.get("bus_ticket") != self.ticket
+                    or tuple(data.get("bus_args") or ()) != self.args or type(data.get("id")) is not int):
+                return False
+            self.request_id = data["id"]
+            self.record.update(request_id=self.request_id, last_verified="请求已记录")
+            return True
+        ticket, _, reply = data
+        if ticket != self.ticket:
+            return False
+        if reply.get("error") and "id" not in reply:
+            return True  # Local cancellation or RequestError from the same worker ticket.
+        return self.request_id is not None and reply.get("id") == self.request_id
+
+    def accepted(self, reply):
+        self.record.update(last_verified="回执已核对", receipt_tick=reply["receipt_tick"],
+                           receipt_frame=reply["r5_frame"], ipc_request_id=reply.get("ipc_request_id"))
+
+    def finish(self, result, message, sample):
+        row = self.record
+        if result == "verified":
+            lane = sample["adc_lanes"][4]
+            row.update(last_verified="配置已回读", sample=dict(
+                **pick(sample, "tick sample_id r5_frame valid_mask active_enable qep_feedback_epoch cal_samples"),
+                **pick(lane, "raw bias_q16 active_version sample_version"),
+                **pick(sample["e4"], "cal_version bus_version bus_sample"),
+                converted=bus_valid(sample), vdc_v=sample["vdc_v"]))
+        row.update(result=result, message=message, finished=stamp())
+        self.owner.evidence.event("ch5_result", ticket=self.ticket, version=row["version"],
+                                  result=result, message=message, last_verified=row["last_verified"])
+
+
 class Moments:
     """Online population statistics over eligible PC observations, never PL's 1024 samples."""
 
@@ -99,6 +148,11 @@ def summary(data):
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · 电流峰值 {first_peak_text(fault)} A")
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
+    previews = [x for x in report.get("events", ()) if x.get("kind") == "ch5_preview"]
+    if previews:
+        out.append(f"CH5 预览 {len(previews)} 次（不代表生效） · 末次 {previews[-1].get('result', '未知')}")
+    for check in report.get("ch5_checks", ()):
+        out.append(f"CH5 #{check['version']} · {check['last_verified']} · {check.get('message', '结果未确认')}")
     for event in report.get("events", ()):
         if event.get("kind") != "receipt" or event.get("operation") not in ("PREPARE", "PRECHARGE", "CONTACT", "END"):
             continue
@@ -119,7 +173,10 @@ def summary(data):
         if window.get("bus_version"):
             ch5 = window.get("ch5") or {}
             out.append(f"CH5 #{window['bus_version']} · {ch5.get('source', '已撤销' if not window['mask'] & 16 else '来源未知')}"
-                       f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}")
+                       f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}"
+                       f" · 独立复核偏差 {ch5.get('check_error_v', '未知')} V · 首帧换算 {window.get('ch5_converted', '未知')}")
+            if first := window.get("first_conversion"):
+                out.append(f"首次有效换算 · tick {first['tick']} · 原码 {first['raw']} → {first['vdc_v']} V")
         for key in (*CHANNELS, *PHASES):
             out.append(key + " · " + readings(window["pc"][key]))
     if not report["phase_windows"]:
@@ -203,6 +260,8 @@ class Evidence:
     def receipt(self, operation, row, **request):
         fields = pick(row, "id ipc_request_id firmware_request_id decision receipt_tick error r5_frame "
                            "version submitted armed stop_pending drive_status")
+        if operation == "an706-bus":
+            fields.update(pick(row, "mask boot net_boot"))
         label = COMMANDS.get(operation)
         if row.get("error") or row.get("decision"):
             label = "拒绝" + (label or "")
@@ -233,6 +292,11 @@ class Evidence:
         self.stop_result(self.stop)
         if topic == "traffic":
             verb = data["verb"]
+            if verb == "an706-bus" and data.get("bus_args"):
+                version, mask, bias, gain = data["bus_args"]
+                self.event("ch5_request", id=data["id"], ticket=data.get("bus_ticket"), **self.boots,
+                           version=version, mask=mask, bias_q16=bias,
+                           gain_q24=gain, error=data.get("error"))
             if not data.get("error"):
                 stats = self.latency.setdefault(verb, {})
                 times = dict(data, gui=monotonic())
@@ -333,6 +397,10 @@ class Evidence:
                       "CH5 更新" if applied.bus_version and applied.mask & 16 else
                       "CH5 撤销" if applied.bus_version else
                       "校准生效" if calibrated else "配置生效")
+            if applied.bus_version and applied.boots and origin in ("CH5 更新", "CH5 撤销"):
+                checks = self.report.get("ch5_checks")
+                if not checks or checks[-1]["version"] != applied.bus_version or checks[-1]["result"] != "pending":
+                    origin = "仅观察设备状态"
             self.last_applied = applied
             self.phase_stats = {k: Moments() for k in (*CHANNELS, *PHASES)}
             self.report["phase_windows"].append(dict(
@@ -340,10 +408,18 @@ class Evidence:
                 stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
                 bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
+                bus_sample=sample["e4"].get("bus_sample"), valid_mask=sample.get("valid_mask"),
+                sample_id=sample.get("sample_id"), vdc_v=sample.get("vdc_v") if bus_valid(sample) else None,
+                ch5_converted=bus_valid(sample), ch5_foc=foc_bus_valid(sample), first_conversion=None,
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,
                 bias_count=[b/65536 if type(b) is int else None for b in biases],
                 cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))
             self.event("phase_window", origin, origin=origin, tick=sample["tick"])
+        window = self.report["phase_windows"][-1]
+        if applied.bus_version and applied.mask & 16 and applied.evidence and applied.boots and (
+                window["first_conversion"] is None and bus_valid(sample)):
+            window["first_conversion"] = dict(tick=sample["tick"], sample_id=sample.get("sample_id"),
+                                               raw=adc_value(sample, "adc_ch5_raw"), vdc_v=sample["vdc_v"])
         for field in CHANNELS:
             self.phase_stats[field].add(adc_value(sample, field))
         for key, line in PHASES.items():
