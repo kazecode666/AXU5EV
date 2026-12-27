@@ -1,0 +1,205 @@
+PR #108 Section 10 | Offline only | Selected stdout, workspace prefix omitted
+
+[flow4]
+Output .runtime/e4/app3/57a539c3d6d146b39ea907bc026798cf
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 .runtime/e4/app3/57a539c3d6d146b39ea907bc026798cf/records/01_编码器反馈/20261225_153911_E4-2 离线模拟 · 无实板_001/trend.csv
+PASS STOP before lamp, reopen, operator checks continuity/lamp, reset writes=1
+test_stop_before_lamp (__main__.Flow.test_stop_before_lamp) ... ok
+Output .runtime/e4/app3/1f6ffa2d27e8420ebaa857846d0990a9
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 .runtime/e4/app3/1f6ffa2d27e8420ebaa857846d0990a9/records/01_编码器反馈/20261225_153934_E4-2 离线模拟 · 无实板_001/trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS FEEDBACK trend restart 仅重开趋势 · 配置后 94260000 记录前已生效
+PASS FEEDBACK trend restart 仅重开趋势 · 校准后 136510000 记录前已生效
+PASS JSON, CSV, replay 20261225_153934_E4-2 离线模拟 · 无实板_001 ['配置生效'] 23
+PASS JSON, CSV, replay 20261225_153937_仅重开趋势 · 配置后_002 ['记录前已生效', '校准生效'] 12
+PASS JSON, CSV, replay 20261225_153939_仅重开趋势 · 校准后_003 ['记录前已生效'] 11
+test_trend_only_restart (__main__.Flow.test_trend_only_restart) ... ok
+
+[start10]
+Output .runtime/e4/app3/a03bbded68f64793aa747562ea6b0d52
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 .runtime/e4/app3/a03bbded68f64793aa747562ea6b0d52/records/01_编码器反馈/20261225_155030_E4-2 离线模拟 · 无实板_001/trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'receipt', 'pl_reset_ack', 'feedback', 'healthy_after_reset', 'feedback', 'operator_note', 'receipt', 'feedback', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'stop_request', 'receipt', 'post_stop', 'feedback']
+STOP 135 29292 pending True -> 29302 False sample 29312 passed
+PASS STOP status + sample, reopened/exported 59 samples 118 columns, config / zero 1 2 reset events 1
+Round 2 .runtime/e4/app3/a03bbded68f64793aa747562ea6b0d52/records/01_编码器反馈/20261225_155038_E4-2 离线模拟 · 第二轮_002/trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'operator_note', 'receipt', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'stop_request', 'receipt', 'post_stop', 'feedback']
+STOP 249 54972 pending True -> 54982 False sample 54992 passed
+PASS STOP status + sample, reopened/exported 37 samples 118 columns, config / zero 3 4 reset events 0
+test_two_recordings (__main__.Flow.test_two_recordings) ... ok
+Ran 1 test in 39.227s
+OK
+
+[accept100]
+Output .runtime/e4/app3/78f404480e3d4e4a9342722a8669b64c
+Studio scale 100 DPR 1.0
+Unchanged trend.csv 28092 trend  ·  PC 趋势  ·  当前页 2.32 s · 平均点率 18.103 Hz
+Unchanged AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson 506372 AN706_MBDL4_PowerOn_Raw_Fixed_Trace  ·  控制器高速采集  ·  当前页 0.51 s · 平均点率 500 Hz
+test_archived_waveforms (__main__.Interface.test_archived_waveforms) ... ok
+controller (1710, 1020) STOP (1551, 17)
+task0 (1710, 1020) STOP (1551, 17)
+task1 (1710, 1020) STOP (1551, 17)
+task2 (1710, 1020) STOP (1551, 17)
+task3 (1710, 1020) STOP (1551, 17)
+task4 (1710, 1020) STOP (1551, 17)
+task5 (1710, 1020) STOP (1551, 17)
+gains (1710, 1020) STOP (1551, 17)
+encoder (1710, 1020) STOP (1551, 17)
+reset (1710, 1020) STOP (1551, 17)
+narrow (990, 570) STOP (831, 17)
+small_adc (990, 570) STOP (831, 17)
+reconnect (990, 570) STOP (831, 17)
+test_controls (__main__.Interface.test_controls) ... ok
+small_history (990, 570) STOP (831, 17)
+test_history_and_validity (__main__.Interface.test_history_and_validity) ... ok
+offline0 (1710, 1020) STOP (1551, 17)
+offline1 (1710, 1020) STOP (1551, 17)
+offline2 (1710, 1020) STOP (1551, 17)
+test_offline (__main__.Interface.test_offline) ... ok
+Ran 4 tests in 23.413s
+OK
+
+[accept110]
+Output .runtime/e4/app3/d15cc653e951493ba1ac7acdc34b1d8b
+Studio scale 110 DPR 1.1
+Unchanged trend.csv 28092 trend  ·  PC 趋势  ·  当前页 2.32 s · 平均点率 18.103 Hz
+Unchanged AN706_MBDL4_PowerOn_Raw_Fixed_Trace.ndjson 506372 AN706_MBDL4_PowerOn_Raw_Fixed_Trace  ·  控制器高速采集  ·  当前页 0.51 s · 平均点率 500 Hz
+test_archived_waveforms (__main__.Interface.test_archived_waveforms) ... ok
+controller (1710, 1020) STOP (1551, 17)
+task0 (1710, 1020) STOP (1551, 17)
+task1 (1710, 1020) STOP (1551, 17)
+task2 (1710, 1020) STOP (1551, 17)
+task3 (1710, 1020) STOP (1551, 17)
+task4 (1710, 1020) STOP (1551, 17)
+task5 (1710, 1020) STOP (1551, 17)
+gains (1710, 1020) STOP (1551, 17)
+encoder (1710, 1020) STOP (1551, 17)
+reset (1710, 1020) STOP (1551, 17)
+narrow (990, 570) STOP (831, 17)
+small_adc (990, 570) STOP (831, 17)
+reconnect (990, 570) STOP (831, 17)
+test_controls (__main__.Interface.test_controls) ... ok
+small_history (990, 570) STOP (831, 17)
+test_history_and_validity (__main__.Interface.test_history_and_validity) ... ok
+offline0 (1710, 1020) STOP (1551, 17)
+offline1 (1710, 1020) STOP (1551, 17)
+offline2 (1710, 1020) STOP (1551, 17)
+test_offline (__main__.Interface.test_offline) ... ok
+Ran 4 tests in 25.351s
+OK
+
+[oldread]
+Output .runtime/e4/app3/d885df460f8441ff8d0603e01e165129
+Studio scale 100 DPR 1.0
+Recovered 2 sessions 2 trends
+legacy_e4 (1710, 1020) STOP (1551, 17)
+E4 20261225_134546_E4-2 离线模拟 · 第二轮_002 29 params 历史区间  ·  ia  /  A    0 至 1.981 s   有效 39   最小 0   最大 0   均值 0
+legacy_e4 (1710, 1020) STOP (1551, 17)
+E4 20261225_134538_E4-2 离线模拟 · 无实板_001 29 params 历史区间  ·  ia  /  A    0 至 2.24 s   有效 25   最小 -0.1330224   最大 0   均值 -0.03192537
+legacy_e3 (1710, 1020) STOP (1551, 17)
+E3 2026-01-01T02-03-04.000000_RELCON 41
+legacy_e3 (1710, 1020) STOP (1551, 17)
+E3 2026-01-01T02-03-04.000000_ENCON 41
+PASS 11 original files unchanged (sha256)
+
+[drive5]
+Isolated Studio results .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53
+C loopback 1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9 frame 272 drive 0 控制器已停止 · 反馈请求已撤销 · 物理状态待测
+C export .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53/c/01_编码器反馈/20261225_153748_E4 默认包 C 回环_001/trend.csv 3 samples
+test_default_c_studio (__main__.E4Studio.test_default_c_studio) ... ok
+Disabled export .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53/experiments/01_编码器反馈/20261225_153754_E4 禁驱动界面_001/trend.csv
+test_default_denied_and_stop (__main__.E4Studio.test_default_denied_and_stop) ... ok
+test_default_direct_high_requires_stop (__main__.E4Studio.test_default_direct_high_requires_stop) ... ok
+test_default_erru_low_requires_stop (__main__.E4Studio.test_default_erru_low_requires_stop) ... ok
+test_default_feedback_restart_cancels_apply (__main__.E4Studio.test_default_feedback_restart_cancels_apply) ... ok
+test_default_spontaneous_high_cancels_reset (__main__.E4Studio.test_default_spontaneous_high_cancels_reset) ... ok
+Fault export .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53/experiments/01_编码器反馈/20261225_153822_E4 首故障与 STOP_002/trend.csv
+test_fault_and_stop_preemption (__main__.E4Studio.test_fault_and_stop_preemption) ... ok
+Fault speed export [('13', '1', '0'), ('22', '0', '')] .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53/experiments/01_编码器反馈/20261225_153830_E4 首故障测速_003/trend.csv
+test_first_speed_validity (__main__.E4Studio.test_first_speed_validity) ... ok
+Heartbeat intervals ms 36 80.234 273.522
+Export .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53/experiments/03_驱动与 PWM/20261225_153837_E4 离线操作_001/trend.csv
+Commands ['SELECT', 'CONFIRM', 'PRECHARGE', 'CLEAR', 'ARM_MBDL4', 'RELAY', 'CONTACT', 'ENABLE', 'ALIGN_START', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'PAUSE', 'SELECT', 'CONFIRM', 'ENABLE', 'START', 'SETPOINT', 'END']
+Capture 35 states ['0', '10', '3', '5', '6', '7', '8', '9']
+test_hold_and_exit (__main__.E4Studio.test_hold_and_exit) ... ok
+Confirmed fault only [['21', '0', '4294967295', '14', '0.0', '0.0', '0.0', '0.0']] .runtime/e4/gui/4e10a6c0ac6c40a9ad519f845585df53/experiments/01_编码器反馈/20261225_153847_E4 驱动复位确认_004/trend.csv
+test_reset_binds_continuous_fault (__main__.E4Studio.test_reset_binds_continuous_fault) ... ok
+Ran 10 tests in 72.977s
+OK
+
+[recording2]
+E4 simulated PC trend .runtime/e4/app3/records/538bdbcd599f4d348c9002605e30a0ea
+test_application_readback_and_invalidation (__main__.Recording.test_application_readback_and_invalidation) ... ok
+test_conversion_and_markers (__main__.Recording.test_conversion_and_markers) ... ok
+test_diagnostic_endpoints (__main__.Recording.test_diagnostic_endpoints) ... ok
+test_first_eligible_frame_immediately_followed_by_next_operation (__main__.Recording.test_first_eligible_frame_immediately_followed_by_next_operation) ... ok
+test_history_and_repeated_packets (__main__.Recording.test_history_and_repeated_packets) ... ok
+test_incomplete_stop_ui_and_archive (__main__.Recording.test_incomplete_stop_ui_and_archive) ... ok
+test_phases_and_reset_receipt_first (__main__.Recording.test_phases_and_reset_receipt_first) ... ok
+test_reopen_trend_does_not_reapply_or_recalibrate (__main__.Recording.test_reopen_trend_does_not_reapply_or_recalibrate) ... ok
+test_short_recovery_between_pc_samples (__main__.Recording.test_short_recovery_between_pc_samples) ... ok
+test_window_requires_current_readback (__main__.Recording.test_window_requires_current_readback) ... ok
+Ran 10 tests in 0.687s
+OK
+
+[stop10]
+test_consistent_request_and_frame_order (__main__.StopTest.test_consistent_request_and_frame_order) ... ok
+test_counter_rollover (__main__.StopTest.test_counter_rollover) ... ok
+test_disagreement_preserves_both_frames (__main__.StopTest.test_disagreement_preserves_both_frames) ... ok
+test_first_conflict_cannot_be_erased (__main__.StopTest.test_first_conflict_cannot_be_erased) ... ok
+test_missing_or_unrelated_evidence_stays_unknown (__main__.StopTest.test_missing_or_unrelated_evidence_stays_unknown) ... ok
+test_new_status_and_sample_required_in_either_order (__main__.StopTest.test_new_status_and_sample_required_in_either_order) ... ok
+test_stale_ids_frames_and_receipt_watermark (__main__.StopTest.test_stale_ids_frames_and_receipt_watermark) ... ok
+test_worker_interruption_and_superseding_stop (__main__.StopTest.test_worker_interruption_and_superseding_stop) ... ok
+Ran 8 tests in 0.009s
+OK
+
+[scope2]
+test_symbols_search_and_header (__main__.StudioTests.test_symbols_search_and_header) ... ok
+test_visible_statistics_timebase_and_gaps (__main__.StudioTests.test_visible_statistics_timebase_and_gaps) ... ok
+test_display_scale (__main__.StudioTests.test_display_scale) ... ok
+test_scope_readability (__main__.StudioTests.test_scope_readability) ... ok
+test_standard_statistics (__main__.StudioTests.test_standard_statistics) ... ok
+test_scope_measurements (__main__.StudioTests.test_scope_measurements) ... ok
+test_restore_standard (__main__.StudioTests.test_restore_standard) ... ok
+test_legend_clicks (__main__.StudioTests.test_legend_clicks) ... ok
+Ran 8 tests in 68.375s
+OK
+
+[library10]
+test_device_waveforms (__main__.StudioTests.test_device_waveforms) ... ok
+test_e2_start_selection_and_recording (__main__.StudioTests.test_e2_start_selection_and_recording) ... ok
+test_saved_workspace_and_experiment_comparison (__main__.StudioTests.test_saved_workspace_and_experiment_comparison) ... ok
+test_portable_experiments (__main__.StudioTests.test_portable_experiments) ... ok
+test_csv_review_pages_and_png (__main__.StudioTests.test_csv_review_pages_and_png) ... ok
+test_record_categories (__main__.StudioTests.test_record_categories) ... ok
+test_an706_nominal_trend_reopens_in_records (__main__.StudioTests.test_an706_nominal_trend_reopens_in_records) ... ok
+Ran 7 tests in 86.954s
+OK
+
+[analysis10]
+test_analysis_selection (__main__.StudioTests.test_analysis_selection) ... ok
+Ran 1 test in 8.280s
+OK
+
+[verifiedE3]
+test_experiment_id_mismatch (__main__.E3History.test_experiment_id_mismatch) ... ok
+test_export_selection_changed_in_dialog (__main__.E3History.test_export_selection_changed_in_dialog) ... ok
+test_filter_and_reselect (__main__.E3History.test_filter_and_reselect) ... ok
+test_stale_or_deselected_item (__main__.E3History.test_stale_or_deselected_item) ... ok
+test_abnormal_and_unconfirmed (__main__.E3Studio.test_abnormal_and_unconfirmed) ... ok
+test_lost_reply (__main__.E3Studio.test_lost_reply) ... ok
+test_operations (__main__.E3Studio.test_operations) ... ok
+test_shared_workspace (__main__.E3Studio.test_shared_workspace) ... ok
+test_stop (__main__.E3Studio.test_stop) ... ok
+Ran 9 tests in 82.309s
+OK

@@ -1,0 +1,21 @@
+E4 simulated PC trend C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\unified_records\bb02ef212b334ec3befd6e48e62eca3c
+test_application_readback_and_invalidation (__main__.Recording.test_application_readback_and_invalidation) ... ok
+test_ch5_fit (__main__.Recording.test_ch5_fit) ... ok
+test_conversion_and_markers (__main__.Recording.test_conversion_and_markers) ... ok
+test_diagnostic_endpoints (__main__.Recording.test_diagnostic_endpoints) ... ok
+PASS zero windows before/after/bus [(5000, 10000, {'n': 2, 'mean': 0.0, 'min': -0.0625, 'max': 0.0625, 'sigma': 0.0625, 'peak_to_peak': 0.125}), (15000, 20000, {'n': 2, 'mean': 0.0, 'min': -0.0625, 'max': 0.0625, 'sigma': 0.0625, 'peak_to_peak': 0.125}), (25000, 30000, {'n': 2, 'mean': 0.0, 'min': -0.0625, 'max': 0.0625, 'sigma': 0.0625, 'peak_to_peak': 0.125})] RUN replay 1.25
+test_feedback_windows_end_before_power (__main__.Recording.test_feedback_windows_end_before_power) ... ok
+test_first_current_in_legacy_records (__main__.Recording.test_first_current_in_legacy_records) ... ok
+test_first_eligible_frame_immediately_followed_by_next_operation (__main__.Recording.test_first_eligible_frame_immediately_followed_by_next_operation) ... ok
+test_history_and_repeated_packets (__main__.Recording.test_history_and_repeated_packets) ... ok
+test_incomplete_stop_ui_and_archive (__main__.Recording.test_incomplete_stop_ui_and_archive) ... ok
+test_phases_and_reset_receipt_first (__main__.Recording.test_phases_and_reset_receipt_first) ... ok
+test_reopen_trend_does_not_reapply_or_recalibrate (__main__.Recording.test_reopen_trend_does_not_reapply_or_recalibrate) ... ok
+test_short_recovery_between_pc_samples (__main__.Recording.test_short_recovery_between_pc_samples) ... ok
+test_sidecar (__main__.Recording.test_sidecar) ... ok
+test_window_requires_current_readback (__main__.Recording.test_window_requires_current_readback) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 1.497s
+
+OK

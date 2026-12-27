@@ -1,0 +1,109 @@
+{
+  "firmware": "c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd",
+  "manifests": {
+    "app5": "ae7a1b1b940da730c740bef44b1762e38cd58f8a7c5f0b5918bf05579405d8db",
+    "app6": "dfcb30e891d5cd60e2d2a5d755fb9e12fa6fad9feed1715a32b995ab0faf8222"
+  },
+  "checked_files_per_manifest": 26,
+  "shared_d3_files": 23,
+  "compile_units": {
+    "control": [
+      "ax04b_main.c",
+      "ax04b_adapter.c",
+      "rt_nonfinite.c",
+      "rtGetNaN.c",
+      "rtGetInf.c",
+      "AXU5EV_Motor_Control_System_data.c",
+      "AXU5EV_Motor_Control_System.c",
+      "publish.c"
+    ],
+    "network": [
+      "eth_service.c",
+      "eth_platform.c",
+      "motor_control_ethernet.c",
+      "network.c"
+    ]
+  },
+  "launch": {
+    "type": "tcf-debug",
+    "request": "launch",
+    "name": "MBDL4_E4_Unified_Manual",
+    "debugType": "baremetal-zu",
+    "attachToRunningTargetOptions": {
+      "targetSetupMode": "standalone",
+      "executeScript": false,
+      "scriptPath": ""
+    },
+    "autoAttachProcessChildren": false,
+    "target": {
+      "targetConnectionId": "Local",
+      "peersIniPath": "../../_ide/.peers.ini",
+      "context": "ZUPlus"
+    },
+    "pathMap": [],
+    "targetSetup": {
+      "resetSystem": true,
+      "programDevice": false,
+      "partialBitstream": false,
+      "skipRevisionCheck": false,
+      "device": {
+        "plDevice": "Auto Detect",
+        "psDevice": "Auto Detect"
+      },
+      "enableRPUSplitMode": true,
+      "resetAPU": false,
+      "resetRPU": false,
+      "bitstreamFile": "${workspaceFolder}/network/_ide/bitstream/ax04b_an706.bit",
+      "zuInitialization": {
+        "isFsbl": true,
+        "usingFSBL": {
+          "initWithFSBL": true,
+          "fsblFile": "D:/Project/AXU5EV/.runtime/e4/d3/platform/dual/export/dual/sw/boot/fsbl.elf",
+          "fsblExitSymbol": "XFsbl_Exit"
+        },
+        "usingPsuInit": {
+          "runPsuInit": false,
+          "plPowerup": false,
+          "psuInitTclFile": ""
+        }
+      },
+      "zuTraceOptions": {
+        "isSelected": false,
+        "traceType": "ONCHIP",
+        "scratchAddress": "0x60000",
+        "scratchSize": "0x60000",
+        "traceOutputPath": "",
+        "openCsdPath": ""
+      },
+      "downloadElf": [
+        {
+          "core": "psu_cortexr5_0",
+          "resetProcessor": true,
+          "elfFile": "${workspaceFolder}/control/build/control.elf",
+          "stopAtEntry": true,
+          "isSelfRelocatingApp": false,
+          "relativeAddress": ""
+        },
+        {
+          "core": "psu_cortexa53_0",
+          "resetProcessor": true,
+          "elfFile": "${workspaceFolder}/network/build/network.elf",
+          "stopAtEntry": true,
+          "isSelfRelocatingApp": false,
+          "relativeAddress": ""
+        }
+      ],
+      "crossTriggerBreakpoints": {
+        "isSelected": false,
+        "breakpoints": []
+      }
+    },
+    "internalConsoleOptions": "openOnSessionStart"
+  },
+  "rollback_studio": {
+    "path": "D:/Project/AXU5EV/.runtime/e4/app5-studio-90a24b9.zip",
+    "sha256": "9b6f1ed5d54b953204289f6a12637e19712b0875605df674378f8deb4c2b4d8b",
+    "commit": "90a24b96d4ab5d04f94413e00b802156e1da4981",
+    "extracted_files_checked": 65
+  }
+}

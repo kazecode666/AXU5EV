@@ -1,0 +1,12 @@
+AX04B WAIT app=45334102 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B WAIT app=45334102 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B WAIT app=45334102 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+test_connection_and_cores (__main__.E3.test_connection_and_cores) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 4.928s
+
+OK

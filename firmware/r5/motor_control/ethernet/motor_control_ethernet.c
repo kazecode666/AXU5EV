@@ -488,6 +488,18 @@ static void write_an706_receipt_tick(Response *response)
 static const char *an706_dispatch(Response *response, const char *verb, const char *args)
 {
     uint32_t version, enable;
+#ifdef E4_CONTROL
+    if (strcmp(verb, "an706-bus") == 0) {
+        int32_t bias, gain;
+        if (!uint_arg(&args, &version) || !uint_arg(&args, &enable) ||
+            !i32_arg(&args, &bias) || !i32_arg(&args, &gain) || *args) return "BAD_REQUEST";
+        Call call = {.op = E2_CONFIG, .arg = version, .value = enable, .revision = 16u};
+        call.bias[4] = bias;
+        call.gain[4] = gain;
+        if (!send_call(call)) return "NOT_READY";
+        append(response, ",\"submitted\":true,\"version\":%" PRIu32 ",\"mask\":%" PRIu32, version, enable);
+    } else
+#endif
     if (strcmp(verb, "an706-config") == 0) {
         int32_t bias[AN706_LANES], gain[AN706_LANES];
 #ifdef MOTOR_CONTROL_AN706_NOMINAL
@@ -672,7 +684,11 @@ static const char *dispatch_control(Response *response, const char *verb, const 
         UINT_FIELD(&reply, accepted_revision);
         write_status(response, &status);
 #ifdef MOTOR_CONTROL_AN706
-        if (request.action == AX05A_STOP && reply.decision == AX05A_ACCEPTED) {
+        bool exit_receipt = request.action == AX05A_STOP;
+#ifdef E4_CONTROL
+        exit_receipt = exit_receipt || request.action == AX05A_END;
+#endif
+        if (exit_receipt && reply.decision == AX05A_ACCEPTED) {
             write_an706_receipt_tick(response);
         }
 #endif
@@ -736,10 +752,15 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #else
         append(response, ",\"mbdl4_control\":true,\"external_outputs\":true");
 #ifdef E4_CONTROL
-        append(response, ",\"e4_schema\":2,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
+            "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
+        append(response, ",\"e4_schema\":4,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
+        number(response, "i_trip", MC_I_TRIP);
+        number(response, "v_trip", MC_V_TRIP);
+        number(response, "v_margin", MC_V_MARGIN);
 #endif
 #endif
 #elif defined(T11_PREVIEW)
@@ -854,6 +875,12 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     if (!e2_ordered(pc_id) && !stop) return "STALE_REQUEST";
     if (!stop) {
         bool valid = ro_read(&view, version);
+#ifdef E4_CONTROL
+        if (r5_build_error) {
+            mbdl4_disconnected();
+            return r5_build_error;
+        }
+#endif
 #ifdef E3_PROFILE
         const uint32_t expected_app = E3_APP_ID;
 #elif defined(E4_CONTROL)
@@ -939,6 +966,12 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, settled);
     UINT_FIELD(e, heartbeat);
     UINT_FIELD(e, cal_version);
+    UINT_FIELD(e, bus_version);
+    UINT_FIELD(e, bus_pending);
+    UINT_FIELD(e, bus_sample);
+    UINT_FIELD(e, first_stage);
+    UINT_FIELD(e, first_target);
+    UINT_FIELD(e, first_current_valid);
     UINT_FIELD(e, first_reason);
     UINT_FIELD(e, first_sample);
     UINT_FIELD(e, first_peak_q24);

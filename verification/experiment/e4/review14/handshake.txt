@@ -1,0 +1,17 @@
+PASS app5 A53 b4d17da11791fe952e33f39401316df386b42719 app4 ABI 0x45340003 49 invalid 5.116 s {'id': 1, 'transport_core': 'A53_0', 'control_core': 'R5F_0', 'build_id': 'mbdl4-e4-unified-2', 'read_only': False, 'data_valid': False} 通信或请求失败：R5F 握手超时，请核对 R5F 启动及双核版本后重新连接
+test_app5_reader_with_app4_header (__main__.Handshake.test_app5_reader_with_app4_header) ... ok
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\handshake\d940b09337da46bbbb98fc7e2dd8d9e2
+PASS app4 header [{'id': 1, 'transport_core': 'A53_0', 'control_core': 'R5F_0', 'build_id': 'mbdl4-e4-unified-2', 'read_only': False, 'data_valid': False}, {'id': 2, 'error': 'R5_ABI_MISMATCH'}] 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS no valid frame 5.045 s 49 通信或请求失败：R5F 握手超时，请核对 R5F 启动及双核版本后重新连接
+test_prior_abi_timeout_and_reconnect (__main__.Handshake.test_prior_abi_timeout_and_reconnect) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 60.980s
+
+OK
+PASS waiting cancelled 主动断开
+PASS delayed start and recovered pair c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd STOP available
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace

@@ -25,8 +25,13 @@ enum {
 };
 _Static_assert(MC_TRIP_READY == 0, "Use the unchanged E2 release parameters");
 #elif defined(E4_CONTROL)
-#define RO_ABI 0x45340002U
-#define RO_BUILD "mbdl4-e4-1-r1"
+#define RO_ABI 0x45340004U
+#define RO_BUILD "mbdl4-e4-unified-2"
+#define E4_STRINGIFY_INNER(x) #x
+#define E4_STRINGIFY(x) E4_STRINGIFY_INNER(x)
+#define E4_COMMIT E4_STRINGIFY(E4_SOURCE_GIT)
+_Static_assert(sizeof(E4_COMMIT) == 41, "Missing E4 source revision");
+extern const char *r5_build_error;
 #else
 #define RO_ABI 0x45320001U
 #define RO_BUILD "mbdl4-e2-1"
@@ -80,6 +85,7 @@ typedef struct {
     Result result;
 #ifdef E4_CONTROL
     E4Status e4;
+    char r5_commit[41];
 #endif
 #endif
 } Snapshot;
@@ -98,8 +104,8 @@ _Static_assert(sizeof(Call) == 112 && offsetof(Call, position) == 72 &&
     offsetof(Snapshot, sample) == 128 && offsetof(Snapshot, diag) == 640 &&
     offsetof(Snapshot, result) == 1088 && offsetof(Result, record) == 136, "dual ABI mismatch");
 #ifdef E4_CONTROL
-_Static_assert(offsetof(Snapshot, e4) == 1736 && sizeof(E4Status) == 128 &&
-    sizeof(Snapshot) == 1864 && sizeof(Mailbox) == 2112, "E4 ABI mismatch");
+_Static_assert(offsetof(Snapshot, e4) == 1736 && sizeof(E4Status) == 152 &&
+    offsetof(Snapshot, r5_commit) == 1888 && sizeof(Snapshot) == 1936 && sizeof(Mailbox) == 2176, "E4 ABI mismatch");
 #else
 _Static_assert(
     sizeof(Snapshot) == 1736 && sizeof(Mailbox) == 1984, "E2 ABI mismatch");

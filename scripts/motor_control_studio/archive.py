@@ -13,7 +13,7 @@ from .telemetry import TrendCsv
 
 DEFAULT_ROOT = r"D:\Project\AXU5EV_Experiments"
 CATEGORIES = ("编码器反馈", "电流采样", "驱动与 PWM", "初始位置辨识", "电流环实验", "速度环实验",
-              "位置环实验", "控制算法对比", "其他实验")
+              "位置环实验", "控制算法对比", "其他实验", "接口与通信", "零偏校准", "性能分析")
 STORE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="StudioArchive")
 META = "experiment.json"
 

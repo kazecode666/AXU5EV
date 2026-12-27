@@ -40,7 +40,7 @@ def check_pl_sources(candidate, cfg):
     source = json.loads((roots.pop() / "motor.json").read_bytes())
     assert all(source[k] == cfg[k] for k in ("values", "pl_hash", "pl_sha256"))
     c = cfg["values"]
-    expected = {"E4_CONTROL", "MC_ID=" + str(int(c["id_q24"])), "MC_IQ=" + str(int(c["iq_q24"])),
+    expected = {"E4_CONTROL", "E4_U_Q24=" + str(int(c["u_q24"])), "MC_ID=" + str(int(c["id_q24"])), "MC_IQ=" + str(int(c["iq_q24"])),
                 "MC_HASH=" + str(cfg["pl_hash"]), "E4_I_TRIP_Q24=" + str(int(c["trip_q24"]))}
     for ip in ("adc_observer", "ax04b_realtime"):
         name = "design_1_" + ip + "_0_0"
@@ -86,7 +86,8 @@ def hardware(candidate):
         tree = ElementTree.fromstring(z.read("design_1.hwh"))
     modules = {m.get("INSTANCE"): m for m in tree.iter("MODULE")}
     for instance, expected in {
-        "ax04b_realtime_0": dict(E4_THRESHOLD=str(int(c["trip_q24"])), E4_HASH=str(cfg["pl_hash"]),
+        "ax04b_realtime_0": dict(E4_BUS_GAIN=str(int(c["u_q24"])),
+                                 E4_THRESHOLD=str(int(c["trip_q24"])), E4_HASH=str(cfg["pl_hash"]),
                                  SELFTEST="0", E3_PROFILE="0", MBDL4="1", AN706_PROFILE="1",
                                  FRAME_CYCLES="5000", C_BASEADDR="0x80002000"),
         "adc_observer_0": dict(CAL_WINDOW_FRAMES="2048", MBDL4="1", T11_PREVIEW="0", C_BASEADDR="0x80000000"),
@@ -101,22 +102,12 @@ def hardware(candidate):
     assert out.get("SIGNAME") and inp.get("SIGNAME") == out.get("SIGNAME")
     ports = io_check(reports)
     print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
-    if not c["trip_ready"]:
-        assert STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()
-        outputs = (reports / "e4_outputs.txt").read_text().splitlines()
-        expected = {f"j16_pwm_{leg}_o[{i}]" for i in range(3) for leg in "hl"} | {
-            "j16_ctrl_enable_o", "j16_pwm_enable_o", "j16_encon_o", "j16_relcon_o", "j16_f_reset_n_o"}
-        for line in outputs:
-            name, ball, standard, driver, _ = line.split(maxsplit=4)
-            expected.remove(name)
-            assert ports[name] == (ball, standard)
-            if name in ("j16_ctrl_enable_o", "j16_f_reset_n_o"):
-                assert driver not in ("GND", "VCC")
-            else:
-                assert driver == "GND", name
-        assert not expected
-    else:
-        assert len((reports / "mbdl4_drivers.txt").read_text().splitlines()) == 10
+    assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()
+    drivers = (reports / "mbdl4_drivers.txt").read_text().splitlines()
+    assert len(drivers) == 11
+    for row in drivers:
+        name, ball, driver, cell = row.split()
+        assert ports[name] == (ball, "LVCMOS33") and driver not in ("GND", "VCC")
     assert re.search(r"nets with routing errors\.*\s*:\s*0\s*:", (reports / "route_status.rpt").read_text())
     print("E4 hardware, J15 25/25 J16 16/16", timing(reports), hashes(hw))
     return cfg
@@ -125,18 +116,33 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344102U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x45344105U"))
     return target
 
 
+def source_commit(run):
+    identities = set()
+    for app in ("control", "network"):
+        for row in json.loads((run / app / "compile_commands.json").read_text()):
+            match = re.search(r"-DE4_SOURCE_GIT=([a-f0-9]{40})\b", row["command"])
+            assert match, "Missing E4 source commit"
+            identities.add(match[1])
+    assert len(identities) == 1, "Mixed E4 commits"
+    sha = identities.pop()
+    for app in ("network", "control"):
+        assert sha.encode() + b"\0" in (run / app / "build" / (app + ".elf")).read_bytes(), app
+    return sha
+
+
 def check_apps(base, run, profile, launch):
-    assert launch["name"] == "MBDL4_E4_Manual"
+    print("E4 firmware source", source_commit(run))
+    assert launch["name"] == "MBDL4_E4_Unified_Manual"
     assert json.loads((run / "hardware.json").read_text()) == hashes(base / "hardware")
     assert json.loads((run / "binaries.json").read_text()) == binaries(base, run)
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
-    assert b"mbdl4-e4-1-r1" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344102U" in (run / "control/ax04b_bsp.h").read_text()
+    assert b"mbdl4-e4-unified-2" in (run / "network/build/network.elf").read_bytes()
+    assert "AX04B_APPLICATION_ID 0x45344105U" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -164,11 +170,14 @@ def manifest(base, run, profile):
                                           "adc_output_min.rpt", "adc_output_max.rpt",
                                           "mbdl4_drivers.txt" if profile["values"]["trip_ready"]
                                           else "e4_outputs.txt")]
-    value = dict(launch="MBDL4_E4_Manual", app="0x45344102", interface="0x45345001",
-                 build="mbdl4-e4-1-r1", schema=2, model="1.175", hardware_test="NOT_RUN",
+    source = source_commit(run)
+    value = dict(launch="MBDL4_E4_Unified_Manual", app="0x45344105", interface="0x45345003",
+                 build="mbdl4-e4-unified-2", firmware_commit=source, a53_commit=source, r5_commit=source,
+                 u_q24=profile["values"]["u_q24"], schema=4, abi="0x45340004", model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
-                 trip_ready=profile["values"]["trip_ready"], trip_q24=profile["values"]["trip_q24"],
+                 thresholds={k: profile["values"][k] for k in ("i_trip", "v_trip", "v_margin")},
+                 field_release="NOT_RUN", trip_ready=profile["values"]["trip_ready"], trip_q24=profile["values"]["trip_q24"],
                  fingerprint=profile["fingerprint"], pl_hash=profile["pl_hash"],
                  pl_sha256=profile["pl_sha256"], r5_sha256=profile["r5_sha256"],
                  sha256={f.relative_to(base).as_posix(): sha256(f.read_bytes()).hexdigest() for f in files})

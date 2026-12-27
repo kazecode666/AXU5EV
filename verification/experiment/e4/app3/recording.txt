@@ -1,0 +1,5 @@
+test_conversion_and_markers (__main__.Recording.test_conversion_and_markers) ... ok
+test_diagnostic_endpoints (__main__.Recording.test_diagnostic_endpoints) ... ok
+test_phases_and_stop (__main__.Recording.test_phases_and_stop) ... ok
+Ran 3 tests in 1.259s
+OK

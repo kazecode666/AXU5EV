@@ -1485,7 +1485,7 @@ class StudioTests(unittest.TestCase):
             ws.fold(side)
             self.assertEqual(window.columns.sizes(), sizes)
         ws.activate("调参优先")
-        window.go_task(1)
+        window.go_task(2)
         window.open_tool(window.watch)
         from scripts.motor_control_studio.monitor import FIELDS
         window.watch.table.selectRow(list(FIELDS).index("qep_count"))
@@ -1564,7 +1564,7 @@ class StudioTests(unittest.TestCase):
         controls = window.workspace.tuning
         chart = window.charts
         self.assertEqual(window.connection_state.text(), "未连接")
-        self.assertFalse(chart.hints[0].toPlainText())
+        self.assertEqual(chart.hints[0].toPlainText(), "未连接")
         self.assertEqual(chart.stats.text(), "—")
         labels = [x.text() for x in window.findChildren(QLabel) if x.isVisible()]
         self.assertEqual(sum("未连接" in x for x in labels), 1)
@@ -1591,7 +1591,7 @@ class StudioTests(unittest.TestCase):
             buttons = (window.connect_button, window.settings_button, window.actions[Action.STOP])
             for btn in buttons:
                 self.assertTrue(btn.isVisible())
-                self.assertEqual((btn.width(), btn.height()), (76, 36))
+                self.assertEqual((btn.width(), btn.height()), (134 if btn is buttons[-1] else 76, 36))
             self.assertEqual([b.x()-a.x()-a.width() for a, b in zip(buttons, buttons[1:])], [8, 8])
             self.assertEqual(window.disconnect_button.size(), buttons[0].size())
 
@@ -1789,7 +1789,9 @@ class StudioTests(unittest.TestCase):
         from scripts.motor_control_studio.telemetry import REFERENCE_FIELDS
         for ref, key in REFERENCE_FIELDS.items():
             self.assertEqual(t.rows[ref]+1, t.rows[key])
-        self.assertEqual(t.table.item(t.rows["iq_limit"], 0).text(), "iq 上限")
+        self.assertNotIn("kp_acr", t.rows)
+        t.filter.setCurrentText("全部变量")
+        self.assertEqual(t.table.item(t.rows["iq_limit"], 0).text(), "iq 给定限幅")
         for key in ("kp_acr", "v_limit", "rs"):
             self.assertTrue(t.table.item(t.rows[key], 0).data(Qt.ItemDataRole.UserRole + 1))
         c = w.charts
@@ -1812,7 +1814,8 @@ class StudioTests(unittest.TestCase):
                 self.assertGreaterEqual(label.height(), label.sizeHint().height())
             self.assertIn("均值 -1.9", c.stats.text())
             self.assertIn("Δy  +0 mm/s", c.cursor.text())
-            self.assertTrue(w.mode.isVisible())
+            self.assertFalse(w.mode.isVisible())
+            self.assertTrue(w.welcome.isVisible())
         from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
         c.choose((9, 10))
         QApplication.processEvents()
@@ -1822,7 +1825,7 @@ class StudioTests(unittest.TestCase):
             box = combo.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
                                                QStyle.SubControl.SC_ComboBoxEditField, combo)
             self.assertGreaterEqual(box.width(), combo.fontMetrics().horizontalAdvance(combo.currentText()))
-        w.go_task(1)
+        w.go_task(2)
         QApplication.processEvents()
         for button in (w.device.mark_button, w.device.monitor_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width())
@@ -1838,7 +1841,7 @@ class StudioTests(unittest.TestCase):
                    ((1, 12), {"id_a": "A", "iq_a": "A", "id_ref_a": "A", "iq_ref_a": "A"})]
         w = self.sample_workspace()
         for restart in (False, True):
-            for task, (indices, fields) in enumerate(targets):
+            for task, (indices, fields) in zip((1, 2, 3, 4, 0), targets):
                 with self.subTest(restart=restart, task=task):
                     w.workspace.reset_standard()
                     if restart:
@@ -2129,7 +2132,7 @@ class StudioTests(unittest.TestCase):
                 self.assertTrue(path.parents[1].name.startswith(f"{group+1:02}_"))
                 self.assertTrue(path.parent.name.endswith("_002" if n == 1 else "_001"))
                 w.pause_draw.setChecked(True)
-                w.go_task(1)
+                w.go_task(2)
                 until(lambda: w.trend_file.count > 1)
                 w.stop_trend()
                 until(lambda: not lib.jobs.pending)
@@ -2256,7 +2259,7 @@ class StudioTests(unittest.TestCase):
             board.c.fixture_e2_stream(1)
             window = self.setup_window(board)
             try:
-                self.assertIn("E2", window.profile_badge.text())
+                self.assertIn("实机控制", window.profile_badge.text())
                 self.assertEqual(window.identity["build_id"], "mbdl4-e2-1")
                 self.assertTrue(window.records.start.isEnabled())
                 self.assertFalse(window.actions[Action.ARM].isEnabled())

@@ -1,0 +1,295 @@
+{
+  "manifest_sha256": "6e9ae8e6dc970afaaaa68e1f6ae0fd685ff8e72f4f4221e635159512a83ac0e9",
+  "firmware_commit": "b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+  "platform": "export=SUCCESS",
+  "launch_name": "MBDL4_E4_Unified_Manual",
+  "launch_setup": {
+    "resetSystem": true,
+    "programDevice": false,
+    "partialBitstream": false,
+    "skipRevisionCheck": false,
+    "device": {
+      "plDevice": "Auto Detect",
+      "psDevice": "Auto Detect"
+    },
+    "enableRPUSplitMode": true,
+    "resetAPU": false,
+    "resetRPU": false,
+    "bitstreamFile": "${workspaceFolder}/network/_ide/bitstream/ax04b_an706.bit",
+    "zuInitialization": {
+      "isFsbl": true,
+      "usingFSBL": {
+        "initWithFSBL": true,
+        "fsblFile": "D:/Project/AXU5EV/.runtime/e4/d2/platform/dual/export/dual/sw/boot/fsbl.elf",
+        "fsblExitSymbol": "XFsbl_Exit"
+      },
+      "usingPsuInit": {
+        "runPsuInit": false,
+        "plPowerup": false,
+        "psuInitTclFile": ""
+      }
+    },
+    "zuTraceOptions": {
+      "isSelected": false,
+      "traceType": "ONCHIP",
+      "scratchAddress": "0x60000",
+      "scratchSize": "0x60000",
+      "traceOutputPath": "",
+      "openCsdPath": ""
+    },
+    "downloadElf": [
+      {
+        "core": "psu_cortexr5_0",
+        "resetProcessor": true,
+        "elfFile": "${workspaceFolder}/control/build/control.elf",
+        "stopAtEntry": true,
+        "isSelfRelocatingApp": false,
+        "relativeAddress": ""
+      },
+      {
+        "core": "psu_cortexa53_0",
+        "resetProcessor": true,
+        "elfFile": "${workspaceFolder}/network/build/network.elf",
+        "stopAtEntry": true,
+        "isSelfRelocatingApp": false,
+        "relativeAddress": ""
+      }
+    ],
+    "crossTriggerBreakpoints": {
+      "isSelected": false,
+      "breakpoints": []
+    }
+  },
+  "studio_sha256": "d990ce185b0a13f68ddb44dc7eaf2cc29709b94dfa0b2aebcaa076f8a5bf2288",
+  "control": {
+    "compiler": "E:\\AMDDesignTools\\2026.1\\Vitis\\gnu\\armr5\\nt\\gcc-arm-none-eabi\\bin\\armr5-none-eabi-gcc.exe",
+    "unit_defines": {
+      "ax04b_main.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "ax04b_adapter.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "rt_nonfinite.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "rtGetNaN.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "rtGetInf.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "AXU5EV_Motor_Control_System_data.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "AXU5EV_Motor_Control_System.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ],
+      "publish.c": [
+        "-DSDT",
+        "-DARMR5",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_CONTROL"
+      ]
+    },
+    "source_sha256": {
+      "firmware/a53_ro/link_ro.h": "1edc5ea87d313692a819cf36f671601d074d341817506fdf2c406c0976047620",
+      "firmware/a53_ro/e2_service.inc": "609447de2995a70880edefdf41964a87d34a095ff06b192864425436070cffd6",
+      "firmware/a53_ro/publish.c": "175aabbed4c65c176c39c1576073acf383a096989f6942f3c05d85185fd09e93",
+      "generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System.c": "9af251f3af23bcb4f7cb00c2d80cc7482fb264659e6fde1575f9b25333bd915b",
+      "generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System_data.c": "bf6b00ab1b572d975ca58ec1bff851e257ab5a4a83e7e13973c9cf7e1f4eaa68",
+      "generated/experiment/e4_01/r5/rtGetInf.c": "6ce6a4315d8bd976ddd497344f383bae0509860c49c4be60e9c57a1adb4931f7",
+      "generated/experiment/e4_01/r5/rtGetNaN.c": "3a601795f12f034abae9b87713ba3cdf98e9f898e5516a463f92f672687f461e",
+      "generated/experiment/e4_01/r5/rt_nonfinite.c": "908a9e3bb09ccef1e3e3bbc2c9d6500337cd8890a61c315b6cc1301078216ea1",
+      "generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System.h": "e61bd87dfe7c418c44094c20ce71716fbf6116a5d1d5038cca139649363ad026",
+      "generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System_private.h": "e49b6d17ea1b1515353f60be0f0554f6fbe811a87cdaeba592e967db504266bd",
+      "generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System_types.h": "a2dd4e70c039f7af271ec71a199e7f27b9dd7662a9a6fb5f8140fef5df739ff2",
+      "generated/experiment/e4_01/r5/complex_types.h": "bbe514b9ebf95623343662b3e685325a9966bb899e34643baacb253a43d1e419",
+      "generated/experiment/e4_01/r5/rt_nonfinite.h": "4d0cc0b4ca1a455119f938ac9885cb8dc3a79ef5ab2d52d6e811c78af8b1f2c5",
+      "generated/experiment/e4_01/r5/rtGetInf.h": "fa7bf4f7454564382ebd48ea701d8d6c89d807c9ba5e7c62eca5e19e7d752f9d",
+      "generated/experiment/e4_01/r5/rtGetNaN.h": "15b1b0d0016ed26b1eb954a875eddbb1c6409356facdb81fe744f58953322c00",
+      "generated/experiment/e4_01/r5/rtmodel.h": "41925ee6f5fe48669c18a931552e161c8068f90ff89692653f1d6092ecceeae3",
+      "generated/experiment/e4_01/r5/rtwtypes.h": "a5d38983cb752383583250f0f0c56cc784fc0e17241ed1dd73e0b4245f6a021d",
+      "generated/experiment/e4_01/r5/zero_crossing_types.h": "ebff3c236922eaaeb8ffd71d738cdab3b44a0f17ba58fb9c1d3284f3c245c0df",
+      "firmware/r5/motor_control/ax04b/ax04b_adapter.c": "6324b92e5bb692cfea590d6736da54b358e674fd541c25e5e10c36f988dfa662",
+      "firmware/r5/motor_control/ax04b/ax04b_adapter.h": "bd7baac05e9123b08deb61e90ccb72071f85d3c42840901c10952cf85f9693fa",
+      "firmware/r5/motor_control/ax04b/ax04b_main.c": "8bf7ba32bb964f31432ba554d709cc204e9452d6f3a2cec309209ba79cfd0bc4",
+      "firmware/r5/motor_control/ax04b/ax04b_registers.h": "178fd1e81b7c77c676e698c8f5d41b1eb587f1cdf6804b26652e4db6d2d6b06c",
+      "firmware/r5/motor_control/ax04b/ax05a_online.h": "ccb7d28e9d1ade1b25d4ec43e921ea26e359e8b7427bd1187f69302906dfde4e",
+      "firmware/r5/motor_control/ax04b/ax05a_parse.h": "e879b514a84267e81944b85b0389cfe74922d1589276dd9aca722a63f9f03279",
+      "firmware/r5/motor_control/ax04b/e4_control.h": "bf528ed4c62c4a4dc89f2eafe3edc5cf4a99b522055f1f02b16e36cd73722d2a"
+    }
+  },
+  "network": {
+    "compiler": "E:\\AMDDesignTools\\2026.1\\Vitis\\gnu\\aarch64\\nt\\aarch64-none\\bin\\aarch64-none-elf-gcc.exe",
+    "unit_defines": {
+      "eth_service.c": [
+        "-DSDT",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_NETWORK",
+        "-DMOTOR_CONTROL_ETHERNET=1"
+      ],
+      "eth_platform.c": [
+        "-DSDT",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_NETWORK",
+        "-DMOTOR_CONTROL_ETHERNET=1"
+      ],
+      "motor_control_ethernet.c": [
+        "-DSDT",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_NETWORK",
+        "-DMOTOR_CONTROL_ETHERNET=1"
+      ],
+      "network.c": [
+        "-DSDT",
+        "-DAX05A_ONLINE=1",
+        "-DMOTOR_CONTROL_AN706=1",
+        "-DMOTOR_CONTROL_AN706_NOMINAL=1",
+        "-DMBDL4_CONTROL=1",
+        "-DMOTOR_CONTROL_AN706_UNIFIED=1",
+        "-DE2_DUAL",
+        "-DE4_CONTROL=1",
+        "-DE4_SOURCE_GIT=b5d0385b7e1ada91d53b7d9f65f3562571f00ace",
+        "-DRO_NETWORK",
+        "-DMOTOR_CONTROL_ETHERNET=1"
+      ]
+    },
+    "source_sha256": {
+      "firmware/a53_ro/link_ro.h": "1edc5ea87d313692a819cf36f671601d074d341817506fdf2c406c0976047620",
+      "firmware/a53_ro/e2_proxy.inc": "d3277b3bbae2c6777182769246e1f6b7b3fb72a0b043cfbc5f6a72df9540f50b",
+      "firmware/r5/motor_control/ax04b/ax05a_parse.h": "e879b514a84267e81944b85b0389cfe74922d1589276dd9aca722a63f9f03279",
+      "firmware/a53_ro/network.c": "aa38ac8b2d3af014efe61a9d42e1eed9865452c2d6b2a3618b2d53e021aeb12e",
+      "firmware/a53_ro/gem_irq.inc": "c8d3fa48289cc2a2eb160fd659d77c279b0e5c9d60df1cb9c396cbefba9dad18",
+      "firmware/a53_ro/reader.inc": "aa6b9ec1ae2aa8fc401292017bd03135581430b24d920ddb1615f7f4195cd410",
+      "firmware/r5/motor_control/ax04b/ax04b_registers.h": "178fd1e81b7c77c676e698c8f5d41b1eb587f1cdf6804b26652e4db6d2d6b06c",
+      "firmware/r5/motor_control/ax04b/ax05a_online.h": "ccb7d28e9d1ade1b25d4ec43e921ea26e359e8b7427bd1187f69302906dfde4e",
+      "firmware/r5/motor_control/ethernet/motor_control_ethernet.c": "3e488a16991e908d3a8f945d3372594f3167d5a2691e9a06784170fe6dc91556",
+      "firmware/r5/motor_control/ethernet/motor_control_ethernet.h": "a6c65b2c1814ec02c1a48016db16a24211a3a4b3f30c19d54e259998998c21af",
+      "firmware/r5/ethernet/eth_platform.c": "4dbcea9143e8e05826552cdcfb2cfb7f52f0a058fb76effe99f69e686953d0ed",
+      "firmware/r5/ethernet/eth_service.c": "938dc51922162c19e49e046ed5054f2043da226265463b1fae2f2eba22418d37",
+      "firmware/r5/ethernet/eth_service.h": "63294c8c75759cc3e26f62d09e4f492bf96512fe1a1acfeec63e2f1ba8722598",
+      "firmware/r5/ethernet/eth_protocol.h": "ca1cb253df6707c0f0a4ecea52b660a4cd7cac533db3fee8f8ff3e04ea277a05",
+      "integration/r5_ethernet/eth_model_if.h": "d364a44c09f34402d3ae7375ed73d7f3c663a2a390f6b9fddb8b2e00103465d1"
+    }
+  },
+  "sha256": {
+    "platform/dual/export/dual/dual.xpfm": "5527d7723a5779fcb84f3677fd327a2a3e1847e0d67410b2108879e8c7845902",
+    "platform/dual/export/.buildstatus": "12ab9eb3a66bc8ee5d6c0ebcf16212f5624112f58c8f38ba938f8c70a680d27e",
+    "platform/dual/export/dual/hw/ax04b_an706.xsa": "c90ada343cbd4a04a27d64f0e3199b9dd325cbc9c8a64536b2f13b9a37a4a79f",
+    "platform/dual/export/dual/sw/boot/fsbl.elf": "1200db17862370bf4b91423140320277a0707b96be2eb64d8f1d033066d0ce9b",
+    "app4/network/_ide/bitstream/ax04b_an706.bit": "3b58f65b368b01b4e3025a0156232b200893283c168937ea748368826de44f9f",
+    "app4.log": "cc670af49f3b8dcd73d699c4f15969f8897c4e455402c2cfa758a2a3b0e8c225",
+    "app4/control/compile_commands.json": "9644012c33e4f255a45bc01a7b4a1fd97689d4fdb9e131d65759da908b101dfe",
+    "app4/control_sources.json": "4091ac7b84dfd47cdebe0987e4b6d6881a6395b5eeabe695421c27c760bad46b",
+    "app4/control/build/control.map": "da73414e2b3a6b55b06ecc371573278f805ad8174186d6d2586cabd868bb4ac0",
+    "app4/control/build/control.elf": "0a88b15619b133bfd9f40b8fd3ff0bb61737392f6e4a3e39d791bef67e12d438",
+    "app4/control/motor_params.h": "f814db39cc5e6dbeb758372765aeda3cfc91a0236e8645d3fbc48569240de070",
+    "app4/control/src/lscript.ld": "84e3778c0cf5cc439da8913183808e68814b70c453c66728487aaf393556fcd7",
+    "app4/network/compile_commands.json": "526a5f01d09faef129e977ed3ec9bf5ea046dedcfb5c5d5900c255331ccb6c20",
+    "app4/network_sources.json": "55d1423d8a6f5bd60e2de3407dc8d9bcd32444e5f0e50c15b4b5a3602cf28984",
+    "app4/network/build/network.map": "a3e48e11942187aa973c43fa8b6628c1e5ca4c55ccf757523c6a3b0e4cd281e7",
+    "app4/network/build/network.elf": "84b239b07696cf01cd645975fb9916cb4177ddf48dd0fffc28198df67c042523",
+    "app4/network/motor_params.h": "f814db39cc5e6dbeb758372765aeda3cfc91a0236e8645d3fbc48569240de070",
+    "app4/network/src/lscript.ld": "c336740d8775b2782c5163e7289e2e6372ce9af028ffd8b58130974fa380a1b3",
+    "app4/control/ax04b_bsp.h": "6afeaff5c844b49b41d2c1478ef03aa141356ad929d426a90e107902ca71cf3f"
+  }
+}

@@ -1,13 +1,14 @@
-"""Check disabled and simulation-only paths. Never create a power package."""
+"""Check the single E4 generation and failures without field release."""
 from pathlib import Path
 import argparse
 import json
 import math
 import sys
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from e4_params import OFFLINE, STUDIO, bench_policy, configure, stage, validate, validate_timing
+from e4_params import SPEC, bus_gain_q24, design, STUDIO, configure, stage, validate, validate_timing
 
 
 def reject(label, operation, *args, **kwargs):
@@ -20,37 +21,39 @@ def reject(label, operation, *args, **kwargs):
 
 
 def check_timing(c):
+    policy = design()[1]
     validate(c)
-    validate_timing(dict(OFFLINE, exit_n=1000))
+    validate_timing(dict(policy, exit_n=1000))
     reject("wrong zero length", validate, dict(c, zero_n=1000))
-    reject("single settle frame", validate_timing, dict(OFFLINE, settle_n=1))
-    reject("exit <= settle", validate_timing, dict(OFFLINE, exit_n=OFFLINE["settle_n"]))
-    reject("heartbeat disabled", validate_timing, dict(OFFLINE, heartbeat_n=0))
+    reject("single settle frame", validate_timing, dict(policy, settle_n=1))
+    reject("exit <= settle", validate_timing, dict(policy, exit_n=policy["settle_n"]))
+    reject("heartbeat disabled", validate_timing, dict(policy, heartbeat_n=0))
     print("PASS E4 timing policy, 1000 exit frames with 1024 zero samples")
 
 
 def check(frozen, out):
-    default, case = out / "formal", out / "formal_test"
-    normal = stage(frozen, default, "disabled")
-    offline = stage(frozen, case, "offline-only")
+    default = out / "formal"
+    normal = stage(frozen, default)
     assert configure(default, verify=True) == normal
-    assert configure(case, verify=True, host=True) == offline
     assert (default / "motor.json").read_bytes() == STUDIO.read_bytes()
-    assert not normal["values"]["trip_ready"] and normal["values"]["trip_q24"] == 0
-    c = json.loads((case / "params.json").read_bytes())
+    c = json.loads((default / "params.json").read_bytes())
     check_timing(c)
     assert c["trip_ready"] and c["trip_q24"] == 25165824 and c["v_trip"] == 30 and c["v_margin"] == 10
-    assert normal["pl_hash"] != offline["pl_hash"] and normal["fingerprint"] != offline["fingerprint"]
-    reject("host package at Vitis gate", configure, case, verify=True)
-    reject("missing bench snapshot", stage, frozen, out / "missing", "power")
-    reject("host snapshot for power", stage, frozen, out / "power", "power", case)
-    reject("default snapshot for power", stage, frozen, out / "power", "power", default)
-    # A claimed provenance without a matching reviewed record must fail.
-    # Exercise the gate in memory. No relabelled snapshot is exported.
-    reject("missing review even with a claimed record", bench_policy, case,
-           dict(c, protection_source="bench-v1", protection_record="reviewed:absent-e4-negative-test"))
-    assert not (out / "power").exists()
     q = 1 << 24
+    assert [bus_gain_q24(v/q) for v in (51200.5, 51201.5)] == [51200, 51202]
+    for invalid in (0, -1, 0.5/q, 128, 128-.5/q, math.nan):
+        reject("bad gain", bus_gain_q24, invalid)
+    assert c["u_q24"] == 51200
+    reject("mixed CH5", validate, dict(c, u_q24=51201))
+    spec = out / "alternate.json"
+    spec.write_text(json.dumps(dict(json.loads(SPEC.read_bytes()), u_gain=51201/q)))
+    with patch("e4_params.SPEC", spec):
+        other = out / "alternate/formal"
+        alt = stage(frozen, other)
+        assert configure(other, verify=True) == alt and alt["values"]["u_q24"] == 51201
+        assert all(alt[k] != normal[k] for k in ("pl_hash", "fingerprint"))
+    assert (default / "motor.json").read_bytes() == STUDIO.read_bytes()
+    print("PASS CH5 51200 and isolated 51201", normal["pl_hash"], alt["pl_hash"])
     floor = math.floor(math.hypot(c["id_limit"], c["iq_limit"]) * q + .5)
     print("Q24 reference", floor, "first admissible code", floor+1)
     validate(dict(c, i_trip=(floor+1)/q, trip_q24=floor+1))
@@ -63,13 +66,13 @@ def check(frozen, out):
         ("false disable", dict(trip_ready=False)),
     ]:
         reject(label, validate, dict(c, **diff))
-    # Damage only the temporary negative-test copy. Preserve both canonical profiles.
+    # Damage only the temporary negative-test copy. Preserve the canonical profile.
     fixture = out / "mixed"
     import shutil
     shutil.copytree(default, fixture)
-    shutil.copyfile(case / "motor_params.h", fixture / "motor_params.h")
+    shutil.copyfile(frozen / "motor_params.h", fixture / "motor_params.h")
     reject("mixed header", configure, fixture, verify=True)
-    print("PASS E4 parameters, power NOT_GENERATED")
+    print("PASS E4 parameters, field NOT_RUN")
 
 
 if __name__ == "__main__":

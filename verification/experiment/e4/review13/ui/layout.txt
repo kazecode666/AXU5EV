@@ -1,0 +1,28 @@
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\c16f7d9d4ac849dba82fbf8f88389468
+Studio scale 100 DPR 1.0
+controller (1710, 1020) STOP (1551, 17)
+task0 (1710, 1020) STOP (1551, 17)
+task1 (1710, 1020) STOP (1551, 17)
+task2 (1710, 1020) STOP (1551, 17)
+task3 (1710, 1020) STOP (1551, 17)
+task4 (1710, 1020) STOP (1551, 17)
+task5 (1710, 1020) STOP (1551, 17)
+pair (1710, 1020) STOP (1551, 17)
+gains (1710, 1020) STOP (1551, 17)
+encoder (1710, 1020) STOP (1551, 17)
+reset (1710, 1020) STOP (1551, 17)
+narrow (990, 570) STOP (831, 17)
+small_adc (990, 570) STOP (831, 17)
+reconnect (990, 570) STOP (831, 17)
+test_controls (__main__.Interface.test_controls) ... ok
+list (1710, 1020) STOP (1551, 17)
+PASS legacy manual=False deletion upgrade, reconnect, restart, named restore and re-add
+PASS +/- star ordering reconnect restart named layout and old aliases ['ia_a', 'ic_a', 'current_sum_a', 'e4.cal', 'e4.raw', 'e4.adc', 'vdc_v', 'qep_count', 'encoder_angle_rad', 'speed_mm_s', 'position_mm']
+test_review_list (__main__.Interface.test_review_list) ... ok
+small_history (990, 570) STOP (831, 17)
+test_history_and_validity (__main__.Interface.test_history_and_validity) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 55.354s
+
+OK

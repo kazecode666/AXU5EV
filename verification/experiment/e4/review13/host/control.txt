@@ -1,0 +1,691 @@
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+retry-cal latched=20 sample=1136000 slots=2048 CTRL=0
+PASS retry-cal ACK->fresh startup->lamp->34 old_irq=1 cal=35 count=1024 no_power
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+deny-cal latched=20 sample=112500 slots=1 CTRL=0
+PASS deny-cal ACK->fresh startup->lamp->34 old_irq=1 cal=35 count=1024 no_power
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+reject-config latched=20 sample=111500 slots=1 CTRL=0
+PASS reject-config current tag rejected
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+PASS zero-exact raw=0 bias=0 valid=1 half=0 stable=0 age=1 output=0 reason=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+raw=101 bias=100.5 valid=1 half=0 stable=0 age=1 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=2 output=0 reason=0
+raw=15930 bias=100.5 valid=1 half=0 stable=5000 age=5002 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=5003 output=0 reason=0
+raw=15930 bias=100.5 valid=1 half=0 stable=5000 age=10003 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=10003 output=0 reason=19
+PASS zero-cross
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+raw=101 bias=100.5 valid=1 half=0 stable=0 age=1 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=2 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=100000 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=100001 output=0 reason=17
+PASS zero-timeout
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+raw=101 bias=100.5 valid=1 half=0 stable=0 age=1 output=0 reason=0
+raw=99 bias=100.5 valid=0 half=0 stable=0 age=1 output=0 reason=19
+PASS zero-invalid
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+raw=101 bias=100.5 valid=1 half=0 stable=0 age=1 output=0 reason=0
+raw=100 bias=100.5 valid=0 half=1 stable=0 age=1 output=0 reason=20
+PASS zero-version
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-timeout writes=1 toggle=1 reason=23 fault=13 sample=2556500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-stop writes=1 toggle=1 reason=0 fault=0 sample=0 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-return writes=1 toggle=1 reason=23 fault=13 sample=106500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-loss writes=1 toggle=1 reason=23 fault=0 sample=56500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-erru writes=0 toggle=0 reason=23 fault=14 sample=1500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-high writes=0 toggle=0 reason=23 fault=8 sample=1500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-both writes=0 toggle=0 reason=23 fault=15 sample=1500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-recover writes=0 toggle=0 reason=23 fault=8 sample=56500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-denied writes=1 toggle=0 reason=23 fault=13 sample=56000 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS reset-stall writes=0 toggle=0 reason=23 fault=0 sample=2501500 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS cal-sum reason=20 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS cal-mask reason=20 outputs=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END ALIGN_START request frame=6363 sent=3 observed=3 stage=3 PWM_EN=0 new_commits=102 new_pwm=0 STOP=1
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END ALIGN_START queued frame=12727 sent=7 observed=3 stage=3 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END ALIGN_START P1 frame=19091 sent=7 observed=3 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END ALIGN_START P300 frame=25456 sent=7 observed=7 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+PASS cancel-align
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END START request frame=48869 sent=3 observed=3 stage=3 PWM_EN=0 new_commits=102 new_pwm=0 STOP=1
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END START queued frame=97739 sent=7 observed=3 stage=3 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END START P1 frame=146609 sent=7 observed=3 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+END START P300 frame=195480 sent=7 observed=7 stage=7 PWM_EN=0 new_commits=0 new_pwm=0 STOP=1
+PASS cancel-start
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+FAULT valid_zero=1 frame=48466 sample=24233000 peak=3355443 reason=22 downgrade_commits=0
+PASS rebound-pwm
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+FAULT valid_zero=1 frame=48676 sample=24338000 peak=3355443 reason=22 downgrade_commits=0
+PASS rebound-relay
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+frame=1 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=3 state=1 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=225 state=2 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=1249 state=1 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+CH5 accepted=51200 rejected=51201
+frame=1253 state=3 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+frame=6355 state=4 step=0 CTRL=1 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+frame=6359 state=5 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=6362 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+ALIGN frame=6364 state=1 Id_ref=0 Iq_ref=0 fixed_angle=1 offered=5112 applied=5111
+frame=6365 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=6366 state=7 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+ALIGN frame=16364 state=2 Id_ref=0.5 Iq_ref=0 fixed_angle=1 offered=15112 applied=15111
+ALIGN frame=46364 state=3 Id_ref=0.5 Iq_ref=0 fixed_angle=1 offered=45112 applied=45111
+ALIGN frame=47365 state=3 Id_ref=0.24975 Iq_ref=0 fixed_angle=1 offered=46113 applied=46112
+ALIGN frame=48364 state=4 Id_ref=0 Iq_ref=0 fixed_angle=0 offered=47112 applied=47111
+frame=48365 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=48465 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=48467 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=48468 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=48567 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=48868 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=48871 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=48872 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=49870 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=3355443 speed=0
+frame=50669 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=3355443 speed=0
+frame=50799 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=838861 speed=0
+frame=50801 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=838861 speed=0
+frame=50802 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=838861 speed=0
+frame=50901 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=51441 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=51444 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=51445 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+POSITION rebase=0.070 mm, Iq_ref_Q24=0
+frame=54047 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54430 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54532 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=54534 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=54535 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=54634 state=8 step=0 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=56648 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=56651 state=6 step=0 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=7 peak=0 speed=0
+frame=56652 state=9 step=0 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57250 state=10 step=1 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57349 state=10 step=2 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57449 state=10 step=3 CTRL=1 REL=1 EN=1 PWM_EN=1 stage=7 peak=0 speed=0
+frame=57451 state=10 step=4 CTRL=1 REL=1 EN=1 PWM_EN=0 stage=3 peak=0 speed=0
+frame=57452 state=10 step=4 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=57551 state=10 step=5 CTRL=1 REL=1 EN=0 PWM_EN=0 stage=1 peak=0 speed=0
+frame=57553 state=0 step=0 CTRL=0 REL=0 EN=0 PWM_EN=0 stage=0 peak=0 speed=0
+PASS cycle state=0 reason=0 frame=57749
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+AX04B CLEAR DENIED: stop first
+
+PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=19
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS lost 5000 frames
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS abort state=0 reason=0 frame=18122
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS fault state=11 reason=21 frame=50070
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS stop state=0 reason=0 frame=50069
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS stage state=11 reason=18 frame=6367
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS invalid state=11 reason=19 frame=6367
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS timeout state=11 reason=17 frame=59871
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+PASS speed+ trip=30000 um/s (before ARM)
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+PASS speed- trip=-30000 um/s (before ARM)
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS speed-run
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS speed-ready
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS travel state=11 reason=12 frame=6369
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+TRIP previous_um_s=1000 first_speed_valid=0
+TRIP sample=3184000 reason=13 peak=25165824 threshold=25165824 armed=0
+PASS current state=0 reason=0 frame=6374
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS r5-current state=11 reason=13 frame=6367
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+PASS ready-end
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+ANGLE deg=0 peak_v=0.000 measured_peak=0.000 peak_dx=0.000 state=8 reason=0 frame=48567 hold=1000 release=1000 speed_hold=0 speed_release=0 switched=1
+PASS a0 state=8 reason=0 frame=48567
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+ANGLE deg=5 peak_v=7.704 measured_peak=7.800 peak_dx=4.910 state=11 reason=17 frame=58366 hold=800 release=744 speed_hold=-1200 speed_release=5200 switched=1
+PASS a5 state=11 reason=17 frame=58366
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+ANGLE deg=15 peak_v=23.089 measured_peak=-23.200 peak_dx=14.085 state=11 reason=17 frame=58366 hold=417 release=68 speed_hold=-800 speed_release=15000 switched=1
+PASS a15 state=11 reason=17 frame=58366
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+ANGLE deg=45 peak_v=-30.739 measured_peak=-30.000 peak_dx=-1.481 state=11 reason=14 frame=7701 hold=0 release=0 speed_hold=0 speed_release=0 switched=0
+PASS a45 state=11 reason=14 frame=7701
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+ANGLE deg=-90 peak_v=31.271 measured_peak=30.000 peak_dx=1.105 state=11 reason=14 frame=7420 hold=0 release=0 speed_hold=0 speed_release=0 switched=0
+PASS a-90 state=11 reason=14 frame=7420
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 accepted=51200 rejected=51201
+PASS short-cal exit=1000 window=2048 age=1025 referenced=1 reason=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+PASS missing-cal exit=1000 window=2048 age=2049 referenced=0 reason=20

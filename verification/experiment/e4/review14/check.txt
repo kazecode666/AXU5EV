@@ -1,0 +1,17 @@
+E4 FOC inputs 29/29 and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=803490539 MC_ID=8388608 MC_IQ=20132659
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.643, 'adc_input_min': 18.521, 'adc_output_max': 1.196, 'adc_output_min': 3.344, 'bus_skew': 9.62}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.23, 'WHS': 0.011, 'WPWS': 4.0} {'bit': 'b97ed7153aa5215985d39d88d93cb50433d18ccdbeed52bf558feaded07e2277', 'xsa': 'ec8e0eaeb873620038f107ad561de81130447c24556bdcdb9f41cb5989944c78', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 firmware source c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539 trip_ready True
+network 0x10000000 0x100349c0
+network 0x10200000 0x10851380
+network loaded commit c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+AArch64 0x10000000 4e09a21b03966a000ab209473c72a19a84d7951ee9a3b8710318f4a6f059d3a9
+control 0x0 0x7d8
+control 0x100000 0x189620
+control loaded commit c919ccd6b6c01d0e5c325258eaa2cd92e0266fdd
+ARM 0x3c 8a838ba94753a59ea36172d87116a20dc3b54be4dee081ee99d5647f949b5721
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d3\app6\manifest.json dfcb30e891d5cd60e2d2a5d755fb9e12fa6fad9feed1715a32b995ab0faf8222
+PASS

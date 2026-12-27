@@ -1,0 +1,22 @@
+# xsim {b2_interface} -testplusarg E4_ZERO_REPLAY -testplusarg E4_CANCEL -autoloadwcfg -runall
+Time resolution is 1 ps
+run -all
+PEAK_PASS lanes=3 signed_limits=18 overflow=1 invalid=1
+E4_CAL_RECOVERY PASS denied->clear timeout(P0@2047)->apply frozen_tag=0 live_tag=1 rejected_gain=0 diag=bit13
+E4_ZERO_REPLAY PASS synchronized=1 replayed=1023
+CH5 gain=51200 rejected=51201
+BUS seq=20 mask=31 phases=19/19 bias=0 count=1024
+BUS seq=21 mask=15 phases=19/19 bias=0 count=1024
+BUS seq=22 mask=31 phases=19/19 bias=0 count=1024
+CH5 raw=101 bias=100.5 valid=1 residual=0
+CH5 raw=100 bias=100.5 valid=0 residual=1
+CH5 raw=99 bias=100.5 valid=0 residual=0
+CH5 raw=-32768 bias=100.5 valid=0 residual=0
+E4_DEADLINE PASS accepted=4984 rejected=4985
+E4_CANCEL PASS queued=2 adopted=2 starts=0
+AN706_E4 PASS trip_q24=25165824 hash=803490539 checks=2755596 starts=0 held_drops=0
+$finish called at time : 5006400 ns : File "C:/Users/lww/.codex/worktrees/t11/AXU5EV/verification/experiment/e4/rtl/e4_control_tb.sv" Line 415
+run: Time (s): cpu = 00:00:00 ; elapsed = 00:01:45 . Memory (MB): peak = 250.699 ; gain = 0.000
+exit
+INFO: xsimkernel Simulation Memory Usage: 34972 KB (Peak: 34972 KB), Simulation CPU Usage: 99140 ms
+INFO: [Common 17-206] Exiting xsim at Fri Dec 25 23:26:05 2026...

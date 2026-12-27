@@ -1,0 +1,17 @@
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\cee75cbc811841e89b73887a1c7891ef
+AX04B WAIT app=45344104 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\cee75cbc811841e89b73887a1c7891ef\records\01_编码器反馈\20261225_182316_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS CH5 23 3 (708640768, 708575232, 708706304, 0, 239599616)
+PASS CH5 7 4 (708640768, 708575232, 708706304, 0, 0)
+PASS CH5 23 5 (708640768, 708575232, 708706304, 0, 239599616)
+PASS CH5 events ['配置生效', '校准生效', 'CH5 更新', 'CH5 撤销', 'CH5 更新']
+test_independent_bus (__main__.Flow.test_independent_bus) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 32.639s
+
+OK

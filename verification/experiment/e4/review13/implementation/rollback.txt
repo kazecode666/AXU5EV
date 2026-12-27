@@ -1,0 +1,4 @@
+d2/app4 matched files 26/26
+manifest.json SHA256 6e9ae8e6dc970afaaaa68e1f6ae0fd685ff8e72f4f4221e635159512a83ac0e9
+app4-studio-4b824f1.zip SHA256 07b8045d6bc54d2189969a76a95deb067f547cb617522376914ac9e3e4802be0
+Studio files matched 65/65, e4_motor.json matches d2

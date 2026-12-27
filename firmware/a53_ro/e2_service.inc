@@ -81,6 +81,13 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
         out->ok = motor_control_qep_feedback_enable();
         break;
     case E2_CONFIG:
+#ifdef E4_CONTROL
+        if (c->revision == 16u) {
+            out->ok = ax05a_an706_bus(c->arg, c->value, c->bias[4], c->gain[4]);
+            break;
+        }
+        if (c->revision) break;
+#endif
         out->ok = ax05a_an706_configure(c->arg, c->value, c->bias, c->gain);
         break;
     case E2_CAL:

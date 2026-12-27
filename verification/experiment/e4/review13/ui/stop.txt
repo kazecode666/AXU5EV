@@ -1,0 +1,14 @@
+test_consistent_request_and_frame_order (__main__.StopTest.test_consistent_request_and_frame_order) ... ok
+test_counter_rollover (__main__.StopTest.test_counter_rollover) ... ok
+test_disagreement_preserves_both_frames (__main__.StopTest.test_disagreement_preserves_both_frames) ... ok
+test_end_downgrade_and_fail_closed (__main__.StopTest.test_end_downgrade_and_fail_closed) ... ok
+test_first_conflict_cannot_be_erased (__main__.StopTest.test_first_conflict_cannot_be_erased) ... ok
+test_missing_or_unrelated_evidence_stays_unknown (__main__.StopTest.test_missing_or_unrelated_evidence_stays_unknown) ... ok
+test_new_status_and_sample_required_in_either_order (__main__.StopTest.test_new_status_and_sample_required_in_either_order) ... ok
+test_stale_ids_frames_and_receipt_watermark (__main__.StopTest.test_stale_ids_frames_and_receipt_watermark) ... ok
+test_worker_interruption_and_superseding_stop (__main__.StopTest.test_worker_interruption_and_superseding_stop) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.015s
+
+OK

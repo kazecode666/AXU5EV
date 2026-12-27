@@ -4,7 +4,7 @@ import csv
 import json
 from dataclasses import dataclass
 
-from .telemetry import (AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
+from .telemetry import (first_peak_q24, AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,11 @@ def read_page(path, start, limit=400):
             if row.get("e4_r5_frame"):
                 sample["r5_frame"] = int(row["e4_r5_frame"])
                 sample["e4"] = {key: int(row["e4_" + key]) for key in E4_FIELDS[1:] if row.get("e4_" + key)}
+                e = sample["e4"]
+                e.setdefault("first_peak_raw_q24", e.get("first_peak_q24"))
+                e["first_peak_q24"] = first_peak_q24(e)
+            if row.get("e4_events"):
+                sample["e4_events"] = row["e4_events"]
             if row.get("mode"):
                 sample["mode"] = int(row["mode"])
             if row.get("reference_permitted") in ("True", "False"):

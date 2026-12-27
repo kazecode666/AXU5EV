@@ -1,0 +1,28 @@
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\3424a9e5860b4571a2ae31eddd7e8e41
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\3424a9e5860b4571a2ae31eddd7e8e41\records\01_编码器反馈\20261226_121729_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS CH5 23 3 (708640768, 708575232, 708706304, 0, 239599616)
+PASS CH5 7 4 (708640768, 708575232, 708706304, 0, 0)
+PASS CH5 23 5 (708640768, 708575232, 708706304, 0, 239599616)
+test_end_with_c (__main__.Flow.test_end_with_c) ... ok
+PASS Qt+C END=1 STOP=0 resets=1/0 lamp=2 configs=2 (1, 1) healthy 100
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\df9f88ffa1b349c48653db22b2f36845
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\df9f88ffa1b349c48653db22b2f36845\records\01_编码器反馈\20261226_121820_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+PASS reconnect same boot pair (1, 1) code 13, no automatic pulse
+PASS simulated driver-only restart, manual resets 1/1, new double high and lamp
+test_board_only_restart (__main__.Flow.test_board_only_restart) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 93.275s
+
+OK
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+AX04B WAIT app=45344105 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace

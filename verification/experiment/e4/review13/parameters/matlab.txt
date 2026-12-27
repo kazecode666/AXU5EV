@@ -1,0 +1,4 @@
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\simulation\MotorControl\motor_config.m
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\simulation\MotorControl\init_params.m
+MATLAB E4 offline export OK
+R2026b Update 1 MCP motor_config(folder,init_params(),'e4') equals Python stage params.json 78/78 fields

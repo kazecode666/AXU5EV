@@ -44,14 +44,15 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
     wire [7:0] drive_status;
-    wire [95:0] e4_frame;
+    wire [97:0] e4_frame;
     bit unload = 0, cal_replay = 0;
 `ifdef E4_CONTROL
     localparam bit E4=1;
+    localparam int U_Q24=`E4_U_Q24;
     localparam int TRIP=`E4_I_TRIP_Q24, HASH=`MC_HASH;
 `else
     localparam bit E4=0;
-    localparam int TRIP=0, HASH=0;
+    localparam int U_Q24=51200, TRIP=0, HASH=0;
 `endif
     wire [31:0] mechanical_zero;
     ax03c_an706_observer #(.T11_PREVIEW(T11),.MBDL4(MBDL4),.ADC_POWER_WAIT_CYCLES(50),
@@ -80,7 +81,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
 
     wire e3_pulse, e3_rel, e3_en, e3_reset_n;
     ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4 || E3!=0),.E3_PROFILE(E3),
-        .E4_THRESHOLD(TRIP),.E4_HASH(HASH)) realtime_axi (
+        .E4_BUS_GAIN(U_Q24),.E4_THRESHOLD(TRIP),.E4_HASH(HASH)) realtime_axi (
         .e4_frame_i(e4_frame),
         .e3_pulse_o(e3_pulse), .e3_buffer_active_i(ctrl_pin),
         .e3_relcon_o(e3_rel), .e3_encon_o(e3_en), .e3_reset_n_o(e3_reset_n),
@@ -106,7 +107,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .s_axi_araddr(12'd0), .s_axi_arprot(3'd0), .s_axi_arvalid(1'b0), .s_axi_rready(1'b1));
 
     localparam signed [31:0] GAIN_I = 32'sd58182;
-    localparam [31:0] GAIN_V = 32'd51200;
+    localparam [31:0] GAIN_V = U_Q24;
     int checks=0, slots=0, phase=0, irq_count=0, good_count=0, bad_count=0;
     int captures=0, adoptions=0, result_count=0, retirements=0, trials=0, stream;
     logic [31:0] sample_id, sequence_number, version=0, quality, actual_word;

@@ -19,6 +19,9 @@ static void initialize(Publisher *p)
     *p = (Publisher){0};
     p->snapshot = (Snapshot){
         .abi = RO_ABI, .boot = advance(BOX->snapshot.boot),
+#ifdef E4_CONTROL
+        .r5_commit = E4_COMMIT,
+#endif
         .app = AX04B_APPLICATION_ID, .pl = AX04B_INTERFACE_ID,
         .profile = AX04B_BUILD_MODE, .hash = MC_PL_HASH, .params = MC_FINGERPRINT
     };

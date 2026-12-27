@@ -1,0 +1,481 @@
+{
+  "source": "Offline Qt + C loopback, simulated PL and operator. Physical NOT_RUN.",
+  "restart": [
+    {
+      "run": "1f6ffa2d27e8420ebaa857846d0990a9",
+      "archive": "20261225_153934_E4-2 离线模拟 · 无实板_001",
+      "trend_sha256": "ec244c0db93752f106a973d4590ec66d5098da202ea9ab00da2b50c0758aff06",
+      "rows": 23,
+      "columns": 118,
+      "stop_count": 0,
+      "windows": [
+        {
+          "stage": "before",
+          "first_tick": 72210000,
+          "origin": "配置生效",
+          "config_version": 1,
+          "cal_version": 0,
+          "mask": 7,
+          "cal_samples": 0,
+          "bias_count": [
+            10851.358001708984,
+            10846.755996704102,
+            10862.156005859375
+          ],
+          "valid_ia": 4,
+          "csv_events": "配置 · 配置生效"
+        }
+      ]
+    },
+    {
+      "run": "1f6ffa2d27e8420ebaa857846d0990a9",
+      "archive": "20261225_153937_仅重开趋势 · 配置后_002",
+      "trend_sha256": "7b6161f1e47c41d8ebdc93a6954edb819be7682bced63db38a39eca4e1e0f365",
+      "rows": 12,
+      "columns": 118,
+      "stop_count": 0,
+      "windows": [
+        {
+          "stage": "before",
+          "first_tick": 94260000,
+          "origin": "记录前已生效",
+          "config_version": 1,
+          "cal_version": 0,
+          "mask": 7,
+          "cal_samples": 0,
+          "bias_count": [
+            10851.358001708984,
+            10846.755996704102,
+            10862.156005859375
+          ],
+          "valid_ia": 5,
+          "csv_events": "记录前已生效"
+        },
+        {
+          "stage": "after",
+          "first_tick": 112010000,
+          "origin": "校准生效",
+          "config_version": 1,
+          "cal_version": 2,
+          "mask": 7,
+          "cal_samples": 1024,
+          "bias_count": [
+            10813.0,
+            10812.0,
+            10814.0
+          ],
+          "valid_ia": 4,
+          "csv_events": "校准生效"
+        }
+      ]
+    },
+    {
+      "run": "1f6ffa2d27e8420ebaa857846d0990a9",
+      "archive": "20261225_153939_仅重开趋势 · 校准后_003",
+      "trend_sha256": "b9871e79a54892e390cbfda459427fba4f21f12c33d9caf4eb62821486cc9fe1",
+      "rows": 11,
+      "columns": 118,
+      "stop_count": 0,
+      "windows": [
+        {
+          "stage": "after",
+          "first_tick": 136510000,
+          "origin": "记录前已生效",
+          "config_version": 1,
+          "cal_version": 2,
+          "mask": 7,
+          "cal_samples": 1024,
+          "bias_count": [
+            10813.0,
+            10812.0,
+            10814.0
+          ],
+          "valid_ia": 11,
+          "csv_events": "记录前已生效"
+        }
+      ]
+    }
+  ],
+  "rounds": [
+    {
+      "run": "a03bbded68f64793aa747562ea6b0d52",
+      "archive": "20261225_155030_E4-2 离线模拟 · 无实板_001",
+      "trend_sha256": "66d0aaac323764fdc6e55545f3e5bed592f208c1ca87eba7536ca0fde2911a85",
+      "rows": 59,
+      "columns": 118,
+      "stop_count": 1,
+      "windows": [
+        {
+          "stage": "before",
+          "first_tick": 77110000,
+          "origin": "配置生效",
+          "config_version": 1,
+          "cal_version": 0,
+          "mask": 7,
+          "cal_samples": 0,
+          "bias_count": [
+            10851.358001708984,
+            10846.755996704102,
+            10862.156005859375
+          ],
+          "valid_ia": 6,
+          "csv_events": "配置 · 配置生效"
+        },
+        {
+          "stage": "after",
+          "first_tick": 97410000,
+          "origin": "校准生效",
+          "config_version": 1,
+          "cal_version": 2,
+          "mask": 7,
+          "cal_samples": 1024,
+          "bias_count": [
+            10813.0,
+            10812.0,
+            10814.0
+          ],
+          "valid_ia": 19,
+          "csv_events": "校准生效"
+        }
+      ],
+      "stop": {
+        "request": {
+          "id": 135,
+          "verb": "command",
+          "action": 4,
+          "command_args": [
+            4,
+            0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "queued": 26178.5829266,
+          "started": 26178.5836297,
+          "sent": 26178.5838822,
+          "received": 26178.5937728,
+          "finished": 26178.5938579,
+          "tick": 144010000,
+          "advanced": 26178.519237,
+          "error": null,
+          "boot": 1,
+          "net_boot": 1
+        },
+        "receipt": {
+          "id": 135,
+          "firmware_request_id": 2,
+          "decision": 0,
+          "accepted_revision": 0,
+          "selected_revision": 0,
+          "confirmed_revision": 0,
+          "dispatched_revision": 0,
+          "selected_mode": 0,
+          "selection_confirmed": false,
+          "armed": false,
+          "clear_confirmed": false,
+          "stop_pending": true,
+          "position_flags": 0,
+          "drive_status": 160,
+          "receipt_tick": 146460000,
+          "boot": 1,
+          "net_boot": 1,
+          "r5_frame": 29292,
+          "e4": {
+            "drive_status": 160,
+            "state": 0,
+            "step": 0,
+            "target": 0,
+            "wait": 0,
+            "flags": 4608,
+            "healthy": 0,
+            "stable": 0,
+            "settled": 0,
+            "heartbeat": 0,
+            "cal_version": 2,
+            "first_reason": 0,
+            "first_sample": 0,
+            "first_peak_q24": 0,
+            "first_i_limit_q24": 0,
+            "first_v_limit_um_s": 0,
+            "first_fault": 0,
+            "first_speed_valid": 0,
+            "reset_fault": 0,
+            "reset_epoch": 0,
+            "align_frames": 0,
+            "hold_count": 0,
+            "drop_count": 0,
+            "angle_switched": 0,
+            "supply_mv": 0,
+            "capacitor_mv": 0,
+            "exit_sample": 0,
+            "pwm_off_sample": 0,
+            "en_off_sample": 0,
+            "relay_off_sample": 0,
+            "first_speed_um_s": 0,
+            "hold_speed_um_s": 0,
+            "drop_speed_um_s": 0
+          },
+          "ipc_request_id": 5
+        },
+        "fresh_status": {
+          "id": 136,
+          "boot": 1,
+          "net_boot": 1,
+          "r5_frame": 29302,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 160,
+          "state": 0,
+          "target": 0,
+          "flags": 4608,
+          "first_reason": 0,
+          "cal_version": 2,
+          "reset_epoch": 0,
+          "reset_fault": 0,
+          "e4_drive_status": 160,
+          "pl_logic": {
+            "stage": 0,
+            "relcon": false,
+            "encon": false,
+            "pwm_en": false,
+            "f_reset_low": false
+          },
+          "idle_readback": true
+        },
+        "fresh_sample": {
+          "id": 137,
+          "boot": 1,
+          "net_boot": 1,
+          "r5_frame": 29312,
+          "sample_id": 14656000,
+          "tick": 146560000,
+          "qep_buffer_requested": false,
+          "qep_feedback_qualified": false,
+          "measurement_fault": 0,
+          "adc_quality": 131303,
+          "raw_valid": true,
+          "active_enable": 7,
+          "valid_mask": 39,
+          "cal_samples": 1024,
+          "state": 0,
+          "target": 0,
+          "flags": 4608,
+          "first_reason": 0,
+          "cal_version": 2,
+          "reset_epoch": 0,
+          "reset_fault": 0,
+          "drive_status": 160,
+          "pl_logic": {
+            "stage": 0,
+            "relcon": false,
+            "encon": false,
+            "pwm_en": false,
+            "f_reset_low": false
+          },
+          "idle_readback": true,
+          "ch5_raw": 3656,
+          "ch5_converted": false,
+          "ch5_foc": false
+        },
+        "result": "passed",
+        "reasons": [],
+        "physical": "NOT_RUN"
+      },
+      "reset_events": 1,
+      "reexport_matches": true
+    },
+    {
+      "run": "a03bbded68f64793aa747562ea6b0d52",
+      "archive": "20261225_155038_E4-2 离线模拟 · 第二轮_002",
+      "trend_sha256": "38287147fe03c2c112cc1ba1cc42874f4f4ed235d23fdbffffa2631042c759fe",
+      "rows": 37,
+      "columns": 118,
+      "stop_count": 1,
+      "windows": [
+        {
+          "stage": "before",
+          "first_tick": 227660000,
+          "origin": "配置生效",
+          "config_version": 3,
+          "cal_version": 0,
+          "mask": 7,
+          "cal_samples": 0,
+          "bias_count": [
+            10813.0,
+            10812.0,
+            10814.0
+          ],
+          "valid_ia": 6,
+          "csv_events": "配置 · 配置生效"
+        },
+        {
+          "stage": "after",
+          "first_tick": 247860000,
+          "origin": "校准生效",
+          "config_version": 3,
+          "cal_version": 4,
+          "mask": 7,
+          "cal_samples": 1024,
+          "bias_count": [
+            10813.0,
+            10812.0,
+            10814.0
+          ],
+          "valid_ia": 10,
+          "csv_events": "校准生效"
+        }
+      ],
+      "stop": {
+        "request": {
+          "id": 249,
+          "verb": "command",
+          "action": 4,
+          "command_args": [
+            4,
+            0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "queued": 26184.2621538,
+          "started": 26184.2626153,
+          "sent": 26184.2627915,
+          "received": 26184.2632011,
+          "finished": 26184.2632789,
+          "tick": 272410000,
+          "advanced": 26184.245343,
+          "error": null,
+          "boot": 1,
+          "net_boot": 1
+        },
+        "receipt": {
+          "id": 249,
+          "firmware_request_id": 3,
+          "decision": 0,
+          "accepted_revision": 0,
+          "selected_revision": 0,
+          "confirmed_revision": 0,
+          "dispatched_revision": 0,
+          "selected_mode": 0,
+          "selection_confirmed": false,
+          "armed": false,
+          "clear_confirmed": false,
+          "stop_pending": true,
+          "position_flags": 0,
+          "drive_status": 160,
+          "receipt_tick": 274860000,
+          "boot": 1,
+          "net_boot": 1,
+          "r5_frame": 54972,
+          "e4": {
+            "drive_status": 160,
+            "state": 0,
+            "step": 0,
+            "target": 0,
+            "wait": 0,
+            "flags": 0,
+            "healthy": 0,
+            "stable": 0,
+            "settled": 0,
+            "heartbeat": 0,
+            "cal_version": 4,
+            "first_reason": 0,
+            "first_sample": 0,
+            "first_peak_q24": 0,
+            "first_i_limit_q24": 0,
+            "first_v_limit_um_s": 0,
+            "first_fault": 0,
+            "first_speed_valid": 0,
+            "reset_fault": 0,
+            "reset_epoch": 0,
+            "align_frames": 0,
+            "hold_count": 0,
+            "drop_count": 0,
+            "angle_switched": 0,
+            "supply_mv": 0,
+            "capacitor_mv": 0,
+            "exit_sample": 0,
+            "pwm_off_sample": 0,
+            "en_off_sample": 0,
+            "relay_off_sample": 0,
+            "first_speed_um_s": 0,
+            "hold_speed_um_s": 0,
+            "drop_speed_um_s": 0
+          },
+          "ipc_request_id": 9
+        },
+        "fresh_status": {
+          "id": 250,
+          "boot": 1,
+          "net_boot": 1,
+          "r5_frame": 54982,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 160,
+          "state": 0,
+          "target": 0,
+          "flags": 0,
+          "first_reason": 0,
+          "cal_version": 4,
+          "reset_epoch": 0,
+          "reset_fault": 0,
+          "e4_drive_status": 160,
+          "pl_logic": {
+            "stage": 0,
+            "relcon": false,
+            "encon": false,
+            "pwm_en": false,
+            "f_reset_low": false
+          },
+          "idle_readback": true
+        },
+        "fresh_sample": {
+          "id": 251,
+          "boot": 1,
+          "net_boot": 1,
+          "r5_frame": 54992,
+          "sample_id": 27496000,
+          "tick": 274960000,
+          "qep_buffer_requested": false,
+          "qep_feedback_qualified": false,
+          "measurement_fault": 0,
+          "adc_quality": 131303,
+          "raw_valid": true,
+          "active_enable": 7,
+          "valid_mask": 39,
+          "cal_samples": 1024,
+          "state": 0,
+          "target": 0,
+          "flags": 0,
+          "first_reason": 0,
+          "cal_version": 4,
+          "reset_epoch": 0,
+          "reset_fault": 0,
+          "drive_status": 160,
+          "pl_logic": {
+            "stage": 0,
+            "relcon": false,
+            "encon": false,
+            "pwm_en": false,
+            "f_reset_low": false
+          },
+          "idle_readback": true,
+          "ch5_raw": 3656,
+          "ch5_converted": false,
+          "ch5_foc": false
+        },
+        "result": "passed",
+        "reasons": [],
+        "physical": "NOT_RUN"
+      },
+      "reset_events": 0,
+      "reexport_matches": true
+    }
+  ]
+}

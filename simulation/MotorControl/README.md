@@ -1,4 +1,29 @@
-# MBDL4_CONTROL · AQM30-B2 并联电机
+# MotorControl · AQM30-B2 并联电机
+
+## E4 当前入口与构建范围
+
+[统一交付](../../verification/experiment/e4/review14/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
+
+实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
+
+E4 的 CH5 认可斜率仅由 `e4.json` 的 `u_gain` 指定，电压增益由正有符号 Q24 就近取偶生成。日常冻结输入保留。审核更新须按[标定说明](../../verification/experiment/e4/review13/CH5_ZH.md)重新生成快照，重建 PL、平台、FSBL 与两份 ELF，复核 Studio、清单及独立双核版本。归档提交与固件来源可不同。
+
+在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验手动项。全程离线。
+
+```powershell
+$base = 'D:/Project/AXU5EV'
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d3" app6
+
+# 复建示例。输出目录须不存在
+$d = "$base/.runtime/e4/next"
+python scripts/e4_hw.py $d --frozen "$base/.runtime/t06_96/run3/formal"
+if ($LASTEXITCODE -ne 0) { throw 'E4 hardware failed' }
+./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $d -Run next1 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
+```
+
+`e4_hw.py` 为正常实机硬件构建入口。修改初值或策略先复核 MATLAB 与 Python 的参数一致性，再从新 `package/motor.json` 发布同版 `scripts/motor_control_studio/e4_motor.json`，配套检查会拒绝不一致。电流门限、PL 摘要、RTL、时基或端口变化重建 PL、平台和两核。仅 R5F / A53 逻辑、速度策略变更也需重验参数、配套、两核和 Studio，复用 PL 的前提是综合输入、摘要和接口全部一致。控制算法只改模型源，复核生成封存后更新相应层。只推进实验阶段无需换包。正式控制整定不变，[策略、现场缺项与证据格式](../../verification/experiment/e4/review13/control.md)。
+
+## 历史 MBDL4_CONTROL 与共用参数
 
 软件候选。板卡、真实母线、实际 PWM、驱动器、R5 实时性、对齐和运动均为 NOT_RUN。正式硬件包含实际驱动输出。保持动力隔离直至现场验证完成。1.2 A 为 Iq 给定上限，不能据此判定额定电流、启动推力或驱动安全电流。
 
@@ -29,11 +54,11 @@ PL 0x41584205 的 AX04B_FB_FAULT 低 4 位仍为驱动故障。位 31 表示三�
 
 验证时先在干净的 MATLAB 工作区载入正式 R5 模型。对新目录 root，使用 generate_motor(fullfile(root,'formal'))、check_limits(fullfile(root,'reduced')) 和 check_feedback(root)。后者只为主机测试复制对应 ERT 并添加模拟保护值。正式与降额 FOC 系数相同，四套目录均使用相同的 hdl 子目录副本。check_feedback 自动复制 HDL、生成测试清单并导出各自的头文件与 motor.json。设置 MC_TEST_ROOT 为 root，运行 test_motor_control_ethernet.py 的 mbdl4_feedback、mbdl4_parameters 及 test_motor_control_studio.py 的 mbdl4_studio 用例。测试用的保护参数不得用于实机。
 
-## 正式入口
+## 正式模型和历史单核入口
 
 在本分支仓库根目录工作。R5 源模型为 simulation/experiment/AXU5EV_Motor_Control_System.slx，保留历史工具目录以兼容代码生成。PL 电流环源模型为 simulation/MotorControl/Motor_PL.slx，边界 FOC/FOC_DUT。只改 simulation/MotorControl/init_params.m，旧 axu5ev_experiment_parameters.m 负责映射模型工作区。不要在模型工作区或生成文件中单独改数字。
 
-本次输出根目录 D:/Project/AXU5EV/.runtime/MotorProtection。Vivado 打开 Drive/MBDL4_CONTROL/hardware/project/ax02a_ps.xpr，Vitis 打开 Drive/MBDL4_CONTROL/vitis。内部兼容组件 ax04b_realtime、ax04b_platform，手动启动项 MBDL4_CONTROL_Manual。bundle 内有 BIT/LTX/XSA、应用和 FSBL、启动配置、报告、Studio 与 SHA256。请勿将旧工程的启动配置移入新工作区。
+旧单核输出根目录 D:/Project/AXU5EV/.runtime/MotorProtection。Vivado 打开 Drive/MBDL4_CONTROL/hardware/project/ax02a_ps.xpr，Vitis 打开 Drive/MBDL4_CONTROL/vitis。内部兼容组件 ax04b_realtime、ax04b_platform，手动启动项 MBDL4_CONTROL_Manual。bundle 内有 BIT/LTX/XSA、应用和 FSBL、启动配置、报告、Studio 与 SHA256。请勿将旧工程的启动配置移入新工作区。
 
 ## 参数速查
 
@@ -53,7 +78,7 @@ PL 0x41584205 的 AX04B_FB_FAULT 低 4 位仍为驱动故障。位 31 表示三�
 |x_soft / x_hard / nm_count|±110 mm 软限位、±120 mm 故障边界，硬限必须在软限外。1000 nm/count，软限换算为 110000 count|R5、Studio，编码器比例固定|
 |id_align / rise_n / hold_n / fall_n / trim|0.5 A，10000 + 30000 + 2000 = 42000 拍，4.2 s。各段 1–65535 整数，微调固定 0 rad|R5 对齐和完成判据|
 |i_gain / dc_gain / u_gain / phase_sign|CH1–3、CH4、CH5 名义增益分别为 Q24 的 58182、58182、51200，三相方向 +/+/+，每相仅 ±1|R5 核对与 Studio 配置，通道实际校准单独核对|
-|zero_n / host_ms|1024 点零偏，心跳 2500 ms 固定|PL、R5|
+|zero_n / host_ms|1024 点零偏，旧单核心跳 2500 ms。E4 改用独立 heartbeat_n|PL、R5|
 
 ## 可修改范围和 PI 单独修改
 
@@ -82,7 +107,7 @@ v_margin=<速度余量> mm/s
 
 `offline:` 记录和直接向 motor_config 传入的三项模拟值只供主机测试。来源写入参数指纹。正式生成拒绝模拟记录，构建与打包按内容拒绝模拟来源及缺少来源的历史已配置包，即使改名也不放行。详见 [T06 离线结果](T06.md)。
 
-## 离线修改和生成
+## 离线修改和生成（后半为历史单核构建）
 
 例如将 c.iq_limit 改为 0.25、c.v_limit 改为 10，v_pos 和 v_traj 默认随动。降低 Iq 不改变对齐 Id。先保存自己的工作，关闭同名旧模型。下列命令使用新的目录，避免覆盖冻结包。MATLAB 在当前分支根目录运行。
 
@@ -99,7 +124,7 @@ generate_motor('D:/Project/AXU5EV/.runtime/MotorControl_next')
 
 上述命令执行完整离线构建。纯速度、位置、轨迹、对齐时长只影响 R5 与 Studio，当前脚本统一执行全量构建，不提供单独复用 PL 的命令。电流给定边界改变 PL 比较值，必须重建。总线阈值、时钟、量程和保护不能仅通过改显示数值调整。在线 PI、波形整定和带同步激励的频响测量留待以后，现有阶跃记录不能替代伯德图。
 
-## 核对与启动
+## 旧单核核对与启动
 
 ~~~powershell
 & ./simulation/MotorControl/verify.ps1 D:/Project/AXU5EV/.runtime/MotorProtection/bundle
@@ -108,7 +133,7 @@ generate_motor('D:/Project/AXU5EV/.runtime/MotorControl_next')
 
 新构建使用其 bundle/verify.ps1 自检，另存对应 manifest.json 用于独立核对。启动 Studio 不会自动下载。现场经授权手动加载同一包的 BIT 与 ELF 后，核对应用 0x4158520d、PL 0x41584205。R5 启动时核对 PL 参数标识和两个 Q24 上限。Studio 连接时比对固件指纹和 PL 标识，断开时仅显示本地构建值。控制参数页只读，不能证明实际增益、相序或电流已校准。
 
-## 操作顺序
+## 旧单核操作顺序（仅历史记录）
 
 1. 先核对现场安全条件，包括独立急停、限流、行程余量、驱动故障、参考地及接口电平。CTRL_EN 共用 U2、U3，开启编码器反馈也会打开控制缓冲。RELCON 断开时预充支路仍可能带电。软件 STOP 不能代替物理隔离。
 2. 在动力隔离且三相真实零流时核对 CH1–3 方向和独立零偏，按现场数据填写 CH5，CH4 可选。应用参数后检查活动版本、掩码 23 或 31、各路零偏与换算量，再执行 1024 点零偏校准。配置改变、取消或失败需重新校准。UI 增益是提交值，未从 PL 独立读回增益寄存器。CH5 与三相同帧有效且在 12–60 V 范围才能控制。CH4 仅观测。无真实母线时控制保持禁止。
@@ -116,6 +141,6 @@ generate_motor('D:/Project/AXU5EV/.runtime/MotorControl_next')
 4. 首次只能选择对齐。确认选择，清故障，等状态正常后点「准备实机控制」。依次操作继电器、驱动使能、开始对齐。每步核对 PL 已采用的状态和现场触点，不能靠延时推断。返回 6 表示尚未完成。保持反馈连续，等约 4.2 s 后查看「对齐完成」。未完成时不能切到速度或位置模式。
 5. 模式切换前确认机械安全，按「停驱动并保留反馈」。若暂停返回 6 或被拒且驱动仍处于准备状态，心跳继续，输出可能仍在。立即复查并重试或 STOP。不要等待超时。核对 PWM_EN、ENCON、RELCON 均为 0，CTRL_EN 保持，行程零点与对齐仍有效。选择速度或位置，确认给定，清故障并重新逐步准备、吸合、使能和启动。位置模式等待稳定后再发目标。失去驱动力后机械仍可能运动。
 6. STOP 撤销驱动和共享缓冲，清除行程确认与对齐。重新启动必须重新核实行程零点并完成对齐。异常断线或连接被替换也走停机流程。普通 status 不延长运行，只有在当前 TCP 连接上准备成功的 Studio 才定时发送 drive-heartbeat。网络静默时 25000 帧约 2.5 s 后停机。按 20 mm/s 估算期间可行进 50 mm，另有惯性距离。这不是停车距离上限。首轮须具备独立急停、硬件限流、机械限位及充分余量。不要用另一个客户端接管。
-7. 软件禁用 F_Reset。RTL 的 5000 拍低脉冲为 100 µs，未取得驱动器最短脉宽依据。STOP 中断脉冲，不自动重启。清故障、对齐复位和 PI 复位分开。
+7. 旧单核软件禁用 F_Reset。RTL 的 5000 拍低脉冲为 100 µs，未取得驱动器最短脉宽依据。STOP 中断脉冲，不自动重启。清故障、对齐复位和 PI 复位分开。
 
 正式入口保留对齐、速度、位置，直接电流模式仅在独立研究编译中保留。速度和位置模式 Id 默认 0 A，允许在 ±id_limit 内给定，非零值改变励磁及总电流，首次保持 0。实时运行中只更新给定，观察三相、Id/Iq 及参考、限幅前后 Ud/Uq、CH5、速度和位置。电压是控制器计算量，Q20 监测有量化与范围限制。短记录停机后再下载。发生异常先查看驱动状态、ERRI/ERRU、限位和停止原因，排除故障后才清除。PI 复位不清故障、不重定机械零点。禁止用重试或复位代替现场急停。

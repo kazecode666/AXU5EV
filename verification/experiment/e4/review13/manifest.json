@@ -1,0 +1,71 @@
+{
+  "launch": "MBDL4_E4_Unified_Manual",
+  "app": "0x45344105",
+  "interface": "0x45345003",
+  "build": "mbdl4-e4-unified-2",
+  "firmware_commit": "b4d17da11791fe952e33f39401316df386b42719",
+  "a53_commit": "b4d17da11791fe952e33f39401316df386b42719",
+  "r5_commit": "b4d17da11791fe952e33f39401316df386b42719",
+  "u_q24": 51200,
+  "schema": 4,
+  "abi": "0x45340004",
+  "model": "1.175",
+  "hardware_test": "NOT_RUN",
+  "timing_ns": {
+    "WNS": 0.23,
+    "WHS": 0.011,
+    "WPWS": 4.0
+  },
+  "io_timing_ns": {
+    "adc_input_max": 9.643,
+    "adc_input_min": 18.521,
+    "adc_output_max": 1.196,
+    "adc_output_min": 3.344,
+    "bus_skew": 9.62
+  },
+  "pins": {
+    "J15": 25,
+    "J16": 16
+  },
+  "protection": "e4-design-v1",
+  "thresholds": {
+    "i_trip": 1.5,
+    "v_trip": 30,
+    "v_margin": 10
+  },
+  "field_release": "NOT_RUN",
+  "trip_ready": true,
+  "trip_q24": 25165824,
+  "fingerprint": "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede",
+  "pl_hash": 803490539,
+  "pl_sha256": "2fe44aebf75a82c1875a664d765dd1ee22f125c427c2666bc5ca94d21e517080",
+  "r5_sha256": "b69818d6b0cdaf2b5278885dee3f823bbe5fda6e137e95284b23e0fe6e8dff1e",
+  "sha256": {
+    "hardware/ax04b_an706.bit": "b97ed7153aa5215985d39d88d93cb50433d18ccdbeed52bf558feaded07e2277",
+    "hardware/ax04b_an706.xsa": "ec8e0eaeb873620038f107ad561de81130447c24556bdcdb9f41cb5989944c78",
+    "hardware/ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "platform/dual/export/dual/sw/boot/fsbl.elf": "3f44332db22d81f42daccb964c6fa2ef77fb318ce0f52fb4d31840732087396c",
+    "app5/network/build/network.elf": "3eb1e82fc8a0884e23806838940d8f11d62408841aaf8d761624361cffb30afa",
+    "app5/control/build/control.elf": "912c1923d422b1ce29c8228688cd1eec0b18e733c8facc62eadd9e9f17c3dfd4",
+    "app5/network/_ide/launch.json": "19a07dd234132656a2681a1688935600daf2d7167a971b0fcbf90343fa70c0a2",
+    "e4_motor.json": "bcaa61a653002118b1618f5dabdb526b21ecf66387168c14f71027f5558d0d70",
+    "package/motor_params.h": "67d91704fdd79b901837a8010b2a1bace9119d35127cabfc7e70f4171a5bed8f",
+    "package/params.json": "8c3fbea1ad56aa0f89f610cc44739e8988ccd5dc7f3ba391295ee5e639d9dadb",
+    "package/generation.json": "739a80a57d998b05180e1f2f25cbfe3ca3f217e3441a119318f5ca80f684a38c",
+    "hardware/reports/synthesis_sources.txt": "f83cd6d576d6648946f3bf5ce3b3f3274e5a0c9dfc4e18d207bedaece8c990e5",
+    "hardware/reports/io.rpt": "20e5cd410ea6b5e6d417a4d05a5ebc166702c7715c069d439547bcd093f8ead9",
+    "hardware/reports/route_status.rpt": "77d7be41e0cfede3ead76070e0d44d3556e599f9a15baafebe805603c53ae9a6",
+    "hardware/reports/timing_summary.rpt": "f28ece9ca10eb50bb61d12c34d385b169683ba824f3a8302f5ae7db29bab7b6e",
+    "hardware/reports/check_timing.rpt": "68813825de3c015d8dcfc16b0545386a3c47079bd58de991a6b70afa7ccda909",
+    "hardware/reports/cdc.rpt": "844a0f6b248e4c530f5c0340b209a0caec3749428ac0b634a2d8093dfb4649e9",
+    "hardware/reports/drc.rpt": "d4c38ccaecdd7df48b6a4cef0d779365a3201dcc456781a3b9eb88874a44a073",
+    "hardware/reports/methodology.rpt": "cae6e823bfa9eae04098c22baca21e93f1476b1ff580997ccd140da3e0a7dced",
+    "hardware/reports/bus_skew.rpt": "f5f260df8f9a43f5630d1ba50edfef120bda94bb2c23ecba92a39bb15286ddbe",
+    "hardware/reports/j16_pin_audit.txt": "9285a66bdb283b16fd2b4112e3c4439af0329595d7643dd5cb44c716ff641a04",
+    "hardware/reports/adc_input_min.rpt": "2c6398a3a80f7b8f4d267538665a1a62692d0bfd55c98f64fc437fe9b027db52",
+    "hardware/reports/adc_input_max.rpt": "a25d5ef68430a732d522863028482200c7bb92f4a7e4e847005f52317f422082",
+    "hardware/reports/adc_output_min.rpt": "e329fcfdbdaa154ec0c5b594bedc23ef08b73e556285b46799ec692d455d0219",
+    "hardware/reports/adc_output_max.rpt": "f004061367e7faaa5ffed272964c267b08e0b22cb80ee0a9a5903fca7716acaa",
+    "hardware/reports/mbdl4_drivers.txt": "a4e9fadae07446573abe72c64e441670a54c990e624f57cf8b44a3323d418b56"
+  }
+}

@@ -1,0 +1,56 @@
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\1aae07537a6e43aabf96ca7c0cc7e3df
+AX04B WAIT app=45344104 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\1aae07537a6e43aabf96ca7c0cc7e3df\records\01_编码器反馈\20261225_181014_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS CH5 23 3 (708640768, 708575232, 708706304, 0, 239599616)
+PASS CH5 7 4 (708640768, 708575232, 708706304, 0, 0)
+PASS CH5 23 5 (708640768, 708575232, 708706304, 0, 239599616)
+PASS CH5 events ['配置生效', '校准生效', 'CH5 更新', 'CH5 撤销', 'CH5 更新']
+test_independent_bus (__main__.Flow.test_independent_bus) ... ok
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\be60282bf6b144928ff255a61d4a49d9
+AX04B WAIT app=45344104 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\be60282bf6b144928ff255a61d4a49d9\records\01_编码器反馈\20261225_181056_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS STOP before lamp, reopen, operator checks continuity/lamp, reset writes=1
+test_stop_before_lamp (__main__.Flow.test_stop_before_lamp) ... ok
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\19741c080a5b42bda4d80f5e3e9ad7d5
+AX04B WAIT app=45344104 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\19741c080a5b42bda4d80f5e3e9ad7d5\records\01_编码器反馈\20261225_181145_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS FEEDBACK trend restart 仅重开趋势 · 配置后 143360000 记录前已生效
+PASS FEEDBACK trend restart 仅重开趋势 · 校准后 195510000 记录前已生效
+PASS JSON, CSV, replay 20261225_181145_E4-2 离线模拟 · 无实板_001 ['配置生效'] 25
+PASS JSON, CSV, replay 20261225_181149_仅重开趋势 · 配置后_002 ['记录前已生效', '校准生效'] 13
+PASS JSON, CSV, replay 20261225_181152_仅重开趋势 · 校准后_003 ['记录前已生效'] 11
+test_trend_only_restart (__main__.Flow.test_trend_only_restart) ... ok
+Output C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\4e8e2f0738de408eb2c2e5d07aaac09a
+AX04B WAIT app=45344104 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+Round 1 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\4e8e2f0738de408eb2c2e5d07aaac09a\records\01_编码器反馈\20261225_181245_E4-2 离线模拟 · 无实板_001\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'receipt', 'pl_reset_ack', 'feedback', 'healthy_after_reset', 'feedback', 'operator_note', 'receipt', 'feedback', 'receipt', 'feedback', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'stop_request', 'receipt', 'post_stop', 'feedback']
+STOP 158 34692 pending True -> 34702 False sample 34712 passed
+PASS STOP status + sample, reopened/exported 56 samples 124 columns, config / zero 1 2 reset events 1
+Round 2 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\qt_unified\4e8e2f0738de408eb2c2e5d07aaac09a\records\01_编码器反馈\20261225_181254_E4-2 离线模拟 · 第二轮_002\trend.csv
+PASS independent lamp step; no stale calibration/window
+PASS double high, separate lamp step (simulated), mask=7 raw=3656 bus=null
+PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied
+Events ['feedback', 'receipt', 'feedback', 'feedback', 'operator_note', 'receipt', 'feedback', 'receipt', 'feedback', 'phase_window', 'receipt', 'feedback', 'feedback', 'phase_window', 'stop_request', 'receipt', 'post_stop', 'feedback']
+STOP 315 69732 pending True -> 69742 False sample 69752 passed
+PASS STOP status + sample, reopened/exported 51 samples 124 columns, config / zero 3 4 reset events 0
+test_two_recordings (__main__.Flow.test_two_recordings) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 195.403s
+
+OK

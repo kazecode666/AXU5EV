@@ -87,7 +87,7 @@ class History(QSplitter):
         self.save_button.setEnabled(False)
         self.export_button.setEnabled(False)
         if not path:
-            self.summary.setPlainText("请从列表中选择一条 E3 记录")
+            self.summary.setPlainText("请选择接口测试记录")
             return
         try:
             raw = (path / "session.ndjson").read_text(encoding="utf8")
@@ -121,7 +121,7 @@ class History(QSplitter):
 
     def target(self):
         exp = self.w.experiments
-        if (self.folder and self.w.tabs.currentWidget() is exp and exp.e3_mode.isChecked()
+        if (self.folder and self.w.tabs.currentWidget() is exp and exp.selected() in exp.sessions
                 and exp.stack.currentWidget() is self and exp.selected() == str(self.folder)
                 and self.record["实验号"] == self.folder.name):
             return self.folder

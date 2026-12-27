@@ -87,13 +87,13 @@ if($Suite -eq 'ax04b-chain' -or $an706){
   $sources += @(Join-Path $axRoot 'verification/adc/an706/ad7606_model.sv')
   $sources += @(Join-Path $axRoot 'verification/experiment/an706_t4/an706_chain_tb.sv')
   if($Suite -eq 'an706-e4'){
-   if(!$env:MC_AN706_PREPROCESS_LIST -or $env:E4_I_TRIP_Q24 -notin @('0','25165824')){
+   if(!$env:MC_AN706_PREPROCESS_LIST -or [int]$env:E4_U_Q24 -le 0 -or $env:E4_I_TRIP_Q24 -notin @('0','25165824')){
     throw 'Select T10 and an E4 disabled or offline-only test profile'
    }
    $top='e4_control_tb'
    $sources += @(Join-Path $axRoot 'simulation/MotorControl/peak_tb.sv')
    $sources += @(Join-Path $axRoot 'verification/experiment/e4/rtl/e4_control_tb.sv')
-   $defines+=@('-d','E4_CONTROL','-d',"E4_I_TRIP_Q24=$env:E4_I_TRIP_Q24",
+   $defines+=@('-d','E4_CONTROL','-d',"E4_U_Q24=$env:E4_U_Q24",'-d',"E4_I_TRIP_Q24=$env:E4_I_TRIP_Q24",
     '-d',"MC_ID=$env:MC_ID",'-d',"MC_IQ=$env:MC_IQ",'-d',"MC_HASH=$env:MC_HASH")
   }
   if($Suite -eq 'an706-e3'){

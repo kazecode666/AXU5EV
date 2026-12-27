@@ -1,0 +1,21 @@
+Isolated Studio results .runtime\e4\gui\a03219aa7a6b43188a8d5b1735707939
+AX04B WAIT app=45344103 mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+C loopback 1f79a86de68fe304924a74213ba2862a67b3c7ba6ebd0cf35e65452223ada0a9 frame 572 drive 0 控制器已停止 · 反馈请求已撤销 · 物理状态待测
+C export .runtime\e4\gui\a03219aa7a6b43188a8d5b1735707939\c\01_编码器反馈\20261225_135003_E4 默认包 C 回环_001\trend.csv 7 samples
+test_default_c_studio (__main__.E4Studio.test_default_c_studio) ... ok
+test_default_direct_high_requires_stop (__main__.E4Studio.test_default_direct_high_requires_stop) ... ok
+test_default_spontaneous_high_cancels_reset (__main__.E4Studio.test_default_spontaneous_high_cancels_reset) ... ok
+test_default_erru_low_requires_stop (__main__.E4Studio.test_default_erru_low_requires_stop) ... ok
+test_default_feedback_restart_cancels_apply (__main__.E4Studio.test_default_feedback_restart_cancels_apply) ... ok
+Disabled export .runtime\e4\gui\a03219aa7a6b43188a8d5b1735707939\experiments\01_编码器反馈\20261225_135059_E4 禁驱动界面_001\trend.csv
+test_default_denied_and_stop (__main__.E4Studio.test_default_denied_and_stop) ... ok
+Confirmed fault only [['21', '0', '4294967295', '14', '0.0', '0.0', '0.0', '0.0']] .runtime\e4\gui\a03219aa7a6b43188a8d5b1735707939\experiments\01_编码器反馈\20261225_135111_E4 驱动复位确认_002\trend.csv
+test_reset_binds_continuous_fault (__main__.E4Studio.test_reset_binds_continuous_fault) ... ok
+Fault export .runtime\e4\gui\a03219aa7a6b43188a8d5b1735707939\experiments\01_编码器反馈\20261225_135123_E4 首故障与 STOP_003\trend.csv
+test_fault_and_stop_preemption (__main__.E4Studio.test_fault_and_stop_preemption) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 106.426s
+
+OK

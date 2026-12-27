@@ -73,7 +73,7 @@ class FeedbackStrip(QScrollArea):
 
     def choose(self, keys):
         self.keys = keys
-        width = max(118, self.values["ia_a"].fontMetrics().horizontalAdvance("-1.0e+300") + 12)
+        width = max(110, self.values["ia_a"].fontMetrics().horizontalAdvance("-1.0e+300") + 12)
         self.panel.setMinimumWidth(32 + width * len(keys))
         for column in range(1, 9):
             self.grid.setColumnStretch(column, 0)

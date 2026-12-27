@@ -1,0 +1,8 @@
+test_default_c_studio (test_e4_studio.E4Studio.test_default_c_studio) ... ok
+test_default_denied_and_stop (test_e4_studio.E4Studio.test_default_denied_and_stop) ... ok
+test_fault_and_stop_preemption (test_e4_studio.E4Studio.test_fault_and_stop_preemption) ... ok
+test_first_speed_validity (test_e4_studio.E4Studio.test_first_speed_validity) ... ok
+test_hold_and_exit (test_e4_studio.E4Studio.test_hold_and_exit) ... ok
+test_reset_binds_continuous_fault (test_e4_studio.E4Studio.test_reset_binds_continuous_fault) ... ok
+Ran 6 tests in 85.840s
+OK

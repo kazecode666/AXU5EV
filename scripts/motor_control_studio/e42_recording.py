@@ -1,0 +1,352 @@
+"""E4 PC trend evidence. Only observe messages already delivered by the worker."""
+
+from datetime import datetime
+import json
+from math import sqrt
+from pathlib import Path
+import re
+import subprocess
+from time import monotonic
+
+from .e42_stop import RESULTS, observe_stop
+from .diagnostic_values import COUNTERS, counter_deltas
+from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, foc_bus_valid, measured
+
+
+def studio_revision():
+    """Run only on the archive thread, never delay control or STOP."""
+    root = Path(__file__).resolve().parents[2]
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              check=True, timeout=2, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+
+    try:
+        head = git("rev-parse", "HEAD")
+        if re.fullmatch(rb"[0-9a-f]{40}", head):
+            changed = git("status", "--porcelain", "--", "scripts/motor_control_client.py", "scripts/motor_control_studio")
+            return {"head": head.decode("ascii"), "local_edits": bool(changed)}
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def stamp():
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def pick(row, fields):
+    return {key: row.get(key) for key in fields.split()}
+
+
+class Moments:
+    """Online population statistics over eligible PC observations, never PL's 1024 samples."""
+
+    def __init__(self):
+        self.n = self.mean = self.m2 = 0
+
+    def add(self, value):
+        if value is None:
+            return
+        self.n += 1
+        diff = value - self.mean
+        self.mean += diff / self.n
+        self.m2 += diff * (value - self.mean)
+        if self.n == 1:
+            self.low = self.high = value
+        self.low, self.high = min(self.low, value), max(self.high, value)
+
+    def result(self):
+        return {"n": self.n, "mean": self.mean if self.n else None,
+                "min": self.low if self.n else None, "max": self.high if self.n else None,
+                "sigma": sqrt(max(0, self.m2) / self.n) if self.n >= 2 else None,
+                "peak_to_peak": self.high - self.low if self.n >= 2 else None}
+
+
+CHANNELS = [f"adc_ch{i}_raw" for i in range(1, 4)]
+PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a", "current_sum_a")}
+COUNTER_NAMES = [k for k, *_ in COUNTERS]
+COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MBDL4": "ARM",
+            "ALIGN_START": "对齐", "START": "启动", "PAUSE": "暂停", "END": "结束",
+            "PREPARE": "准备预充", "PRECHARGE": "确认预充", "CONTACT": "触点确认",
+            "an706-bus": "CH5 请求", "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
+            "an706-clear": "清配置", "an706-abort": "取消"}
+
+
+def zero_feedback(e):
+    # CTRL_EN, CAL history and reset toggle may remain high. No PWM,
+    # RELCON, ENCON, reset pulse or pending power target is permissible.
+    drive = e.get("drive_status")
+    return (e.get("state") == 1 and e.get("target") == 0 and type(drive) is int
+            and 0 <= drive < 256 and not drive & 0x4f and e.get("flags", 0) & 1)
+
+
+def summary(data):
+    if not data.get("device", {}).get("e4_schema") and "e42" not in data:
+        return []
+    out = ["", "E4 复核 · PC 趋势观测，缺项为未知", "现场备注 · " + (data.get("note") or "未知")]
+    revision = data.get("studio_revision")
+    if revision:
+        out.append("Studio 工作树 · " + revision["head"] + ("（有本地修改）" if revision["local_edits"] else ""))
+    else:
+        out.append("Studio 源码版本 · 未知")
+    report = data.get("e42")
+    if not report:
+        return out + ["复位、灯态、校准、STOP 后新帧及诊断增量 · 未知"]
+    out.append(report.get("fault_i_observation") or "现场 Fault_I 灯态 · 未知")
+    for core in ("a53", "r5"):
+        out.append(("A53" if core == "a53" else "R5F") + " 固件提交 · " + (report.get(core + "_commit") or "未知"))
+    if fault := report.get("first_fault"):
+        out.append(f"首故障 #{fault.get('first_sample', '未知')} · 电流峰值 {first_peak_text(fault)} A")
+    out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
+    for event in report.get("events", ()):
+        if event.get("kind") != "receipt" or event.get("operation") not in ("PREPARE", "PRECHARGE", "CONTACT", "END"):
+            continue
+        decision = "受理" if event.get("decision") == 0 and not event.get("error") else "未确认"
+        values = event.get("request", {}).get("values") or {}
+        meters = (f" · 电源侧 {values.get('position_mm', '未知')} V · 电容侧 {values.get('speed_mm_s', '未知')} V"
+                  if event["operation"] == "PRECHARGE" else "")
+        out.append(f"{COMMANDS[event['operation']]} · {decision} · R5F #{event.get('r5_frame', '未知')}{meters}")
+    baseline = report.get("baseline")
+    out.append("复位与双高基线 · " + json.dumps(baseline or "未知", ensure_ascii=False))
+    for window in report["phase_windows"]:
+        slot = "校准后" if window["stage"] == "after" else "校准前"
+        out.append(f"{slot} · {window.get('origin', '来源未知')} · 掩码 {window['mask']} · 本轮配置 {window.get('config_version', '未知')}"
+                   f" · PL 点数 {window['cal_samples']}")
+        out.append(f"PC 观测 {window.get('observations', '未知')} 帧 · tick {window.get('first_tick', '未知')}–"
+                   f"{window.get('last_tick', '未知')} · {window.get('condition', '旧记录，工况未分离')}")
+        out.append(f"三相版本 {window['versions']} · 零偏 {window['bias_count']} count")
+        if window.get("bus_version"):
+            ch5 = window.get("ch5") or {}
+            out.append(f"CH5 #{window['bus_version']} · {ch5.get('source', '已撤销' if not window['mask'] & 16 else '来源未知')}"
+                       f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}")
+        for key in (*CHANNELS, *PHASES):
+            out.append(key + " · " + readings(window["pc"][key]))
+    if not report["phase_windows"]:
+        out.append("三相窗口 · 未知")
+    for stop in report.get("stop_checks") or [{}]:
+        result = RESULTS.get(stop.get("result"), "未知")
+        out.append(stop.get("operation", "STOP") + " 逻辑核对 · " + result + " · 引脚及触点实物待现场核实")
+        out.append(json.dumps(stop or "未知", ensure_ascii=False, indent=2))
+    out.append("诊断累计与增量 · " + json.dumps(report["diagnostics"] or "未知", ensure_ascii=False, indent=2))
+    return out
+
+
+def readings(stats):
+    if not stats or not stats["n"]:
+        return "未知"
+    spread = f"σ {stats['sigma']:.6g} · 峰峰 {stats['peak_to_peak']:.6g}" if stats["n"] > 1 else "波动未知"
+    return f"{stats['n']} 点 · 均值 {stats['mean']:.6g} · {spread}"
+
+
+class Evidence:
+    """Each session belongs to one pair of boot IDs. No communication or control authority."""
+
+    def __init__(self, identity, *, existing=None):
+        # An immutable snapshot of this feedback interval's verified configuration.
+        # A gap may split statistics without producing another operation.
+        self.existing = existing
+        self.last_applied = None
+        self.boots = pick(identity, "boot net_boot")
+        self.report = dict(boot_ids=self.boots, firmware_commit=identity.get("firmware_commit"),
+                           a53_commit=identity.get("a53_commit"), r5_commit=identity.get("r5_commit"),
+                           events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
+                           fault_i_observation=None)
+        self.pending = []
+        self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
+        self.frame = self.stop = self.last_stop = None
+        self.raw = Moments()
+        self.latency = {}
+
+    def event(self, kind, label=None, **data):
+        self.report["events"].append(dict(time=stamp(), kind=kind, **data))
+        if label and label not in self.pending:
+            self.pending.append(label)
+
+    def lamp(self, message):
+        # Never infer the physical light from a pin, feedback, or an accepted command.
+        self.report["fault_i_observation"] = message
+        self.event("operator_note", "灯态确认", text=message)
+
+    def status(self, r, accepted_reset=False):
+        e = r.get("e4", {})
+        flags, frame, state = e.get("flags"), r.get("r5_frame"), e.get("state")
+        if (type(flags) is not int or type(frame) is not int or not 0 <= frame < 2**32
+                or type(state) is not int or state not in range(12)
+                or any(k in r and r[k] != value for k, value in self.boots.items())
+                or self.frame is not None and not 0 < (frame - self.frame) % 2**32 < 2**31):
+            return
+        first = self.flags is None
+        if first:
+            self.report["baseline"] = dict(
+                r5_frame=frame, state=state, flags=flags, healthy=e.get("healthy"),
+                reset_fault=e.get("reset_fault"), reset_epoch=e.get("reset_epoch"),
+                origin="本轮复位回执" if accepted_reset else "记录开始前已存在")
+        # The PL acknowledgement survives STOP. A snapshot is not an edge.
+        if state == 1 and flags & 4608 == 4608 and (not first or accepted_reset):
+            if first or not self.flags & 4096:
+                self.event("pl_reset_ack", "PL复位", r5_frame=frame, flags=flags)
+            if flags & 1 and (first or not self.flags & 1):
+                self.event("healthy_after_reset", "双高", r5_frame=frame, healthy=e.get("healthy"))
+        self.frame = frame
+        if not zero_feedback(e):
+            self.window = None
+        if e.get("first_reason") and not self.report["first_fault"]:
+            fault = {k: v for k, v in e.items() if k.startswith("first_")}
+            fault["first_peak_raw_q24"] = e.get("first_peak_q24")
+            fault["first_peak_q24"] = first_peak_q24(e)
+            fault["first_speed_um_s"] = first_speed_um_s(e)
+            self.report["first_fault"] = fault
+            self.event("first_fault", f"故障{e['first_reason']} · 峰值 {first_peak_text(e)} A", r5_frame=frame, **fault)
+        self.flags = flags
+
+    def receipt(self, operation, row, **request):
+        fields = pick(row, "id ipc_request_id firmware_request_id decision receipt_tick error r5_frame "
+                           "version submitted armed stop_pending drive_status")
+        label = COMMANDS.get(operation)
+        if row.get("error") or row.get("decision"):
+            label = "拒绝" + (label or "")
+        self.event("receipt", label, operation=operation, request=request, **fields)
+        self.status(row, operation == "CAUSE_CLEARED" and row.get("decision") == 0 and not row.get("error"))
+
+    def stop_result(self, check):
+        if check and check.result != "pending" and self.last_stop != (check, check.result):
+            self.event("post_stop", check.label + " 停机" + check.text, result=check.result, operation=check.label,
+                       request_id=check.record["request"].get("id"))
+            self.last_stop = (check, check.result)
+
+    def interrupt_stop(self, reason):
+        if self.stop:
+            self.stop.interrupt(reason)
+            self.stop_result(self.stop)
+
+    def finish(self):
+        self.interrupt_stop("记录结束，缺少完整停机回读")
+
+    def observe(self, topic, data, applied=None):
+        previous = self.stop
+        self.stop = observe_stop(previous, self.boots, topic, data)
+        if self.stop is not previous:
+            self.stop_result(previous)
+            self.report["stop_checks"].append(self.stop.record)
+            self.event("stop_request", self.stop.label + " 停机待确认", operation=self.stop.label, request_id=data.get("id"))
+        self.stop_result(self.stop)
+        if topic == "traffic":
+            verb = data["verb"]
+            if not data.get("error"):
+                stats = self.latency.setdefault(verb, {})
+                times = dict(data, gui=monotonic())
+                for name, start, end in (("queue", "queued", "started"), ("round_trip", "sent", "received"),
+                                         ("ui", "finished", "gui")):
+                    if times.get(start) is not None and times.get(end) is not None:
+                        stats.setdefault(name, Moments()).add((times[end] - times[start]) * 1000)
+                self.report.setdefault("pc_latency_ms", {})[verb] = {k: m.result() for k, m in stats.items()}
+        elif topic == "reply":
+            action, reply, mode, revision, values = data
+            self.receipt(action.name, reply, action=int(action), mode=int(mode), revision=revision, values=values)
+        elif topic == "an706-operation-reply":
+            ticket, verb, response = data
+            # The worker can also emit a STOP copy for the calibration panel.
+            if verb != "stop":
+                self.receipt(verb, response, ticket=ticket)
+        elif topic == "status":
+            self.status(data)
+        elif topic in ("sample_gap", "error", "diagnostic_error"):
+            self.event(topic, "采样中断" if topic == "sample_gap" else "异常", message=str(data))
+            self.diagnostic = None
+            if topic != "diagnostic_error":
+                self.feedback = self.window = None
+        elif topic == "diagnostics":
+            self.counters(data)
+        elif topic == "sample":
+            self.sample(data, applied)
+
+    def counters(self, row):
+        fields = pick(row, "boot net_boot r5_frame rt_sample_id rt_tick rt_ctrl_enable rt_drive_flags "
+                           "rt_fault status stop_reason")
+        fields.update(time=stamp(), totals={k: row.get(k) for k in COUNTER_NAMES}, delta=None)
+        pair = pick(row, "boot net_boot")
+        valid = (pair == self.boots and None not in pair.values() and
+                 row.get("diagnostic_epoch") == 0x41374301 and row.get("words", [])[:2] == [0x41374331, 2])
+        if valid:
+            try:
+                delta, _ = counter_deltas(self.diagnostic, row)
+                if delta is not None:
+                    fields["delta"] = dict(zip(COUNTER_NAMES, delta))
+                    if fields["delta"]["overruns"] or fields["delta"]["rejects"]:
+                        self.event("counter_warning", "诊断异常", r5_frame=row.get("r5_frame"))
+            except (KeyError, TypeError, ValueError):
+                valid = False
+        self.diagnostic = row if valid else None
+        fields["same_session"] = valid
+        self.report["diagnostics"].append(fields)
+
+    def sample(self, s, applied=None):
+        e = s["e4"]
+        tick = s["tick"]
+        if self.previous is not None and (tick - self.previous) & TICK_MASK >= 1 << 63:
+            self.diagnostic = self.feedback = self.window = None
+            self.event("tick_reset", "时基重启")
+            applied = None
+        if tick == self.previous:
+            return
+        self.previous = tick
+        self.status(s)
+        point = pick(s, "tick sample_id r5_frame qep_buffer_requested qep_feedback_qualified measurement_fault "
+                        "raw_valid active_enable valid_mask cal_samples")
+        point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason "
+                             "bus_version bus_sample bus_pending supply_mv capacitor_mv target step"))
+        point.update(adc_lanes=s.get("adc_lanes"), vdc_v=s.get("vdc_v") if bus_valid(s) else None)
+        raw = adc_value(s, "adc_ch5_raw")
+        point.update(ch5_raw=raw, ch5_converted=bus_valid(s), ch5_foc=foc_bus_valid(s))
+        fresh = self.stop and self.stop.record["fresh_sample"]
+        if fresh and fresh["id"] == s.get("id"):
+            fresh.update(pick(point, "ch5_raw ch5_converted ch5_foc"))
+        self.raw.add(raw)
+        self.report["ch5_raw_count"] = self.raw.result()
+        key = tuple(point[k] for k in ("state", "flags", "reset_epoch", "reset_fault", "measurement_fault",
+                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version", "bus_version", "bus_pending", "target", "step",
+                                      "drive_status", "ch5_converted", "ch5_foc"))
+        if key != self.feedback:
+            self.event("feedback", **point)
+            self.feedback = key
+        self.phase(s, applied)
+        if self.pending:
+            s["e4_events"] = " · ".join(self.pending)
+            self.pending.clear()
+
+    def phase(self, sample, applied):
+        # Include the very first matching readback, even if STOP is next.
+        if (not zero_feedback(sample["e4"]) or sample.get("reference_permitted") is not False
+                or not applied or not applied.matches(sample)):
+            self.window = None
+            return
+        lanes = sample["adc_lanes"][:3]
+        versions = [lane["active_version"] for lane in lanes]
+        calibrated = bool(applied.cal_version)
+        biases = [lane.get("bias_q16") for lane in lanes]
+        key = (sample["active_enable"], applied)
+        if self.window != key:
+            self.window = key
+            origin = ("恢复统计" if applied == self.last_applied else
+                      "记录前已生效" if applied == self.existing else
+                      "CH5 更新" if applied.bus_version and applied.mask & 16 else
+                      "CH5 撤销" if applied.bus_version else
+                      "校准生效" if calibrated else "配置生效")
+            self.last_applied = applied
+            self.phase_stats = {k: Moments() for k in (*CHANNELS, *PHASES)}
+            self.report["phase_windows"].append(dict(
+                condition="仅反馈、输出禁止，零流稳定性须人工核实", observations=0,
+                stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
+                mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
+                bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
+                cal_version=applied.cal_version, versions=versions, bias_q16=biases,
+                bias_count=[b/65536 if type(b) is int else None for b in biases],
+                cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))
+            self.event("phase_window", origin, origin=origin, tick=sample["tick"])
+        for field in CHANNELS:
+            self.phase_stats[field].add(adc_value(sample, field))
+        for key, line in PHASES.items():
+            self.phase_stats[key].add(measured(sample, line))
+        self.report["phase_windows"][-1]["observations"] += 1
+        self.report["phase_windows"][-1].update(last_tick=sample["tick"], pc={k: v.result() for k, v in self.phase_stats.items()})

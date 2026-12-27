@@ -19,7 +19,7 @@ REFERENCE_FIELDS = {"speed_ref_mm_s": "speed_mm_s", "position_ref_mm": "position
 MEANINGS = {
     "speed_ref_mm_s": "速度参考", "speed_mm_s": "实际速度",
     "position_ref_mm": "位置参考", "position_mm": "相对位置",
-    "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相和",
+    "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相电流和",
     "id_ref_a": "d 轴电流参考", "id_a": "d 轴电流", "iq_ref_a": "q 轴电流参考", "iq_a": "q 轴电流",
     "vdc_v": "母线采集电压", "foc_vdc_v": "母线电压 · FOC 使用值", "idc_a": "母线电流",
     "qep_count": "累计计数", "encoder_angle_rad": "编码器电角度",
@@ -69,7 +69,7 @@ ENCODER_PANELS = (
     ("编码器电角度", "rad", (("θe", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
 )
 # Separate panel at the end of the existing list to preserve saved panel indices.
-E4_PANELS = (("E4 控制状态 · PC 抽样", "编号", tuple(
+E4_PANELS = (("控制状态 · PC 抽样", "编号", tuple(
     (title, "e4_" + key, 0, None, color)
     for (title, key), color in zip((("状态", "state"), ("退出步骤", "step"),
                                     ("请求阶段", "target"), ("PL 阶段", "stage"),
@@ -80,7 +80,8 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_v_limit_um_s", "first_fault", "align_frames", "hold_count", "drop_count", "drop_delta_um",
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
              "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
-             "first_speed_valid", "reset_fault", "reset_epoch")
+             "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
+             "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -126,6 +127,54 @@ def adc_value(sample, field):
     return raw if field.endswith("_raw") else raw * ADC_VOLTS_PER_COUNT
 
 
+def bus_valid(sample):
+    """CH5 conversion on the current frame, separate from FOC and precharge."""
+    if not sample or sample.get("adc_schema") != 2:
+        return None
+    enabled, mask = sample.get("active_enable"), sample.get("valid_mask")
+    if type(enabled) is not int:
+        return None
+    if not enabled & 16 or sample.get("raw_valid") is False:
+        return False
+    lanes = sample.get("adc_lanes") or ()
+    if (type(mask) is not int or sample.get("raw_valid") is not True
+            or len(lanes) < 5 or not isinstance(lanes[4], dict)):
+        return None
+    active, version = lanes[4].get("active_version"), lanes[4].get("sample_version")
+    if type(active) is not int or type(version) is not int:
+        return None
+    e = sample.get("e4") or {}
+    if e.get("bus_pending") or e.get("bus_version", active) != active:
+        return False
+    vdc = sample.get("vdc_v")
+    return bool(mask & 16 and active > 0 and active == version and
+                adc_value(sample, "adc_ch5_raw") is not None and
+                type(vdc) in (int, float) and math.isfinite(vdc))
+
+
+def foc_bus_valid(sample):
+    valid = bus_valid(sample)
+    if valid is not True:
+        return valid
+    flag = sample.get("foc_vdc_valid")
+    return flag if type(flag) is bool else None
+
+
+def first_peak_q24(e):
+    # The PL peak is an unsigned 27-bit magnitude. Keep unavailable raw
+    # words for diagnostics but never interpret them as real measurements.
+    peak = e.get("first_peak_q24")
+    valid = e.get("first_current_valid")
+    if type(valid) is int and valid == 1 and type(peak) is int and 0 <= peak < 1 << 27:
+        return peak
+    return None
+
+
+def first_peak_text(e):
+    peak = first_peak_q24(e)
+    return "未知" if peak is None else f"{peak/2**24:g}"
+
+
 def first_speed_um_s(e):
     # Invalid speed is encoded as zero on the wire. Older records have no validity bit.
     speed = e.get("first_speed_um_s")
@@ -143,6 +192,8 @@ def measured(sample, series):
             if type(bits) is int:
                 return bits & 7 if field == "e4_stage" else bits >> 3 & 1
             return None
+        if field == "e4_first_peak_q24":
+            return first_peak_q24(e)
         if field == "e4_first_speed_um_s":
             return first_speed_um_s(e)
         result = e.get(field[3:])
@@ -159,6 +210,10 @@ def measured(sample, series):
         return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
         return None
+    if sample.get("e4") and field in ("vdc_v", "foc_vdc_v"):
+        valid = bus_valid(sample) if field == "vdc_v" else foc_bus_valid(sample)
+        if valid is not True:
+            return None
     if sample.get("adc_schema") == 2 and field in AN706_CHANNEL_BITS:
         if not sample.get("valid_mask", 0) & (1 << AN706_CHANNEL_BITS[field]):
             return None
@@ -173,6 +228,10 @@ def measured(sample, series):
 def display_value(sample, series):
     """A placeholder zero in an inactive loop is not an applied reference."""
     key = series[1]
+    if key == "position_error_mm":
+        # Derived display only. Keep the wire format and the raw CSV schema unchanged.
+        actual, reference = (display_value(sample, line) for line in PANELS[2][2])
+        return reference - actual if reference is not None and actual is not None else None
     if sample and key in REFERENCE_FIELDS:
         if sample.get("reference_permitted") is not True:
             return None
@@ -187,13 +246,17 @@ def display_value(sample, series):
 
 def e4_csv(sample):
     values = dict(sample.get("e4", {}), r5_frame=sample.get("r5_frame"))
+    values.setdefault("first_peak_raw_q24", values.get("first_peak_q24"))
+    values["first_peak_q24"] = first_peak_q24(values)
     values["first_speed_um_s"] = first_speed_um_s(values)
     # ABI-51X at 20x is 1 µm/count. Preserve raw words as well as the
     # signed displacement across counter wrap, only after angle adoption.
     if values.get("angle_switched") and {"hold_count", "drop_count"} <= values.keys():
         delta = values["drop_count"] - values["hold_count"]
         values["drop_delta_um"] = (delta + 2**31) % 2**32 - 2**31
-    return tuple(values.get(key) for key in E4_FIELDS)
+    flags = values.get("flags")
+    return (*[values.get(key) for key in E4_FIELDS], bus_valid(sample), foc_bus_valid(sample),
+            bool(flags & 32) if type(flags) is int else None, sample.get("e4_events"))
 
 
 class TrendCsv:
@@ -202,6 +265,8 @@ class TrendCsv:
     def __init__(self, path, flat_adc=False, *, e4=False):
         self.path = path
         self.flat_adc = flat_adc
+        self.adc_columns = tuple((col, line) for col, line in zip(ADC_FLAT_COLUMNS, ADC_SERIES)
+                                 if flat_adc or e4 and line[1].startswith("adc_ch5_"))
         self.e4 = e4
         self.count = 0
         self.stream = path.open("x", encoding="utf-8-sig", newline="")
@@ -209,8 +274,10 @@ class TrendCsv:
         try:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
                                   *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS, "mode", "reference_permitted",
-                                  *(ADC_FLAT_COLUMNS if flat_adc else ()),
-                                  *(("e4_" + key for key in E4_FIELDS) if e4 else ())))
+                                  *(col for col, _ in self.adc_columns),
+                                  *(("e4_" + key for key in E4_FIELDS) if e4 else ()),
+                                  *(("e4_ch5_converted_valid", "e4_ch5_foc_valid", "e4_precharged",
+                                     "e4_events") if e4 else ())))
         except OSError:
             self.stream.close()
             raise
@@ -221,7 +288,7 @@ class TrendCsv:
                               *(int(bool(sample[flag])) for flag in TREND_FLAGS),
                               *(int(value is not None) for value in values), *values, *an706_csv(sample),
                               sample.get("mode"), sample.get("reference_permitted"),
-                              *(flat_adc_values(sample) if self.flat_adc else ()),
+                              *(adc_value(sample, line[1]) for _, line in self.adc_columns),
                               *(e4_csv(sample) if self.e4 else ())))
         self.count += 1
 
