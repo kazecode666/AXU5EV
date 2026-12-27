@@ -1,0 +1,83 @@
+PR #110 | offline only | no target access
+R5F + A53 source 23afd5a4bbc974aa8cb3f8271561081dd34625d8
+Studio + test source 99d7a0cc3336d88fffdd9a563592ec6492fa5e80
+
+[Host R5F + ERT, formal profile, 40 cases]
+PASS retry-cal ACK->fresh startup->lamp->34 old_irq=1 cal=35 count=1024 no_power
+PASS deny-cal ACK->fresh startup->lamp->34 old_irq=1 cal=35 count=1024 no_power
+PASS reject-config current tag rejected
+PASS reset-timeout writes=1 toggle=1 reason=23 fault=13 sample=2556500 outputs=0
+PASS reset-stop writes=1 toggle=1 reason=0 fault=0 sample=0 outputs=0
+PASS reset-return writes=1 toggle=1 reason=23 fault=13 sample=106500 outputs=0
+PASS reset-loss writes=1 toggle=1 reason=23 fault=0 sample=56500 outputs=0
+PASS reset-high-loss writes=0 outputs=0 reason=23 fault=0
+PASS reset-high-return writes=0 outputs=0 reason=23 fault=13
+PASS reset-bounce writes=0 outputs=0 reason=23 fault=13
+FEEDBACK trip=30000 um/s sample=52000 reason=14
+PASS feedback-speed+ writes=0 outputs=0 reason=0 fault=0
+FEEDBACK trip=-30000 um/s sample=52000 reason=14
+PASS feedback-speed- writes=0 outputs=0 reason=0 fault=0
+PASS reset-erru writes=0 toggle=0 reason=23 fault=14 sample=1500 outputs=0
+PASS reset-high writes=0 outputs=0 reason=0 fault=0
+PASS reset-both writes=0 toggle=0 reason=23 fault=15 sample=1500 outputs=0
+PASS reset-recover writes=0 outputs=0 reason=0 fault=0
+PASS reset-denied writes=1 toggle=0 reason=23 fault=13 sample=56000 outputs=0
+PASS reset-stall writes=0 toggle=0 reason=23 fault=0 sample=2501500 outputs=0
+PASS cal-sum reason=20 outputs=0
+PASS cal-mask reason=20 outputs=0
+PASS cancel-align
+PASS cancel-start
+PASS rebound-pwm
+PASS rebound-relay
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19
+PASS cycle state=0 reason=0 frame=57749
+PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=19
+PASS lost 5000 frames
+PASS fault state=11 reason=21 frame=50070
+PASS stop state=0 reason=0 frame=50069
+PASS stage state=11 reason=18 frame=6367
+PASS invalid state=11 reason=19 frame=6367
+PASS speed+ trip=30000 um/s (before ARM)
+PASS speed- trip=-30000 um/s (before ARM)
+PASS speed-run
+PASS speed-ready
+PASS travel state=11 reason=12 frame=6369
+TRIP sample=3184000 reason=13 peak=25165824 threshold=25165824 armed=0
+PASS current state=0 reason=0 frame=6374
+PASS r5-current state=11 reason=13 frame=6367
+PASS ready-end
+
+[Python + Qt offscreen, localhost C loopback + simulated PL]
+test_e4_studio  PASS 18
+test_ch5_session  PASS 14
+test_e42_recording  PASS 21
+test_e42_stop  PASS 12
+test_e42_flow  PASS 7
+  test_stop_before_lamp
+  test_board_only_restart
+  test_trend_only_restart
+  test_end_with_c
+  test_independent_bus
+  test_direct_high
+  test_two_recordings
+PASS STOP before lamp, reopen, operator checks continuity/lamp, reset writes=1
+PASS simulated driver-only restart, manual resets 1/1, new double high and lamp
+PASS STOP status + sample, reopened/exported 53 samples 125 columns, config / zero 1 2 reset writes 0
+PASS -30 mm/s, FAULT 14, ACK to STOP, direct high, new lamp, old 1024 denied
+PASS STOP status + sample, reopened/exported 69 samples 125 columns, config / zero 3 4 reset writes 0
+PASS STOP status + sample, reopened/exported 54 samples 125 columns, config / zero 1 2 reset writes 1
+PASS STOP status + sample, reopened/exported 47 samples 125 columns, config / zero 3 4 reset writes 1
+Ran 72 tests in 776.041s
+OK
+
+[Vitis pair recheck, d3/app7]
+E4 firmware source 23afd5a4bbc974aa8cb3f8271561081dd34625d8
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539 trip_ready True
+network loaded commit 23afd5a4bbc974aa8cb3f8271561081dd34625d8
+AArch64 0x10000000 7e090a36c66df657f2ccac98367c5f25fc8f24ccef94a4ef984ee023d0cd87ce
+control loaded commit 23afd5a4bbc974aa8cb3f8271561081dd34625d8
+ARM 0x3c d5c4635b1c541cbc11c3b52e13bbfa96b3a666bc20b179b071ffb7e5b26c0f94
+PASS
+manifest.json SHA256 75bf09d0a368d917c8a0170314c83170ae783d13ce12c4d9f3c1696f63c86af3

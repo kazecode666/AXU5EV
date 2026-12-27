@@ -244,10 +244,13 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
         if (known) drive.feedback_seen = true;
         if (known && (fb->fault & 2u))
             return AX04B_STOP_STARTUP_FEEDBACK;
-        if (known && !(e4.flags & E4_RESET_SPENT) &&
-            ((e4.flags & E4_REOPEN) ? !healthy : fb->fault != 13u))
+        /* A healthy first frame (including 13 -> 8 before a request)
+         * starts the same dwell without spending or acknowledging a reset.
+         * Never offer a new low ticket after the high run has begun. */
+        if (known && !healthy && !(e4.flags & E4_RESET_SPENT) &&
+            ((e4.flags & E4_REOPEN) || fb->fault != 13u))
             return AX04B_STOP_STARTUP_FEEDBACK;
-        if ((drive.recovered || ((e4.flags & E4_RESET_ACCEPTED) && e4.healthy)) && !healthy)
+        if ((drive.recovered || e4.healthy) && !healthy)
             return AX04B_STOP_STARTUP_FEEDBACK;
         /* Diagnostic deadline only, never a retry or a power permission.
          * A stable startup latch can wait for a human indefinitely. */
@@ -259,7 +262,7 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
     if (!healthy || !consecutive) e4.healthy = 0;
     else if (e4.healthy < MC_SETTLE_N) ++e4.healthy;
     e4_flag(E4_HEALTHY, e4.healthy == MC_SETTLE_N);
-    if ((e4.flags & (E4_RESET_ACCEPTED | E4_REOPEN)) && e4.healthy == MC_SETTLE_N) drive.recovered = true;
+    if (preparing && e4.healthy == MC_SETTLE_N) drive.recovered = true;
     const bool bus_match = e4.bus_version && fb->config_version == e4.bus_version &&
         ((f >> 10) & 31u) == drive.expected_enable;
     e4_flag(E4_BUS_VALID, bus_match && !e4.bus_pending && (drive.expected_enable & 16u) && (f & 8u));

@@ -2,13 +2,19 @@
 
 [执行任务书与审查意见](https://github.com/kazecode666/AXU5EV/pull/108) · [E4-1 合并基线](https://github.com/kazecode666/AXU5EV/commit/640c6ddaf3b2694df65ce81558fc8a320230f417) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [app2 回退清单](../../verification/experiment/e4/review1/manifest.json)
 
+## [PR #110](https://github.com/kazecode666/AXU5EV/pull/110) · E4-3A
+
+[app6 现场首因与原始码](../../verification/experiment/e4/e4_3a_field.md) · [app7 双核配套与定向复核](../../verification/experiment/e4/review110/README.md) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
+
+首次有效码 8 和人工复位前 13 转 8 均重新累计连续双高，稳定码 13 仍需当次确认。保留速度和功率保护。仅离线交付，等待复审。
+
 ## [PR #109](https://github.com/kazecode666/AXU5EV/pull/109) · 2026-12-27
 
 [现场记录与三次 STOP 核对](../../verification/experiment/e4/review109/field.md) · [一键 Debug](../../README.md#e4-vitis-debug) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
 
 app6 一键 Debug、双核联机、24 V 复位与三相校准已观察。CH5 仅有原码与单工况仪表读数，码 20、末次断开及物理断能仍待查。未放行功率。
 
-[离线复核与回退](../../verification/experiment/e4/review109/README.md) · [CH5 标定](../../verification/experiment/e4/review109/CH5_ZH.md) · [实时刷新对照](../../verification/experiment/e4/review109/refresh.md)。47 项定向离线通过，Draft 待审。以下为 #108 历史记录。
+[离线复核与回退](../../verification/experiment/e4/review109/README.md) · [CH5 标定](../../verification/experiment/e4/review109/CH5_ZH.md) · [实时刷新对照](../../verification/experiment/e4/review109/refresh.md)。47 项定向离线通过，已合并。以下为 #108 历史记录。
 
 ## 第 14 节 · app6 交付
 

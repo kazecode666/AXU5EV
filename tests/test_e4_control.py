@@ -57,6 +57,7 @@ if __name__ == "__main__":
     plans = (
         ("formal", ["retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",
                     "zero-invalid", "zero-version", "reset-timeout", "reset-stop", "reset-return", "reset-loss",
+                    "reset-high-loss", "reset-high-return", "reset-bounce", "feedback-speed+", "feedback-speed-",
                     "reset-erru", "reset-high", "reset-both", "reset-recover", "reset-denied", "reset-stall", "cal-sum", "cal-mask",
                     "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",

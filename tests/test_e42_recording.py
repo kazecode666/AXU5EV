@@ -331,12 +331,83 @@ class Recording(unittest.TestCase):
 
     def test_short_recovery_between_pc_samples(self):
         low = dict(state=1, flags=0, healthy=0, reset_fault=13, reset_epoch=37)
-        for interruption in (dict(low, reset_epoch=38), dict(low, reset_epoch=0, reset_fault=0, healthy=20)):
-            gate = FeedbackGate()
-            gate.observe(dict(e4=low))
+        gate = FeedbackGate()
+        gate.observe(dict(e4=low))
+        gate.observe(dict(e4=dict(low, reset_epoch=38)))
+        self.assertTrue(gate.blocked)
+        gate = FeedbackGate()
+        gate.observe(dict(e4=low))
+        gate.observe(dict(e4=dict(low, reset_epoch=0, reset_fault=0, healthy=20)))
+        self.assertTrue(gate.high_seen)
+        self.assertFalse(gate.blocked)
+        self.assertIsNone(gate.low_epoch)
+        gate.observe(dict(e4=low))
+        self.assertTrue(gate.blocked)
+
+    def test_first_high_can_lead_the_raw_sample_by_one_slot(self):
+        low = dict(state=1, flags=0, healthy=0, reset_fault=13, reset_epoch=37)
+        first = dict(low, reset_fault=0, reset_epoch=0, healthy=1)
+        for raw in (0, 4, 13, 14, 15):
+            with self.subTest(raw=raw):
+                gate, evidence = FeedbackGate(), Evidence(BOOTS)
+                if raw == 13:
+                    gate.observe(dict(e4=low))
+                    evidence.status(dict(e4=low, r5_frame=1))
+                lag = dict(e4=first, measurement_fault=raw, qep_buffer_requested=raw >= 8, r5_frame=2)
+                gate.observe(lag, sample=True)
+                evidence.status(lag)
+                if raw in (14, 15):
+                    self.assertTrue(gate.blocked)
+                    continue
+                self.assertFalse(gate.blocked)
+                self.assertTrue(gate.high_seen)
+                self.assertIsNone(gate.low_epoch)
+                self.assertFalse(gate.can_confirm(lag, lag))
+                done = dict(lag, measurement_fault=8, qep_buffer_requested=True, r5_frame=3,
+                            e4=dict(first, healthy=100, flags=1))
+                gate.observe(done, sample=True)
+                evidence.status(done)
+                self.assertFalse(gate.blocked)
+                events = evidence.report["events"]
+                if raw == 13:
+                    self.assertEqual((events[0]["kind"], events[0]["r5_frame"], events[0]["reset_epoch"]),
+                                     ("reset_window_closed", 2, 37))
+                self.assertEqual(events[-1]["kind"], "direct_high")
+                gate.observe(dict(lag, e4=dict(first, healthy=2)), sample=True)
+                self.assertTrue(gate.blocked)
+
+    def test_manual_reset_waits_for_qualified_high(self):
+        gate = FeedbackGate()
+        gate.reset_sent = gate.reset_accepted = True
+        for raw, count, flags in ((8, 0, 4864), (13, 0, 4608), (13, 1, 4608), (8, 100, 4609)):
+            row = dict(qep_buffer_requested=True, measurement_fault=raw, e4=dict(
+                state=1, healthy=count, flags=flags, reset_epoch=0, reset_fault=0))
+            gate.observe(row, sample=True)
             self.assertFalse(gate.blocked)
-            gate.observe(dict(e4=interruption))
-            self.assertTrue(gate.blocked)
+            self.assertTrue(gate.reset_accepted)
+        gate.observe(dict(e4=dict(state=11, first_reason=23)))
+        self.assertTrue(gate.blocked)
+
+    def test_feedback_paths_without_reset(self):
+        e = Evidence(BOOTS)
+        for frame, state, flags, count, epoch in (
+                (1, 1, 0, 0, 37), (2, 1, 0, 1, 0), (3, 1, 0, 99, 0), (4, 1, 1, 100, 0),
+                (5, 1, 8193, 100, 0), (6, 0, 0, 0, 0), (7, 1, 16385, 100, 0),
+                (8, 11, 1024, 0, 0), (9, 0, 0, 0, 0), (10, 1, 1, 100, 0)):
+            e.status(dict(r5_frame=frame, e4=dict(state=state, flags=flags, healthy=count,
+                                                  reset_fault=13 if epoch else 0, reset_epoch=epoch)))
+        events = e.report["events"]
+        self.assertEqual([(x["kind"], x["r5_frame"]) for x in events],
+                         [("reset_window_closed", 2), ("direct_high", 4), ("reopen_high", 7), ("direct_high", 10)])
+        self.assertEqual(events[0]["reset_epoch"], 37)
+        self.assertIsNone(e.report["fault_i_observation"])
+
+    def test_no_reset_events_without_receipt(self):
+        for initial in (0, 4608, 4609, 1, 16385):
+            e = Evidence(BOOTS)
+            for frame, flags in enumerate((initial, 4608, 4609, 4609)):
+                e.status(dict(r5_frame=frame, e4=dict(state=1, flags=flags)))
+            self.assertFalse(e.report["events"])
 
     def test_history_and_repeated_packets(self):
         def reset_events(evidence):

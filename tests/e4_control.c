@@ -378,6 +378,69 @@ static void angle_case(int degrees)
                !e4.angle_switched && e4.first_speed_um_s == um_s(peak_filtered));
 }
 
+static void direct_high(const char *name)
+{
+    const bool low_first = !strcmp(name, "reset-recover");
+    if (low_first) {
+        pl.feedback.fault = 13u;
+        advance_frames(110);
+        assert(e4.reset_fault == 13u && e4.reset_epoch);
+    }
+    const uint32_t ticket = e4.reset_epoch;
+    pl.feedback.fault = 8u;
+    advance_frames(1);
+    assert(e4.state == E4_FEEDBACK && e4.healthy == 1 && !e4.reset_epoch && !e4.reset_fault);
+    assert(reset_request(13, low_first ? ticket : 1).decision != AX05A_ACCEPTED);
+    advance_frames(98);
+    assert(e4.healthy == 99 && !drive.recovered && !(e4.flags & (E4_HEALTHY | E4_LAMP)));
+    assert(act(AX05A_LAMP, 0, 0).decision != AX05A_ACCEPTED);
+    assert(!simulated_e4.reset_writes && !(simulated_drive & 95u) && !safety.armed);
+    const bool bounce = !strcmp(name, "reset-bounce");
+    if (!bounce) {
+        advance_frames(1);
+        assert(e4.healthy == 100 && drive.recovered && (e4.flags & E4_HEALTHY));
+        assert(!(e4.flags & (E4_RESET_SPENT | E4_RESET_ACCEPTED | E4_REOPEN | E4_LAMP)));
+        ok(AX05A_LAMP);
+        assert((e4.flags & E4_LAMP) && !(e4.flags & E4_CALIBRATED) && pl.io_enable);
+        assert(act(AX05A_PREPARE, 0, 0).decision != AX05A_ACCEPTED);
+    }
+    if (bounce || !strcmp(name, "reset-high-loss") || !strcmp(name, "reset-high-return")) {
+        pl.feedback.fault = !strcmp(name, "reset-high-loss") ? 0u : 13u;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_STARTUP_FEEDBACK &&
+               e4.first_fault == pl.feedback.fault && !e4.reset_epoch && !pl.io_enable);
+    } else if (!strncmp(name, "feedback-speed", 14)) {
+        const int direction = name[14] == '+' ? 1 : -1;
+        pl.feedback.raw_count += direction * 149;
+        advance_frames(1);
+        assert(e4.state == E4_FEEDBACK && drive.speed_valid && um_s(drive.speed) == direction * 29800);
+        pl.feedback.raw_count += direction;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_SPEED &&
+               e4.first_speed_valid && e4.first_sample == pl.feedback.id && e4.first_fault == 8u &&
+               e4.first_speed_um_s == direction * 30000 && e4.first_v_limit_um_s == 30000);
+        ok(AX05A_STOP);
+        advance_frames(2);
+        assert(!pl.io_enable && e4.first_reason == AX04B_STOP_SPEED && e4.first_speed_um_s == direction * 30000);
+        printf("FEEDBACK trip=%d um/s sample=%u reason=%u\n", e4.first_speed_um_s, e4.first_sample, e4.first_reason);
+        ok(AX05A_ACK_FAULT);
+        assert(e4.state == E4_STOP && !e4.flags && !e4.cal_version && !same_power && !pl.io_enable);
+        advance_frames(110);
+        assert(e4.state == E4_STOP && !pl.io_enable && motor_control_qep_feedback_enable());
+        advance_frames(99);
+        assert(e4.healthy == 99 && !e4.flags && !drive.recovered);
+        advance_frames(1);
+        assert(e4.flags == E4_HEALTHY && !e4.cal_version);
+        ok(AX05A_LAMP);
+    }
+    assert(!simulated_e4.reset_writes && !(simulated_drive & 95u) && !safety.armed && !pl.arms && !pl.clears);
+    assert(!(e4.flags & (E4_RESET_SPENT | E4_RESET_ACCEPTED | E4_REOPEN | E4_CALIBRATED)));
+    ok(AX05A_STOP);
+    advance_frames(2);
+    assert(!pl.io_enable && !(simulated_drive & 95u) && !(e4.flags & E4_LAMP));
+    printf("PASS %s writes=0 outputs=0 reason=%u fault=%u\n", name, e4.first_reason, e4.first_fault);
+}
+
 static void startup_interlock(const char *name)
 {
     assert(MC_TRIP_READY);
@@ -385,21 +448,20 @@ static void startup_interlock(const char *name)
     pl.status |= AX04B_LIVE_INVALID;
     advance_frames(2);
     assert(motor_control_qep_feedback_enable());
+    if (!strncmp(name, "reset-high", 10) || !strcmp(name, "reset-recover") ||
+        !strcmp(name, "reset-bounce") || !strncmp(name, "feedback-speed", 14)) {
+        direct_high(name);
+        return;
+    }
     pl.feedback.fault = !strcmp(name, "reset-erru") ? 14u : 13u;
     if (!strcmp(name, "reset-stall")) pl.feedback.fault = 0u;
     if (!strcmp(name, "reset-both")) pl.feedback.fault = 15u;
-    if (!strcmp(name, "reset-high")) pl.feedback.fault = 8u;
     advance_frames(110);
     const uint32_t ticket = e4.reset_epoch;
     if (!strcmp(name, "reset-stall")) {
         assert(!ticket);
         advance_frames(E4_FEEDBACK_LIMIT - 110 + 1);
-    } else if (!strcmp(name, "reset-recover")) {
-        assert(ticket);
-        pl.feedback.fault = 8u;
-        advance_frames(1);
-        assert(reset_request(13, ticket).decision != AX05A_ACCEPTED && !simulated_e4.reset_writes);
-    } else if (!strcmp(name, "reset-erru") || !strcmp(name, "reset-both") || !strcmp(name, "reset-high")) {
+    } else if (!strcmp(name, "reset-erru") || !strcmp(name, "reset-both")) {
         assert(!ticket && reset_request(14, 1).decision != AX05A_ACCEPTED);
     } else {
         assert(ticket && e4.reset_fault == 13);
@@ -519,7 +581,7 @@ int main(int argc, char **argv)
     assert(ax04b_firmware_main() == 1 && !pl.stops && !pl.io_enable);
     simulated_e4.bad_gain = 0;
     boot();
-    if (!strncmp(name, "reset-", 6)) {
+    if (!strncmp(name, "reset-", 6) || !strncmp(name, "feedback-speed", 14)) {
         startup_interlock(name);
         return 0;
     }

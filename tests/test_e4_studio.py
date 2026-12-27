@@ -9,8 +9,10 @@ import uuid
 
 from test_motor_control_studio import (Action, QApplication, Mode, QFontDatabase, QSettings, ROOT,
                                        Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
+from PySide6.QtCore import QEvent
 from scripts.motor_control_studio import parameters
 from scripts.motor_control_studio.an706_panel import AppliedConfig
+from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
 
@@ -97,6 +99,8 @@ class Wire:
         elif action in (Action.STOP, Action.ACK_FAULT):
             if action == Action.ACK_FAULT:
                 self.fault = 0
+                self.reopen = self.reset_ack = self.lamp = False
+                self.config = 0
             self.reset_pair = (0, 0)
             self.phase, self.step = (11 if self.fault else 0), 0
             self.select(Mode.IDLE, 0)
@@ -253,6 +257,10 @@ class E4Studio(unittest.TestCase):
     def close_ui(self):
         self.w.close()
         until(lambda: self.w.worker is None and not self.w.library.jobs.pending)
+        # Closing only hides a window. Release it before another Qt suite
+        # installs a style on every widget in this process.
+        self.w.deleteLater()
+        QApplication.sendPostedEvents(self.w, QEvent.Type.DeferredDelete)
 
     def capture(self, name):
         self.app.processEvents()
@@ -439,14 +447,42 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.e4.lamp.isEnabled() or w.e4.lamp_checked)
         self.assert_preparation_blocked()
 
-    def test_default_direct_high_requires_stop(self):
+    def assert_unreset_high(self):
+        w, wire = self.w, self.wire
+        until(lambda: w.latest["measurement_fault"] == 8 and
+              w.latest["e4"]["healthy"] == w.control["e4"]["healthy"] == 99)
+        self.assertFalse(w.e4.gate.blocked or w.e4.lamp.isEnabled() or w.e4.lamp_checked)
+        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
+        self.assertIsNone(w.e4.current_reset_ticket())
+        self.assertIsNone(w.e4.gate.low_epoch)
+        self.assert_preparation_blocked()
+        wire.high_frames = 100
+        until(w.e4.lamp.isEnabled)
+        self.assertFalse(w.e4.gate.reopen or w.e4.gate.reset_sent or w.e4.gate.reset_accepted)
+        self.assertFalse(w.actions[Action.CAUSE_CLEARED].isEnabled())
+        self.assert_preparation_blocked()
+        for packet in (w.control, w.latest):
+            self.assertEqual(packet["e4"]["healthy"], 100)
+            self.assertEqual(packet["e4"]["flags"], 1)
+            self.assertEqual(packet["e4"]["drive_status"] & 0x5f, 0)
+
+    def test_default_direct_high_requires_lamp(self):
         w, wire = self.setup_ui(False)
+        wire.high_frames = 99
         self.open_feedback((0, 0))
-        self.assertEqual(w.latest["measurement_fault"], 8)
+        self.assert_unreset_high()
+        for bad in (dict(healthy=99), dict(healthy=None), dict(flags=0), dict(flags=16385),
+                    dict(reset_epoch=37), dict(drive_status=1), dict(drive_status=None), dict(first_reason=14)):
+            status = dict(w.control, e4=dict(w.control["e4"], **bad))
+            latest = dict(w.latest, e4=dict(w.latest["e4"], **bad))
+            self.assertFalse(healthy_feedback(status, w.latest), bad)
+            self.assertFalse(healthy_feedback(w.control, latest), bad)
+        self.assertFalse(wire.actions())
         self.assertTrue(w.latest["qep_feedback_qualified"])
-        self.assert_startup_stop()
+        self.lamp_and_config(False)
+        self.assertFalse(w.actions[Action.PREPARE].isEnabled() or w.actions[Action.ARM].isEnabled())
         self.action(Action.STOP)
-        self.assertEqual(wire.actions(), [Action.STOP])
+        self.assertEqual(wire.actions(), [Action.LAMP, Action.STOP])
 
     def test_default_spontaneous_high_cancels_reset(self):
         w, wire = self.setup_ui(False)
@@ -455,25 +491,81 @@ class E4Studio(unittest.TestCase):
         until(reset.isEnabled)
         reset.click()
         self.assertTrue(w.e4.pending and w.e4.confirm.isEnabled())
+        wire.high_frames = 99
         wire.reset_pair = (0, 0)
-        until(lambda: w.latest["measurement_fault"] == 8 and w.control["e4"]["flags"] == 1)
+        until(lambda: w.latest["measurement_fault"] == 8 and w.control["e4"]["healthy"] == 99)
         self.assertIsNone(w.e4.pending)
         w.e4.confirm.click()
-        self.assert_startup_stop()
-        # Another low must not re-arm the interrupted startup sequence.
+        w.send_action(Action.CAUSE_CLEARED, approved=True, reset_ticket=(13, 37))
+        self.assert_unreset_high()
+        self.assertFalse(wire.actions())
+        self.lamp_and_config(False)
+        self.assertEqual(wire.actions(), [Action.LAMP])
+
+    def test_default_recurrent_low_cancels_lamp(self):
+        w, wire = self.setup_ui(False)
+        self.open_feedback((0, 0))
+        until(w.e4.lamp.isEnabled)
+        w.e4.lamp.click()
+        self.assertTrue(w.e4.pending)
         wire.reset_pair = (13, 38)
         until(lambda: w.latest["measurement_fault"] == 13 and w.control["e4"]["reset_epoch"] == 38)
+        w.e4.confirm.click()
         self.assert_startup_stop()
         self.action(Action.STOP)
         self.assertEqual(wire.actions(), [Action.STOP])
 
-    def test_default_erru_low_requires_stop(self):
+    def test_default_ack_fault_new_feedback(self):
         w, wire = self.setup_ui(False)
-        self.open_feedback((14, 37))
+        self.open_feedback((13, 37))
+        self.action(Action.CAUSE_CLEARED)
+        until(w.e4.lamp.isEnabled)
+        w.e4.lamp.click()
+        w.e4.confirm.click()
+        until(w.an706_panel.apply.isEnabled)
+        wire.fault, wire.phase = 14, 11
+        self.phase(11)
+        self.assertIn("实测速度超限", w.reason.text())
+        self.action(Action.STOP)
+        until(lambda: w.an706_panel.operation is None)
+        self.action(Action.ACK_FAULT)
+        self.phase(0)
+        self.assertFalse(w.e4.gate.blocked or w.e4.gate.reopen or w.e4.lamp_checked or w.an706_panel.applied)
+        self.assertEqual(w.latest["cal_samples"], 1024)
+        self.assert_preparation_blocked()
+        self.assertEqual(sum(verb == "qep-feedback" for verb, *_ in wire.requests), 1)
+        wire.high_frames = 99
+        self.open_feedback((0, 0))
+        self.assert_unreset_high()
+        self.lamp_and_config(False)
+        self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP, Action.STOP,
+                                         Action.ACK_FAULT, Action.LAMP])
+
+    def test_default_feedback_lost_before_lamp(self):
+        w, wire = self.setup_ui(False)
+        wire.high_frames = 99
+        self.open_feedback((0, 0))
+        wire.reset_pair = (4, 0)
+        until(lambda: w.latest["measurement_fault"] == 4)
+        self.assert_startup_stop()
+        wire.reset_pair, wire.high_frames = (0, 0), 100
+        until(lambda: w.latest["measurement_fault"] == 8 and w.control["e4"]["healthy"] == 100)
+        self.assert_startup_stop()
+        self.assertEqual(wire.actions(), [])
+
+    def check_erru_low(self, code):
+        w, wire = self.setup_ui(False)
+        self.open_feedback((code, 37))
         self.assert_startup_stop()
         w.actions[Action.CAUSE_CLEARED].click()
         self.assertIsNone(w.e4.pending)
         self.assertEqual(wire.actions(), [])
+
+    def test_default_erru_low_requires_stop(self):
+        self.check_erru_low(14)
+
+    def test_default_both_low_requires_stop(self):
+        self.check_erru_low(15)
 
     def test_default_feedback_restart_cancels_apply(self):
         w, wire = self.setup_ui(False)

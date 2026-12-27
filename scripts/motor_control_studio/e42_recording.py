@@ -115,6 +115,7 @@ class Moments:
 CHANNELS = [f"adc_ch{i}_raw" for i in range(1, 4)]
 PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a", "current_sum_a")}
 COUNTER_NAMES = [k for k, *_ in COUNTERS]
+HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
 COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MBDL4": "ARM",
             "ALIGN_START": "对齐", "START": "启动", "PAUSE": "暂停", "END": "结束",
             "PREPARE": "准备预充", "PRECHARGE": "确认预充", "CONTACT": "触点确认",
@@ -212,6 +213,8 @@ class Evidence:
         self.pending = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
         self.frame = self.stop = self.last_stop = None
+        self.low_epoch = None
+        self.reset_ack = False
         self.raw = Moments()
         self.latency = {}
 
@@ -230,8 +233,11 @@ class Evidence:
         flags, frame, state = e.get("flags"), r.get("r5_frame"), e.get("state")
         if (type(flags) is not int or type(frame) is not int or not 0 <= frame < 2**32
                 or type(state) is not int or state not in range(12)
-                or any(k in r and r[k] != value for k, value in self.boots.items())
-                or self.frame is not None and not 0 < (frame - self.frame) % 2**32 < 2**31):
+                or any(k in r and r[k] != value for k, value in self.boots.items())):
+            return
+        # A status can arrive just before the matching command receipt.
+        same_frame = accepted_reset and frame == self.frame and flags == self.flags
+        if self.frame is not None and not same_frame and not 0 < (frame - self.frame) % 2**32 < 2**31:
             return
         first = self.flags is None
         if first:
@@ -239,12 +245,34 @@ class Evidence:
                 r5_frame=frame, state=state, flags=flags, healthy=e.get("healthy"),
                 reset_fault=e.get("reset_fault"), reset_epoch=e.get("reset_epoch"),
                 origin="本轮复位回执" if accepted_reset else "记录开始前已存在")
-        # The PL acknowledgement survives STOP. A snapshot is not an edge.
-        if state == 1 and flags & 4608 == 4608 and (not first or accepted_reset):
-            if first or not self.flags & 4096:
+        # The PL toggle survives STOP. Only an accepted command in this
+        # recording can attribute recovery to a reset.
+        reset = flags & (RESET_SPENT | RESET_PL)
+        if state != 1:
+            self.low_epoch = None
+            self.reset_ack = False
+        elif reset:
+            self.low_epoch = None
+            if accepted_reset and not self.reset_ack and reset == RESET_SPENT | RESET_PL:
+                self.reset_ack = True
                 self.event("pl_reset_ack", "PL复位", r5_frame=frame, flags=flags)
-            if flags & 1 and (first or not self.flags & 1):
-                self.event("healthy_after_reset", "双高", r5_frame=frame, healthy=e.get("healthy"))
+        elif e.get("healthy") or flags & HEALTHY or r.get("measurement_fault") == 8:
+            # The raw sample can lag the first healthy R5F slot.
+            if self.low_epoch is not None:
+                self.event("reset_window_closed", "低电平已恢复", r5_frame=frame, reset_epoch=self.low_epoch)
+                self.low_epoch = None
+        elif e.get("reset_fault") == 13 or r.get("measurement_fault") == 13:
+            self.low_epoch = e.get("reset_epoch", 0)
+        rising = accepted_reset if first else not self.flags & HEALTHY
+        if rising and state == 1 and flags & HEALTHY and not flags & RESET_LOW:
+            high = dict(r5_frame=frame, healthy=e.get("healthy"))
+            if reset == RESET_SPENT | RESET_PL and self.reset_ack:
+                self.event("healthy_after_reset", "双高", **high)
+            elif not reset:
+                if flags & REOPEN:
+                    self.event("reopen_high", "重开双高", **high)
+                else:
+                    self.event("direct_high", "直接双高", **high)
         self.frame = frame
         if not zero_feedback(e):
             self.window = None

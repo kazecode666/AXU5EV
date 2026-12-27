@@ -4,7 +4,7 @@
 
 ## E4 · AN706 调度与采用
 
-app6 用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001` 不能混用），硬件类型 3。P 为 50 MHz 逻辑相位，一拍 20 ns。选中帧 k 的 `sample_id` 加 500，P0 的 64 位 `tick` 加 5000，分别回绕。物理 CONVST、IRQ 序号、模型参考版本和传输版本分开计数。[观察器](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L80-L100) · [调度验证](../../coordination/reports/ax03c_an706_t4_r1.md#联合数字链回归) · [E4 RTL 证据](../../verification/experiment/e4/rtl/README.md)
+app7 与 app6 共用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001` 不能混用），硬件类型 3。P 为 50 MHz 逻辑相位，一拍 20 ns。选中帧 k 的 `sample_id` 加 500，P0 的 64 位 `tick` 加 5000，分别回绕。物理 CONVST、IRQ 序号、模型参考版本和传输版本分开计数。[观察器](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L80-L100) · [调度验证](../../coordination/reports/ax03c_an706_t4_r1.md#联合数字链回归) · [E4 RTL 证据](../../verification/experiment/e4/rtl/README.md)
 
 | 相位 | 50 MHz 逻辑 | 判断依据 |
 |---|---|---|
@@ -16,7 +16,7 @@ app6 用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001
 | P4984 / P4985 | 最晚可接受 COMMIT / 已迟交 | 截止按 PL 完成判定计，余 16 拍 |
 | P0[k+1] | 只采用目标 `sample_id[k]+500` 的整包 | 比较 accepted / applied 的版本及目标 |
 
-名义 IRQ 至最晚接受 `(4984 − 300) × 20 ns = 93.68 µs`。AXI 写完、PL 接受、参考采用、PWM 最终许可是四件事。app6 复用 app5 已综合的快速封锁与分级门控。初始禁止，配置有效不会发出吸合、使能或 PWM 请求。采样号、目标、版本、阶段采用、PWM_EN 及物理触点应分别记录。见已受理的 END 和 STOP 返回 R5F 回执 tick。退出采样号按 32 位回绕比较，状态 0 可能与上一槽采样共存。[当前证据](../../verification/experiment/e4/review14/README.md)。
+名义 IRQ 至最晚接受 `(4984 − 300) × 20 ns = 93.68 µs`。AXI 写完、PL 接受、参考采用、PWM 最终许可是四件事。app7 与 app6 复用 app5 已综合的快速封锁与分级门控。初始禁止，配置有效不会发出吸合、使能或 PWM 请求。采样号、目标、版本、阶段采用、PWM_EN 及物理触点应分别记录。见已受理的 END 和 STOP 返回 R5F 回执 tick。退出采样号按 32 位回绕比较，状态 0 可能与上一槽采样共存。[当前证据](../../verification/experiment/e4/review110/README.md)。
 
 ### E4 读表与窗口
 
@@ -43,7 +43,7 @@ app6 用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001
 
 观察器诊断 word 2 的 bit12 忙，13 配置拒绝，14 失败，15 超时，16 启动拒绝，17 完成，18 负半码。c4 bit8 合并 14–16。全配前读 c8 bit2，等待 bit1 翻转后才判该事务的结果。忙与 4 帧期限独立。仅在禁止且闲置时显式清配置或新全配清旧结果。c8 bit0 永不置 c4 bit3。详见[事务边界](../../verification/experiment/e4/review13/control.md)。
 
-`E4Status` 152 字节，`Snapshot` 1936，`Mailbox` 2176，双核 ABI `0x45340004`。快照偏移 1888 为 R5F 自身 40 位 Git 提交和终止符。A53 每次读取均比对，版本回复含 e4_schema=4、e4_abi、a53_commit、r5_commit、兼容字段 firmware_commit 和 u_q24。命令 21 仅收稳定码 13 和同一编号，23 为核灯，24 绑定 CH5 版本。状态另发 `bus_version/bus_pending/bus_sample`。详见[许可、首因和时限](../../verification/experiment/e4/review13/control.md)。
+`E4Status` 152 字节，`Snapshot` 1936，`Mailbox` 2176，双核 ABI `0x45340004`。快照偏移 1888 为 R5F 自身 40 位 Git 提交和终止符。A53 每次读取均比对，版本回复含 e4_schema=4、e4_abi、a53_commit、r5_commit、兼容字段 firmware_commit 和 u_q24。命令 21 仅收稳定码 13 和同一编号。app7 首次有效码 8 或 21 尚未发出时 13 转 8 均直接累计双高，不置复位标志。连续 100 帧达标后人工核灯仍用命令 23，24 绑定 CH5 版本。状态另发 `bus_version/bus_pending/bus_sample`。详见[许可、首因和时限](../../verification/experiment/e4/review13/control.md)。
 
 ### 诊断能证明什么
 
