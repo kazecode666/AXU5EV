@@ -1,6 +1,6 @@
 # E4-2 无母线操作卡
 
-**[Vitis 下载与双核启动](../../../README.md#e4-vitis-debug) · [现场进度](../../../coordination/HANDOFF.md)**
+**[Vitis 一键 Debug 与双核启动](../../../README.md#e4-vitis-debug) · [现场进度](../../../coordination/HANDOFF.md)**
 
 只用统一 app6，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
 
@@ -9,8 +9,18 @@
 ## 开始前
 
 - 现场负责人先核实独立断能、母线物理隔离、电机动力线断开、残余储能和反送电风险。沿用已核对的 AXU5EVB-E、AN706、J16 V0.3 和 FC2.54 26 针同号整口。两侧 5 V 独立。仅在断电并确认安全后处理接线或测点。R90 为跨触点的 47 Ω 预充路径。E3 仅接 24 V 时曾测得 DC1+ 对母线负端约 11.9 V。电位或地参考不清、不能确认隔离和真实零流时停止，不据灯态判断。
-- 从 [app6 清单](review14/manifest.json)核对配套，按 [Vitis Debug 流程](../../../README.md#e4-vitis-debug)手选器件下载 PL，再执行一次双核 Debug。按加载顺序处理 PS–PL 隔离与复位，先继续 R5F_0，再继续 A53_0。不要混用 E2/E3、单核、模拟或旧版参数。
+- 按 [app6 清单](review14/manifest.json)核对配套。不要混用 E2/E3、单核、模拟或旧版参数。
 - 提前安排独立采集，覆盖初态、启动、缓冲开关和 STOP。U1 的 /OE 应为高，六路 A 侧逻辑低，B 侧为高阻下拉。需核对驱动口 1–6 实际无有效脉冲，7 RELCON、8 ENCON 空闲低，9 F_Reset 空闲高。区分板内 PWM_EN 与最终六路，不能用一个信号代替其余信号。仪器条件不足的项目保留 `NOT_RUN`。
+
+## Vitis 启动
+
+**首选一键 Debug。** 下载期间只给控制板上电，驱动板 24 V 先关。打开 `.runtime/e4/d3/app6` 工作区。首次使用按 [README](../../../README.md#首次设置一键-debug)备份 `launch.json` 并复制原手动项，为副本指定 d3 位流并勾选 **Program Device**。
+
+1. 在 **FLOW → network** 选择 `MBDL4_E4_Unified_Auto`，点一次 **Debug**。Vitis 自动下载 PL 位流、运行 FSBL 并加载两份 ELF。无需单独下载 PL 或再为 `control` 启动 Debug。
+2. 下载和初始化无报错、两核停在入口后，选 **Cortex-R5 #0**（R5F_0）点 **Continue**。等它显示 **Running**，再选 **Cortex-A53 #0**（A53_0）点 **Continue**。若停在预设的 `main` 断点，在该核再点一次 **Continue**。
+3. 两核均为 **Running** 后，进入下节连接 Studio。正常启动无需手动执行 Tcl 或读取隔离寄存器。
+
+**备用 · 手动下载 PL**　仅在一键方式不可用时采用。先结束已有调试会话，按 [README 的备用步骤](../../../README.md#e4-vitis-debug)用 **Vitis → Program Device** 手动下载同一份位流，再用 `MBDL4_E4_Unified_Manual` 启动一次 Debug。原手动项的 **Program Device** 保持不勾选，双核运行顺序同上。
 
 ## 桌面连接与记录
 
