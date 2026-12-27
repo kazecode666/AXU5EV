@@ -449,6 +449,7 @@ class Experiments(QSplitter):
         return item.data(self.path_role)
 
     def show_entry(self):
+        self.w.an706_panel.bus.history_changed()
         self.selection_epoch += 1
         key = self.selected()
         r = self.w.records
@@ -494,6 +495,7 @@ class Experiments(QSplitter):
         self.details.setPlainText("\n".join([key, *summary(data), json.dumps(data, ensure_ascii=False, indent=2)]))
 
     def page_ready(self, path, segment):
+        self.w.an706_panel.bus.history_changed()
         self.opened_path = str(path.absolute())
         self.span = record_view.time_span(self.w.records.charts.rows, "当前页")
         # A CSV job can finish after selection has changed.
@@ -673,6 +675,11 @@ class Experiments(QSplitter):
             # inject its event labels into the independent trend stream.
             packet = dict(data) if topic == "sample" and cap is self.trace else data
             cap.evidence.observe(topic, packet, applied)
+
+    def ch5_event(self, kind, **fields):
+        for cap in (self.pc, self.trace):
+            if cap and cap.evidence and cap.duration is None:
+                cap.evidence.event(kind, **fields)
 
     def confirm_lamp(self, message):
         self.w.events.append(f"{stamp()[11:]}  {message}")

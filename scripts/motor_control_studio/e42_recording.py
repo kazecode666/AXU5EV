@@ -99,6 +99,9 @@ def summary(data):
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · 电流峰值 {first_peak_text(fault)} A")
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
+    previews = [x for x in report.get("events", ()) if x.get("kind") == "ch5_preview"]
+    if previews:
+        out.append(f"CH5 预览 {len(previews)} 次（不代表生效） · 末次 {previews[-1].get('result', '未知')}")
     for event in report.get("events", ()):
         if event.get("kind") != "receipt" or event.get("operation") not in ("PREPARE", "PRECHARGE", "CONTACT", "END"):
             continue
@@ -119,7 +122,8 @@ def summary(data):
         if window.get("bus_version"):
             ch5 = window.get("ch5") or {}
             out.append(f"CH5 #{window['bus_version']} · {ch5.get('source', '已撤销' if not window['mask'] & 16 else '来源未知')}"
-                       f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}")
+                       f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}"
+                       f" · 独立复核偏差 {ch5.get('check_error_v', '未知')} V · 换算 {window.get('ch5_converted', '未知')}")
         for key in (*CHANNELS, *PHASES):
             out.append(key + " · " + readings(window["pc"][key]))
     if not report["phase_windows"]:
@@ -203,6 +207,8 @@ class Evidence:
     def receipt(self, operation, row, **request):
         fields = pick(row, "id ipc_request_id firmware_request_id decision receipt_tick error r5_frame "
                            "version submitted armed stop_pending drive_status")
+        if operation == "an706-bus":
+            fields.update(pick(row, "mask boot net_boot"))
         label = COMMANDS.get(operation)
         if row.get("error") or row.get("decision"):
             label = "拒绝" + (label or "")
@@ -233,6 +239,10 @@ class Evidence:
         self.stop_result(self.stop)
         if topic == "traffic":
             verb = data["verb"]
+            if verb == "an706-bus" and data.get("bus_args"):
+                version, mask, bias, gain = data["bus_args"]
+                self.event("ch5_request", id=data["id"], version=version, mask=mask, bias_q16=bias,
+                           gain_q24=gain, error=data.get("error"))
             if not data.get("error"):
                 stats = self.latency.setdefault(verb, {})
                 times = dict(data, gui=monotonic())
@@ -340,6 +350,9 @@ class Evidence:
                 stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
                 bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
+                bus_sample=sample["e4"].get("bus_sample"), valid_mask=sample.get("valid_mask"),
+                sample_id=sample.get("sample_id"), vdc_v=sample.get("vdc_v") if bus_valid(sample) else None,
+                ch5_converted=bus_valid(sample), ch5_foc=foc_bus_valid(sample),
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,
                 bias_count=[b/65536 if type(b) is int else None for b in biases],
                 cal_samples=sample.get("cal_samples"), source=sample.get("gain_source")))

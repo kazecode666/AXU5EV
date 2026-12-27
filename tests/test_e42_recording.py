@@ -53,14 +53,98 @@ class Recording(unittest.TestCase):
         for n in (-3, -2, 2, 3):
             self.assertEqual(quantize((Decimal(n)+Decimal(".5")) / 65536, 16), n + n % 2)
         points = [["5", "1738.4"], ["30", "9930.4"], ["49", "16156.32"]]
-        result = fit(points, False, "simulated", 51200)
+        result = fit(points, False, "simulated")
         self.assertEqual((result["gain_q24"], result["bias_q16"]), (51200, 100 << 16))
         self.assertEqual(Decimal(result["check_error_v"]), 0)
         for bad in (points[:2]+[points[1]], points[:2]+[["49","17156.16"]],
                     [["0","100"]]+points[1:], [["5","1800"]]+points[1:],
                     [["5","-32768"]]+points[1:]):
-            with self.assertRaises(ValueError):
-                fit(bad, False, "simulated", 51200)
+            try:
+                v = fit(bad, False, "simulated")
+            except ValueError:
+                continue  # No usable line through the first two samples.
+            self.assertFalse(v["eligible"])
+            self.assertTrue(any("增益" in reason or "偏差" in reason or "重复" in reason
+                                for reason in v["reasons"]))
+
+    def test_offline_ch5_preview_never_writes(self):
+        from test_ch5 import PAIRS
+        requests = []
+        panel = An706Panel(lambda *args: requests.append(args))
+        self.addCleanup(panel.close)
+        form = panel.bus
+        for i, (u, n) in enumerate(PAIRS):
+            form.inputs[i][0].setText(u)
+            form.inputs[i][1].setText(n)
+            if i == 1:
+                form.compute.click()
+                self.assertIn("待独立复核", form.result.text())
+        form.compute.click()
+        self.assertIn("B16 6569984 · G24 51200", form.calculation.text())
+        self.assertIn("缺少允许误差", form.calculation.text())
+        form.inputs[1][0].setText("37.51")
+        form.compute.click()
+        self.assertIn("增益不匹配", form.result.text())
+        self.assertIn("51220", form.calculation.text())
+        self.assertIn("量化复核", form.calculation.text())
+        form.apply.click()
+        self.assertFalse(requests or form.draft or form.apply.isEnabled())
+
+    def test_ch5_duplicate_csv_provenance(self):
+        from copy import deepcopy
+        from test_ch5 import device
+        from scripts.motor_control_studio.ch5_window import stats
+        for kind in ("same", "clipped", "event"):
+            trend = TrendCsv(self.root / f"ch5_{kind}.csv", e4=True)
+            first, last = sample(1, calibrated=True), sample(2, calibrated=True)
+            for row in (first, last):
+                row["e4"].update(first_reason=0, reset_epoch=0, bus_version=0, bus_pending=0)
+            second = deepcopy(first)
+            if kind == "clipped":
+                second["adc_lanes"][4]["raw"] = 32767
+            elif kind == "event":
+                second["e4_events"] = "STOP"
+            for row in (first, second, last):
+                trend.append(row)
+            trend.close()
+            rows, _ = read_page(trend.path, PageStart())
+            def selected():
+                return stats([s for _, s in rows], device(), record="模拟", supply="模拟",
+                             meter_range="200", fluctuation_v="0.01")
+            if kind == "same":
+                self.assertEqual((selected()["n"], selected()["duplicates"]), (2, 1))
+            else:
+                with self.assertRaisesRegex(ValueError, "重复帧"):
+                    selected()
+
+    def test_ch5_reply_session_and_readback(self):
+        from copy import deepcopy
+        from scripts.motor_control_studio.an706_panel import Operation
+        a = An706Panel(lambda *args: None)
+        self.addCleanup(a.close)
+        a.e4 = True
+        cfg = AppliedConfig(23, 3, (32768,) * 5, 9, 4, 5, {"gain_q24": 51200}, (7, 9))
+        ack = dict(boot=7, net_boot=9, submitted=True, version=5, mask=23, r5_frame=10, receipt_tick=50000)
+        for mismatch in (dict(net_boot=10), dict(boot=6), dict(version=6), dict(mask=7), dict(submitted=False), {}):
+            a.operation = Operation("an706-bus", 12, 0, version=5, mask=23, config=cfg)
+            a.receipt(12, "an706-bus", dict(ack, **mismatch))
+            self.assertEqual(a.operation is None, bool(mismatch))
+        row = dict(sample(12, 23, True), boot=7, net_boot=9, vdc_v=4096.5*51200/2**24)
+        row["e4"].update(flags=12811, bus_version=5, bus_pending=0, first_reason=0)
+        row["adc_lanes"][4].update(active_version=5, sample_version=5, raw=4097)
+        self.assertEqual(a.verified_for(row), cfg)
+        for changes in (dict(net_boot=10), dict(boot=8), dict(tick=59999), dict(r5_frame=10),
+                        dict(valid_mask=39), dict(cal_samples=0), dict(vdc_v=0), dict(vdc_v=None),
+                        dict(current_valid=False), dict(active_enable=31), dict(reference_permitted=True),
+                        dict(current_sum_a=None), dict(current_sum_a=.101)):
+            self.assertIsNone(a.verified_for(dict(row, **changes)), changes)
+        for i in (0, 4):
+            for field in ("bias_q16", "sample_version", "active_version"):
+                bad = deepcopy(row)
+                bad["adc_lanes"][i][field] += 1
+                self.assertIsNone(a.verified_for(bad))
+        a.invalidate_config()
+        self.assertIsNone(a.verified_for(row))
 
     def test_sidecar(self):
         from types import SimpleNamespace

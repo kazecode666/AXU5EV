@@ -324,6 +324,19 @@ class Timeline:
             repeated_raw_id = (sample.get("adc_schema") == 2 and delta <= TICK_MASK // 2
                                and sample_id is not None and sample_id == self.last_id)
             if not delta or repeated_raw_id:
+                # The chart keeps one point. Retain duplicate provenance for
+                # CH5 window review without mutating the original sample.
+                if self.rows and self.rows[-1][1] and sample.get("e4"):
+                    time, previous = self.rows[-1]
+                    fields = ("tick", "sample_id", "boot", "net_boot", "adc_schema", "raw_valid",
+                              "adc_lanes", "active_enable", "qep_feedback_epoch", "measurement_fault")
+                    state = ("state", "flags", "drive_status", "target", "first_reason", "reset_epoch",
+                             "cal_version", "bus_version", "bus_pending")
+                    conflict = (any(previous.get(k) != sample.get(k) for k in fields) or
+                                any((previous.get("e4") or {}).get(k) != sample["e4"].get(k) for k in state)
+                                or bool(sample.get("e4_events")))
+                    self.rows[-1] = (time, dict(previous, ch5_duplicates=previous.get("ch5_duplicates", 0) + 1,
+                                                ch5_conflict=previous.get("ch5_conflict", False) or conflict))
                 return False
             if delta > TICK_MASK // 2:
                 restarted = True

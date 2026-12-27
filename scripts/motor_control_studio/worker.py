@@ -78,6 +78,7 @@ class ObservedClient(MotorControlClient):
             self.publish("traffic", dict(
                 id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
                 command_args=list(args) if verb == "command" and args[0] in (Action.STOP, Action.END) else None,
+                bus_args=list(args) if verb == "an706-bus" else None,
                 queued=queued if queued is not None else started, started=started,
                 sent=self.sent_at, received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))

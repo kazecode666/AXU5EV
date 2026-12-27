@@ -7,7 +7,9 @@ from time import monotonic
 
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
-from .ch5 import BusForm
+from .ch5_form import BusForm
+from .ch5 import valid_zero_load
+from .telemetry import adc_value, bus_valid
 from .e42_stop import observe_stop
 from .panels import button, label
 from .style import set_alert
@@ -38,12 +40,15 @@ class AppliedConfig:
     cal_version: int = 0
     bus_version: int = 0
     evidence: dict | None = None
+    boots: tuple = ()
 
     def matches(self, sample):
         e = sample.get("e4", {})
         lanes = sample.get("adc_lanes", ())
         flags = e.get("flags", 0)
         quality = sample.get("adc_quality", CAL_BUSY)
+        if self.boots and (sample.get("boot"), sample.get("net_boot")) != self.boots:
+            return False
         if (not self.version or self.mask not in (7, 15, 23, 31) or len(lanes) != 5
                 or sample.get("active_enable") != self.mask or sample.get("gain_source") != "nominal"
                 or not sample.get("raw_valid") or quality & (CAL_BUSY | CAL_DENIED | CAL_FAILED | CAL_TIMEOUT | (1 << 13))
@@ -79,10 +84,30 @@ class Operation:
     config: AppliedConfig | None = None
     stopped_status: bool = False
     timed_out: bool = False
+    receipt_frame: int | None = None
 
     @property
     def acknowledged(self):
         return self.receipt_tick is not None
+
+
+def bus_readback(cfg, sample):
+    """Match the device conversion to the same raw code and submitted fixed-point pair."""
+    state = sample.get("e4", {})
+    if (not valid_zero_load(sample) or state.get("state") != 1 or state.get("bus_pending") != 0
+            or not state.get("flags", 0) & 8192 or state.get("target") != 0
+            or state.get("drive_status", 255) & 95):
+        return False
+    valid = bool(sample.get("valid_mask", 0) & 16)
+    if not cfg.mask & 16:
+        return (not (valid or state["flags"] & 8) and sample.get("foc_vdc_valid") is False
+                and "vdc_v" in sample and sample["vdc_v"] is None)
+    raw = adc_value(sample, "adc_ch5_raw")
+    if (not cfg.evidence or raw is None or not valid or not state["flags"] & 8 or not bus_valid(sample)):
+        return False
+    expected = (raw * 65536 - cfg.biases[4]) * cfg.evidence["gain_q24"] / 2**40
+    # Allow one Q24 LSB plus the controller's float/JSON representation.
+    return abs(sample["vdc_v"] - expected) <= 2**-24 + abs(expected) * 2**-22
 
 
 class An706Panel(QGroupBox):
@@ -159,7 +184,10 @@ class An706Panel(QGroupBox):
         self.sync_bias = button("同步生效零偏", self.sync_phase_biases)
         grid.addWidget(self.sync_bias, 14, 0, 1, 4)
         self.bus = BusForm(self)
-        grid.addWidget(self.bus, 15, 0, 1, 4)
+        for use, bias, gain in self.columns[:4]:
+            use.toggled.connect(self.bus.invalidate)
+            bias.textChanged.connect(self.bus.invalidate)
+            gain.textChanged.connect(self.bus.invalidate)
         self.bus.hide()
         self.update_controls()
 
@@ -253,10 +281,7 @@ class An706Panel(QGroupBox):
         if self.e4:
             self.columns[4][0].setEnabled(False)
             self.columns[3][0].setEnabled(not pending)
-            self.bus.apply.setEnabled(bool(available and not pending and self.bus.draft and
-                                           self.bus.apply in self.e4_allowed))
-            self.bus.revoke.setEnabled(bool(available and not pending and self.applied and
-                                            self.applied.mask & 16 and self.bus.revoke in self.e4_allowed))
+            self.bus.refresh_permissions(available and not pending)
             for item in (self.apply, self.zero, self.clear, self.qep):
                 item.setEnabled(item.isEnabled() and item in self.e4_allowed)
         self.preview()
@@ -281,9 +306,15 @@ class An706Panel(QGroupBox):
             elif verb == "an706-bus":
                 old = self.applied
                 op.config = AppliedConfig(mask, old.version, biases, old.epoch, old.cal_version,
-                                          version, self.bus.draft if mask & 16 else None)
+                                          version, self.bus.draft if mask & 16 else None,
+                                          (self.sample["boot"], self.sample["net_boot"]))
             self.applied = None
         self.operation = op
+        if verb == "an706-bus":
+            # Keep the calculation visible, but consume this approval before dispatch.
+            self.bus.withdraw()
+            self.bus.reviewed.setChecked(False)
+            self.bus.result.setText("待回执及本轮新采样 · 暂未确认生效")
         self.summary.setText(status)
         set_alert(self.summary, False)
         self.progress.setVisible(verb == "an706-zero")
@@ -350,18 +381,22 @@ class An706Panel(QGroupBox):
         source = self.bus.apply if enable else self.bus.revoke
         if not (source.isEnabled() and old and old.cal_version and old.matches(self.sample or {})):
             return
-        if enable and not draft:
+        if not self.bus.recheck(enable):
             return
         bias, gain = (draft["bias_q16"], draft["gain_q24"]) if enable else (0, 0)
         mask = (old.mask & 15) | (16 if enable else 0)
         question = ("已独立复核三组同窗记录、仪表误差、极性及无削顶？" if enable else "撤销本轮母线换算？")
         if not self.confirm_for(source, "CH5", f"{question}\n仅改 CH5 · Q16 {bias} · Q24 {gain} · 掩码 {mask}"):
             return
+        if not self.bus.recheck(enable) or self.applied != old:
+            return
         version = self.next_version()
         self.begin("an706-bus", "CH5 已请求 · 等待新采样", version, mask, bias, gain,
                    version=version, mask=mask, biases=(*old.biases[:4], bias))
 
     def invalidate_config(self):
+        if self.e4 and (self.applied or self.bus.draft):
+            self.bus.invalidate()
         self.applied = None
         if self.operation:
             self.operation.config = None
@@ -375,6 +410,12 @@ class An706Panel(QGroupBox):
         if (not cfg or op.timed_out or not op.acknowledged
                 or not 10000 <= (sample["tick"] - op.receipt_tick) & MASK64 < 2**63):
             return None
+        if op.verb == "an706-bus":
+            frame = sample.get("r5_frame")
+            if (op.receipt_frame is None or type(frame) is not int
+                    or not 0 < (frame - op.receipt_frame) & MASK32 < 2**31
+                    or not bus_readback(cfg, sample)):
+                return None
         if op.verb == "an706-zero":
             biases = tuple(lane.get("bias_q16") for lane in sample["adc_lanes"][:3]) + cfg.biases[3:]
             cfg = AppliedConfig(cfg.mask, cfg.version, biases, cfg.epoch, op.version)
@@ -468,10 +509,14 @@ class An706Panel(QGroupBox):
                 return
             self.finish(messages.get(error, "控制器拒绝了本次操作，请检查停机状态和反馈。"), True)
             return
-        if verb == "an706-bus" and (response.get("version") != op.version or
-                response.get("mask") != op.mask or response.get("submitted") is not True):
-            self.finish("CH5 回执不符 · 请核查", True)
-            return
+        if verb == "an706-bus":
+            op.receipt_frame = response.get("r5_frame")
+            if (not op.config or (response.get("boot"), response.get("net_boot")) != op.config.boots
+                    or type(op.receipt_frame) is not int or not 0 <= op.receipt_frame <= MASK32
+                    or response.get("version") != op.version or response.get("mask") != op.mask
+                    or response.get("submitted") is not True):
+                self.finish("CH5 回执不符 · 请核查", True)
+                return
         if verb == "an706-config" and self.nominal and (
                 response.get("gain_source") != "nominal" or response.get("version") != op.version or
                 response.get("submitted") is not True):
@@ -654,6 +699,8 @@ class An706Panel(QGroupBox):
         self.update_controls()
 
     def finish(self, message, failed=False):
+        if self.operation and self.operation.verb == "an706-bus":
+            self.bus.result.setText(message)
         self.operation = None
         self.progress.hide()
         self.summary.setText(message)
