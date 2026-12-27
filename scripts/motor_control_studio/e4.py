@@ -18,6 +18,7 @@ from .telemetry import first_peak_text, first_speed_um_s, bus_valid
 
 HEALTHY, CALIBRATED = 1, 2
 RESET_LOW, RESET_SPENT, RESET_PL = 256, 512, 4096
+LATCHED, LAMP, REOPEN = 1024, 8192, 16384
 STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
           "DRIVE_ENABLED", "ALIGNMENT", "READY", "RUN", "STOPPING", "FAULT")
 DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
@@ -67,18 +68,29 @@ def position_ready(s, sample):
             and s.get("dispatched_revision") and sample.get("command_revision") == s["dispatched_revision"])
 
 
+def feedback_only(s, sample):
+    """Both live views must show inhibited FEEDBACK, including the PL outputs."""
+    def inhibited(row):
+        bits = row.get("drive_status")
+        return type(bits) is int and 0 <= bits < 256 and not bits & 0x5f
+
+    return (s.get("armed") is False and s.get("stop_pending") is False
+            and inhibited(s) and sample.get("qep_buffer_requested") is True
+            and all(e.get("state") == 1 and e.get("target") == 0 and e.get("first_reason") == 0
+                    and inhibited(e) and type(e.get("flags")) is int and not e["flags"] & LATCHED
+                    for e in (s.get("e4", {}), sample.get("e4", {}))))
+
+
 def reset_ticket(s, sample):
     """Only the same continuous low fault in both fresh reports can be confirmed."""
     status, feedback = s.get("e4", {}), sample.get("e4", {})
     fault, epoch = status.get("reset_fault"), status.get("reset_epoch")
-    blocked = HEALTHY | CALIBRATED | RESET_LOW | RESET_SPENT | RESET_PL
+    blocked = HEALTHY | CALIBRATED | RESET_LOW | RESET_SPENT | RESET_PL | REOPEN | LAMP
     if (type(fault) is int and fault == 13
             and type(epoch) is int and 0 < epoch < 2**32
-            and status.get("state") == feedback.get("state") == 1
+            and feedback_only(s, sample) and status.get("healthy") == feedback.get("healthy") == 0
             and not (status["flags"] | feedback["flags"]) & blocked
             and not sample.get("adc_quality", CAL_BUSY) & CAL_BUSY
-            and not (s["armed"] or s["stop_pending"] or s["drive_status"] & 95)
-            and sample.get("qep_buffer_requested") is True
             and sample.get("measurement_fault") == feedback.get("reset_fault") == fault
             and feedback.get("reset_epoch") == epoch):
         return fault, epoch
@@ -88,13 +100,12 @@ def reset_ticket(s, sample):
 def healthy_feedback(s, sample):
     """Require a healthy R5F report and a current, independent feedback sample."""
     status, feedback = s.get("e4", {}), sample.get("e4", {})
-    return (status.get("state") == feedback.get("state") == 1
-            and status["flags"] & feedback["flags"] & HEALTHY
-            and not (status["flags"] | feedback["flags"]) & RESET_LOW
-            and (status["flags"] ^ feedback["flags"]) & (RESET_SPENT | RESET_PL) == 0
-            and (not status["flags"] & RESET_SPENT or status["flags"] & RESET_PL)
-            and sample.get("qep_buffer_requested") is True and sample.get("measurement_fault") == 8
-            and not (s["armed"] or s["stop_pending"] or s["drive_status"] & 95))
+    limit = config_for({"build_id": E4_BUILD})["values"]["e4"]["settle_n"]
+    return (feedback_only(s, sample) and sample.get("measurement_fault") == 8
+            and all(e["flags"] & HEALTHY and not e["flags"] & RESET_LOW and e.get("healthy") == limit
+                    and e.get("reset_fault") == e.get("reset_epoch") == 0 for e in (status, feedback))
+            and (status["flags"] ^ feedback["flags"]) & (RESET_SPENT | RESET_PL | REOPEN) == 0
+            and (status["flags"] & (RESET_SPENT | RESET_PL)) in (0, RESET_SPENT | RESET_PL))
 
 
 def permissions(s, sample, mode, same_selection, trip):
@@ -180,18 +191,26 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if fault in (14, 15):
             return "ERRU 异常 · 请 STOP、保留首因并排查。"
         if gate and gate.blocked:
-            return "初态或反馈中断 · 请 STOP 留证核查。\n首次直接双高或自行恢复均禁止继续。"
+            return "故障复发或反馈不一致 · 请 STOP 留证核查。"
         if flags & RESET_SPENT and not flags & RESET_PL:
             return "PL 复位请求未确认 · 请 STOP 并排查，禁止重试。"
         if not healthy_feedback(s, sample):
             if flags & RESET_PL:
                 return "PL 已响应复位请求 · 等待连续双高。\n未恢复或反馈丢失请 STOP，禁止重试。"
+            if gate and gate.reset_sent:
+                return "正在核对本次 F_Reset，请勿重试。"
             if reset_ticket(s, sample):
                 return "核实上电锁存及隔离后，单次 F_Reset。禁止 CLEAR。"
+            if fault == 8 and sample.get("qep_buffer_requested"):
+                return "等待本轮连续双高及状态核对。\n双高无需 F_Reset，持续异常请 STOP。"
             return "等待有效稳定反馈 · 持续异常请 STOP 并排查。"
         if not lamp_checked:
+            if gate and not gate.can_confirm(s, sample):
+                return "启动记录与反馈不符 · 请 STOP 留证核查。"
             if gate and gate.reopen:
                 return "核实同次 24 V 持续供电及本次灯灭。\n存疑请 STOP 核查，禁止补发脉冲。"
+            if not flags & RESET_SPENT:
+                return "已连续双高，无需 F_Reset。\n请核实 Fault_I 灭，异常请 STOP。"
             return "反馈已连续双高 · 请现场核实 Fault_I 灭。\n灯态异常请 STOP，禁止继续。"
         if not sample.get("qep_feedback_qualified"):
             return "等待 QEP 就绪 · 未就绪禁止配置与校准。"
@@ -279,46 +298,45 @@ class FeedbackGate:
                                or bool(flags & RESET_PL) != self.reset_accepted):
             self.invalidate()
             return
+        high = bool(e.get("healthy") or flags & HEALTHY or
+                    sample and row.get("qep_buffer_requested") and row.get("measurement_fault") == 8)
         if not self.reset_sent:
-            # Even a brief recovery between two PC samples breaks the initial
-            # low. R5F exposes it via the healthy counter or a new low epoch.
+            # High before a manual reset retires the low ticket. A new low
+            # epoch is a recurrence even when PC polling missed the high.
             low = e.get("reset_epoch") if e.get("reset_fault") == 13 else None
-            if self.low_epoch and low != self.low_epoch:
+            if (low and (self.reopen or self.high_seen or high or self.low_epoch not in (None, low))
+                    or self.low_epoch and not low and not high):
                 self.invalidate()
                 return
-            if low:
-                self.low_epoch = low
-                self.reopen = False
-            if e.get("healthy") or flags & HEALTHY:
+            self.low_epoch = low or None
+            if high:
                 self.high_seen = True
-                if not self.reopen:
-                    self.invalidate()
-                    return
         if not sample:
             return
         fault = row.get("measurement_fault")
+        # P2504 may still describe the slot before the P300 IRQ. Retire
+        # the low ticket now, but wait for matching data before any action.
+        if (not self.reset_sent and not self.recovered and e.get("healthy") == 1
+                and e.get("reset_fault") == e.get("reset_epoch") == 0 and not flags & HEALTHY
+                and fault in (0, 4, 13)):
+            return
         if self.epoch is not None and (row.get("qep_feedback_epoch") != self.epoch
                                       or not row.get("qep_feedback_qualified")):
             self.invalidate()
         elif not row.get("qep_buffer_requested") or fault not in (8, 13):
-            if self.recovered or fault in (14, 15):
+            if self.recovered or self.high_seen or self.low_epoch or fault in (14, 15):
                 self.invalidate()
-        elif fault == 13:
-            self.reopen = False
-            if self.recovered or self.high_seen:
-                self.invalidate()
-        elif not self.reset_sent:
-            self.high_seen = True
-            if not self.reopen:
-                self.invalidate()
+        elif fault == 13 and (self.recovered or self.high_seen or self.reopen):
+            self.invalidate()
 
     def can_confirm(self, status, sample):
         if self.stopping or self.blocked or not healthy_feedback(status, sample):
             return False
         flags = status["e4"]["flags"]
-        if self.reset_accepted:
-            return flags & (RESET_SPENT | RESET_PL) == RESET_SPENT | RESET_PL
-        return bool(self.reopen and flags & sample["e4"]["flags"] & 16384 and not flags & (RESET_SPENT | RESET_PL))
+        reset = flags & (RESET_SPENT | RESET_PL)
+        if self.reset_sent:
+            return self.reset_accepted and not flags & REOPEN and reset == RESET_SPENT | RESET_PL
+        return bool(flags & REOPEN) == self.reopen and not reset
 
 
 class E4Panel:
@@ -410,6 +428,7 @@ class E4Panel:
                 panel.stop_check = None
             elif args[0] == Action.CAUSE_CLEARED:
                 self.gate.reset_sent = True
+                self.gate.low_epoch = None
         elif kind == "an706-operation":
             ticket, verb = args[:2]
             if verb == "qep-feedback":
@@ -444,9 +463,9 @@ class E4Panel:
                     and e.get("cal_version") == cfg.cal_version and e.get("bus_version") == cfg.bus_version)
 
     def can_apply(self, status, sample):
-        return bool(healthy_feedback(status, sample) and sample.get("qep_feedback_qualified")
+        return bool(self.gate.can_confirm(status, sample) and sample.get("qep_feedback_qualified")
                     and not sample["adc_quality"] & CAL_BUSY and not status["e4"].get("bus_pending")
-                    and status["e4"]["flags"] & 8192 and self.lamp_checked and self.gate.can_confirm(status, sample))
+                    and status["e4"]["flags"] & sample["e4"]["flags"] & LAMP and self.lamp_checked)
 
     def interrupt(self):
         self.gate.invalidate()
@@ -479,8 +498,13 @@ class E4Panel:
             return
         if topic == "reply":
             action, row = data[:2]
+            if (action == Action.ACK_FAULT and row.get("decision") == 0
+                    and row.get("e4", {}).get("state") == 0):
+                self.gate.reset()
+                if check and check.result == "passed":
+                    panel.stop_check = None
             if action == Action.LAMP and not self.gate.stopping and not self.gate.blocked:
-                self.gate.lamp = row.get("decision") == 0 and bool(row.get("e4", {}).get("flags", 0) & 8192)
+                self.gate.lamp = row.get("decision") == 0 and bool(row.get("e4", {}).get("flags", 0) & LAMP)
                 if self.gate.lamp:
                     note = "人工核实同次 24 V 连续供电 · " if self.gate.reopen else ""
                     self.w.experiments.confirm_lamp(note + f"人工确认 Fault_I 已灭 · R5F #{row['r5_frame']}")
@@ -494,6 +518,8 @@ class E4Panel:
         else:
             return
         self.gate.observe(row, topic == "sample")
+        if self.pending and self.pending[0] == Action.CAUSE_CLEARED and (self.gate.high_seen or self.gate.blocked):
+            self.cancel()
         e = row.get("e4", {})
         if (e.get("state") in (0, 11) or self.gate.blocked
                 or e.get("state") in (1, 2) and not e.get("flags", 0) & HEALTHY):
@@ -514,7 +540,7 @@ class E4Panel:
 
     def ask_lamp(self):
         if self.gate.reopen:
-            self.ask(self.lamp, "已独立核实自上次复位起 24 V 持续供电，期间未重上电，且本次 Fault_I 熄灭？\n存疑请 STOP 留证核查，禁止补发脉冲。")
+            self.ask(self.lamp, "已独立核实自上轮反馈起 24 V 持续供电，期间未重上电，且本次 Fault_I 熄灭？\n存疑请 STOP 留证核查，禁止补发脉冲。")
             return
         self.ask(self.lamp, "已在现场单独核实 Fault_I 熄灭且反馈连续双高？\n仅登记人工核实，不触发下一步。")
 
@@ -548,7 +574,7 @@ class E4Panel:
         return w.latest if w.monitor.received and monotonic() - w.monitor.received < .35 else {}
 
     def current_reset_ticket(self):
-        if (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
+        if self.gate.blocked or self.gate.stopping or self.gate.reset_sent or self.gate.high_seen or self.gate.reopen:
             return None
         return reset_ticket(self.w.fresh_status(), self.fresh_sample())
 
@@ -606,8 +632,8 @@ class E4Panel:
         self.w.experiments.log(status_event(s))
         previous, self.last = self.last, key
         if e["state"] == 1 and e["reset_epoch"] and (not previous or previous[6] != e["reset_epoch"]):
-            self.w.experiments.log(f"复位前反馈 · 原始码 {e['reset_fault']} · 本次故障 #{e['reset_epoch']}")
-        if previous and e["state"] == 1 and e["flags"] & RESET_PL:
+            self.w.experiments.log(f"启动反馈 · 原始码 {e['reset_fault']} · 本次故障 #{e['reset_epoch']}")
+        if previous and self.gate.reset_accepted and e["state"] == 1 and e["flags"] & RESET_PL:
             if not previous[7] & RESET_PL:
                 self.w.experiments.log("F_Reset · PL 复位请求已确认 · 外部脉宽未测")
             if e["state"] == 1 and e["flags"] & HEALTHY and not previous[7] & HEALTHY:
@@ -659,9 +685,11 @@ class E4Panel:
         panel = w.an706_panel
         prepare = bool(s and sample and not s["armed"] and not s["stop_pending"] and
                        not e.get("bus_pending") and self.busy is None)
-        if (self.gate.blocked or self.gate.stopping or self.gate.reset_sent):
+        if Action.CAUSE_CLEARED in allowed and not self.current_reset_ticket():
             allowed.discard(Action.CAUSE_CLEARED)
-        if prepare and phase == 0 and (not panel.stop_check or panel.stop_check.result == "passed"):
+        if (prepare and phase == 0 and sample.get("e4", {}).get("state") == 0
+                and sample.get("qep_buffer_requested") is False
+                and (not panel.stop_check or panel.stop_check.result == "passed")):
             allowed.add(panel.qep)
         if prepare and self.gate.can_confirm(s, sample):
             self.gate.recovered = True

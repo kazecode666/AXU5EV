@@ -8,7 +8,7 @@ import uuid
 
 from test_motor_control_studio import (Action, QApplication, QFontDatabase, QSettings, ROOT,
                                        Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QFont
 
 
@@ -70,6 +70,13 @@ class HalfCountStudio(Studio):
 
 
 class Flow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        if Path("C:/Windows/Fonts/msyh.ttc").is_file():
+            QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
+        style(cls.app)
+
     def fractional_cycles(self, w, base, traffic, confirm, samples):
         """Apply twice without recalibrating. Revoke while invalid, then after recovery."""
         a, e = w.an706_panel, w.e4
@@ -185,6 +192,9 @@ class Flow(unittest.TestCase):
     def test_two_recordings(self):
         self.run_unified(stop_before_lamp=False)
 
+    def test_direct_high(self):
+        self.run_unified(stop_before_lamp=False, direct=True)
+
     def test_trend_only_restart(self):
         self.run_unified(stop_before_lamp=False, restart=True)
 
@@ -206,12 +216,47 @@ class Flow(unittest.TestCase):
     def test_board_only_restart(self):
         self.run_unified(False, repower=True)
 
+    def check_feedback_record(self, report, rows, direct, number):
+        events = report["events"]
+        labels = {"healthy_after_reset": "双高", "direct_high": "直接双高", "reopen_high": "重开双高"}
+        expected = ["direct_high" if direct else "healthy_after_reset"]
+        if number == 2:
+            expected = ["reopen_high", "direct_high"] if direct else ["reopen_high"]
+            self.assertEqual(report["baseline"]["flags"], 0 if direct else 4608)
+        kinds = [x["kind"] for x in events]
+        self.assertEqual([kind for kind in kinds if kind in labels], expected)
+        notes = [x["text"] for x in events if x["kind"] == "operator_note"]
+        self.assertEqual(["连续供电" in note for note in notes], [k == "reopen_high" for k in expected])
+        self.assertEqual(report["fault_i_observation"], notes[-1])
+        marks = [mark for row in rows for mark in row["e4_events"].split(" · ")]
+        self.assertEqual([m for m in marks if "双高" in m], [labels[k] for k in expected])
+        reset_count = expected.count("healthy_after_reset")
+        self.assertEqual(kinds.count("pl_reset_ack"), reset_count)
+        self.assertEqual(marks.count("PL复位"), reset_count)
+        receipts = [x for x in events if x["kind"] == "receipt"]
+        operations = ["qep-feedback"] + ["CAUSE_CLEARED"] * reset_count + ["LAMP", "an706-config", "an706-zero"]
+        if direct and number == 2:
+            operations.extend(("ACK_FAULT", "qep-feedback", "LAMP"))
+        self.assertEqual([x["operation"] for x in receipts], operations + ["STOP"])
+        self.assertTrue(all(not x["error"] and not x["decision"] and not x["armed"] for x in receipts))
+        if not direct:
+            return
+        self.assertTrue(all(int(row["e4_target"]) == 0 and not int(row["e4_drive_status"]) & 0x5f
+                            and not int(row["e4_flags"]) & (256 | 512 | 4096)
+                            and row["e4_state"] in ("0", "1", "2", "11") for row in rows))
+        self.assertEqual({row["measurement_fault"] for row in rows}, {"0", "8"})
+        if number == 1:
+            self.assertIsNone(report["first_fault"])
+            return
+        fault = report["first_fault"]
+        self.assertEqual((fault["first_reason"], fault["first_fault"], fault["first_speed_um_s"]), (14, 8, -30000))
+        self.assertTrue(any(row["e4_first_sample"] == str(fault["first_sample"]) and
+                            row["e4_first_reason"] == "14" and row["e4_first_speed_um_s"] == "-30000"
+                            for row in rows))
+        self.assertLess(kinds.index("first_fault"), kinds.index("direct_high"))
+
     def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False,
-                    ch4=False, fractional=False):
-        app = QApplication.instance() or QApplication([])
-        if Path("C:/Windows/Fonts/msyh.ttc").is_file():
-            QFontDatabase.addApplicationFont("C:/Windows/Fonts/msyh.ttc")
-        style(app)
+                    ch4=False, fractional=False, direct=False):
         root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
@@ -221,7 +266,7 @@ class Flow(unittest.TestCase):
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
             lib.fixture_e2_stream(1)
-            lib.fixture_e4_fault(13)
+            lib.fixture_e4_fault(8 if direct else 13)
             replies, traffic = {}, []
             def advance_poll(packet):
                 # About 0.05 s of PL time per PC poll, or 0.1 s for the long invalid window.
@@ -262,6 +307,72 @@ class Flow(unittest.TestCase):
                 before = w.experiments.pc.count
                 until(lambda: w.experiments.pc.count >= before + count)
 
+            reset = w.actions[Action.CAUSE_CLEARED]
+
+            def manual_reset():
+                until(lambda: a.operation is None and reset.isEnabled())
+                self.assertFalse(a.apply.isEnabled())
+                self.assertEqual(w.latest["measurement_fault"], 13)
+                self.assertEqual(lib.fixture_e4_resets(), 0)
+                reset.click()
+                until(lambda: e.pending and e.confirm.isEnabled())
+                capture(w, root/"reset.png", "① 本次故障与复位条件     ② 人工确认一次", e.prompt, e.confirm)
+                # Check for new feedback after rendering. Never reuse an expired confirmation.
+                samples(2)
+                if not e.pending:
+                    reset.click()
+                self.assertTrue(e.pending and e.confirm.isEnabled())
+                e.confirm.click()
+                until(lambda: lib.fixture_e4_resets() == 1 and w.control["e4"]["flags"] & 4096)
+                self.assertFalse(reset.isEnabled() or a.apply.isEnabled())
+                print("PASS ERRI low, token bound, one PL write; still waiting for healthy feedback", flush=True)
+                with board.lock:
+                    lib.fixture_e4_fault(8)
+                    lib.fixture_advance(110, 0)
+
+            def direct_high():
+                until(lambda: (e.lamp.isEnabled() and w.latest["qep_feedback_qualified"])
+                      or w.control["e4"]["state"] == 11)
+                self.assertEqual(w.control["e4"]["first_reason"], 0, w.reason.text())
+                self.assertEqual(w.latest["measurement_fault"], 8)
+                for status in (w.latest["e4"], w.control["e4"]):
+                    self.assertEqual((status["state"], status["healthy"], status["flags"]), (1, 100, 1))
+                    self.assertEqual((status["first_reason"], status["reset_fault"], status["reset_epoch"]), (0, 0, 0))
+                self.assertFalse(e.gate.reopen or e.lamp_checked or reset.isEnabled())
+                self.assertFalse(a.applied or a.apply.isEnabled() or a.zero.isEnabled())
+                self.assertTrue(e.bus_link.isHidden())
+                self.assertEqual(lib.fixture_e4_resets(), 0)
+                self.assertEqual(lib.fixture_e4_power_requests(), 0)
+
+            def speed_fault_recovery():
+                epoch = w.latest["qep_feedback_epoch"]
+                with board.lock:
+                    # Simulate -150 encoder counts over 5 ms in the PL fixture.
+                    # The actual estimator and R5F protection make the decision.
+                    lib.fixture_move(-3, 50)
+                ack = w.actions[Action.ACK_FAULT]
+                until(lambda: ack.isEnabled() and w.latest["e4"]["state"] == 11)
+                fault = w.latest["e4"]
+                self.assertEqual((fault["first_reason"], fault["first_fault"]), (14, 8))
+                self.assertEqual((fault["first_speed_valid"], fault["first_speed_um_s"],
+                                  fault["first_v_limit_um_s"]), (1, -30000, 30000))
+                self.assertFalse(e.lamp_checked or a.applied or w.latest["qep_buffer_requested"])
+                confirm(ack)
+                until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 0)
+                samples()
+                self.assertFalse(w.latest["e4"]["flags"] or w.latest["qep_buffer_requested"])
+                self.assertFalse(e.lamp_checked or a.applied or a.apply.isEnabled() or a.zero.isEnabled())
+                self.assertTrue(e.bus_link.isHidden())
+                confirm(w.quick_prep["开启编码器反馈"])
+                direct_high()
+                self.assertNotEqual(w.latest["qep_feedback_epoch"], epoch)
+                self.assertEqual(w.latest["cal_samples"], 1024)  # Old PL value only.
+                confirm(e.lamp)
+                until(a.apply.isEnabled)
+                self.assertFalse(a.zero.isEnabled() or e.calibrated(w.fresh_status(), e.fresh_sample()))
+                self.assertTrue(e.bus_link.isHidden())
+                print("PASS -30 mm/s, FAULT 14, ACK to STOP, direct high, new lamp, old 1024 denied", flush=True)
+
             def new_trend(title):
                 existing = a.applied
                 previous = w.trend_file.path
@@ -293,7 +404,7 @@ class Flow(unittest.TestCase):
                 self.assertEqual(w.identity["application_id"], 0x45344105)
                 self.assertTrue(w.identity["trip_ready"])
                 self.assertFalse(e.review)
-                w.library.name.setText("E4-2 离线模拟 · 无实板")
+                w.library.name.setText("E4-3A 离线模拟 · 无实板" if direct else "E4-2 离线模拟 · 无实板")
                 w.trend_flat_adc.setChecked(True)
                 w.trend_window.setCurrentIndex(w.trend_window.findData(10))
                 until(lambda: w.quick_prep["开启编码器反馈"].isEnabled() and
@@ -313,26 +424,10 @@ class Flow(unittest.TestCase):
                 samples()
                 refresh()
                 confirm(w.quick_prep["开启编码器反馈"])
-                until(lambda: a.operation is None and w.actions[Action.CAUSE_CLEARED].isEnabled())
-                self.assertFalse(a.apply.isEnabled())
-                self.assertEqual(w.latest["measurement_fault"], 13)
-                self.assertEqual(lib.fixture_e4_resets(), 0)
-                reset = w.actions[Action.CAUSE_CLEARED]
-                reset.click()
-                until(lambda: e.pending and e.confirm.isEnabled())
-                capture(w, root/"reset.png", "① 本次故障与复位条件     ② 人工确认一次", e.prompt, e.confirm)
-                # Check for new feedback after rendering. Never reuse an expired confirmation.
-                samples(2)
-                if not e.pending:
-                    reset.click()
-                self.assertTrue(e.pending and e.confirm.isEnabled())
-                e.confirm.click()
-                until(lambda: lib.fixture_e4_resets() == 1 and w.control["e4"]["flags"] & 4096)
-                self.assertFalse(reset.isEnabled() or a.apply.isEnabled())
-                print("PASS ERRI low, token bound, one PL write; still waiting for healthy feedback", flush=True)
-                with board.lock:
-                    lib.fixture_e4_fault(8)
-                    lib.fixture_advance(110, 0)
+                if direct:
+                    direct_high()
+                else:
+                    manual_reset()
                 until(e.lamp.isEnabled)
                 self.assertFalse(a.apply.isEnabled())
                 samples()
@@ -346,7 +441,7 @@ class Flow(unittest.TestCase):
                 for number in (1, 2):
                     if number == 2:
                         w.nav[0].click()
-                        w.library.name.setText("E4-2 离线模拟 · 第二轮")
+                        w.library.name.setText("E4-3A 离线模拟 · 第二轮" if direct else "E4-2 离线模拟 · 第二轮")
                         w.start_trend_button.click()
                         until(lambda: w.trend_file is not None)
                         path = w.trend_file.path
@@ -361,6 +456,8 @@ class Flow(unittest.TestCase):
                     else:
                         confirm(w.quick_prep["开启编码器反馈"])
                         until(lambda: e.lamp.isEnabled() and w.latest["qep_feedback_qualified"])
+                        self.assertTrue(w.latest["e4"]["flags"] & 16384 and e.gate.reopen)
+                        self.assertEqual(w.latest["e4"]["healthy"], 100)
                         self.assertFalse(e.lamp_checked or reset.isEnabled() or a.apply.isEnabled() or a.zero.isEnabled())
                         self.assertFalse(w.quick_prep["应用采样参数"].isEnabled() or w.quick_prep["三相零点校准"].isEnabled())
                         self.assertIn("同次", w.reason.text())
@@ -375,7 +472,7 @@ class Flow(unittest.TestCase):
                         self.assertTrue(e.confirm.isEnabled())
                         e.confirm.click()  # Simulated human confirmation, no physical observations.
                         until(a.apply.isEnabled)
-                    self.assertEqual(lib.fixture_e4_resets(), 1)
+                    self.assertEqual(lib.fixture_e4_resets(), 0 if direct else 1)
                     self.assertFalse(a.zero.isEnabled() or w.quick_prep["三相零点校准"].isEnabled() or a.applied)
                     self.assertFalse(w.experiments.pc.evidence.report["phase_windows"])
                     if stop_before_lamp:
@@ -692,8 +789,13 @@ class Flow(unittest.TestCase):
                         w.actions[Action.STOP].click()
                         until(lambda: a.operation is None and a.stop_check and a.stop_check.result == "passed")
                         break
-                    w.nav[1].click()
-                    w.device.select(1)
+                    if direct:
+                        self.assertTrue(e.bus_link.isVisible() and e.bus_link.isEnabled())
+                        e.bus_link.click()
+                        self.assertTrue(a.bus.details.isChecked() and a.bus.inputs[0][0].isVisible())
+                    else:
+                        w.nav[1].click()
+                        w.device.select(1)
                     samples(2)
                     capture(w, root/"cal.png", "① 仅应用三相参数     ② 已完成，重校须重新应用     ③ 核对活动零偏", a.apply, a.zero, a.active)
                     refresh()
@@ -703,6 +805,8 @@ class Flow(unittest.TestCase):
                     samples(2)
                     capture(w, root/"waves.png", "① 已校准采样     ② 三相和真实零值", w.workspace.tuning.table, w.charts)
                     print("PASS 1024 points, sum=0, FEEDBACK, no reference, power actions denied", flush=True)
+                    if direct and number == 2:
+                        speed_fault_recovery()
                     w.actions[Action.STOP].click()
                     until(lambda: a.operation is None and w.latest["e4"]["state"] == 0 and not w.latest["qep_buffer_requested"])
                     samples()
@@ -790,28 +894,31 @@ class Flow(unittest.TestCase):
                     self.assertEqual(after["versions"], [number * 2] * 3)
                     self.assertEqual(after["cal_samples"], 1024)
                     self.assertTrue(all(window["pc"]["adc_ch1_raw"]["n"] >= 2 for window in (before, after)))
-                    if number == 2:
-                        self.assertIn("连续供电", ev["fault_i_observation"])
+                    self.check_feedback_record(ev, rows, direct, number)
                     marks = " ".join(row["e4_events"] for row in rows)
-                    kinds = [x["kind"] for x in ev["events"]]
-                    for kind, label in (("pl_reset_ack", "PL复位"), ("healthy_after_reset", "双高")):
-                        self.assertEqual(kinds.count(kind), 2 - number)
-                        self.assertEqual(marks.count(label), 2 - number)
                     self.assertEqual(marks.count("配置生效"), 1)
                     self.assertEqual(marks.count("校准生效"), 1)
                     self.assertEqual(marks.count("停机核对通过"), len(stops))
-                    if number == 2:
-                        self.assertEqual(ev["baseline"]["flags"], 4608)
-                        self.assertFalse(any(r.get("operation") == "CAUSE_CLEARED" for r in ev["events"]))
                     copy = csv_rows(path.parent/data["exports"][-1])
                     self.assertTrue(copy == rows)
                     self.assertEqual(w.experiments.index[key]["e42"], ev)
                     print("PASS STOP status + sample, reopened/exported", len(rows), "samples", len(rows[0]),
                           "columns, config / zero", before["config_version"], after["cal_version"],
-                          "reset events", kinds.count("pl_reset_ack"), flush=True)
+                          "reset writes", lib.fixture_e4_resets(), flush=True)
+                if direct:
+                    actions = [row["action"] for row in traffic if row["verb"] == "command"]
+                    self.assertEqual(actions, [Action.LAMP, Action.STOP, Action.LAMP,
+                                               Action.ACK_FAULT, Action.LAMP, Action.STOP])
+                    for verb, count in (("qep-feedback", 3), ("an706-config", 2), ("an706-zero", 2)):
+                        self.assertEqual(sum(row["verb"] == verb for row in traffic), count)
+                disconnect_at = len(traffic)
                 w.disconnect_button.click()
                 until(lambda: w.worker is None)
-                self.assertEqual(lib.fixture_e4_resets(), 2 if repower else 1)
+                if direct:
+                    # The worker sends a separate STOP on a deliberate disconnect.
+                    self.assertEqual([r["action"] for r in traffic[disconnect_at:] if r["verb"] == "command"],
+                                     [Action.STOP])
+                self.assertEqual(lib.fixture_e4_resets(), 0 if direct else 2 if repower else 1)
                 self.assertEqual(lib.fixture_e4_power_requests(), 0)
             except Exception:
                 print("Failure context", w.notice.text(), a.summary.text(), w.reason.text(), flush=True)
@@ -822,6 +929,9 @@ class Flow(unittest.TestCase):
                 until(lambda: w.worker is None and not w.library.jobs.pending)
                 for target, image in w.test_images.items():
                     self.assertTrue(image.save(str(target)))
+                w.test_images.clear()
+                w.deleteLater()
+                QApplication.sendPostedEvents(w, QEvent.Type.DeferredDelete)
 
 
 if __name__ == "__main__":
