@@ -273,17 +273,6 @@ class Flow(unittest.TestCase):
                             for row in rows))
         self.assertLess(kinds.index("first_fault"), kinds.index("direct_high"))
 
-    @staticmethod
-    def enter_meter_details(form):
-        from test_ch5 import REVIEW
-        form.details.setChecked(True)
-        for key, value in REVIEW.items():
-            if key != "reviewed":
-                getattr(form, key).setText(value)
-        form.chain.setText("模拟板 1 · AN706 ±5 V")
-        form.contact_drop.setText("0.001")
-        form.span.setText("200")
-
     def check_retake(self, w, board, form, samples, traffic, collect):
         previous = list(form.windows)
         # A clipped endpoint cannot yield a new plateau. The previous 15729
@@ -297,18 +286,16 @@ class Flow(unittest.TestCase):
         self.assertIn("第 3 行待采集", form.result.text())
         self.assertFalse(form.inputs[2][1].text() or form.windows[2])
         self.assertEqual(form.windows[:2], previous[:2])
-        self.enter_meter_details(form)
-        form.details.setChecked(False)
         form.reviewed.click()
         self.assertIn("缺少同窗数据", form.result.text())
         self.assertFalse(form.evaluate()["eligible"] or form.draft or form.apply.isEnabled())
         with board.lock:
             board.c.fixture_e4_raw(15729)
         samples(6)
-        form.inputs[2][0].setText("48.1")
+        form.inputs[2][0].setText("46.8")
         form.collect[2].click()
         form.reviewed.click()
-        self.assertIn("超出允许误差", form.result.text())
+        self.assertIn("超出预充压差粗筛", form.result.text())
         self.assertFalse(form.evaluate()["eligible"] or form.draft or form.apply.isEnabled())
         self.assertFalse(any(item["verb"] == "an706-bus" for item in traffic))
         self.assertFalse(list((w.library.root / "CH5标定").glob("*.json")))
@@ -475,8 +462,6 @@ class Flow(unittest.TestCase):
                 self.assertEqual(a.applied, before)
                 self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
                 self.assertEqual(points, form.windows)
-                if case != "measured":
-                    self.enter_meter_details(form)
 
                 def review_and_apply():
                     old = a.applied
@@ -490,7 +475,12 @@ class Flow(unittest.TestCase):
                         self.assertAlmostEqual(float(draft["check_error_v"]), .002974, places=6)
                     elif case == "nominal":
                         self.assertEqual(float(draft["check_error_v"]), 0)
-                    confirm(form.apply)
+                    sent = sum(row["verb"] == "an706-bus" for row in traffic)
+                    form.apply.click()
+                    self.assertTrue(e.pending and e.confirm.isEnabled())
+                    samples(2)
+                    self.assertEqual(sent, sum(row["verb"] == "an706-bus" for row in traffic))
+                    e.confirm.click()
                     until(lambda: not a.operation and a.applied and a.applied.mask == 23)
                     samples(2)
                     lane = w.latest["adc_lanes"][4]
@@ -968,7 +958,6 @@ class Flow(unittest.TestCase):
                         form.measurement.setCurrentIndex(0)  # Synthetic direct DCIN1+ observations.
                         if not fractional:
                             phase_offset(12)  # +125 mA sum during CH5 window collection.
-                        from test_ch5 import REVIEW
                         # Read synthetic windows from the real PC trend. The in-process
                         # fixture has a known origin of 2048 and a nominal Q24 slope.
                         for i, mv in enumerate((0, 25000, 46875)):
@@ -977,8 +966,6 @@ class Flow(unittest.TestCase):
                             samples(6)
                             w.charts.show_rows(w.timeline.rows, 10)
                             w.charts.positions[:] = [len(w.charts.rows)-4, len(w.charts.rows)-1]
-                            for item, text in zip(form.conditions[i], ("模拟隔离", "200", "0.01")):
-                                item.setText(text)
                             form.inputs[i][0].setText(str(mv/1000))
                             form.take[i].click()
                             self.assertIsNotNone(form.windows[i], form.result.text())
@@ -992,11 +979,7 @@ class Flow(unittest.TestCase):
                         with board.lock:
                             lib.fixture_e4_bus(0)
                         samples(3)
-                        for field, value in REVIEW.items():
-                            if field != "reviewed":
-                                getattr(form, field).setText(value)
-                        self.assertFalse(form.zero.isChecked())
-                        form.zero.setChecked(True)
+                        self.assertTrue(form.zero.isChecked())
                         form.reviewed.setChecked(True)
                         form.compute.click()
                         self.assertIsNotNone(form.draft, (form.result.text(), form.calculation.text()))
@@ -1204,8 +1187,7 @@ class Flow(unittest.TestCase):
                         self.assertEqual(sum("CH5 更新" in text for text in marks), 2)
                         self.assertTrue(any("CH5 撤销" in text for text in marks))
                         self.assertFalse(form.draft or form.apply.isEnabled() or a.applied)
-                        # Compare against the submitted evidence, which also
-                        # contains the meter details entered after acquisition.
+                        # Compare against the submitted window, including the original voltage.
                         original = report["phase_windows"][-1]["ch5"]["windows"][0]
                         history = w.records.charts
                         history.positions[:] = [j for j, (_, x) in enumerate(history.rows) if x and

@@ -81,7 +81,7 @@ class Recording(unittest.TestCase):
                 self.assertIn("待独立复核", form.result.text())
         form.compute.click()
         self.assertIn("B16 6569984 · G24 51200", form.calculation.text())
-        self.assertIn("缺少允许误差", form.calculation.text())
+        self.assertIn("缺少同窗统计", form.calculation.text())
         form.inputs[1][0].setText("37.51")
         form.compute.click()
         self.assertIn("仅预览", form.result.text())
@@ -93,7 +93,7 @@ class Recording(unittest.TestCase):
     def test_ch5_failed_retake_cannot_pair_new_voltage_with_old_window(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from test_ch5 import REVIEW, device, sample as raw
+        from test_ch5 import device, sample as raw
         from scripts.motor_control_studio.ch5_store import load_calibration, save_calibration
 
         requests = []
@@ -103,10 +103,6 @@ class Recording(unittest.TestCase):
         form.studio = SimpleNamespace(e4=SimpleNamespace(active=False, pending=None), trend_file=None)
         form.measurement.setCurrentIndex(0)
         form.chain.setText("模拟 A")
-        form.span.setText("200")
-        for name, text in REVIEW.items():
-            if name != "reviewed":
-                getattr(form, name).setText(text)
 
         def collect(i, volts, code):
             form.inputs[i][0].setText(volts)
@@ -146,13 +142,13 @@ class Recording(unittest.TestCase):
         record = load_calibration(self.root, device(), "模拟 A")
         self.assertEqual(record["pairs"][2], ["48.015625", "15733"])
         self.assertEqual(record["gain_q24"], 51202)
-        form.conditions[2][1].setText("100")
+        form.inputs[2][0].setText("48.1")
         self.assertIsNone(form.windows[2])
         self.assertEqual(form.windows[:2], old[:2])
         form.capture(1, live=True)  # same voltage, but the request failed
         self.assertIsNone(form.windows[1])
         self.assertEqual(form.windows[0], old[0])
-        form.meter.setText("另一只表")
+        form.chain.setText("模拟 B")
         self.assertFalse(any(form.windows))
 
     def test_ch5_duplicate_csv_provenance(self):
@@ -219,7 +215,8 @@ class Recording(unittest.TestCase):
             self.assertEqual(a.operation is None, bool(mismatch))
         voltage = 4096.5*51202/2**24
         row = dict(sample(12, 23, True), boot=7, net_boot=9, vdc_v=voltage, foc_vdc_v=voltage)
-        row["e4"].update(flags=12811, bus_version=5, bus_pending=0, first_reason=0, bus_gain_q24=51202)
+        row["e4"].update(flags=12811, bus_version=5, bus_pending=0, first_reason=0, bus_gain_q24=51202,
+                         sample_bus_valid=True)
         row["adc_lanes"][4].update(active_version=5, sample_version=5, raw=4097)
         self.assertEqual(a.verified_for(row), cfg)
         capture = SimpleNamespace(evidence=Evidence(dict(boot=7, net_boot=9)))
@@ -231,7 +228,9 @@ class Recording(unittest.TestCase):
         invalid = deepcopy(row)
         invalid.update(valid_mask=39, vdc_v=None, foc_vdc_valid=False, foc_vdc_v=None)
         invalid["adc_lanes"][4]["raw"] = 0  # −0.5 count, still a valid coefficient readback.
+        self.assertIsNone(a.verified_for(dict(row, e4=dict(row["e4"], sample_bus_valid=None))))
         invalid["e4"]["flags"] &= ~8
+        invalid["e4"]["sample_bus_valid"] = False
         self.assertEqual(a.verified_for(invalid), cfg)
         for point in (row, invalid):
             for gain in (0, 51200, None):
@@ -307,13 +306,13 @@ class Recording(unittest.TestCase):
         origin = dict(measurement=P3, chain="模拟链路", source="原记录")
         Experiments.ch5_event(view, "ch5_point", index=2, measurement=P3, voltage_v="48.02",
                               window=dict(mean="15736", n=6, record="原记录", first_tick=1, last_tick=6))
-        Experiments.ch5_event(view, "ch5_preview", preview=dict(origin, contact_drop_v=".02"))
+        Experiments.ch5_event(view, "ch5_preview", preview=dict(origin, adc_range="AN706 CH5 ±5 V"))
         Experiments.ch5_event(view, "ch5_saved", record="模拟标定.json", **origin)
         Experiments.ch5_event(view, "ch5_reuse", **origin)
         detail = "\n".join(summary(dict(e42=pc.evidence.report)))
         for text in ("手动请求继电器吸合 · 人工确认预充 · 三相校准 #5", "RELCON 逻辑回读 1", "RELCON 逻辑回读 0",
                      "请求继电器吸合 · 受理", "触点确认 · 受理", "退出独立标定", "独立复核", "48.02 V",
-                     "15736 count", P3, "触点压降上界 .02 V", "模拟链路", "模拟标定.json", "载入复核（未应用）", "原记录"):
+                     "15736 count", P3, "AN706 CH5 ±5 V", "模拟链路", "模拟标定.json", "载入复核（未应用）", "原记录"):
             self.assertIn(text, detail)
         self.assertNotIn("电容侧", detail)
 

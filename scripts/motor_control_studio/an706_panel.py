@@ -414,7 +414,7 @@ class An706Panel(QGroupBox):
             return
         bias, gain = (draft["bias_q16"], draft["gain_q24"]) if enable else (0, 0)
         mask = (old.mask & 15) | (16 if enable else 0)
-        question = ("已独立复核三组同窗记录、仪表误差、极性及无削顶？" if enable else "撤销本轮母线换算？")
+        question = ("已核对同一测量链、三组同窗记录并接受独立复核结果？" if enable else "撤销本轮母线换算？")
         if not self.confirm_for(source, "CH5", f"{question}\n仅改 CH5 · Q16 {bias} · Q24 {gain} · 掩码 {mask}"):
             return
         if not self.bus.recheck(enable) or self.applied != old:
