@@ -62,6 +62,7 @@ typedef struct {
     uint32_t first_state, first_flags, first_detail, first_sample_flags, first_expected_enable;
     uint32_t first_cal_version, first_bus_version, first_sum_valid;
     int32_t first_sum_q24;
+    int32_t bus_gain_q24; /* PL-active CH5 coefficient, independent of MC_U_Q24 */
 } E4Status;
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain);
 void e4_status(E4Status *s);

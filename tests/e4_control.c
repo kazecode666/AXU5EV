@@ -1,7 +1,7 @@
 /* Feed the production IRQ, generated ERT and foreground command APIs.
  * The host shim supplies samples, AXI receipts and the PL stage readback.
  * No action or feedback in this file is compiled into the onboard build. */
-#ifndef E4_HOST_TEST
+#ifndef E4_SCENARIO
 #error offline fixture only
 #endif
 #include "../verification/experiment/ax04b/test_r5_runtime.c"
@@ -213,15 +213,15 @@ static void calibrate(void)
     assert(e4.state == E4_FEEDBACK && !drive.precharge_age);
     assert(act(AX05A_PREPARE, 0, 0).decision != AX05A_ACCEPTED);
     if (no_bus) return;
-    const unsigned other = MC_U_Q24 == 51200 ? 51201 : 51200;
-    assert(!ax05a_an706_bus(26, channels | 16u, 0, other));
+    assert(!ax05a_an706_bus(26, channels | 16u, 0, 0));
+    assert(!ax05a_an706_bus(26, channels | 16u, 0, -1));
     assert(!ax05a_an706_bus(25, channels | 16u, 0, MC_U_Q24));
     observation[34]++;
     assert(!ax05a_an706_bus(26, channels | 16u, 0, MC_U_Q24));
     observation[34]--;
     assert(ax05a_an706_bus(26, channels | 16u, crossing ? 0x648000 : 0, MC_U_Q24));
     if (crossing) simulated_e4.bus = MC_U_Q24 / 2;
-    printf("CH5 accepted=%u rejected=%u\n", MC_U_Q24, other);
+    printf("CH5 nominal=%u, zero/negative slopes rejected\n", MC_U_Q24);
     assert(!ax05a_an706_calibration(8, 0));
     assert(!ax05a_an706_bus(27, channels, 0, 0));
     pl.feedback.config_version = 26;
@@ -290,17 +290,30 @@ static void feedback_checks(const char *name)
                e4.first_cal_version == 26 && !pl.io_enable);
         return;
     }
+    if (!strcmp(name, "feedback-gain")) {
+        assert(ax05a_an706_bus(26, 31, 0, 51202));
+        advance_frames(1);  /* Pending slot may still carry the prior version. */
+        assert(e4.bus_pending && !e4.first_reason);
+        pl.feedback.config_version = 26;
+        simulated_e4.flags |= (16u << 10) | 8u;
+        simulated_e4.active_gain = 51200;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_CONFIG && e4.first_detail == E4_GAIN_MISMATCH &&
+               e4.bus_gain_q24 == 51200 && !(e4.flags & E4_BUS_VALID) && !pl.io_enable);
+        return;
+    }
     if (!strcmp(name, "feedback-sum")) {
-        assert(ax05a_an706_bus(26, 31, 0, MC_U_Q24));
+        assert(ax05a_an706_bus(26, 31, 0, 51198));
         pl.feedback.config_version = 26;
         simulated_e4.flags |= (16u << 10) | 8u;
         advance_frames(25);
         adc_snapshot(24, 25);
-        assert(e4.bus_sample && (e4.flags & E4_BUS_VALID) && ax05a_an706_bus(27, 15, 0, 0));
+        assert(e4.bus_gain_q24 == 51198 && e4.bus_sample && (e4.flags & E4_BUS_VALID));
+        assert(ax05a_an706_bus(27, 15, 0, 0));
         pl.feedback.config_version = 27;
         simulated_e4.flags &= ~((16u << 10) | 8u);
         advance_frames(25);
-        assert(!e4.bus_pending && !(e4.flags & E4_BUS_VALID) && (e4.flags & E4_CALIBRATED));
+        assert(!e4.bus_gain_q24 && !e4.bus_pending && !(e4.flags & E4_BUS_VALID) && (e4.flags & E4_CALIBRATED));
         return;
     }
     ok(AX05A_CH5_ENTER);
@@ -308,10 +321,13 @@ static void feedback_checks(const char *name)
     assert(!referenced && !e4.bus_version && !safety.armed && (e4.flags & E4_CH5_MODE));
     assert(act(AX05A_CH5_RELAY, 0, 0).decision != AX05A_ACCEPTED);
     assert(act(AX05A_CONTACT, 0, 0).decision != AX05A_ACCEPTED);
+    assert(read_rt(E4_CH5_CONTROL) == 1u);
     fixture_ch5_precharged(1);
     advance_frames(2);
     assert(!(simulated_drive & 0x5fu) && !e4.target);
+    assert(read_rt(E4_CH5_CONTROL) == 5u);
     ok(AX05A_CH5_RELAY);
+    assert(read_rt(E4_CH5_CONTROL) == 15u && !(e4.flags & E4_CONTACT));
     ok(AX05A_CONTACT);
     const Ax05aAction denied[] = {AX05A_ARM_MBDL4, AX05A_PREPARE, AX05A_RELAY,
         AX05A_ENABLE, AX05A_ALIGN_START, AX05A_SELECT, AX05A_START, AX05A_SETPOINT};
@@ -327,6 +343,8 @@ static void feedback_checks(const char *name)
         advance_frames(2);
         assert(e4.state == E4_FEEDBACK && (e4.flags & E4_CALIBRATED) && e4.cal_version == 25);
         assert(!(e4.flags & (E4_CONTACT | E4_PRECHARGED | E4_CH5_MODE)) && pl.io_enable);
+        assert(read_rt(E4_CH5_CONTROL) == E4_CH5_PERMIT);
+        fixture_ch5_precharged(0);
         adc_snapshot(24, 25);
         ok(AX05A_CH5_ENTER);
         advance_frames(2);
@@ -344,7 +362,10 @@ static void feedback_checks(const char *name)
         assert(e4.first_reason == AX04B_STOP_HOST_TIMEOUT && !pl.io_enable);
     }
     if (e4.first_reason) assert(e4.first_target == 1 && e4.first_stage == 1);
-    assert(!e4.target && !(simulated_drive & 0x5fu) && !host_frames && !ch5_precharged());
+    assert(!e4.target && !(simulated_drive & 0x5fu) && !host_frames);
+    assert(!(read_rt(E4_CH5_CONTROL) & ~E4_CH5_PERMIT));
+    printf("CH5 MMIO 0xd0 = 1 (request refused), 5 (injected permit), 15 (REL only), %u (%s)\n",
+           read_rt(E4_CH5_CONTROL), name);
 }
 
 static void enable_alignment(void)

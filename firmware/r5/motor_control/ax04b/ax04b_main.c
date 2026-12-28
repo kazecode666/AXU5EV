@@ -728,6 +728,7 @@ static void frame_interrupt(void *unused)
     drive.bus_mv = read_rt(E4_BUS_Q24) * (1000.0 * 0x1p-24);
     drive.sample_flags = read_rt(E4_SAMPLE_FLAGS);
     drive.sum_q24 = (int32_t)read_rt(E4_SUM_Q24);
+    e4.bus_gain_q24 = (int32_t)read_rt(E4_ACTIVE_GAIN);
     drive.detail = 0;
     drive.cal_version = feedback.calibration_version;
     drive.bus_version = feedback.config_version;
@@ -2387,7 +2388,7 @@ bool ax05a_read_sample(Ax05aSample *sample)
             drive.config && !e4.bus_pending && e4.bus_version && (drive.expected_enable & 16u) &&
             adc->active_enable == drive.expected_enable && adc->raw_valid &&
             adc->active_version[4] == e4.bus_version && adc->sample_version[4] == e4.bus_version &&
-            adc->active_bias_q16[4] == drive.bus_bias;
+            adc->active_bias_q16[4] == drive.bus_bias && e4.bus_gain_q24 == drive.bus_gain;
         irq_unlock(key);
         if (!bus) adc->valid_mask &= ~16u;
 #endif

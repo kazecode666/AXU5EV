@@ -85,25 +85,21 @@ static void assert_no_control_advance(const ModelProgress *before)
 
 #ifdef MBDL4_CONTROL
 static uint32_t simulated_drive, simulated_zero;
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
 static struct {
     uint32_t aux, bad_gain, flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
+    uint32_t ch5, active_gain, gain_error;
 } simulated_e4;
 
-static bool simulated_precharge;
-void fixture_ch5_precharged(uint32_t proven) { simulated_precharge = proven != 0; }
-static bool ch5_precharged(void) { return simulated_precharge; }
-static bool ch5_relay_output(bool close)
+/* Inject the external permission input at the simulated AXI register.
+ * R5 still uses the deployed MMIO transaction and checks both readbacks. */
+void fixture_ch5_precharged(uint32_t proven)
 {
-    if (close) {
-        if (!simulated_precharge || !pl.io_enable || (simulated_drive & 0x5fu) ||
-            (pl.status & AX04B_ARMED)) return false;
-        simulated_drive |= 1u;
-    } else {
-        simulated_drive &= ~1u;
-        simulated_precharge = false;
+    if (proven) simulated_e4.ch5 |= E4_CH5_PERMIT;
+    else {
+        if (simulated_e4.ch5 & E4_CH5_ACTIVE) simulated_drive &= ~1u;
+        simulated_e4.ch5 &= E4_CH5_ACTIVE;
     }
-    return true;
 }
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
@@ -182,8 +178,11 @@ uint32_t Xil_In32(UINTPTR address)
     case AX04B_DRIVE_STATUS: return simulated_drive;
 #endif
 #ifdef MBDL4_CONTROL
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
     case E4_BUS_GAIN: return MC_U_Q24 ^ simulated_e4.bad_gain;
+    case E4_CH5_CONTROL:
+        return simulated_e4.ch5 | ((simulated_drive & 1u) ? E4_CH5_LOGIC : 0u);
+    case E4_ACTIVE_GAIN: return simulated_e4.active_gain;
     case E4_SAMPLE_AUX: return simulated_e4.aux;
     case E4_TRIP_Q24: return MC_TRIP_Q24 ^ simulated_e4.bad_threshold;
     case E4_TRIP_REASON: return simulated_e4.trip;
@@ -248,7 +247,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
 #ifdef MBDL4_CONTROL
     if (address == AX04B_DIAG_BASE + 0x134u) {
         assert(value == 0x46525354u && !(pl.status & AX04B_ARMED));
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
         ++simulated_e4.reset_writes;
         if (simulated_e4.deny_reset) return;
 #endif
@@ -257,8 +256,13 @@ void Xil_Out32(UINTPTR address, uint32_t value)
     }
 #endif
     if (address >= AX04B_DIAG_BASE + 0x100u && address <= AX04B_DIAG_BASE + 0x130u) {
-#ifdef E4_HOST_TEST
-        if (address == AX04B_DIAG_BASE + 0x130u && value == 1u) simulated_e4.aux ^= 6u;
+#ifdef E4_CONTROL
+        if (address == AX04B_DIAG_BASE + 0x130u) {
+            if (value == 1u) simulated_e4.aux ^= 6u;
+            if (value == 1u || value == 8u) simulated_e4.active_gain = 0;
+            if (value == 16u) simulated_e4.active_gain = (an706_shadow[10] & 16u) ?
+                an706_shadow[9] + simulated_e4.gain_error : 0;
+        }
 #endif
         an706_shadow[(address - AX04B_DIAG_BASE - 0x100u) / 4u] = value;
         return;
@@ -270,6 +274,22 @@ void Xil_Out32(UINTPTR address, uint32_t value)
     }
     const UINTPTR offset = address - AX04B_MMIO_BASE;
     switch (offset) {
+#ifdef E4_CONTROL
+    case E4_CH5_CONTROL:
+        if (!value) {
+            if (simulated_e4.ch5 & E4_CH5_ACTIVE) simulated_drive &= ~1u;
+            simulated_e4.ch5 &= E4_CH5_PERMIT; /* External input, not writable via AXI. */
+        } else if (pl.io_enable && !(simulated_drive & 0x5fu) &&
+                   (pl.status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED) {
+            if (value == E4_CH5_ACTIVE) simulated_e4.ch5 |= E4_CH5_ACTIVE;
+            if (value == (E4_CH5_ACTIVE | E4_CH5_REQUEST) &&
+                simulated_e4.ch5 == (E4_CH5_ACTIVE | E4_CH5_PERMIT)) {
+                simulated_e4.ch5 |= E4_CH5_REQUEST;
+                simulated_drive |= 1u;
+            }
+        }
+        return;
+#endif
     case AX04B_ACK:
         assert((pl.status & AX04B_PENDING) && value == pl.feedback.sequence);
         pl.status &= ~(uint32_t)AX04B_PENDING;
@@ -305,6 +325,9 @@ void Xil_Out32(UINTPTR address, uint32_t value)
             pl.feedback.fault == 0u;
 #endif
         if (value == AX04B_STOP || value == AX04B_PAUSE) {
+#ifdef E4_CONTROL
+            simulated_e4.ch5 = 0;
+#endif
             pl.status &= ~(uint32_t)(AX04B_ARMED | AX04B_REF_QUEUED | AX04B_ACTIVE_VALID);
             pl.status |= AX04B_INHIBIT_LATCHED;
 #ifdef MBDL4_CONTROL
@@ -321,7 +344,7 @@ void Xil_Out32(UINTPTR address, uint32_t value)
             ++pl.stops;
         } else if (value == AX04B_CLEAR) {
             if (may_clear && !pl.reject_clear) {
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
                 simulated_e4.trip = 0;
 #endif
                 pl.status &= ~(uint32_t)(AX04B_INHIBIT_LATCHED | AX04B_ARMED);
@@ -514,7 +537,7 @@ static uint32_t frame(bool new_identity)
             assert(pl.accepted_target == pl.feedback.id);
 #ifdef MBDL4_CONTROL
             capture_packet();
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
             e4_adopt_reference();
 #endif
 #endif

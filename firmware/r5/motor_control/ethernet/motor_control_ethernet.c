@@ -493,6 +493,7 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
         int32_t bias, gain;
         if (!uint_arg(&args, &version) || !uint_arg(&args, &enable) ||
             !i32_arg(&args, &bias) || !i32_arg(&args, &gain) || *args) return "BAD_REQUEST";
+        if ((enable & 16u) ? gain <= 0 : (gain || bias)) return "NOT_READY";
         Call call = {.op = E2_CONFIG, .arg = version, .value = enable, .revision = 16u};
         call.bias[4] = bias;
         call.gain[4] = gain;
@@ -529,6 +530,10 @@ static const char *an706_dispatch(Response *response, const char *verb, const ch
 #endif
             return "AN706_CONFIG_DENIED";
         }
+#ifdef E4_CONTROL
+        /* Full configuration starts a new calibration and always clears CH5. */
+        if (enable & 16u) return "AN706_CONFIG_DENIED";
+#endif
         for (unsigned i = 0u; i < 3u; ++i) {
 #ifdef MBDL4_CONTROL
             const int signs[3] = MC_PHASE_SIGN;
@@ -754,7 +759,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E4_CONTROL
         append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
             "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
-        append(response, ",\"e4_schema\":5,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":6,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -967,6 +972,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, heartbeat);
     UINT_FIELD(e, cal_version);
     UINT_FIELD(e, bus_version);
+    append(response, ",\"bus_gain_q24\":%" PRId32, e->bus_gain_q24);
     UINT_FIELD(e, bus_pending);
     UINT_FIELD(e, bus_sample);
     UINT_FIELD(e, first_state);

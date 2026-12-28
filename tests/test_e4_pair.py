@@ -40,10 +40,10 @@ class E4(Direct):
         assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24"))
         assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == fixture_commit()
         print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
-        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340005
-        assert v["pl_interface_id"] == 0x45345003
-        assert v["e4_schema"] == 5 and v["application_id"] == 0x45344105
-        assert v["build_id"] == "mbdl4-e4-unified-2" and v["trip_ready"] is cfg["values"]["trip_ready"]
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340006
+        assert v["pl_interface_id"] == 0x45345004
+        assert v["e4_schema"] == 6 and v["application_id"] == 0x45344106
+        assert v["build_id"] == "mbdl4-e4-unified-3" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)
         c.fixture_e4_fault(13 if not getattr(self, "reopen", False) else 8)
@@ -75,13 +75,14 @@ class E4(Direct):
         self.cmd(16)
         for action in (11, 15, 13, 14, 6, 3, 18, 24):
             self.cmd(action, accept=False)
-        for rev, enable in ((26, mask+16), (27, mask), (28, mask+16)):
+        for rev, enable, gain in ((26, mask+16, 51198), (27, mask, 0), (28, mask+16, 51202)):
             bias = 2048 << 16 if enable & 16 else 0
-            self.request("an706-bus", rev, enable, bias, 51200 if enable & 16 else 0)
+            self.request("an706-bus", rev, enable, bias, gain)
             b = self.request("sample")
             s, e = b["sample"], b["e4"]
             assert s["active_enable"] == enable and s["cal_samples"] == 1024
             assert e["cal_version"] == 25 and e["state"] == 1 and e["bus_version"] == rev
+            assert e["bus_gain_q24"] == gain
             assert not e["bus_pending"] and (s["vdc_v"] is not None) == bool(enable & 16)
             assert s["adc_lanes"][:3] == a["sample"]["adc_lanes"][:3]
             assert s["valid_mask"] & 39 == a["sample"]["valid_mask"] & 39 == 39
@@ -106,13 +107,58 @@ class E4(Direct):
         assert not live["foc_vdc_valid"] and live["foc_vdc_v"] is None
         assert live["valid_mask"] & 16 and ch5["active_version"] == ch5["sample_version"] == rev
         assert live["adc_lanes"][:3] == a["sample"]["adc_lanes"][:3]
-        assert abs(live["vdc_v"] - (ch5["raw"] - ch5["bias_q16"] / 65536) * 51200 / 2**24) < .00001
+        assert abs(live["vdc_v"] - (ch5["raw"] - ch5["bias_q16"] / 65536) * gain / 2**24) < .00001
         self.cmd(18, 48, 48)
         self.cmd(11)
         assert self.request("status")["clear_confirmed"]
         assert self.cmd(15)["armed"]
         self.cmd(13)
         assert self.request("status")["drive_status"] & 7 == 1
+
+    def measured_ch5(self, run):
+        self.setup(run, ch5_only=True)
+        self.request("an706-config", 26, 23, "nominal", *(0, 58182)*3, 0, 0, 0, 51202,
+                     error="AN706_CONFIG_DENIED")
+        for enable, bias, gain in ((23, 0, 0), (23, 0, -1), (7, 1, 0), (7, 0, 51202)):
+            self.request("an706-bus", 26, enable, bias, gain, error="NOT_READY")
+        self.request("an706-bus", 26, 23, 0, 2**31, error="BAD_REQUEST")
+
+        def read(raw, version, bias, gain, converted):
+            self.c.fixture_e4_raw(raw)
+            self.c.fixture_advance(3, 0)
+            packet = self.request("sample")
+            e, s = packet["e4"], packet["sample"]
+            lane = s["adc_lanes"][4]
+            assert e["bus_gain_q24"] == gain and not e["bus_pending"]
+            assert e["bus_version"] == lane["active_version"] == lane["sample_version"] == version
+            assert lane["raw"] == raw and lane["bias_q16"] == bias
+            assert e["cal_version"] == 25 and e["state"] == 1 and s["cal_samples"] == 1024
+            assert s["current_valid"] and bool(s["valid_mask"] & 16) == (converted is not None)
+            if converted is None:
+                assert s["vdc_v"] is None
+            else:
+                assert abs(s["vdc_v"] - converted / 2**24) < 1e-7, s["vdc_v"]
+            print("PASS CH5", raw, "B16", bias, "G24", gain, "version", version, "V", s["vdc_v"])
+
+        self.request("an706-bus", 26, 23, 0, 51202)
+        for raw in (7864, 11796, 15729):
+            read(raw, 26, 0, 51202, raw * 51202)
+        # A negative half-count must stay invalid. Positive half ties round to even.
+        bias = (100 << 16) + 32768
+        self.request("an706-bus", 27, 23, bias, 51199)
+        read(100, 27, bias, 51199, None)
+        read(101, 27, bias, 51199, 25600)
+        read(32767, 27, bias, 51199, None)
+
+        self.c.fixture_e4_raw(7864)
+        self.c.fixture_e4_gain_error(-2)
+        self.request("an706-bus", 28, 23, 0, 51202)
+        bad = self.request("sample")
+        self.c.fixture_e4_gain_error(0)
+        assert bad["e4"]["bus_gain_q24"] == 51200
+        assert bad["e4"]["first_reason"] == 24 and bad["e4"]["first_detail"] == 12
+        assert not bad["sample"]["valid_mask"] & 16 and bad["sample"]["vdc_v"] is None
+        print("PASS CH5 wrong gain readback blocked", bad["e4"])
 
     def continuous(self, run, folder):
         import csv
@@ -272,6 +318,7 @@ def main():
         d.request("drive-heartbeat", error="NOT_ARMED")
         d.cmd(26, accept=False)
         print("PASS CH5 owner lost: relay released, no request or permission restored")
+        d.measured_ch5(run)
         c.fixture_bad_pair()
         d.request("status", error="R5_IDENTITY")
         print("PASS mismatched R5 rejected")
