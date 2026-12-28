@@ -492,7 +492,9 @@ static void alignment_trace(bool gap)
     for (unsigned n = 0; online_trace.count < count && n < count + 5; ++n) {
         advance_frames(1);
         assert(!ax05a_trace_poll());  /* P300 is too early. */
-        pl.phase = 2505;
+        pl.phase = 2509;
+        assert(!ax05a_trace_poll());  /* BEGIN would still see the prior bank. */
+        pl.phase = 2510;
         if (drive.adopted != 7) {
             assert(!ax05a_trace_poll());
             continue;

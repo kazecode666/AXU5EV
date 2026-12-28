@@ -2173,7 +2173,7 @@ static void trace_dump(void)
 
 static bool diagnostic_begin(uint32_t *sequence)
 {
-    /* The AN706 publishes at P2504 even when PL has adopted no reference.
+    /* The AN706 publishes after the PWM receipt even when PL has adopted no reference.
      * Two completed IRQs guarantee at least one observation was published. */
     if (ax04b_build_mode == AX04B_AN706 ? counters.frames < 2u :
         (read_rt(AX04B_STATUS) & AX04B_APPLIED_SEEN) == 0u) {
@@ -2266,7 +2266,7 @@ static bool an706_sample_fresh(const Ax05aSample *sample)
     const uint64_t age = last_feedback.tick - sample->tick;
     const uint32_t distance = last_feedback.id - sample->sample_id;
     irq_unlock(cpsr);
-    // The P2504 snapshot can lag the P300 IRQ by one control slot.
+    // The diagnostic snapshot can lag the P300 IRQ by one control slot.
     return (age == 0u && distance == 0u) ||
         (age == AX04B_TICK_STEP && distance == AX04B_ID_STEP);
 }
@@ -2707,9 +2707,10 @@ bool ax05a_trace_poll(void)
             if (!waiting) online_trace.active = false;
             return false;
         }
-        /* P300 IRQ precedes this slot's P2504 publication. Never spin or
-         * read the frozen diagnostic bank from IRQ context. */
-        if (read_rt(AX04B_PHASE) < 2505u) return false;
+        /* P2504 is the PWM receipt deadline. sample_age==2507 strobes at
+         * P2508 and publishes the bank at P2509. BEGIN on the publication
+         * edge would still return the old bank. Yield to mailbox service. */
+        if (read_rt(AX04B_PHASE) < 2510u) return false;
     }
 #else
     const bool fast = false;
