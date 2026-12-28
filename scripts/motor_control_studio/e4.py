@@ -674,10 +674,10 @@ class E4Panel:
 
     def refresh(self):
         w = self.w
-        for control in self.ch5_buttons.values():
-            control.setEnabled(False)
-        for action, item in self.new.items():
-            if not self.active:
+        if not self.active:
+            for control in self.ch5_buttons.values():
+                control.setEnabled(False)
+            for item in self.new.values():
                 item.hide()
                 item.setEnabled(False)
         pause = "暂停运行" if self.active else "暂停驱动并保留反馈"
@@ -727,16 +727,21 @@ class E4Panel:
             if not self.lamp_checked:
                 allowed.add(self.lamp)
         panel.bus.request_relay.setToolTip("等待 Trace 下载完成" if w.records.downloading else "")
+        # A transient disable between mouse press and release cancels the click in Qt.
+        ch5_allowed = set()
         if prepare and phase == 1 and not panel.operation and not self.pending:
             if in_ch5:
-                panel.bus.exit_mode.setEnabled(True)
+                ch5_allowed.add(Action.CH5_EXIT)
                 if self.calibrated(s, sample) and sample["e4"]["flags"] & CH5_MODE:
                     bits = s["drive_status"] & 0x5f
-                    panel.bus.request_relay.setEnabled(not e["target"] and not bits and not w.records.downloading)
-                    panel.bus.confirm_contact.setEnabled(bool(e["flags"] & 32 and e["target"] == bits == 1
-                                                              and not e["flags"] & 64))
+                    if not e["target"] and not bits and not w.records.downloading:
+                        ch5_allowed.add(Action.CH5_RELAY)
+                    if e["flags"] & 32 and e["target"] == bits == 1 and not e["flags"] & 64:
+                        ch5_allowed.add(Action.CONTACT)
             elif self.can_apply(s, sample) and self.calibrated(s, sample):
-                panel.bus.enter_mode.setEnabled(True)
+                ch5_allowed.add(Action.CH5_ENTER)
+        for action, control in self.ch5_buttons.items():
+            control.setEnabled(action in ch5_allowed)
         if prepare and self.can_apply(s, sample):
             allowed.add(panel.apply)
             if self.calibrated(s, sample):
