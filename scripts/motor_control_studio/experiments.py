@@ -720,12 +720,19 @@ class Experiments(QSplitter):
         if r.info.get("active") and r.connected and not self.trace_pending and monotonic() >= self.next_poll:
             self.trace_pending = True
             self.w.send("request", "trace-status")
+        fast = bool(self.w.identity) and self.library.alignment_window()
+        self.w.trace_buttons["开始 Trace"].setText("对齐短窗 · 10 kHz" if fast else "高速记录（控制器 Trace）")
+        r.start.setText("对齐短窗 · 10 kHz" if fast else "开始记录")
         if r.info.get("schema"):
             state = "下载中" if r.downloading else "采集中" if r.info.get("active") else "已满" if r.info.get("full") else "已结束"
             elapsed = (f"PC {self.trace.elapsed():.1f} s" if self.trace and
                        self.trace.capture_id == r.info["capture_id"] else "时长未知")
             if self.trace and hasattr(self.trace, "record") and not r.downloading and not r.info.get("active"):
                 state = self.trace.record["state"]
+            if r.info.get("channel_mask") == 31:
+                elapsed = f"10 kHz · 缺 {r.info.get('missed', 0)}"
+                if r.info.get("active") and not r.info["count"]:
+                    state = "等待对齐"
             text = f"Trace {state} · {elapsed} · {r.info['count']} 帧"
         else:
             text = "控制器 · 等待读取"

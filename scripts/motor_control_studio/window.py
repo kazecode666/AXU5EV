@@ -1273,7 +1273,13 @@ class Studio(QMainWindow):
                       "聚合禁止" if alarm & 4 else "不可判定" if not alarm & 8 else "未触发")
         alignment = ("未知" if flags is None else "待确认零点" if not flags & 1 else
                      "待对齐" if mode in (Mode.POSITION, Mode.SPEED) and flags != 3 else "已满足")
-        checks = (("电流校准", "未知" if bits is None else "已完成" if calibrated else "待校准"),
+        calibration = "未知" if bits is None else "已完成" if calibrated else "待校准"
+        if self.e4.active:
+            if calibrated:
+                calibration = "三相及 CH5 已回读" if self.an706_panel.applied.mask & 16 else "三相已回读"
+            if not trip and alarm == 8:
+                protection = "已配置 · " + ("现场已审核" if self.e4.review else "缺现场审核")
+        checks = (("电流校准", calibration),
                   ("编码器反馈", "有效" if enc else "等待反馈" if sample.get("qep_buffer_requested") else "未开启" if sample else "未知"),
                   ("保护条件", protection), ("行程与对齐", alignment))
         for item, (title, text) in zip(self.conditions, checks):

@@ -12,7 +12,7 @@ from .an706_panel import CAL_BUSY, ch5_ps_missing
 from .ch5 import CH5_MODE
 from .diagnostic_values import DISPLAY_STATES, first_cause
 from .panels import button, label
-from .parameters import E4_BUILD, bench_review, config_for, matched
+from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, bench_review, config_for, matched
 from .style import set_alert
 from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_valid
 
@@ -26,12 +26,13 @@ STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤�
 ACTIONS = {Action.PREPARE: "准备预充", Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
            Action.CAUSE_CLEARED: "F_Reset", Action.ACK_FAULT: "清锁存"}
 CHECKS = {
-    Action.PREPARE: "已核实现场放行、方向、行程、净空与独立保护？本次仅启动预充等待，RELCON 仍关。",
+    Action.PREPARE: "确认现场已放行并进入正式预充等待？RELCON 仍关。",
     Action.ACK_FAULT: "已核对首故障记录并排除原因？此操作只清软件锁存。",
     Action.CAUSE_CLEARED: "故障原因已排除、动力已隔离？\n允许单次 F_Reset 低脉冲？\n之后须复查双高反馈。",
     Action.PRECHARGE: "已独立核实电源侧和电容侧电压、采样点、压差和稳定窗口，允许确认预充？",
     Action.CONTACT: "已独立确认触点实际吸合和母线正常？PL 回读和指示灯均不足以确认。",
-    Action.CLEAR: "已复查连续双高和保护条件，确认请求控制器 CLEAR？不复位驱动板。",
+    Action.ARM: "确认允许 ARM 并开始心跳保护？此步不请求继电器或 PWM。",
+    Action.ENABLE: "确认允许 ENCON？PWM 保持关闭，等待手动启动。",
     Action.REFERENCE: "确认编码器方向、连续性、机械零点、双向余量和独立限位已核实？",
 }
 
@@ -231,14 +232,15 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not applied.cal_version:
             return "增益已生效 · 等待零偏校准。"
         if not applied.mask & 16:
-            return "三相已校准 · 打开 CH5 标定，采集或复用匹配记录。"
+            return "三相已校准 · 仅应用 CH5 或打开 CH5 标定。"
         if not bus_valid(sample):
             return "CH5 当前无效 · 请核查测量。"
         if not bus_for_power(sample):
             return "CH5 配置保留 · 等待同帧电压回读。"
         if not flags & 4:
             return "请核实方向与余量，确认行程零点。"
-        return "条件已核对 · 人工准备预充。" if trip else "现场未放行 · 仅反馈可按 STOP 结束。"
+        return ("CH5 已回读 · 人工准备预充。" if trip else
+                "保护已配置 · CH5 已回读 · 缺本配套现场审核，禁止预充。")
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
     if phase == 0:
@@ -249,9 +251,15 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
     if e["wait"]:
         return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
     if phase == 8:
-        return "带电待机 · 保持继电器 · 无位置保持\n重新确认模式与给定，使能后手动启动。"
-    if phase == 3 and not flags & 32:
-        return f"CH5 稳定 {e['stable']} 拍 · 预充待现场确认"
+        return "READY · PWM、ENCON 关，继电器保持，无位置保持。首次观察完成请正常停止。"
+    if phase == 3:
+        if not flags & 32:
+            return f"CH5 稳定 {e['stable']} 拍 · " + ("请确认预充两侧实测电压" if flags & 16 else "等待电压稳定")
+        if not s.get("selection_confirmed"):
+            return "预充已确认 · 请提交并确认对齐模式。"
+        return "CLEAR 已回读 · 可以 ARM。" if s.get("clear_confirmed") else "模式已确认 · 请求控制器 CLEAR。"
+    if phase == 6 and not flags & 128:
+        return "驱动已使能 · PWM 仍关。准备好记录后手动开始对齐。"
     if phase == 5:
         return "已人工确认吸合 · 等待使能" if flags & 64 else "继电器触点待现场确认"
     if phase == 7:
@@ -372,7 +380,10 @@ class E4Panel:
         grid = w.prep_block.layout()
         grid.addWidget(self.new[Action.PREPARE], 3, 0, 1, 2)
         self.bus_link = button("CH5 标定  ›", self.open_bus)
-        grid.addWidget(self.bus_link, 2, 0, 1, 2)
+        grid.addWidget(self.bus_link, 2, 0)
+        self.apply_bus = button("仅应用 CH5", w.an706_panel.bus.apply.click, "primary")
+        grid.addWidget(self.apply_bus, 2, 1)
+        self.apply_bus.hide()
         self.bus_link.hide()
         grid.addWidget(self.new[Action.PRECHARGE], 4, 0)
         grid.addWidget(self.new[Action.CONTACT], 4, 1)
@@ -691,6 +702,7 @@ class E4Panel:
             w.run_title.setVisible(bool(w.identity and not w.identity.get("read_only")))
             self.lamp.hide()
             self.bus_link.hide()
+            self.apply_bus.hide()
             w.quick_prep["应用采样参数"].setText("应用采样参数")
             for title in ("应用采样参数", "三相零点校准"):
                 w.quick_prep[title].show()
@@ -789,6 +801,8 @@ class E4Panel:
         w.run_title.setVisible(phase in range(3, 11))
         done = bool(e.get("flags", 0) & CALIBRATED)
         self.bus_link.setVisible(phase == 1 and done)
+        self.apply_bus.setVisible(phase == 1 and done and not in_ch5 and bool(panel.bus.draft))
+        self.apply_bus.setEnabled(panel.bus.apply.isEnabled() and not self.pending)
         w.quick_prep["确认行程零点"].setVisible(phase == 1 and done and not in_ch5 and not e["flags"] & 4)
         w.quick_prep["应用采样参数"].setText(panel.apply.text())
         w.quick_prep["应用采样参数"].setVisible(self.lamp_checked and phase in (1, 2) and not done)
@@ -818,6 +832,19 @@ class E4Panel:
         if w.conditions[3].text() != alignment:
             w.conditions[3].setText(alignment)
         reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
+        if phase == 1 and done and not in_ch5 and panel.applied and not panel.applied.mask & 16:
+            if panel.bus.draft:
+                reason = "三相已校准 · 已带出 CH5 实测结果，请确认仅应用 CH5。"
+            elif not w.trend_file:
+                reason = "三相已校准 · 请开启 PC 长时趋势，记录 CH5 下发与回读。"
+        if phase == 3 and trip and e["flags"] & 32 and not e["wait"]:
+            if not same:
+                reason = "预充已确认 · 选择对齐并提交模式。"
+            elif not s.get("selection_confirmed"):
+                reason = "已提交对齐模式 · 请确认模式。"
+        if phase == 6 and w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and not e["wait"] and not e["flags"] & 128:
+            armed = w.records.info.get("active") and w.records.info.get("channel_mask") == 31
+            reason = "PWM 仍关 · " + ("短窗已就绪，手动开始对齐。" if armed else "可先开启对齐短窗，再手动开始对齐。")
         exit_check = panel.stop_check
         ending = bool(exit_check and exit_check.action == Action.END)
         if ending and exit_check.result == "pending":

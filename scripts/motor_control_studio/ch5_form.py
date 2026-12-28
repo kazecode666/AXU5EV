@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QGroupBox, QHB
                                QMenu, QPushButton, QVBoxLayout, QWidget)
 
 from .ch5 import ADC_RANGE, CH5_MODE, DCIN, P3, fit, p3_connected, valid_zero_load
-from .ch5_store import load_calibration, save_calibration
+from .ch5_store import compatible_windows, load_calibration, load_pending, measurement_profile, save_calibration
 from .ch5_trend import has_points, recover_trend
 from .ch5_window import STABLE_SAMPLES, stable_window, stats
 from .telemetry import TICK_HZ
@@ -82,6 +82,7 @@ class BusForm(QGroupBox):
         super().__init__("CH5 标定")
         self.panel = panel
         self.studio = self.draft = self.context = None
+        self.pending_checked = False
         self.windows = [None] * 3
         self.voltage_state = None
         self.revision = 0
@@ -331,6 +332,7 @@ class BusForm(QGroupBox):
             self.result.setText("已采集 · 继续补齐拟合点")
 
     def reset(self):
+        self.pending_checked = False
         for field in self.editors:
             field.clear()
         for i in range(3):
@@ -385,6 +387,7 @@ class BusForm(QGroupBox):
         elif field in self.inputs[2]:
             self.error.clear()
         self.reviewed.setChecked(False)
+        self.reviewed.setText("已核对同一测量链和三点，接受复核结果")
         self.calculation.clear()
 
     def save_verified(self, evidence):
@@ -446,12 +449,7 @@ class BusForm(QGroupBox):
                     or self.in_mode or root != w.library.root):
                 self.persist.setText("设备或输入已变化，未覆盖当前测点")
                 return
-            self.invalidate()
-            self.measurement.setCurrentIndex(self.measurement.findData(result["measurement"]))
-            for i, window in enumerate(result["windows"]):
-                self.inputs[i][0].setText(result["pairs"][i][0])
-                self.bind_window(i, window)
-            self.zero.setChecked(result["zero"])
+            self.populate(result)
             self.calculate()
             message = f"已载入原三点并重算 · {result['record_file']} · 待确认，未应用"
             if result["skipped_files"]:
@@ -465,6 +463,33 @@ class BusForm(QGroupBox):
         loading(True)
         self.persist.setText("正在核对原始窗口…" if trend else "正在查找匹配记录…")
         w.library.jobs.submit(load, restore, failed, executor=FILE_IO)
+
+    def populate(self, result):
+        self.invalidate()
+        self.measurement.setCurrentIndex(self.measurement.findData(result["measurement"]))
+        for i, window in enumerate(result["windows"]):
+            self.inputs[i][0].setText(result["pairs"][i][0])
+            self.bind_window(i, window)
+        self.zero.setChecked(result["zero"])
+
+    def offer_pending(self):
+        # Once per fresh feedback round. Never override an edited or withdrawn
+        # proposal, or carry a proposal forward across a configuration change.
+        self.pending_checked = True
+        if self.panel.applied.mask & 16 or any(self.windows) or any(f.text() for row in self.inputs for f in row):
+            return
+        w = self.studio
+        try:
+            result = load_pending(w.library.root, w.identity, self.chain.text())
+        except (OSError, ValueError) as exc:
+            self.persist.setText(f"未载入 CH5 待下发配置 · {exc}")
+            return
+        if result:
+            self.populate(result)
+            self.reviewed.setText("三点实测复核已接受 · 应用时确认同一套实物")
+            self.reviewed.setChecked(True)
+            self.calculate()
+            self.persist.setText(f"已接受的实测结果 · {result['source']} · 待确认同一套实物，未下发")
 
     def evaluate(self):
         pairs = [[edit.text() for edit in pair] for pair in self.inputs]
@@ -509,7 +534,7 @@ class BusForm(QGroupBox):
         elif w and w.e4.active and not w.trend_file:
             message = "仅预览 · 请开启 PC 长时趋势记录下发与回读，再重新复核"
             self.reviewed.setChecked(False)
-        elif not context or any(x["firmware_commit"] != w.identity["firmware_commit"] for x in self.windows):
+        elif not context or not compatible_windows(self.windows, measurement_profile(w.identity, self.chain.text())):
             message = "仅预览 · 核对本轮反馈、工程及三相校准后重新复核"
             self.reviewed.setChecked(False)
         else:
@@ -583,6 +608,8 @@ class BusForm(QGroupBox):
     def refresh_permissions(self, available):
         self.refresh_status()
         context = self.live_context() if available else None
+        if context and not self.pending_checked:
+            self.offer_pending()
         e = getattr(self.studio, "e4", None)
         self.revoke.setToolTip("请开启 PC 长时趋势记录撤销与回读" if e and not self.studio.trend_file else "")
         if not context and e and e.pending and e.pending[0] in (self.apply, self.revoke):

@@ -9,7 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLineEdit, QMenu, QPushButton, QWidget)
 
-from .parameters import E4_BUILD
+from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD
 from .archive import CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, discover, reserve, safe, unused_file, write_manifest
 
 
@@ -137,9 +137,16 @@ class Library(QWidget):
         self.w.report(message)
         self.w.refresh_controls()
 
+    def alignment_window(self):
+        w = self.w
+        state = w.fresh_status().get("e4", {})
+        return (w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and state.get("state") == 6
+                and not state.get("wait") and not state.get("flags", 0) & 128)
+
     def begin(self, source):
         w = self.w
         trace = source == "Trace"
+        fast = trace and self.alignment_window()
         if self.busy or not w.identity or w.disconnecting or (not trace and w.trend_file):
             return
         if trace and (not w.records.start.isEnabled() or self.pending_trace):
@@ -171,7 +178,7 @@ class Library(QWidget):
             self.busy = False
             cap.path, cap.record, writer = result
             if (w.worker is not worker or not w.identity or w.disconnecting or w.closing or
-                    (trace and not w.records.start.isEnabled()) or (not trace and w.trend_file)):
+                    (trace and (not w.records.start.isEnabled() or fast != self.alignment_window())) or (not trace and w.trend_file)):
                 if writer:
                     self.jobs.submit(writer.close)
                 self.checkpoint(cap, "未开始 · 设备状态已变化")
@@ -184,7 +191,7 @@ class Library(QWidget):
             if trace:
                 self.pending_trace = cap
                 w.trend_status.setText("等待 Trace 启动回执")
-                w.send("request", "trace-start", 15)
+                w.send("request", "trace-start", 31 if fast else 15)
             else:
                 w.begin_trend(cap.path, writer, cap)
                 self.checkpoint(cap, "记录中")

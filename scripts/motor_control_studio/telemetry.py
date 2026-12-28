@@ -70,7 +70,7 @@ ENCODER_PANELS = (
     ("编码器电角度", "rad", (("θe", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
 )
 # Separate panel at the end of the existing list to preserve saved panel indices.
-E4_PANELS = (("控制状态 · PC 抽样", "编号", tuple(
+E4_PANELS = (("控制状态 · 逻辑回读", "编号", tuple(
     (title, "e4_" + key, 0, None, color)
     for (title, key), color in zip((("状态", "state"), ("退出步骤", "step"),
                                     ("请求阶段", "target"), ("PL 阶段", "stage"),
@@ -197,6 +197,10 @@ def first_speed_um_s(e):
 def measured(sample, series):
     _, field, group, flag, _ = series
     if field.startswith("e4_"):
+        if sample and "stage_readback" in sample:
+            bits = sample["stage_readback"]
+            return {"e4_state": sample.get("control_state"), "e4_stage": bits & 7,
+                    "e4_pwm_en": bits >> 3 & 1}.get(field)
         e = sample.get("e4") if sample else None
         if not e:
             return None
@@ -248,6 +252,8 @@ def display_value(sample, series):
         actual, reference = (display_value(sample, line) for line in PANELS[2][2])
         return reference - actual if reference is not None and actual is not None else None
     if sample and key in REFERENCE_FIELDS:
+        if "stage_readback" in sample and key in ("id_ref_a", "iq_ref_a"):
+            return measured(sample, series) if sample.get("p0_valid") else None
         if sample.get("reference_permitted") is not True:
             return None
         if key in ("id_ref_a", "iq_ref_a") and sample.get("mode") not in (1, 2, 3, 4):
@@ -404,6 +410,13 @@ def load_record(path):
                         or not 0 <= row["tick"] <= TICK_MASK or not 0 <= row["sample_id"] < 2**32
                         or not 0 <= row["groups"] <= 15):
                     raise ValueError("采样身份或有效组无效")
+                if info.get("channel_mask") == 31:
+                    if any(type(row.get(key)) is not int for key in ("stage_readback", "control_state",
+                                                                     "duty_u_q30", "duty_v_q30", "duty_w_q30")):
+                        raise ValueError("对齐短窗缺少阶段或占空比")
+                    if row.get("pwm_receipt") and row["groups"] & 8 and any(
+                            type(row.get(key)) not in (int, float) for key in ("ud_raw_v", "uq_raw_v", "ud_v", "uq_v")):
+                        raise ValueError("对齐短窗缺少 dq 电压")
         except (AttributeError, KeyError, StopIteration, TypeError) as error:
             raise ValueError("缺少记录元数据或采样字段") from error
     return info, rows
@@ -413,15 +426,33 @@ def flat_adc_values(sample):
     return tuple(measured(sample, line) for line in ADC_SERIES)
 
 
+ALIGN_FIELDS = ("pl_sequence", "p0_valid", "p0_target", "p0_version", "foc_reference_version",
+                "control_state", "alignment_state", "alignment_done", "stage_readback", "pwm_receipt",
+                "fault", "stop_reason")
+ALIGN_DERIVED = ("pwm_en", "electrical_angle_rad", "duty_u", "duty_v", "duty_w", "dq_limit_observed")
+
+
+def alignment_values(row):
+    valid = row.get("pwm_receipt") and row["groups"] & 8
+    duty = [row[f"duty_{k}_q30"] / 2**30 for k in "uvw"] if valid else [None] * 3
+    # Difference at the observed Q20 resolution, not a hardware trip flag.
+    limited = any(row[f"u{k}_raw_v"] != row[f"u{k}_v"] for k in "dq") if valid else None
+    return (*(row.get(key) for key in ALIGN_FIELDS), measured(row, E4_PANELS[0][2][-1]),
+            row.get("electrical_angle_rad") if row["groups"] & 4 else None, *duty, limited)
+
+
 def export_csv(path, info, rows, flat_adc=False):
+    alignment = info.get("channel_mask") == 31
     fields = ("capture_id", "tick", "sample_id", "groups", "elapsed_s",
               "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES), *AN706_CSV_FIELDS)
     with path.open("x", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow((*fields, *(ADC_FLAT_COLUMNS if flat_adc else ())))
+        writer.writerow((*fields, *(ALIGN_FIELDS + ALIGN_DERIVED if alignment else ()),
+                         *(ADC_FLAT_COLUMNS if flat_adc else ())))
         for row in rows:
             elapsed = ((row["tick"] - rows[0]["tick"]) & TICK_MASK) / info["pl_ticks_hz"]
             writer.writerow((info["capture_id"], row["tick"], row["sample_id"], row["groups"], elapsed,
                              *(row.get(flag) for flag in fields[5:8]),
                              *(measured(row, line) for line in SERIES), *an706_csv(row),
+                             *(alignment_values(row) if alignment else ()),
                              *(flat_adc_values(row) if flat_adc else ())))
