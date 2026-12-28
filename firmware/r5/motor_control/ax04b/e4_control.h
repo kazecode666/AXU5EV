@@ -106,6 +106,7 @@ static void e4_forget_selection(void)
  * this record. The PL preserves its pre-ARM-loss cause across that write. */
 static void e4_revoke(StopReason reason)
 {
+    const bool coherent = reason != AX04B_STOP_SNAPSHOT;
     const uint32_t pl_reason = safety.armed ? read_rt(E4_TRIP_REASON) : 0;
     if (pl_reason == 1) reason = AX04B_STOP_PHASE_CURRENT;
     else if (pl_reason == 2) reason = AX04B_STOP_MEASUREMENT;
@@ -114,7 +115,7 @@ static void e4_revoke(StopReason reason)
         e4.first_sample = pl_reason ? read_rt(E4_TRIP_ID) : drive.id;
         e4.first_peak_q24 = pl_reason ? read_rt(E4_TRIP_PEAK) : drive.peak;
         e4.first_fault = drive.fault;
-        const bool same = drive.id == e4.first_sample;
+        const bool same = coherent && drive.id == e4.first_sample;
         e4.first_state = e4.state;
         e4.first_flags = e4.flags;
         e4.first_detail = pl_reason ? 0 : drive.detail;
@@ -126,9 +127,9 @@ static void e4_revoke(StopReason reason)
         e4.first_sum_q24 = e4.first_sum_valid ? drive.sum_q24 : 0;
         e4.first_stage = drive.adopted;
         e4.first_target = e4.target;
-        e4.first_current_valid = pl_reason ? pl_reason == 1 : !!(drive.phase & 0x80000000u);
+        e4.first_current_valid = pl_reason ? pl_reason == 1 : same && (drive.phase & 0x80000000u);
         /* Early vetoes precede the estimator. Do not delay STOP for speed. */
-        const int32_t speed = drive.speed_valid && drive.id == e4.first_sample
+        const int32_t speed = drive.speed_valid && same
             ? um_s(drive.speed) : INT32_MIN;
         e4.first_speed_valid = speed != INT32_MIN;
         e4.first_speed_um_s = e4.first_speed_valid ? speed : 0;
@@ -386,7 +387,9 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
     if (e4.flags & E4_CH5_MODE) {
         e4_flag(E4_PRECHARGED, ch5_precharged());
         if (e4.target && !(e4.flags & E4_PRECHARGED)) return AX04B_STOP_BUS;
-        if ((mbdl4_status() & 0x5fu) != e4.target || safety.armed || (status & AX04B_ARMED))
+        const uint32_t actual = mbdl4_status() & 0x5fu;
+        drive.adopted = actual & 7u;
+        if (actual != e4.target || safety.armed || (status & AX04B_ARMED))
             return AX04B_STOP_STAGE;
         return AX04B_STOP_NONE;
     }
@@ -636,6 +639,7 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
             !(e4.flags & E4_PRECHARGED) || !ch5_precharged() || !ch5_relay_output(true))
             return AX05A_NOT_READY;
         e4.target = 1;
+        drive.adopted = mbdl4_status() & 7u;
         host_frames = HOST_FRAMES;
         return AX05A_ACCEPTED;
     case AX05A_CH5_EXIT:
@@ -645,7 +649,7 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
             return AX05A_PL_DENIED;
         }
         e4.flags &= ~(E4_CH5_MODE | E4_CONTACT | E4_PRECHARGED);
-        e4.target = host_frames = 0;
+        drive.adopted = e4.target = host_frames = 0;
         return AX05A_ACCEPTED;
     case AX05A_LAMP:
         if (e4.state != E4_FEEDBACK || !drive.recovered || !(e4.flags & E4_HEALTHY) ||

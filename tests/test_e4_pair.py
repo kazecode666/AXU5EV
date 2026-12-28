@@ -32,7 +32,7 @@ class E4(Direct):
 
     reopen = False
 
-    def setup(self, run, *, precharge_only=False):
+    def setup(self, run, *, precharge_only=False, ch5_only=False):
         self.revision = 0
         v = self.handshake()
         cfg = json.loads((run / "motor.json").read_bytes())
@@ -40,9 +40,9 @@ class E4(Direct):
         assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24"))
         assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == fixture_commit()
         print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
-        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340004
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340005
         assert v["pl_interface_id"] == 0x45345003
-        assert v["e4_schema"] == 4 and v["application_id"] == 0x45344105
+        assert v["e4_schema"] == 5 and v["application_id"] == 0x45344105
         assert v["build_id"] == "mbdl4-e4-unified-2" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)
@@ -70,6 +70,8 @@ class E4(Direct):
         c.fixture_advance(1030, 0)
         a = self.request("sample")
         assert a["e4"]["flags"] & 2 and a["sample"]["cal_samples"] == 1024
+        if ch5_only:
+            return
         self.cmd(16)
         for action in (11, 15, 13, 14, 6, 3, 18, 24):
             self.cmd(action, accept=False)
@@ -254,6 +256,22 @@ def main():
             v = d.handshake()
             assert v["a53_commit"] == v["r5_commit"] == fixture_commit()
             print("PASS", error, "STOP effective, mixed reboot blocked, correct reconnect", v["params"], v["e4_abi"])
+        d.setup(run, ch5_only=True)
+        d.cmd(25)
+        d.cmd(26, accept=False)
+        c.fixture_ch5_precharged(1)
+        c.fixture_advance(5, 0)
+        d.cmd(26)
+        relay = d.request("drive-heartbeat")
+        assert relay["e4"]["heartbeat"] == 5000 and relay["drive_status"] & 31 == 1 and not relay["armed"]
+        c.fixture_e2_disconnect()
+        d.handshake()
+        idle = d.request("status")
+        assert not idle["drive_status"] & 31 and not idle["armed"] and not idle["e4"]["target"]
+        assert not idle["e4"]["flags"] & (32768 | 32 | 64)
+        d.request("drive-heartbeat", error="NOT_ARMED")
+        d.cmd(26, accept=False)
+        print("PASS CH5 owner lost: relay released, no request or permission restored")
         c.fixture_bad_pair()
         d.request("status", error="R5_IDENTITY")
         print("PASS mismatched R5 rejected")

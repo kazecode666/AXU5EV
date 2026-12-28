@@ -235,6 +235,12 @@ static void feedback_checks(const char *name)
     adc_snapshot(24, 25);
     observation[15] = simulated_e4.sum;
     assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
+    if (!strcmp(name, "feedback-torn")) {
+        revoke_permission(AX04B_STOP_SNAPSHOT, pl.status, &command_slots[active_command]);
+        assert(e4.first_reason == AX04B_STOP_SNAPSHOT && !e4.first_sum_valid &&
+               !e4.first_speed_valid && !e4.first_current_valid && !e4.first_sample_flags);
+        return;
+    }
     if (!strcmp(name, "feedback-invalid")) {
         simulated_e4.flags &= ~1u;
         advance_frames(1);
@@ -302,6 +308,7 @@ static void feedback_checks(const char *name)
         advance_frames(HOST_FRAMES);
         assert(e4.first_reason == AX04B_STOP_HOST_TIMEOUT && !pl.io_enable);
     }
+    if (e4.first_reason) assert(e4.first_target == 1 && e4.first_stage == 1);
     assert(!e4.target && !(simulated_drive & 0x5fu) && !host_frames && !ch5_precharged());
 }
 
