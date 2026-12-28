@@ -12,10 +12,12 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from test_e4_studio import Wire, until
 from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio.ch5 import CH5_MODE
 from scripts.motor_control_studio.e4 import permissions
 from scripts.motor_control_studio.telemetry import SERIES, measured
 from scripts.motor_control_studio import parameters
@@ -119,6 +121,137 @@ class Session(unittest.TestCase):
     def reply(self):
         self.w.on_event("traffic", self.traffic)
         self.w.on_event("an706-operation-reply", self.ack)
+
+    def show_ch5(self):
+        self.w.resize(1520, 960)
+        self.w.show()
+        self.w.e4.open_bus()
+        self.app.processEvents()
+
+    def ch5_state(self, flags=0):
+        w = self.w
+        drive = int(bool(flags & 32))
+        state = dict(w.control["e4"], flags=24579 | flags, target=drive, drive_status=drive)
+        status = dict(w.control, e4=state, drive_status=drive)
+        w.status_time = w.monitor.received = self.a.received = monotonic()
+        w.on_event("status", status)
+        w.on_event("sample", dict(w.latest, e4=state, tick=w.latest["tick"] + 5000,
+                                  sample_id=w.latest["sample_id"] + 500))
+        self.app.processEvents()
+        return status
+
+    def test_ch5_click_refresh(self):
+        self.show_ch5()
+        w = self.w
+        for action, flags in ((Action.CH5_EXIT, CH5_MODE | 32 | 64), (Action.CH5_ENTER, 0),
+                              (Action.CH5_RELAY, CH5_MODE), (Action.CONTACT, CH5_MODE | 32)):
+            with self.subTest(action=action):
+                status = self.ch5_state(flags)
+                w.worker.submit.reset_mock()
+                button = w.e4.ch5_buttons[action]
+                self.assertTrue(button.isVisible() and button.isEnabled())
+                QTest.mousePress(button, Qt.LeftButton)
+                self.assertTrue(button.isDown())
+                w.on_event("status", status)
+                w.worker.submit.assert_not_called()
+                QTest.mouseRelease(button, Qt.LeftButton)
+                revision = 2 if action == Action.CH5_RELAY else 0
+                w.worker.submit.assert_called_once_with("command", action, Mode.IDLE, revision, {})
+                w.on_event("reply", (action, dict(status, decision=0, firmware_request_id=4,
+                                                   accepted_revision=revision), Mode.IDLE, revision, {}))
+
+    def test_ch5_fixed_buttons(self):
+        self.show_ch5()
+        w, f = self.w, self.form
+        buttons = (f.enter_mode, f.request_relay, f.confirm_contact, f.exit_mode)
+        self.assertFalse(f.inputs[0][0].hasFocus())
+        self.assertTrue(all(not u.text() for u, _ in f.inputs))
+        self.ch5_state()
+        self.assertTrue(f.enter_mode.isEnabled())
+        centers = [b.mapTo(w, b.rect().center()) for b in buttons]
+        self.assertTrue(all(a.x() < b.x() for a, b in zip(centers, centers[1:])))
+        w.worker.submit.reset_mock()
+        QTest.mouseClick(w.childAt(centers[0]), Qt.LeftButton)
+        entered = self.ch5_state(CH5_MODE)
+        w.on_event("reply", (Action.CH5_ENTER, dict(entered, decision=0, firmware_request_id=5,
+                                                    accepted_revision=0), Mode.IDLE, 0, {}))
+        self.assertTrue(f.request_relay.isEnabled())
+        QTest.mouseClick(w.childAt(centers[0]), Qt.LeftButton)
+        w.worker.submit.assert_called_once_with("command", Action.CH5_ENTER, Mode.IDLE, 0, {})
+        w.worker.submit.reset_mock()
+        for flags in (CH5_MODE, CH5_MODE | 32, CH5_MODE | 32 | 64):
+            self.ch5_state(flags)
+            self.assertEqual([w.childAt(p) for p in centers], list(buttons))
+            self.assertFalse(f.enter_mode.isEnabled())
+            self.assertTrue(f.exit_mode.isEnabled())
+        field = f.inputs[1][0]
+        field.setFocus()
+        QTest.keyClicks(field, "36.2")
+        w.on_event("status", w.control)
+        self.assertTrue(field.hasFocus())
+        self.assertEqual(field.text(), "36.2")
+        QTest.mousePress(f.exit_mode, Qt.LeftButton)
+        self.assertTrue(f.exit_mode.isDown())
+        w.on_event("status", dict(w.control, stop_pending=True))
+        self.assertFalse(f.exit_mode.isEnabled())
+        QTest.mouseRelease(f.exit_mode, Qt.LeftButton)
+        w.worker.submit.assert_not_called()
+
+    def begin_calibration(self):
+        w, a = self.w, self.a
+        w.status_time = w.monitor.received = a.received = monotonic()
+        w.refresh_controls()
+        self.assertTrue(a.apply.isEnabled())
+        a.apply.click()
+        self.assertTrue(w.e4.confirm.isEnabled())
+        w.e4.confirm.click()
+        op = a.operation
+        self.assertEqual(op.verb, "an706-config")
+        self.assertFalse(w.e4.pending)
+        tick = w.latest["tick"]
+        w.on_event("an706-operation-reply", (op.ticket, op.verb, dict(
+            submitted=True, gain_source="nominal", version=op.version, receipt_tick=tick)))
+        state = dict(w.control["e4"], flags=24577, cal_version=0)
+        w.on_event("status", dict(w.control, e4=state))
+        lanes = [dict(lane, sample_version=op.version, active_version=op.version, bias_q16=bias)
+                 for lane, bias in zip(w.latest["adc_lanes"], op.biases)]
+        return dict(w.latest, adc_lanes=lanes, active_enable=op.mask, e4=state, adc_quality=0,
+                    cal_samples=0, tick=tick + 20000, sample_id=w.latest["sample_id"] + 2000)
+
+    def calibration_requests(self):
+        return [call.args[2] for call in self.w.worker.submit.call_args_list if call.args[0] == "an706-operation"]
+
+    def test_calibration_readback_then_stop(self):
+        row = self.begin_calibration()
+        self.w.on_event("sample", dict(row, tick=row["tick"] - 15000))
+        self.w.on_event("sample", dict(row, tick=row["tick"] - 5000, active_enable=0))
+        self.assertEqual(self.calibration_requests(), ["an706-config"])
+        self.assertEqual(self.a.operation.verb, "an706-config")
+        self.w.actions[Action.STOP].click()
+        self.w.on_event("sample", row)
+        self.assertEqual(self.calibration_requests(), ["an706-config"])
+        self.assertEqual(self.a.operation.verb, "stop")
+
+    def test_calibration_qualification_lost(self):
+        row = self.begin_calibration()
+        self.w.on_event("sample", dict(row, tick=row["tick"] - 5000, qep_feedback_qualified=False))
+        self.w.on_event("sample", row)
+        self.assertIsNone(self.a.operation)
+        self.assertEqual(self.calibration_requests(), ["an706-config"])
+
+    def test_calibration_disconnect(self):
+        row = self.begin_calibration()
+        self.w.disconnect_target()
+        self.w.on_event("sample", row)
+        self.assertIsNone(self.a.operation)
+        self.assertEqual(self.calibration_requests(), ["an706-config"])
+
+    def test_calibration_rejected(self):
+        row = self.begin_calibration()
+        self.w.on_event("sample", dict(row, tick=row["tick"] - 5000, adc_quality=1 << 13))
+        self.w.on_event("sample", row)
+        self.assertIsNone(self.a.operation)
+        self.assertEqual(self.calibration_requests(), ["an706-config"])
 
     def test_ch5_adjacent_frames(self):
         self.submit()

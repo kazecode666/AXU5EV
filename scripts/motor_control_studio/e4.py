@@ -227,9 +227,9 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not applied:
             if e.get("bus_pending"):
                 return "CH5 等待新帧及版本回读。"
-            return "本轮未校准 · 请应用采样参数。PL 保留值仅供核对。"
+            return "本轮未校准 · 请应用增益并校准零偏。PL 保留值仅供核对。"
         if not applied.cal_version:
-            return "确认动力隔离和实际零流后校准。"
+            return "增益已生效 · 等待零偏校准。"
         if not applied.mask & 16:
             return "三相已校准 · 打开 CH5 标定，采集或复用匹配记录。"
         if not bus_valid(sample):
@@ -378,8 +378,10 @@ class E4Panel:
         grid.addWidget(self.new[Action.CONTACT], 4, 1)
         self.lamp = button("确认灯灭", self.ask_lamp, "primary")
         grid.addWidget(self.lamp, 0, 0, 1, 2)
-        grid.addWidget(w.quick_prep["应用采样参数"], 1, 0)
-        grid.addWidget(w.quick_prep["三相零点校准"], 1, 1)
+        calibration = QHBoxLayout()
+        grid.addLayout(calibration, 1, 0, 1, 2)
+        calibration.addWidget(w.quick_prep["应用采样参数"])
+        calibration.addWidget(w.quick_prep["三相零点校准"])
         grid.addWidget(w.quick_prep["确认行程零点"], 5, 0, 1, 2)
         self.lamp.hide()
         self.confirmation = QWidget()
@@ -465,11 +467,11 @@ class E4Panel:
             if verb in ("an706-config", "an706-zero", "an706-bus"):
                 op = panel.operation
                 sample, s = self.fresh_sample(), self.w.fresh_status()
-                button = panel.apply if verb == "an706-config" else panel.zero
+                button = panel.apply
                 if verb == "an706-bus" and op:
                     button = panel.bus.apply if op.mask & 16 else panel.bus.revoke
-                if (not op or (op.ticket, op.verb) != (ticket, verb) or not op.config
-                        or not self.approval or self.approval[0] is not button
+                approved = op and op.calibrate if verb == "an706-zero" else self.approval and self.approval[0] is button
+                if (not op or (op.ticket, op.verb) != (ticket, verb) or not op.config or not approved
                         or not self.can_apply(s, sample) or op.config.epoch != sample.get("qep_feedback_epoch")
                         or verb == "an706-zero" and (op.config.cal_version or not op.config.matches(sample)
                                                     or s["e4"].get("cal_version") != 0
@@ -477,6 +479,8 @@ class E4Panel:
                     if op and op.ticket == ticket:
                         panel.finish("确认已失效 · 请核对本轮反馈与配置。", True)
                     return False
+                if verb == "an706-config":
+                    op.calibrate = True
         return True
 
     def calibrated(self, status, sample):
@@ -687,6 +691,7 @@ class E4Panel:
             w.run_title.setVisible(bool(w.identity and not w.identity.get("read_only")))
             self.lamp.hide()
             self.bus_link.hide()
+            w.quick_prep["应用采样参数"].setText("应用采样参数")
             for title in ("应用采样参数", "三相零点校准"):
                 w.quick_prep[title].show()
             w.reason.setMinimumHeight(0)
@@ -748,8 +753,8 @@ class E4Panel:
                 allowed.update((panel.bus.apply, panel.bus.revoke))
             if sample.get("active_enable"):
                 allowed.add(panel.clear)
-            if not e["flags"] & CALIBRATED and e.get("cal_version") == 0 and panel.can_zero(sample):
-                allowed.add(panel.zero)
+        elif panel.operation and panel.operation.verb == "an706-config" and panel.operation.calibrate:
+            panel.finish("校准中止 · 本轮反馈或操作条件已失效", True)
         if phase == 1 and not (self.calibrated(s, sample) and self.can_apply(s, sample)):
             allowed.difference_update((Action.PREPARE, Action.REFERENCE))
         if phase in range(3, 10) and not (trip and self.calibrated(s, sample) and bus_for_power(sample)):
@@ -785,8 +790,9 @@ class E4Panel:
         done = bool(e.get("flags", 0) & CALIBRATED)
         self.bus_link.setVisible(phase == 1 and done)
         w.quick_prep["确认行程零点"].setVisible(phase == 1 and done and not in_ch5 and not e["flags"] & 4)
-        for title in ("应用采样参数", "三相零点校准"):
-            w.quick_prep[title].setVisible(self.lamp_checked and phase in (1, 2) and not done)
+        w.quick_prep["应用采样参数"].setText(panel.apply.text())
+        w.quick_prep["应用采样参数"].setVisible(self.lamp_checked and phase in (1, 2) and not done)
+        w.quick_prep["三相零点校准"].hide()
         w.prep_summary.parentWidget().setVisible(phase in (3, 5) or not self.lamp.isHidden()
                                                 or self.lamp_checked and phase in (1, 2))
         if w.prep_summary.text() != "实验准备":

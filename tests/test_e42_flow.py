@@ -333,6 +333,34 @@ class Flow(unittest.TestCase):
             with board.lock:
                 board.c.fixture_e4_gain_error(0)
 
+    def apply_and_zero(self, w, board, samples, traffic, confirm, button, mask=7):
+        a, e = w.an706_panel, w.e4
+        self.assertEqual(button.text(), "应用增益并校准零偏")
+        self.assertTrue(a.zero.isHidden() and w.quick_prep["三相零点校准"].isHidden())
+        start = len(traffic)
+        confirm(button)
+        until(lambda: w.control["e4"]["state"] == 2)
+        self.assertFalse(e.pending)
+        self.assertEqual(a.operation.verb, "an706-zero")
+        self.assertEqual(w.latest["active_enable"], mask)
+        self.assertEqual(w.latest["e4"]["bus_gain_q24"], 0)
+        self.assertIsNone(w.latest["vdc_v"])
+        self.assertFalse(w.latest["foc_vdc_valid"] or a.bus.draft)
+        with board.lock:
+            board.c.fixture_advance(480, 0)
+        samples(2)
+        with board.lock:
+            board.c.fixture_advance(550, 0)
+        until(lambda: not a.operation and e.calibrated(w.fresh_status(), e.fresh_sample()))
+        self.assertEqual(w.latest["cal_samples"], 1024)
+        self.assertEqual(a.applied.bus_version, 0)
+        self.assertNotEqual(a.applied.version, a.applied.cal_version)
+        verbs = [x["verb"] for x in traffic[start:]]
+        self.assertEqual([v for v in verbs if v.startswith("an706-")], ["an706-config", "an706-zero"])
+        self.assertIn("sample", verbs[verbs.index("an706-config")+1:verbs.index("an706-zero")])
+        print("PASS single approval, config then 1024-point zero, versions",
+              a.applied.version, a.applied.cal_version, "mask", mask, flush=True)
+
     def relay_cycles(self, w, board, samples, phase_offset, root, traffic, confirm, case):
         a, e = w.an706_panel, w.e4
         before, form, path = a.applied, a.bus, w.trend_file.path
@@ -359,6 +387,9 @@ class Flow(unittest.TestCase):
 
         for stop in (False, True):
             until(form.enter_mode.isEnabled)
+            if case == "nominal" and not stop:
+                capture(w, root/"enter.png", "三相校准完成 · 三行电压留空 · 进入独立标定不会吸合",
+                        form.enter_mode, stage="E4-3A")
             form.enter_mode.click()
             until(lambda: relay_state(0, 32768) and form.request_relay.isEnabled())
             self.assertEqual(form.measurement.currentIndex(), 1)
@@ -382,7 +413,7 @@ class Flow(unittest.TestCase):
                 self.assertEqual(a.applied, before)
                 w.records.downloading = False
                 e.refresh()
-                if case == "measured":
+                if case in ("nominal", "measured"):
                     capture(w, root/"precharge.png", "尚未许可 · 仅模拟操作者确认预充并请求吸合",
                             form.precharge, form.request_relay, stage="E4-3A")
             # One deliberate action sends the current three-phase calibration
@@ -396,7 +427,7 @@ class Flow(unittest.TestCase):
             self.assertFalse(form.request_relay.isEnabled())
             self.assertFalse(w.control["armed"] or w.latest["reference_permitted"])
             if not stop:
-                if case == "measured":
+                if case in ("nominal", "measured"):
                     capture(w, root/"relay.png", "模拟人工许可 · RELCON 逻辑回读为 1 · 尚未确认触点",
                             form.relay, form.confirm_contact, stage="E4-3A")
                 form.inputs[1][0].setText(readings[1][0])
@@ -517,19 +548,8 @@ class Flow(unittest.TestCase):
                 phase_offset(0)
                 with board.lock:
                     board.c.fixture_e4_bus(0)
-                confirm(w.quick_prep["应用采样参数"])
-                until(lambda: not a.operation and w.latest["active_enable"] == 7)
-                self.assertIsNone(w.latest["vdc_v"])
-                self.assertEqual(w.latest["e4"]["bus_gain_q24"], 0)
-                self.assertFalse(a.applied.bus_version or a.applied.cal_version or form.draft)
-                confirm(w.quick_prep["三相零点校准"])
-                until(lambda: w.control["e4"]["state"] == 2)
-                with board.lock:
-                    board.c.fixture_advance(480, 0)
-                samples(2)
-                with board.lock:
-                    board.c.fixture_advance(550, 0)
-                until(lambda: not a.operation and e.calibrated(w.fresh_status(), e.fresh_sample()))
+                w.go_task(1)
+                self.apply_and_zero(w, board, samples, traffic, confirm, a.apply)
                 self.assertNotEqual(a.applied.cal_version, before.cal_version)
                 e.bus_link.click()
                 form.inputs[0][0].clear()
@@ -913,7 +933,7 @@ class Flow(unittest.TestCase):
                         self.assertNotIn("配置生效", labels)
                         self.assertEqual(w.latest["active_enable"], 7)
                         self.assertEqual(w.latest["cal_samples"], 1024)
-                        capture(w, root/"retained.png", "① 旧值仅供核对     ② 先重新应用，校准尚不可用",
+                        capture(w, root/"retained.png", "① 旧值仅供核对     ② 一次应用增益并校准零偏",
                                 w.reason, w.quick_prep["应用采样参数"])
                     print("PASS independent lamp step; no stale calibration/window", flush=True)
                     self.assertFalse(a.columns[4][0].isChecked() or a.columns[4][1].text())
@@ -921,24 +941,13 @@ class Flow(unittest.TestCase):
                     if ch4:
                         a.columns[3][0].setChecked(True)
                         a.columns[3][1].setText("0")
-                    confirm(w.quick_prep["应用采样参数"])
-                    until(lambda: a.operation is None and w.latest["active_enable"] == base)
+                    if relay == "nominal":
+                        until(w.quick_prep["应用采样参数"].isEnabled)
+                        capture(w, root/"apply.png", "一次确认 · 增益生效后自动开始三相零偏校准",
+                                w.quick_prep["应用采样参数"], stage="E4-3A")
+                    self.apply_and_zero(w, board, samples, traffic, confirm, w.quick_prep["应用采样参数"], base)
                     samples()
-                    self.assertIsNone(w.latest["vdc_v"])
                     self.assertEqual(w.latest["adc_lanes"][4]["raw"], 3656)
-                    self.assertFalse(w.latest["foc_vdc_valid"])
-                    print("PASS double high, simulated lamp, raw=3656 bus=null, mask", base, flush=True)
-                    if restart:
-                        before_path = new_trend("仅重开趋势 · 配置后")
-                    confirm(w.quick_prep["三相零点校准"])
-                    until(lambda: w.control["e4"]["state"] == 2)
-                    with board.lock:
-                        lib.fixture_advance(480, 0)
-                    samples(2)
-                    with board.lock:
-                        lib.fixture_advance(550, 0)
-                    until(lambda: a.operation is None and w.latest["e4"]["flags"] & 2)
-                    samples()
                     self.assertEqual(w.latest["e4"]["state"], 1)
                     self.assertFalse(w.latest["reference_permitted"])
                     self.assertEqual(w.latest["cal_samples"], 1024)
@@ -1113,8 +1122,7 @@ class Flow(unittest.TestCase):
                                 e.lamp.click()
                             e.confirm.click()
                             until(a.apply.isEnabled)
-                            confirm(w.quick_prep["应用采样参数"])
-                            until(lambda: a.applied and a.operation is None and w.latest["active_enable"] == 7)
+                            self.apply_and_zero(w, board, samples, traffic, confirm, w.quick_prep["应用采样参数"])
                             self.assertEqual(lib.fixture_e4_resets(), 1)
                             self.assertEqual(lib.fixture_e4_power_requests(), 2 if power else 0)
                             actions = [row["action"] for row in traffic if row["verb"] == "command"]
@@ -1218,14 +1226,14 @@ class Flow(unittest.TestCase):
                         samples()
                         self.assertEqual(w.charts.last_drawn_time, drawn)
                         w.nav[2].click()
-                        w.records.open_record(before_path)
-                        until(lambda: w.records.raw_path == before_path and w.records.csv_job is None)
+                        w.records.open_record(path)
+                        until(lambda: w.records.raw_path == path and w.records.csv_job is None)
                         samples()
                         self.assertEqual(w.trend_file.path, after_path)
                         self.assertTrue(w.actions[Action.STOP].isEnabled())
                         w.stop_trend_button.click()
                         until(lambda: str(after_path.absolute()) in w.experiments.index and not w.library.jobs.pending)
-                        for p, expected in ((path, ["配置生效"]), (before_path, ["记录前已生效", "校准生效"]),
+                        for p, expected in ((path, ["配置生效", "校准生效"]),
                                             (after_path, ["记录前已生效"])):
                             data = json.loads((p.parent/"experiment.json").read_text(encoding="utf-8-sig"))
                             ev = data["e42"]
@@ -1254,7 +1262,7 @@ class Flow(unittest.TestCase):
                         w.nav[1].click()
                         w.device.select(1)
                     samples(2)
-                    capture(w, root/"cal.png", "① 仅应用三相参数     ② 已完成，重校须重新应用     ③ 核对活动零偏", a.apply, a.zero, a.active)
+                    capture(w, root/"cal.png", "① 应用增益并校准零偏     ② 核对活动零偏", a.apply, a.active)
                     refresh()
                     w.nav[0].click()
                     samples(2)
@@ -1350,7 +1358,9 @@ class Flow(unittest.TestCase):
                     self.assertEqual(before["versions"], [number * 2 - 1] * 3)
                     self.assertEqual(after["versions"], [number * 2] * 3)
                     self.assertEqual(after["cal_samples"], 1024)
-                    self.assertTrue(all(window["pc"]["adc_ch1_raw"]["n"] >= 2 for window in (before, after)))
+                    # Automatic zero starts on the first confirmed configuration sample.
+                    self.assertGreaterEqual(before["pc"]["adc_ch1_raw"]["n"], 1)
+                    self.assertGreaterEqual(after["pc"]["adc_ch1_raw"]["n"], 2)
                     self.check_feedback_record(ev, rows, direct, number)
                     marks = " ".join(row["e4_events"] for row in rows)
                     self.assertEqual(marks.count("配置生效"), 1)
