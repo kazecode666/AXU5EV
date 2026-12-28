@@ -44,7 +44,9 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
     wire [7:0] drive_status;
-    wire [97:0] e4_frame;
+    wire [129:0] e4_frame;
+    logic ch5_precharged = 0;
+    wire ch5_relay;
     bit unload = 0, cal_replay = 0;
 `ifdef E4_CONTROL
     localparam bit E4=1;
@@ -70,6 +72,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .ax04b_ctrl_enable_i(ctrl_enable), .ax04b_ref_valid_i(ref_valid), .ax04b_inhibit_i(inhibit),
         .ax04b_reference_i(active_ref), .ax04b_p0_o(p0), .ax04b_frame_o(frame_publish), .ax04b_fault_o(fast_fault),
         .ax04b_invalidate_o(invalidate), .ax04b_p0_id_o(p0_id), .ax04b_frame_data_o(frame), .e4_frame_o(e4_frame),
+        .ch5_relay_i(ch5_relay),
         .ax04b_pwm_stop_o(pwm_stop), .ax04b_pwm_enable_o(pwm_enable), .ax04b_ctrl_enable_o(ctrl_pin),
         .ax04b_relcon_o(drive_rel), .ax04b_encon_o(drive_en), .ax04b_f_reset_n_o(f_reset_n),
         .s_axi_awaddr(adc_addr), .s_axi_awprot(3'd0), .s_axi_awvalid(adc_awvalid), .s_axi_awready(adc_awready),
@@ -82,7 +85,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
     wire e3_pulse, e3_rel, e3_en, e3_reset_n;
     ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4 || E3!=0),.E3_PROFILE(E3),
         .E4_BUS_GAIN(U_Q24),.E4_THRESHOLD(TRIP),.E4_HASH(HASH)) realtime_axi (
-        .e4_frame_i(e4_frame),
+        .e4_frame_i(e4_frame), .ch5_precharged_i(ch5_precharged), .ch5_relay_o(ch5_relay),
         .e3_pulse_o(e3_pulse), .e3_buffer_active_i(ctrl_pin),
         .e3_relcon_o(e3_rel), .e3_encon_o(e3_en), .e3_reset_n_o(e3_reset_n),
         .mechanical_zero_o(mechanical_zero),.drive_status_i(drive_status),
@@ -203,7 +206,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                       "E4 three synchronous signed samples");
                 else check(adc.controller.foc_ia==100*GAIN_I && adc.controller.foc_ib==-60*GAIN_I &&
                       adc.controller.foc_ic==-20*GAIN_I,"three distinct physical current codes, C not reconstructed");
-                check(adc.controller.foc_vdc==converter.sampled[79:64]*GAIN_V,
+                check(adc.controller.foc_vdc==converter.sampled[79:64]*(E4 ? adc.bus_gain : GAIN_V),
                     "measured same-frame Vdc reaches FOC");
                 check(!adc.measured_idc_valid && adc.measured_phase_valid==3'b111,
                     "Idc saturation remains observation-only");

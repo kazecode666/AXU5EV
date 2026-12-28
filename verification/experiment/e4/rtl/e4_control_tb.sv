@@ -62,7 +62,7 @@ module e4_control_tb;
         d.read_rt('hc4,data);
         d.check(data==32'h04007cef,"CH1-3, CH5, calibrated, CTRL_EN, F_Reset, mask, count");
         d.read_rt('h7c,data);
-        d.check(data==15729*d.GAIN_V,"same-slot CH5");
+        d.check(data==15729*51202,"same-slot CH5");
         d.read_rt('hc0,data);
         d.check(data==0,"same-slot phase sum");
         mark("adopted");
@@ -193,6 +193,79 @@ module e4_control_tb;
         d.check(power_pins===0 && !d.armed && !d.ctrl_pin && d.inhibit,"no spontaneous restart");
     endtask
 
+    // Vary only the external permission input (tied low on this assembly).
+    // Mode, watchdog, output gating and readback are deployment RTL.
+    always @(posedge d.pwm_clk) if (d.realtime_axi.ch5_mode)
+        d.check({d.armed,d.drive_en,d.pwm_enable,d.j16_high,d.j16_low}===0 &&
+                d.pwm_stop && d.inhibit,"independent mode cannot drive bridge");
+
+    task automatic check_relay(input logic [3:0] bits);
+        d.read_rt('hd0,data);
+        $display("CH5_RT sample=%0d mode/request/permit/out=%b%b%b%b pins=%b",d.sample_id,
+            data[0],data[1],data[2],data[3],power_pins);
+        d.check(data==bits && power_pins=={bits[3],8'd0},"independent relay readback");
+        d.read_rt('h58,data);
+        d.check(data[4:0]==bits[3],"logical drive status");
+    endtask
+
+    task automatic independent_on;
+        d.put(1,'hd0,1);
+        d.put(1,'hd0,3);
+        check_relay(15);
+    endtask
+
+    task automatic relay_session;
+        d.stage="independent";
+        d.put(1,'hd0,1);
+        d.put(1,'hd0,3);
+        check_relay(1);
+        d.ch5_precharged=1;
+        check_relay(5);
+        d.put(1,'hd0,3);
+        check_relay(15);
+        d.put(1,'h84,2); d.put(1,'h84,4);
+        d.submit(FIXED,0,6);
+        check_relay(15);
+        ack();
+        d.stimulus[79:64]=7864;
+        d.receive_frame();
+        check_relay(15);
+        d.put(1,'hd0,0);
+        check_relay(4);
+        d.check(d.adc.cal_count==1024 && d.adc.cal_done_seen,"normal exit retained offsets");
+        independent_on();
+        d.ch5_precharged=0;
+        check_relay(1);
+        d.ch5_precharged=1;
+        check_relay(5);
+        d.put(1,'hd0,3);
+        check_relay(15);
+        stop();
+        check_relay(4);
+        ack();
+        d.put(1,'h90,1);
+        repeat(3) begin d.receive_frame(); ack(); end
+        check_relay(4);
+        independent_on();
+        d.erri_n=0;
+        repeat(6) @(negedge d.clk);
+        check_relay(4);
+        d.erri_n=1;
+        repeat(3) begin d.receive_frame(); ack(); end
+        check_relay(4);
+        independent_on();
+        d.receive_frame();
+        // Leave this event pending to model a stalled CPU.
+        repeat(5001) @(negedge d.clk);
+        check_relay(4);
+        ack();
+        d.ch5_precharged=0;
+        d.stimulus[79:64]=0;
+        d.receive_frame();
+        check_relay(0);
+        $display("CH5_RELAY PASS no_bus=1 release=1 permit_loss=1 STOP=1 ERRI=1 overrun=1");
+    endtask
+
     initial begin
         d.stream=$fopen("timing.csv","w");
         wave=$fopen("e4_wave.csv","w");
@@ -204,7 +277,7 @@ module e4_control_tb;
         d.stimulus[47:0]=0;
         d.erri_n=0;
         logging=1;
-        d.read_rt(0,data); d.check(data==32'h45345003,"PL ID");
+        d.read_rt(0,data); d.check(data==32'h45345004,"PL ID");
         d.read_rt('hcc,data); d.check(data==d.GAIN_V,"PL CH5 gain");
         d.read_rt('hc8,data); d.check(data[2]==0,"initial config tag");
         d.read_rt('h6c,data); d.check(data==`E4_I_TRIP_Q24,"PL trip");
@@ -303,13 +376,13 @@ module e4_control_tb;
         d.receive_frame();
         d.read_rt('hc4,data);
         d.check(data==32'h04003ce7 && !d.quality[1],"calibrated without CH5");
+        if (`E4_I_TRIP_Q24!=0) relay_session();
         ack();
-        d.put(0,'h124,d.GAIN_V==51200 ? 51201 : 51200);
+        d.put(0,'h124,0);
         d.put(0,'h128,31); d.put(0,'h12c,20); d.put(0,'h130,16);
         d.receive_frame(); d.read_rt('hc4,data); ack();
-        d.check(data[9] && !d.adc.active_enable[4] && !d.adc.bus_version,"reject mismatched CH5");
-        $display("CH5 gain=%0d rejected=%0d",d.GAIN_V,d.GAIN_V==51200 ? 51201 : 51200);
-        d.put(0,'h124,d.GAIN_V);
+        d.check(data[9] && !d.adc.active_enable[4] && !d.adc.bus_version,"reject zero CH5 gain");
+        d.put(0,'h124,51202);
         for (int seq=20;seq<=22;seq++) begin
             d.put(0,'h110,seq==20 ? 65536 : 0);
             d.put(0,'h128,seq==21 ? 15 : 31);
@@ -324,6 +397,9 @@ module e4_control_tb;
                 d.check(d.adc.active_version[i]==19 && d.adc.measured_versions[32*i+:32]==19 &&
                     d.adc.active_bias[i]==0,"CH5 preserved actual calibrated offset, not seed");
             $display("BUS seq=%0d mask=%0d phases=19/19 bias=0 count=1024",seq,d.adc.active_enable);
+            d.read_rt('hd4,data);
+            d.check(data==(seq==21 ? 0 : 51202),"effective gain after apply/withdraw");
+            d.read_rt('hc4,data);
             if (seq!=22) ack();
         end
         d.check(data==32'h04007cef && !d.quality[1],"calibrated with 0 V, no FOC");
@@ -332,6 +408,7 @@ module e4_control_tb;
         mark("zero_done");
         ack();
         if ($test$plusargs("E4_ZERO_REPLAY")) begin
+            d.put(0,'h124,51189);
             d.put(0,'h110,32'h00648000);
             d.put(0,'h12c,23); d.put(0,'h130,16);
             for (int i=0; i<4; i++) begin
@@ -344,10 +421,24 @@ module e4_control_tb;
                     d.adc.measured_vdc_valid,data[0]);
                 ack();
             end
+            d.stimulus[79:64]=15729;
+            d.receive_frame();
+            d.read_rt('hd4,data); d.check(data==51189,"lower active gain");
+            // 15628.5 * 51189 = 800007286.5, ties to even in T10.
+            d.read_rt('h7c,data);
+            d.check(data==800007286,$sformatf("lower gain and fractional bias got %0d",data));
+            $display("CH5 G24=51189 B16=6586368 raw=15729 Udc_Q24=%0d",data);
+            ack();
+            d.put(0,'h124,51202);
             d.put(0,'h110,0);
             d.put(0,'h12c,24); d.put(0,'h130,16);
         end
         d.stimulus[79:64]=16'd15729;
+        d.receive_frame();
+        d.read_rt('hd4,data); d.check(data==51202,"higher active gain");
+        d.read_rt('h7c,data); d.check(data==15729*51202,"higher gain Udc");
+        $display("CH5 G24=51202 B16=0 raw=15729 Udc_Q24=%0d",data);
+        ack();
         d.stimulus[47:0]={16'hffce,16'hffce,16'd100};
         if (`E4_I_TRIP_Q24==0) begin
             d.receive_good();
