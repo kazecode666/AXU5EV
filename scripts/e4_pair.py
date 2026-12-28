@@ -173,7 +173,7 @@ def manifest(base, run, profile):
     source = source_commit(run)
     value = dict(launch="MBDL4_E4_Unified_Manual", app="0x45344105", interface="0x45345003",
                  build="mbdl4-e4-unified-2", firmware_commit=source, a53_commit=source, r5_commit=source,
-                 u_q24=profile["values"]["u_q24"], schema=4, abi="0x45340004", model="1.175", hardware_test="NOT_RUN",
+                 u_q24=profile["values"]["u_q24"], schema=5, abi="0x45340005", model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  thresholds={k: profile["values"][k] for k in ("i_trip", "v_trip", "v_margin")},

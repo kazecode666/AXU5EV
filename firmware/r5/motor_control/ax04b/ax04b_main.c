@@ -87,7 +87,8 @@ typedef enum {
     AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
 #ifdef E4_CONTROL
     , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK,
-    AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK
+    AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK,
+    AX04B_STOP_CONFIG, AX04B_STOP_SUM, AX04B_STOP_PHASE_SAMPLE
 #endif
 } StopReason;
 
@@ -524,10 +525,18 @@ static void observe_pl_permission(uint32_t status, const Ax04bCommand *command)
 #define HOST_FRAMES 25000u
 #endif
 static volatile uint32_t host_frames;
+static bool host_required(void)
+{
+#ifdef E4_CONTROL
+    if (e4_relay_requested()) return true;
+#endif
+    return safety.armed;
+}
+
 void t11_status_received(void)
 {
     const uint32_t cpsr = irq_lock();
-    if (safety.armed) {
+    if (host_required()) {
         host_frames = HOST_FRAMES;
     }
     irq_unlock(cpsr);
@@ -718,6 +727,10 @@ static void frame_interrupt(void *unused)
     drive.peak = (phase_sample >> 4) & 0x7ffffffu;
     drive.bus_mv = read_rt(E4_BUS_Q24) * (1000.0 * 0x1p-24);
     drive.sample_flags = read_rt(E4_SAMPLE_FLAGS);
+    drive.sum_q24 = (int32_t)read_rt(E4_SUM_Q24);
+    drive.detail = 0;
+    drive.cal_version = feedback.calibration_version;
+    drive.bus_version = feedback.config_version;
 #endif
 #endif
     const uint32_t check_status = read_rt(AX04B_STATUS);
@@ -782,7 +795,7 @@ static void frame_interrupt(void *unused)
         observe_pl_permission(status, command);
     }
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
-    if (safety.armed && (host_frames == 0u || --host_frames == 0u)) {
+    if (host_required() && (host_frames == 0u || --host_frames == 0u)) {
         revoke_permission(AX04B_STOP_HOST_TIMEOUT, status, command);
     }
 #endif
@@ -1971,7 +1984,13 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
 #ifdef E4_CONTROL
-    if ((request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE) && !e4_snapshot_matches(true)) {
+    const bool formal = request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE;
+    if ((formal || request->action == AX05A_CH5_ENTER) && !e4_snapshot_matches(true, formal)) {
+        reply.decision = AX05A_NOT_READY;
+        return reply;
+    }
+    if ((e4.flags & E4_CH5_MODE) && request->action != AX05A_CH5_EXIT &&
+        request->action != AX05A_CH5_RELAY && request->action != AX05A_CONTACT) {
         reply.decision = AX05A_NOT_READY;
         return reply;
     }

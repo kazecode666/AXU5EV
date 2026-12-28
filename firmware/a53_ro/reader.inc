@@ -71,8 +71,8 @@ bool ro_read(Snapshot *s, bool version)
 #endif
         if (s->peer != request.boot || !s->ready) break;
 #ifdef E4_CONTROL
-        if (!s->status.armed) owns_drive = false;
-        if (s->status.armed && !owns_drive) break;
+        if (!heartbeat_required(s)) owns_drive = false;
+        if (heartbeat_required(s) && !owns_drive) break;
 #endif
 #ifdef E2_DUAL
         if (s->ack != request.stop) break;
@@ -133,8 +133,12 @@ bool e2_exchange(Snapshot *s, Call call)
             if (confirmed(&request, s) && s->result.ok &&
                 s->result.decision == AX05A_ACCEPTED) return true;
         } else if (s->ready) {
-            if (!s->status.armed) owns_drive = false;
-            else if (call.op == E2_COMMAND && call.arg == AX05A_ARM_MBDL4 &&
+            if (!heartbeat_required(s)) owns_drive = false;
+            else if (call.op == E2_COMMAND && (call.arg == AX05A_ARM_MBDL4
+#ifdef E4_CONTROL
+                     || call.arg == AX05A_CH5_RELAY
+#endif
+                     ) &&
                      s->result.ok && s->result.decision == AX05A_ACCEPTED)
                 owns_drive = true;
             return true;

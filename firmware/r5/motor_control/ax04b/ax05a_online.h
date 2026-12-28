@@ -30,8 +30,8 @@ typedef enum {
     , AX05A_ARM_MBDL4, AX05A_REFERENCE, AX05A_PAUSE
 #ifdef E4_CONTROL
     , AX05A_PRECHARGE, AX05A_CONTACT, AX05A_END, AX05A_CAUSE_CLEARED, AX05A_ACK_FAULT
-    , AX05A_LAMP, AX05A_PREPARE
-#define AX05A_LAST_ACTION AX05A_PREPARE
+    , AX05A_LAMP, AX05A_PREPARE, AX05A_CH5_ENTER, AX05A_CH5_RELAY, AX05A_CH5_EXIT
+#define AX05A_LAST_ACTION AX05A_CH5_EXIT
 #else
 #define AX05A_LAST_ACTION AX05A_PAUSE
 #endif
@@ -44,6 +44,8 @@ typedef enum {
 } Ax05aAction;
 
 #ifdef E4_CONTROL
+#define E4_CH5_MODE 32768u
+bool e4_relay_requested(void);
 /* Published as part of the versioned dual-core snapshot. Never put compiler-
  * sized enums, pointers or bitfields in the shared DDR ABI. */
 typedef struct {
@@ -57,6 +59,9 @@ typedef struct {
     int32_t first_speed_um_s, hold_speed_um_s, drop_speed_um_s;
     uint32_t first_speed_valid, reset_fault, reset_epoch;
     uint32_t bus_version, bus_pending, bus_sample, first_stage, first_target, first_current_valid;
+    uint32_t first_state, first_flags, first_detail, first_sample_flags, first_expected_enable;
+    uint32_t first_cal_version, first_bus_version, first_sum_valid;
+    int32_t first_sum_q24;
 } E4Status;
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain);
 void e4_status(E4Status *s);

@@ -10,6 +10,7 @@ static bool verbose, relay_required, no_bus, missing_cal, bad_sum, bad_mask;
 static uint32_t revision;
 static bool recovering, retry, deny_start, reject_config, crossing;
 static Ax05aMode mode;
+static const char *feedback_case;
 
 static void advance_frames(unsigned n)
 {
@@ -172,15 +173,19 @@ static void calibrate(void)
         if (bad_mask) simulated_e4.flags ^= 8u << 10;
         if (bad_sum) simulated_e4.sum = (MC_SUM_MA + 1u) * (1u << 24) / 1000u;
         advance_frames(1);
-        assert(e4.first_reason == AX04B_STOP_CAL && !(e4.flags & E4_CALIBRATED));
+        assert(e4.first_reason == (bad_mask ? AX04B_STOP_CONFIG : AX04B_STOP_CAL));
+        assert(e4.first_state == E4_CALIBRATION && !(e4.flags & E4_CALIBRATED));
+        assert(e4.first_detail == (bad_mask ? E4_MASK : E4_SUM_LIMIT));
+        if (bad_sum) assert(e4.first_sum_valid && e4.first_sum_q24 == (int32_t)simulated_e4.sum);
         assert(!pl.io_enable && !pl.clears && !pl.arms);
         return;
     }
     advance_frames(2);
     assert(e4.flags & E4_CALIBRATED);
+    if (feedback_case) return;
     if (retry) {
         adc_snapshot(cfg, cfg+1);
-        assert(e4.cal_version == cfg+1 && e4_snapshot_matches(true) && !e4.first_reason);
+        assert(e4.cal_version == cfg+1 && e4_snapshot_matches(true, true) && !e4.first_reason);
         return;
     }
     adc_snapshot(24, 26);
@@ -218,6 +223,86 @@ static void calibrate(void)
     assert(!!(sample.an706.valid_mask & 16u) == !no_bus && !!(e4.flags & E4_BUS_VALID) == !no_bus);
     selection(AX05A_ALIGNMENT, 0);
     assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+}
+
+static void feedback_checks(const char *name)
+{
+    for (int i = 0; i < 100; ++i) {
+        simulated_e4.sum = i & 1 ? 3355443u : (uint32_t)-1845494;
+        advance_frames(1);
+        assert(e4.state == E4_FEEDBACK && (e4.flags & E4_CALIBRATED) && pl.io_enable);
+    }
+    adc_snapshot(24, 25);
+    observation[15] = simulated_e4.sum;
+    assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
+    if (!strcmp(name, "feedback-invalid")) {
+        simulated_e4.flags &= ~1u;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_PHASE_SAMPLE && e4.first_detail == E4_PHASE_FLAGS &&
+               e4.first_state == E4_FEEDBACK && !e4.first_sum_valid && !pl.io_enable);
+        return;
+    }
+    if (!strcmp(name, "feedback-version")) {
+        ++pl.feedback.calibration_version;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_CONFIG && e4.first_detail == E4_PHASE_VERSION &&
+               e4.first_cal_version == 26 && !pl.io_enable);
+        return;
+    }
+    if (!strcmp(name, "feedback-sum")) {
+        assert(ax05a_an706_bus(26, 31, 0, MC_U_Q24));
+        pl.feedback.config_version = 26;
+        simulated_e4.flags |= (16u << 10) | 8u;
+        advance_frames(25);
+        adc_snapshot(24, 25);
+        assert(e4.bus_sample && (e4.flags & E4_BUS_VALID) && ax05a_an706_bus(27, 15, 0, 0));
+        pl.feedback.config_version = 27;
+        simulated_e4.flags &= ~((16u << 10) | 8u);
+        advance_frames(25);
+        assert(!e4.bus_pending && !(e4.flags & E4_BUS_VALID) && (e4.flags & E4_CALIBRATED));
+        return;
+    }
+    ok(AX05A_CH5_ENTER);
+    advance_frames(2);
+    assert(!referenced && !e4.bus_version && !safety.armed && (e4.flags & E4_CH5_MODE));
+    assert(act(AX05A_CH5_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+    assert(act(AX05A_CONTACT, 0, 0).decision != AX05A_ACCEPTED);
+    fixture_ch5_precharged(1);
+    advance_frames(2);
+    assert(!(simulated_drive & 0x5fu) && !e4.target);
+    ok(AX05A_CH5_RELAY);
+    ok(AX05A_CONTACT);
+    const Ax05aAction denied[] = {AX05A_ARM_MBDL4, AX05A_PREPARE, AX05A_RELAY,
+        AX05A_ENABLE, AX05A_ALIGN_START, AX05A_SELECT, AX05A_START, AX05A_SETPOINT};
+    for (unsigned i = 0; i < sizeof(denied)/sizeof(*denied); ++i)
+        assert(act(denied[i], 0, 0).decision != AX05A_ACCEPTED);
+    advance_frames(50);
+    assert((simulated_drive & 0x5fu) == 1 && !safety.armed && !pl.arms && !pl.clears);
+    assert(!ax05a_an706_bus(26, 31, 0, MC_U_Q24));
+    t11_status_received();
+    assert(host_frames == HOST_FRAMES);
+    if (!strcmp(name, "ch5-relay")) {
+        ok(AX05A_CH5_EXIT);
+        advance_frames(2);
+        assert(e4.state == E4_FEEDBACK && (e4.flags & E4_CALIBRATED) && e4.cal_version == 25);
+        assert(!(e4.flags & (E4_CONTACT | E4_PRECHARGED | E4_CH5_MODE)) && pl.io_enable);
+        adc_snapshot(24, 25);
+        ok(AX05A_CH5_ENTER);
+        advance_frames(2);
+        assert(act(AX05A_CH5_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+        ok(AX05A_CH5_EXIT);
+    } else if (!strcmp(name, "ch5-stop")) {
+        ok(AX05A_STOP);
+        assert(!pl.io_enable && e4.state == E4_STOP);
+    } else if (!strcmp(name, "ch5-loss")) {
+        fixture_ch5_precharged(0);
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_BUS && (e4.first_flags & E4_CH5_MODE));
+    } else {
+        advance_frames(HOST_FRAMES);
+        assert(e4.first_reason == AX04B_STOP_HOST_TIMEOUT && !pl.io_enable);
+    }
+    assert(!e4.target && !(simulated_drive & 0x5fu) && !host_frames && !ch5_precharged());
 }
 
 static void enable_alignment(void)
@@ -527,7 +612,7 @@ static void zero_crossing(const char *name)
     report_bus(simulated_e4.aux & 1 ? 100 : 99);
     if (!strcmp(name, "zero-invalid") || !strcmp(name, "zero-version")) {
         assert(e4.state == E4_FAULT && e4.first_reason ==
-            (!strcmp(name, "zero-invalid") ? AX04B_STOP_BUS : AX04B_STOP_CAL));
+            (!strcmp(name, "zero-invalid") ? AX04B_STOP_BUS : AX04B_STOP_CONFIG));
     } else {
         assert(e4.state == E4_PRECHARGE && !(e4.flags & (E4_BUS_VALID | E4_STABLE)) && !e4.stable);
         assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
@@ -591,12 +676,26 @@ int main(int argc, char **argv)
     recovering = !strcmp(name, "retry-cal") || deny_start;
     bad_sum = !strcmp(name, "cal-sum");
     bad_mask = !strcmp(name, "cal-mask");
+    if (!strncmp(name, "ch5-", 4) || !strncmp(name, "feedback-", 9)) feedback_case = name;
     calibrate();
+    if (feedback_case) {
+        feedback_checks(name);
+        printf("PASS %s reason=%u detail=%u CTRL=%u\n", name, e4.first_reason, e4.first_detail, pl.io_enable);
+        return 0;
+    }
+    if (!strcmp(name, "formal-sum")) {
+        simulated_e4.sum = (uint32_t)-2516582;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_SUM && e4.first_state == E4_PRECHARGE &&
+               e4.first_sum_valid && e4.first_sum_q24 == -2516582 && !pl.io_enable);
+        printf("PASS formal-sum\n");
+        return 0;
+    }
     if (recovering || reject_config) {
         unsigned first = e4.first_sample;
         assert(first && e4.state == E4_FAULT && !pl.io_enable && !safety.armed && !pl.arms && !pl.clears);
         advance_frames(4);
-        assert(e4.first_reason == AX04B_STOP_CAL && e4.first_sample == first);
+        assert(e4.first_reason == (reject_config ? AX04B_STOP_CONFIG : AX04B_STOP_CAL) && e4.first_sample == first);
         printf("%s latched=%u sample=%u slots=%u CTRL=0\n", name, e4.first_reason, first,
                reject_config || deny_start ? 1u : E4_CAL_WINDOW);
         if (recovering) {

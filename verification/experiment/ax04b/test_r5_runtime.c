@@ -90,6 +90,22 @@ static struct {
     uint32_t aux, bad_gain, flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
 } simulated_e4;
 
+static bool simulated_precharge;
+void fixture_ch5_precharged(uint32_t proven) { simulated_precharge = proven != 0; }
+static bool ch5_precharged(void) { return simulated_precharge; }
+static bool ch5_relay_output(bool close)
+{
+    if (close) {
+        if (!simulated_precharge || !pl.io_enable || (simulated_drive & 0x5fu) ||
+            (pl.status & AX04B_ARMED)) return false;
+        simulated_drive |= 1u;
+    } else {
+        simulated_drive &= ~1u;
+        simulated_precharge = false;
+    }
+    return true;
+}
+
 /* The host verifies the actual R5 references. Real pin-level behavior,
  * including the first delayed PWM enable, is verified separately in RTL. */
 static void e4_adopt_reference(void)

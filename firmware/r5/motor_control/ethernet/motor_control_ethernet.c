@@ -754,7 +754,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E4_CONTROL
         append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
             "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
-        append(response, ",\"e4_schema\":4,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":5,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -780,7 +780,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
     } else if (strcmp(verb, "drive-heartbeat") == 0) {
         if (*args) return "BAD_REQUEST";
 #ifdef E2_DUAL
-        if (!view.status.armed || !send_call((Call){.op = E2_HEARTBEAT})) return "NOT_ARMED";
+        if (!heartbeat_required(&view) || !send_call((Call){.op = E2_HEARTBEAT})) return "NOT_ARMED";
 #else
         t11_status_received();
 #endif
@@ -969,6 +969,15 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, bus_version);
     UINT_FIELD(e, bus_pending);
     UINT_FIELD(e, bus_sample);
+    UINT_FIELD(e, first_state);
+    UINT_FIELD(e, first_flags);
+    UINT_FIELD(e, first_detail);
+    UINT_FIELD(e, first_sample_flags);
+    UINT_FIELD(e, first_expected_enable);
+    UINT_FIELD(e, first_cal_version);
+    UINT_FIELD(e, first_bus_version);
+    UINT_FIELD(e, first_sum_valid);
+    append(response, ",\"first_sum_q24\":%" PRId32, e->first_sum_q24);
     UINT_FIELD(e, first_stage);
     UINT_FIELD(e, first_target);
     UINT_FIELD(e, first_current_valid);
