@@ -1,0 +1,87 @@
+kazecode666/AXU5EV #111 round 3 | Host-only excerpts | 2026-12-28
+P1 de83567 R5F + d4 rejection model (expected regression)
+ch5-reentry
+CH5 relay=0 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=1 rejects=1 reason=10
+ch5-ramp
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x8f IRQ=50 ACK=50 COMMIT attempts=1 rejects=1 reason=10
+
+P1 100e965fbf7b6d346aa9fa467284df8163ff5114 | test_e4_control.py (formal)
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-relay reason=0 detail=0 CTRL=1
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-stop reason=0 detail=0 CTRL=0
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-loss reason=19 detail=0 CTRL=0
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-timeout reason=11 detail=0 CTRL=0
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-fault reason=21 detail=0 CTRL=0
+CH5 relay=0 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x8f IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+CH5 exit: cal=25 bus=26 G24=51202 B16=6586368 COMMIT accepted=2
+CH5 relay=0 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-reentry reason=0 detail=0 CTRL=1
+CH5 relay=0 quality=0x81 IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x81 IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x8f IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+PASS ch5-ramp reason=21 detail=0 CTRL=0
+CH5 relay=0 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x8f IRQ=50 ACK=50 COMMIT attempts=0 rejects=0 reason=0
+CH5 exit: cal=25 bus=26 G24=51202 B16=6586368 COMMIT accepted=2
+CH5 relay=0 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 relay=1 quality=0x8f IRQ=2 ACK=2 COMMIT attempts=0 rejects=0 reason=0
+CH5 exit: 2 accepted, forced rejection outside mode reason=10
+PASS ch5-exit-reject reason=10 detail=0 CTRL=0
+
+P2 test_e4_pair.E4.measured_ch5 | PS match by sample_id and tick | live = latest E4 flags bit 3
+HOST A53 100e965fbf7b6d346aa9fa467284df8163ff5114 R5F 100e965fbf7b6d346aa9fa467284df8163ff5114
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None paired False live False sample 767000 tick 7670000 IRQ 1534
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None paired False live True sample 767000 tick 7670000 IRQ 1535
+PASS CH5 101 B16 6586368 G24 51199 version 27 V 0.00152587890625 paired True live True sample 767500 tick 7675000 IRQ 1535
+PASS CH5 101 B16 6586368 G24 51199 version 27 V 0.00152587890625 paired True live False sample 767500 tick 7675000 IRQ 1536
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None paired False live False sample 768000 tick 7680000 IRQ 1536
+PASS CH5 wrong gain readback blocked (first_reason=24, first_detail=12)
+
+Qt offscreen | targeted CH5 sessions, permission and feedback boundaries
+test_ch5_adjacent_frames (test_ch5_session.Session.test_ch5_adjacent_frames) ... ok
+test_low_frame_and_conflicting_recovery (test_ch5_session.Session.test_low_frame_and_conflicting_recovery) ... ok
+test_precharge_end (test_e4_studio.E4Studio.test_precharge_end) ... ok
+test_default_feedback_restart_cancels_apply (test_e4_studio.E4Studio.test_default_feedback_restart_cancels_apply) ... ok
+test_fractional_zero (test_e42_flow.Flow.test_fractional_zero) ... ok
+test_ch5_lower_gain_and_wrong_readback (test_e42_flow.Flow.test_ch5_lower_gain_and_wrong_readback) ... ok
+CH5 synthetic raw 100 23 3 3.405 s CH5 #3 配置已回读 · 当前电压无效 配置已回读 · 当前电压无效 · FOC 无资格 · 运行参考许可 未授予
+CH5 revoke direct 7 4
+CH5 synthetic raw 100 23 5 3.398 s CH5 #5 配置已回读 · 当前电压无效 配置已回读 · 当前电压无效 · FOC 无资格 · 运行参考许可 未授予
+CH5 revoke after 101 7 6
+
+Vitis 2026.1 | d4/app11 | existing exported platform and XSA
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source 100e965fbf7b6d346aa9fa467284df8163ff5114
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539 trip_ready True
+network 0x10000000 0x100349c0
+network 0x10200000 0x10851380
+network loaded commit 100e965fbf7b6d346aa9fa467284df8163ff5114
+AArch64 0x10000000 c4b195eb5d5e5db3490322f677cc14496a1a73efe03a4b4914dec3335fdbfaee
+control 0x0 0x7d8
+control 0x100000 0x189c70
+control loaded commit 100e965fbf7b6d346aa9fa467284df8163ff5114
+ARM 0x3c c0721ef306f115941c186cb95bda2967cafed48ef3fe142b064a6d3b882b0916
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d4\app11\manifest.json b9f5ba399c3ba29880001f12b7ffc5b592e2e890f8d1221c20f419aa934e1d39
+PASS
+
+SHA-256 checks
+app10 26/26 manifest entries, 30/30 baseline files unchanged including launch.json
+app11 26/26 manifest entries, 23/23 shared entries identical to app10
+XSA embedded BIT = standalone BIT = app10 BIT = app11 BIT
+No Vivado run. Board, Debug, download, power and field tests NOT_RUN.

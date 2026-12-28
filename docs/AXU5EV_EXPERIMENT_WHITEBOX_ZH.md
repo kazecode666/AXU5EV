@@ -4,7 +4,7 @@
 
 ## E4 实际交付 · 1.175
 
-[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，[#108](../coordination/tasks/e4_2_preparation.md) 交付 app6，[#110](../verification/experiment/e4/review110/README.md) 修复 CTRL_EN，[#111](../verification/experiment/e4/review111b/README.md) 使用 d4/app10 修订保护与 CH5，功率尚未放行。先读本章。后面的编号 1–7 章保留 PR48 R1 模型内部接口和数值推导，属于历史版本。1.173、旧双路采样、历史限幅和单核启动项均不能代替本章 E4 参数与操作。
+[#107 已合并](https://github.com/kazecode666/AXU5EV/pull/107)，[#108](../coordination/tasks/e4_2_preparation.md) 交付 app6，[#110](../verification/experiment/e4/review110/README.md) 修复 CTRL_EN，[#111](../verification/experiment/e4/review111c/README.md) 使用 d4/app11 修复独立标定重入及 CH5 逐帧回读，功率尚未放行。先读本章。后面的编号 1–7 章保留 PR48 R1 模型内部接口和数值推导，属于历史版本。1.173、旧双路采样、历史限幅和单核启动项均不能代替本章 E4 参数与操作。
 
 [系统](#architecture) · [参数与仿真对照](#profiles) · [R5F 与 PL](#loops) · [命令追踪](#actions) · [构建、下载与修改](#build) · [Studio 和定位](#debug) · [PR48 资料](#pr48)
 
@@ -30,7 +30,7 @@ flowchart LR
     G -.->|"实际响应另测"| X
 ```
 
-[网络](../firmware/a53_ro/network.c)和[核间读写](../firmware/a53_ro/reader.inc)负责单连接请求、应答、快照和 STOP。请求按 boot / net_boot 及各级请求号匹配。两核共享 ABI 0x45340006，协议 1，e4_schema=6，app10 使用 App 0x45344106，PL 0x45345004。R5F 从本机镜像发布 r5_commit，A53 以自身 a53_commit 逐字比对。握手、运行和对端重启时均检查，错配或缺失保留 STOP。A53 只读旧 ABI 公共头，同一非零 boot 下两次稳定且推进的发布才报告 `R5_ABI_MISMATCH`。无有效帧的 E4 握手最多等 5 秒，再核对启动和配套。切换 boot、连接中断或身份不匹配均不得沿用旧许可。[R5F 主程序](../firmware/r5/motor_control/ax04b/ax04b_main.c)处理 10 kHz 中断和前台通信，[状态机](../firmware/r5/motor_control/ax04b/e4_control.h)判定控制与故障。A53 和 PC 不调度电流环。
+[网络](../firmware/a53_ro/network.c)和[核间读写](../firmware/a53_ro/reader.inc)负责单连接请求、应答、快照和 STOP。请求按 boot / net_boot 及各级请求号匹配。两核共享 ABI 0x45340006，协议 1，e4_schema=6，app11 使用 App 0x45344106，PL 0x45345004。R5F 从本机镜像发布 r5_commit，A53 以自身 a53_commit 逐字比对。握手、运行和对端重启时均检查，错配或缺失保留 STOP。A53 只读旧 ABI 公共头，同一非零 boot 下两次稳定且推进的发布才报告 `R5_ABI_MISMATCH`。无有效帧的 E4 握手最多等 5 秒，再核对启动和配套。切换 boot、连接中断或身份不匹配均不得沿用旧许可。[R5F 主程序](../firmware/r5/motor_control/ax04b/ax04b_main.c)处理 10 kHz 中断和前台通信，[状态机](../firmware/r5/motor_control/ax04b/e4_control.h)判定控制与故障。A53 和 PC 不调度电流环。
 
 <a id="profiles"></a>
 
@@ -87,7 +87,7 @@ PAUSE 17 经停稳、卸流后撤 PWM、撤 ENCON，READY 保留 RELCON，无主
 
 ### 构建、下载边界和算法改动
 
-阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review111b/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，首选[一键 Debug](../README.md#e4-vitis-debug)。app10 Auto 已勾选 Program Device，按 README 核对配套，先 R5F_0 后 A53_0。手动 PL 备用时关闭该选项。[app6 现场](../verification/experiment/e4/review109/field.md)已完成联机和三相零偏，CH5 及功率实测 NOT_RUN。
+阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review111c/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，首选[一键 Debug](../README.md#e4-vitis-debug)。app11 Auto 已勾选 Program Device，按 README 核对配套，先 R5F_0 后 A53_0。手动 PL 备用时关闭该选项。[app6 现场](../verification/experiment/e4/review109/field.md)已完成联机和三相零偏，CH5 及功率实测 NOT_RUN。
 
 | 要改什么 | 修改源与复核范围，均须另行授权 |
 |---|---|
