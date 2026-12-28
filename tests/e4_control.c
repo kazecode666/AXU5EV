@@ -319,15 +319,27 @@ static void feedback_checks(const char *name)
     ok(AX05A_CH5_ENTER);
     advance_frames(2);
     assert(!referenced && !e4.bus_version && !safety.armed && (e4.flags & E4_CH5_MODE));
-    assert(act(AX05A_CH5_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+    assert(!(e4.flags & E4_PRECHARGED) && e4.cal_version == 25u);
+    revision = 0;
+    assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_NOT_READY);
+    revision = e4.cal_version - 1u;
+    assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_NOT_READY);
     assert(act(AX05A_CONTACT, 0, 0).decision != AX05A_ACCEPTED);
-    assert(read_rt(E4_CH5_CONTROL) == 1u);
-    fixture_ch5_precharged(1);
-    advance_frames(2);
+    assert(read_rt(E4_CH5_CONTROL) == 1u && !simulated_e4.permission_writes && !simulated_e4.relay_writes);
     assert(!(simulated_drive & 0x5fu) && !e4.target);
-    assert(read_rt(E4_CH5_CONTROL) == 5u);
+    revision = e4.cal_version;
+    if (!strcmp(name, "ch5-denied")) {
+        simulated_e4.deny_permission = true;
+        assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_PL_DENIED);
+        assert(simulated_e4.permission_writes == 1u && !simulated_e4.relay_writes);
+        assert(!read_rt(E4_CH5_CONTROL) && e4.first_reason == AX04B_STOP_STAGE && !pl.io_enable);
+        return;
+    }
     ok(AX05A_CH5_RELAY);
-    assert(read_rt(E4_CH5_CONTROL) == 15u && !(e4.flags & E4_CONTACT));
+    assert(simulated_e4.permission_read == 5u && read_rt(E4_CH5_CONTROL) == 15u);
+    assert((e4.flags & E4_PRECHARGED) && !(e4.flags & E4_CONTACT));
+    assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_NOT_READY);
+    assert(simulated_e4.permission_writes == 1u && simulated_e4.relay_writes == 1u);
     ok(AX05A_CONTACT);
     const Ax05aAction denied[] = {AX05A_ARM_MBDL4, AX05A_PREPARE, AX05A_RELAY,
         AX05A_ENABLE, AX05A_ALIGN_START, AX05A_SELECT, AX05A_START, AX05A_SETPOINT};
@@ -343,18 +355,23 @@ static void feedback_checks(const char *name)
         advance_frames(2);
         assert(e4.state == E4_FEEDBACK && (e4.flags & E4_CALIBRATED) && e4.cal_version == 25);
         assert(!(e4.flags & (E4_CONTACT | E4_PRECHARGED | E4_CH5_MODE)) && pl.io_enable);
-        assert(read_rt(E4_CH5_CONTROL) == E4_CH5_PERMIT);
-        fixture_ch5_precharged(0);
+        assert(!read_rt(E4_CH5_CONTROL));
         adc_snapshot(24, 25);
         ok(AX05A_CH5_ENTER);
         advance_frames(2);
-        assert(act(AX05A_CH5_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+        assert(read_rt(E4_CH5_CONTROL) == 1u && !(e4.flags & E4_PRECHARGED));
+        assert(!e4.target && !host_frames && simulated_e4.permission_writes == 1u);
         ok(AX05A_CH5_EXIT);
     } else if (!strcmp(name, "ch5-stop")) {
         ok(AX05A_STOP);
         assert(!pl.io_enable && e4.state == E4_STOP);
+    } else if (!strcmp(name, "ch5-fault")) {
+        pl.feedback.fault = 14u;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_FEEDBACK && e4.first_fault == 14u && !pl.io_enable);
     } else if (!strcmp(name, "ch5-loss")) {
-        fixture_ch5_precharged(0);
+        write_rt(E4_CH5_PERMISSION, 0u);
+        assert(read_rt(E4_CH5_CONTROL) == 1u && !(simulated_drive & 0x5fu));
         advance_frames(1);
         assert(e4.first_reason == AX04B_STOP_BUS && (e4.first_flags & E4_CH5_MODE));
     } else {
@@ -363,9 +380,9 @@ static void feedback_checks(const char *name)
     }
     if (e4.first_reason) assert(e4.first_target == 1 && e4.first_stage == 1);
     assert(!e4.target && !(simulated_drive & 0x5fu) && !host_frames);
-    assert(!(read_rt(E4_CH5_CONTROL) & ~E4_CH5_PERMIT));
-    printf("CH5 MMIO 0xd0 = 1 (request refused), 5 (injected permit), 15 (REL only), %u (%s)\n",
-           read_rt(E4_CH5_CONTROL), name);
+    assert(!read_rt(E4_CH5_CONTROL) && !(e4.flags & (E4_CH5_MODE | E4_PRECHARGED | E4_CONTACT)));
+    printf("CH5 MMIO 0xd0 = 1 (rev 0/24 refused), %u (rev 25, 0xd8=1), 15 (REL only), 0 (%s)\n",
+           simulated_e4.permission_read, name);
 }
 
 static void enable_alignment(void)

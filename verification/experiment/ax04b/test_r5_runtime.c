@@ -88,19 +88,9 @@ static uint32_t simulated_drive, simulated_zero;
 #ifdef E4_CONTROL
 static struct {
     uint32_t aux, bad_gain, flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
-    uint32_t ch5, active_gain, gain_error;
+    uint32_t ch5, permission_writes, permission_read, relay_writes, deny_permission;
+    uint32_t active_gain, gain_error;
 } simulated_e4;
-
-/* Inject the external permission input at the simulated AXI register.
- * R5 still uses the deployed MMIO transaction and checks both readbacks. */
-void fixture_ch5_precharged(uint32_t proven)
-{
-    if (proven) simulated_e4.ch5 |= E4_CH5_PERMIT;
-    else {
-        if (simulated_e4.ch5 & E4_CH5_ACTIVE) simulated_drive &= ~1u;
-        simulated_e4.ch5 &= E4_CH5_ACTIVE;
-    }
-}
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
  * including the first delayed PWM enable, is verified separately in RTL. */
@@ -181,6 +171,8 @@ uint32_t Xil_In32(UINTPTR address)
 #ifdef E4_CONTROL
     case E4_BUS_GAIN: return MC_U_Q24 ^ simulated_e4.bad_gain;
     case E4_CH5_CONTROL:
+        if (simulated_e4.ch5 == (E4_CH5_ACTIVE | E4_CH5_PERMIT))
+            simulated_e4.permission_read = simulated_e4.ch5;
         return simulated_e4.ch5 | ((simulated_drive & 1u) ? E4_CH5_LOGIC : 0u);
     case E4_ACTIVE_GAIN: return simulated_e4.active_gain;
     case E4_SAMPLE_AUX: return simulated_e4.aux;
@@ -275,10 +267,21 @@ void Xil_Out32(UINTPTR address, uint32_t value)
     const UINTPTR offset = address - AX04B_MMIO_BASE;
     switch (offset) {
 #ifdef E4_CONTROL
+    case E4_CH5_PERMISSION:
+        ++simulated_e4.permission_writes;
+        if (simulated_e4.ch5 & E4_CH5_ACTIVE) {
+            if (value == 1u && !simulated_e4.deny_permission) simulated_e4.ch5 |= E4_CH5_PERMIT;
+            else {
+                simulated_e4.ch5 = E4_CH5_ACTIVE;
+                simulated_drive &= ~1u;
+            }
+        }
+        return;
     case E4_CH5_CONTROL:
+        if (value & E4_CH5_REQUEST) ++simulated_e4.relay_writes;
         if (!value) {
             if (simulated_e4.ch5 & E4_CH5_ACTIVE) simulated_drive &= ~1u;
-            simulated_e4.ch5 &= E4_CH5_PERMIT; /* External input, not writable via AXI. */
+            simulated_e4.ch5 = 0;
         } else if (pl.io_enable && !(simulated_drive & 0x5fu) &&
                    (pl.status & (AX04B_ARMED | AX04B_INHIBIT_LATCHED)) == AX04B_INHIBIT_LATCHED) {
             if (value == E4_CH5_ACTIVE) simulated_e4.ch5 |= E4_CH5_ACTIVE;

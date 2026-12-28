@@ -63,14 +63,13 @@ static StopReason e4_issue(StopReason reason, uint32_t detail)
     return reason;
 }
 
-/* Permission is an independent PL input. Software can request the mode
- * and RELCON, but cannot write the permit or supply a fallback voltage. */
+/* The operator confirms precharge by requesting RELCON for this calibration.
+ * PL permission, relay request and logical output remain distinct readbacks. */
 static bool ch5_matches(uint32_t word, uint32_t control)
 {
     const bool close = (control & E4_CH5_REQUEST) != 0;
-    const uint32_t expected = control | (close ? E4_CH5_LOGIC : 0u);
-    return (word & (E4_CH5_ACTIVE | E4_CH5_REQUEST | E4_CH5_LOGIC)) == expected &&
-        (!close || (word & E4_CH5_PERMIT)) && (mbdl4_status() & 0x5fu) == (uint32_t)close;
+    const uint32_t expected = control | (close ? E4_CH5_PERMIT | E4_CH5_LOGIC : 0u);
+    return word == expected && (mbdl4_status() & 0x5fu) == (uint32_t)close;
 }
 
 static bool ch5_write(uint32_t control)
@@ -651,12 +650,17 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
         return AX05A_ACCEPTED;
     case AX05A_CH5_RELAY:
         if (!(e4.flags & E4_CH5_MODE) || e4.target || !e4_idle_outputs() ||
-            !(e4.flags & E4_PRECHARGED) || !(read_rt(E4_CH5_CONTROL) & E4_CH5_PERMIT))
+            !(e4.flags & E4_CALIBRATED) || !req->selected_revision ||
+            req->selected_revision != e4.cal_version)
             return AX05A_NOT_READY;
-        if (!ch5_write(E4_CH5_ACTIVE | E4_CH5_REQUEST)) {
+        write_rt(E4_CH5_PERMISSION, 1u);
+        completion_barrier();
+        if (read_rt(E4_CH5_CONTROL) != (E4_CH5_ACTIVE | E4_CH5_PERMIT) ||
+            !ch5_write(E4_CH5_ACTIVE | E4_CH5_REQUEST)) {
             revoke_permission(AX04B_STOP_STAGE, status, &command_slots[active_command]);
             return AX05A_PL_DENIED;
         }
+        e4.flags |= E4_PRECHARGED;
         e4.target = 1;
         drive.adopted = mbdl4_status() & 7u;
         host_frames = HOST_FRAMES;

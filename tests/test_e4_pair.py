@@ -304,12 +304,20 @@ def main():
             print("PASS", error, "STOP effective, mixed reboot blocked, correct reconnect", v["params"], v["e4_abi"])
         d.setup(run, ch5_only=True)
         d.cmd(25)
-        d.cmd(26, accept=False)
-        c.fixture_ch5_precharged(1)
-        c.fixture_advance(5, 0)
+        cal = d.request("status")["e4"]["cal_version"]
+        assert cal == 25
+        for stale in (0, cal - 1):
+            d.revision = stale
+            d.cmd(26, accept=False)
+            e = d.request("status")["e4"]
+            assert not e["target"] and not e["flags"] & (32 | 64) and not e["drive_status"] & 0x5f
+        d.revision = cal
         d.cmd(26)
+        d.cmd(26, accept=False)
         relay = d.request("drive-heartbeat")
-        assert relay["e4"]["heartbeat"] == 5000 and relay["drive_status"] & 31 == 1 and not relay["armed"]
+        assert relay["e4"]["heartbeat"] == 5000 and relay["drive_status"] & 0x5f == 1 and not relay["armed"]
+        assert relay["e4"]["flags"] & 32 and not relay["e4"]["flags"] & 64
+        print("PASS CH5 refused missing/stale/duplicate requests, manual REL only, cal_version", cal)
         c.fixture_e2_disconnect()
         d.handshake()
         idle = d.request("status")
