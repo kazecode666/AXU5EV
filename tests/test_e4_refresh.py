@@ -20,7 +20,7 @@ class Monitor(QObject):
         super().__init__(w)
         self.w = w
         self.names = {w.prep_block: "grid", w.prep_summary.parentWidget(): "prep",
-                      w.quick_prep["应用采样参数"]: "apply", w.quick_prep["三相零点校准"]: "zero",
+                      w.quick_prep["应用采样参数"]: "apply",
                       w.quick_prep["确认行程零点"]: "ref", w.sections[1]: "run",
                       w.actions[Action.START]: "start", w.actions[Action.PAUSE]: "pause",
                       w.actions[Action.ARM]: "arm", w.reason: "hint", w.check_group: "conditions"}
@@ -52,8 +52,7 @@ class Monitor(QObject):
         w = self.w
         grid = w.prep_block.layout()
         self.rows.append((round(monotonic()-self.start, 4), w.trend_file.count, event,
-                          *(i.mapTo(w, QPoint()).y() for i in (w.quick_prep["应用采样参数"],
-                              w.quick_prep["三相零点校准"], w.sections[1])),
+                          *(i.mapTo(w, QPoint()).y() for i in (w.quick_prep["应用采样参数"], w.sections[1])),
                           *(grid.cellRect(i, 0).height() for i in range(grid.rowCount())),
                           w.prep_block.height(), w.reason.width(), w.reason.height(),
                           w.reason.minimumHeight(), w.reason.heightForWidth(w.reason.width()),
@@ -168,7 +167,7 @@ class Refresh(unittest.TestCase):
                 print("Draws", Counter(x[4:8] for x in p.draws), p.draws[0], p.draws[-1], flush=True)
                 for key in ("sample", "status", "timer"):
                     self.assertGreater(counts[key], 20)
-                self.assertEqual(1, len({r[3:6] for r in p.rows}))
+                self.assertEqual(1, len({r[3:5] for r in p.rows}))
                 self.assertFalse(any(key.endswith((".Show", ".Hide")) for key in counts))
                 self.assertEqual(1, len({r[-1] for r in p.rows}))
                 self.assertTrue(all(r[-4] >= r[-2] for r in p.rows))
@@ -178,10 +177,9 @@ class Refresh(unittest.TestCase):
                 self.assertTrue(w.actions[Action.STOP].isEnabled())
                 self.exercise_view(w, p)
                 confirm(w.quick_prep["应用采样参数"])
-                until(lambda: not a.operation and w.latest["active_enable"] == 7)
-                confirm(w.quick_prep["三相零点校准"])
                 until(lambda: w.control["e4"]["state"] == 2)
-                self.assertTrue(w.quick_prep["三相零点校准"].isVisible() and e.bus_link.isHidden())
+                self.assertEqual(w.latest["active_enable"], 7)
+                self.assertTrue(w.quick_prep["三相零点校准"].isHidden() and e.bus_link.isHidden())
                 with board.lock:
                     lib.fixture_advance(1030, 0)
                 until(lambda: not a.operation and e.bus_link.isVisible())
@@ -189,7 +187,7 @@ class Refresh(unittest.TestCase):
                 self.assertTrue(w.quick_prep["应用采样参数"].isHidden())
                 self.assertTrue(w.quick_prep["确认行程零点"].isVisible())
                 e.bus_link.click()
-                until(lambda: w.device.isVisible() and a.bus.details.isChecked())
+                until(lambda: w.device.isVisible() and a.bus.enter_mode.isEnabled())
                 w.nav[0].click()
                 self.assertTrue(w.actions[Action.STOP].isVisible() and w.actions[Action.STOP].isEnabled())
                 w.actions[Action.STOP].click()

@@ -126,8 +126,6 @@ class BusForm(QGroupBox):
         for item in (self.enter_mode, self.request_relay, self.confirm_contact, self.exit_mode):
             switches.addWidget(item)
             item.setEnabled(False)
-        self.confirm_contact.hide()
-        self.exit_mode.hide()
         body.addLayout(switches)
         self.precharge = label()
         body.addWidget(self.precharge)
@@ -249,7 +247,6 @@ class BusForm(QGroupBox):
 
     def focus_capture(self):
         self.details.setChecked(False)
-        self.inputs[0][0].setFocus()
         scroll = self.studio.device.stack.currentWidget()
         QTimer.singleShot(0, self, lambda: scroll.ensureWidgetVisible(self, 0, 5))
 
@@ -362,9 +359,6 @@ class BusForm(QGroupBox):
         self.measurement.setEnabled(True)
         self.measurement.setCurrentIndex(1)
         self.precharge.setText(PRECHARGE_NOTICE)
-        self.confirm_contact.hide()
-        self.enter_mode.show()
-        self.exit_mode.hide()
         self.relay.setText("继电器请求、逻辑与触点状态未知")
         self.record_state.setText("未记录")
         self.start_record.show()
@@ -568,7 +562,6 @@ class BusForm(QGroupBox):
         s = (w.fresh_status() or {}).get("e4")
         if not s:
             self.relay.setText("继电器请求、逻辑与触点状态未知")
-            self.confirm_contact.hide()
             if self.measurement.currentData() == P3:
                 self.precharge.setText(PRECHARGE_NOTICE)
             return
@@ -577,13 +570,10 @@ class BusForm(QGroupBox):
         if mode and not self.in_mode:
             self.measurement.setCurrentIndex(1)
         self.in_mode = mode
-        self.enter_mode.setVisible(not mode)
-        self.exit_mode.setVisible(mode)
         self.measurement.setEnabled(not mode)
         requested = s.get("target", 0) != 0
         logic = bool(s.get("drive_status", 0) & 1)
         contact = requested and logic and bool(flags & 64)
-        self.confirm_contact.setVisible(mode and requested and logic and not contact)
         self.relay.setText(f"{'独立标定' if mode else '继电器'} · 请求{'吸合' if requested else '释放'} · "
                            f"RELCON 逻辑{'开' if logic else '关'} · 触点{'已确认吸合' if contact else '未核实'}")
         if p3_connected(s):

@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from itertools import count
 from time import monotonic
 
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
 from .ch5_form import BusForm
 from .ch5 import CH5_MODE, valid_zero_load
@@ -97,6 +97,7 @@ class Operation:
     timed_out: bool = False
     receipt_frame: int | None = None
     check: BusCheck | None = None
+    calibrate: bool = False
 
     @property
     def acknowledged(self):
@@ -189,8 +190,12 @@ class An706Panel(QGroupBox):
         self.abort = button("取消标定", self.cancel)
         self.qep = button("开启编码器反馈", self.enable_qep)
         self.clear = button("清除标定", self.clear_calibration)
-        for index, widget in enumerate((self.apply, self.zero, self.abort, self.clear)):
-            grid.addWidget(widget, 7 + index // 2, (index % 2) * 2, 1, 2)
+        actions = QHBoxLayout()
+        actions.addWidget(self.apply)
+        actions.addWidget(self.zero)
+        grid.addLayout(actions, 7, 0, 1, 4)
+        grid.addWidget(self.abort, 8, 0, 1, 2)
+        grid.addWidget(self.clear, 8, 2, 1, 2)
         self.summary = label("等待反馈")
         self.feedback = label("编码器反馈未开启")
         self.progress = QProgressBar()
@@ -223,7 +228,8 @@ class An706Panel(QGroupBox):
         self.t11 = t11
         was_unified, self.unified = self.unified, unified
         was_nominal, self.nominal = self.nominal, enabled
-        self.apply.setText("应用采样参数" if enabled else "应用参数")
+        self.apply.setText("应用增益并校准零偏" if e4 else "应用采样参数" if enabled else "应用参数")
+        self.zero.setVisible(not e4)
         if enabled or was_nominal:
             for index, (use, bias, gain) in enumerate(self.columns):
                 phase = enabled and index < 3
@@ -326,6 +332,7 @@ class An706Panel(QGroupBox):
                 op.config = AppliedConfig(mask, version, biases, self.sample.get("qep_feedback_epoch"))
             elif verb == "an706-zero":
                 op.config = self.applied
+                op.calibrate = bool(self.operation and self.operation.calibrate)
             elif verb == "an706-bus":
                 old = self.applied
                 op.config = AppliedConfig(mask, old.version, biases, old.epoch, old.cal_version,
@@ -389,10 +396,9 @@ class An706Panel(QGroupBox):
                 self.finish("请启用 CH1–3，CH5 在三相校准后单独应用。", True)
                 return
             dc = f"CH4 仅观测，零偏 {pairs[6]} Q16。" if mask & 8 else ""
-            bus = (f"CH5 零偏 {pairs[8]} Q16，增益 {pairs[9]} Q24，已核对标定依据？"
-                   if mask & 16 else "CH5 仅原码，母线未标定。")
-            question = (f"三相名义增益 Q24 · {gains}\n{dc}{bus}\n"
-                        "确认极性、动力与母线隔离、三相实际零流及输出禁止？应用后须重校。")
+            question = (f"三相名义增益 Q24 · {gains}\n{dc}CH5 单独标定。\n"
+                        "确认极性正确、动力与母线已隔离、输出禁止且三相实际零流？\n"
+                        "增益生效后自动采集 1024 点校准零偏。")
         if self.confirm_for(self.apply, title, question) and self.sample:
             version = self.next_version()
             source = "nominal" if self.nominal else "measured"
@@ -474,17 +480,18 @@ class An706Panel(QGroupBox):
         return bool(self.applied and not self.applied.cal_version and self.applied.matches(sample))
 
     def start_zero(self):
-        if self.e4 and not self.can_zero(self.sample or {}):
-            return
-        if self.sample is None or self.sample["active_enable"] & 7 != 7:
-            self.finish("请先应用三相增益并启用三相。", True)
-            return
-        question = ("确认动力及母线已物理隔离、驱动禁止，且三相实际为零电流？" if self.e4 else
-                    "确认外部驱动和动力已物理隔离，且三相实际为零电流？")
-        if self.confirm_for(self.zero, "确认无功率零流", question) and self.sample:
-            version = self.next_version()
-            self.begin("an706-zero", "正在零偏标定…", version, "isolated", "zero-current", version=version,
-                       phase_before=self.phase_settings(self.sample))
+        if self.e4:
+            if not self.operation or not self.operation.calibrate or not self.can_zero(self.sample or {}):
+                return
+        else:
+            if self.sample is None or self.sample["active_enable"] & 7 != 7:
+                self.finish("请先应用三相增益并启用三相。", True)
+                return
+            if not self.confirmation("确认无功率零流", "确认外部驱动和动力已物理隔离，且三相实际为零电流？") or not self.sample:
+                return
+        version = self.next_version()
+        self.begin("an706-zero", "正在零偏标定…", version, "isolated", "zero-current", version=version,
+                   phase_before=self.phase_settings(self.sample))
 
     def cancel(self):
         if self.abort.isEnabled():
@@ -680,10 +687,17 @@ class An706Panel(QGroupBox):
                 self.finish("参数未生效，控制器拒绝了配置。", True)
                 return
             if self.e4:
+                # A reapplication can clear the previous calibration one poll
+                # before status reports it. Wait for both views to agree.
+                if op.calibrate and self.bus.studio.fresh_status().get("e4", {}).get("cal_version"):
+                    return
                 self.applied = self.verified_for(sample)
                 if not self.applied:
                     return
                 self.show_active_biases(sample)
+                if op.calibrate:
+                    self.start_zero()
+                    return
             elif (sample["active_enable"] != op.mask or self.nominal and sample.get("gain_source") != "nominal"
                   or any(lane["active_version"] != op.version or lane["bias_q16"] != bias
                          for lane, bias in zip(active, op.biases))):

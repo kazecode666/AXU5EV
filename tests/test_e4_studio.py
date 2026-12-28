@@ -32,7 +32,7 @@ class Wire:
         self.reset_pair = (0, 0)
         self.reset_ack = False
         self.reopen = False
-        self.config = 0
+        self.config = self.cal_version = 0
         self.startup_pair = None
         self.high_frames = 100
         self.qep_epoch = 1
@@ -100,7 +100,7 @@ class Wire:
             if action == Action.ACK_FAULT:
                 self.fault = 0
                 self.reopen = self.reset_ack = self.lamp = False
-                self.config = 0
+                self.config = self.cal_version = 0
             self.reset_pair = (0, 0)
             self.phase, self.step = (11 if self.fault else 0), 0
             self.select(Mode.IDLE, 0)
@@ -121,9 +121,14 @@ class Wire:
             self.phase, self.reset_pair, self.reset_ack = 1, self.startup_pair, False
             self.lamp = False
             self.qep_epoch += 1
+            self.config = self.cal_version = 0
         elif verb == "an706-config":
             assert self.phase == 1 and self.lamp and args[1:3] == ["7", "nominal"]
             self.config = int(args[0])
+            self.cal_version = 0
+        elif verb == "an706-zero":
+            assert self.phase == 1 and self.config and args[1:] == ["isolated", "zero-current"]
+            self.cal_version = int(args[0])
         phase = self.phase
         reset_fault, reset_epoch = self.reset_pair
         if verb in ("command", "drive-heartbeat"):
@@ -139,7 +144,7 @@ class Wire:
         healthy = self.cfg["values"]["e4"]["settle_n"] if active else 0
         if phase == 1:
             healthy = 0 if reset_fault else self.high_frames
-            flags = int(healthy >= 100) | (16384 if self.reopen else 0)
+            flags = int(healthy >= 100) | (16384 if self.reopen else 0) | (2 if self.cal_version else 0)
         if self.lamp or 3 <= phase <= 10:
             flags |= 8192
         if self.reset_ack:
@@ -165,6 +170,8 @@ class Wire:
                  drop_count=3 if self.aligned else 0, hold_speed_um_s=0, drop_speed_um_s=0,
                  angle_switched=int(self.aligned), supply_mv=48000 if self.charge else 0,
                  capacitor_mv=48000 if self.charge else 0)
+        if phase == 1:
+            e["cal_version"] = self.cal_version
         reply = dict(id=int(seq), boot=101, net_boot=202, r5_frame=self.frame, e4=e)
         if verb == "version":
             reply.update(self.version())
@@ -188,9 +195,13 @@ class Wire:
                                      id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
                                      speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
             if self.config and phase == 1:
-                reply["sample"].update(cal_samples=0, adc_quality=0)
+                if not self.cal_version:
+                    reply["sample"].update(cal_samples=0, adc_quality=0)
+                version = self.cal_version or self.config
                 for lane in reply["sample"]["adc_lanes"][:3]:
-                    lane.update(active_version=self.config, sample_version=self.config)
+                    lane.update(active_version=version, sample_version=version)
+        elif verb == "an706-zero":
+            reply.update(submitted=True, version=self.cal_version, receipt_tick=self.frame * 5000)
         elif verb == "an706-config":
             reply.update(submitted=True, version=self.config, gain_source="nominal", receipt_tick=self.frame * 5000)
         elif verb == "qep-feedback":
@@ -392,6 +403,8 @@ class E4Studio(unittest.TestCase):
         w.e4.confirm.click()
         until(lambda: w.an706_panel.applied and not w.an706_panel.operation)
         self.assertEqual(w.an706_panel.applied.version, self.wire.config)
+        self.assertEqual(w.an706_panel.applied.cal_version, self.wire.cal_version)
+        self.assertEqual(w.latest["cal_samples"], 1024)
 
     def normal_end(self, phase):
         w, wire = self.setup_ui(False)
@@ -418,7 +431,7 @@ class E4Studio(unittest.TestCase):
         wire.high_frames = 100
         self.lamp_and_config(True)
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP, Action.END, Action.LAMP])
-        self.assertEqual(sum(v == "an706-config" for v, *_ in wire.requests), 2)
+        self.assertEqual([v for v, *_ in wire.requests if v.startswith("an706-")], ["an706-config", "an706-zero"] * 2)
         print("END_REOPEN", phase, "STOP=0 END=1 resets=1/0 configs=2", json.dumps(check.record), flush=True)
 
     def test_precharge_end(self):
