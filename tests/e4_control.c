@@ -481,6 +481,66 @@ static void startup(void)
     assert(e4.state == E4_ALIGNMENT);
 }
 
+static void alignment_trace(bool gap)
+{
+    assert(!ax05a_trace_start(E4_ALIGN_TRACE));
+    enable_alignment();
+    assert(!(simulated_drive & 8u) && ax05a_trace_start(E4_ALIGN_TRACE));
+    assert(!ax05a_trace_poll() && !ax05a_trace_start(AX05A_ALL));
+    ok(AX05A_ALIGN_START);
+    const unsigned count = gap ? 8u : AX05A_TRACE_CAPACITY;
+    for (unsigned n = 0; online_trace.count < count && n < count + 5; ++n) {
+        advance_frames(1);
+        assert(!ax05a_trace_poll());  /* P300 is too early. */
+        pl.phase = 2505;
+        if (drive.adopted != 7) {
+            assert(!ax05a_trace_poll());
+            continue;
+        }
+        if (gap && n == 4) continue;
+        adc_snapshot(drive.config, e4.cal_version);
+        observation[10] = 1u << 21;
+        observation[14] = simulated_e4.bus;
+        observation[41] = 3;
+        observation[42] = observation[63] = observation[64] = pl.feedback.id;
+        observation[43] = observation[4];
+        observation[44] = observation[5];
+        observation[45] = pl.applied_version + (gap && n == 5);
+        observation[49] = 1u << 22;
+        observation[57] = 1u << 29;
+        observation[73] = 1u << 17;
+        if (gap && n == 6) observation[64]--;
+        assert(ax05a_trace_poll());
+    }
+    if (gap) {
+        ok(AX05A_STOP);
+        assert(!ax05a_trace_poll());
+    }
+    Ax05aTraceInfo info = ax05a_trace_info();
+    assert(!info.active && info.full == !gap && info.discontinuous == gap &&
+           info.missed == (gap ? 1u : 0u) && info.count == count);
+    Ax05aSample row;
+    uint64_t start = 0;
+    unsigned valid = 0;
+    for (unsigned i = 0; i < count; i++) {
+        assert(ax05a_trace_read(info.capture_id, i, &row));
+        if (!i) start = row.tick;
+        assert(row.ps.p0_valid && row.ps.p0_target == row.sample_id && row.ps.tick == row.tick);
+        assert((row.ps.stage_readback & 7u) == 7u && (row.ps.stage_readback & 8u || !i));
+        if (!gap) assert(row.sample_id == drive.alignment_start_id + i * AX04B_ID_STEP &&
+                         row.tick == start + i * AX04B_TICK_STEP);
+        if (row.groups == AX05A_ALL) {
+            assert(row.ps.p0_version == row.foc_reference_version && row.ps.pwm_receipt &&
+                   row.ia_a == 0.125 && row.id_a == 0.125 && row.id_ref_a == 0.25 &&
+                   row.duty_u_q30 == (1u << 29) && row.an706.vdc_v == 48);
+            valid++;
+        }
+    }
+    assert(valid == count - (gap ? 2u : 0u));
+    printf("PASS Trace count=%u valid=%u missed=%u span=%llu ticks\n", count, valid,
+           info.missed, (unsigned long long)(row.tick - start));
+}
+
 static void cancel_before_pwm(bool alignment)
 {
     const char *window[] = {"request", "queued", "P1", "P300"};
@@ -936,6 +996,10 @@ int main(int argc, char **argv)
                e4.first_speed_valid && e4.first_sample == pl.feedback.id &&
                e4.first_speed_um_s == direction * 30000 && e4.first_v_limit_um_s == 30000);
         printf("PASS %s trip=%d um/s (before ARM)\n", name, e4.first_speed_um_s);
+        return 0;
+    }
+    if (!strcmp(name, "trace") || !strcmp(name, "trace-gap")) {
+        alignment_trace(!strcmp(name, "trace-gap"));
         return 0;
     }
     if (exit_case(name)) return 0;

@@ -145,6 +145,16 @@ static void write_sample(Response *response, const Ax05aSample *sample)
         append(response, "]");
     }
     const Ax05aPsFrame *ps = &sample->ps;
+#ifdef E4_CONTROL
+    if (ps->stage_readback) {
+        UINT_FIELD(ps, stage_readback);
+        UINT_FIELD(ps, control_state);
+        BOOL_FIELD(ps, pwm_receipt);
+        UINT_FIELD(sample, duty_u_q30);
+        UINT_FIELD(sample, duty_v_q30);
+        UINT_FIELD(sample, duty_w_q30);
+    }
+#endif
     UINT_FIELD(ps, command_revision);
     UINT_FIELD(ps, mode);
     UINT_FIELD(ps, alignment_state);
@@ -701,7 +711,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
     }
     if (strcmp(verb, "trace-start") == 0) {
         uint32_t groups;
-        if (!uint_arg(&args, &groups) || *args || !groups || (groups & ~AX05A_ALL)) {
+        if (!uint_arg(&args, &groups) || *args || !ax05a_trace_mask_valid(groups)) {
             return "BAD_REQUEST";
         }
         if (!ax05a_trace_start(groups)) {

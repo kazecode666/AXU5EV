@@ -29,6 +29,8 @@ static struct {
     uint32_t id, fault, phase, sample_flags, config, expected_enable;
     uint32_t peak, low_count, precharge_age, cal_age, previous_state;
     uint32_t sent, adopted, version, low_mv, high_mv;
+    uint32_t alignment_start_id;
+    uint8_t stage_readback;
     uint32_t feedback_age, detail, cal_version, bus_version;
     int32_t sum_q24;
     bool expect, calibration_seen, first_pwm, speed_valid, feedback_seen, recovered;
@@ -257,6 +259,8 @@ static StopReason e4_adoption(uint32_t status)
     if (!(status & AX04B_ACTIVE_VALID) || read_rt(AX04B_APPLIED_TARGET) != drive.id ||
         read_rt(AX04B_APPLIED_VERSION) != drive.version ||
         (d != expected && !(first_pwm && d == 55u))) return AX04B_STOP_STAGE;
+    drive.stage_readback = (uint8_t)d;
+    if (first_pwm && selected.online_mode == AX05A_ALIGNMENT) drive.alignment_start_id = drive.id;
     drive.first_pwm = first_pwm;
     drive.adopted = stage;
     if (e4.state == E4_STOPPING) {
