@@ -2,6 +2,10 @@
 
 [执行任务书与审查意见](https://github.com/kazecode666/AXU5EV/pull/108) · [E4-1 合并基线](https://github.com/kazecode666/AXU5EV/commit/640c6ddaf3b2694df65ce81558fc8a320230f417) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [app2 回退清单](../../verification/experiment/e4/review1/manifest.json)
 
+## [PR #114](https://github.com/kazecode666/AXU5EV/pull/114) · 首次对齐离线准备
+
+[操作卡](../../verification/experiment/e4/review114/CARD.md) · [对照与验证](../../verification/experiment/e4/review114/README.md) · [d4/app12b](../../verification/experiment/e4/review114/manifest.json)。承接已合并 #112、#113。本机 CH5 已准备，实机下发与功率放行均为 NOT_RUN。
+
 ## [PR #111](https://github.com/kazecode666/AXU5EV/pull/111) · 零偏验收与独立 CH5
 
 [app7 两份记录](../../verification/experiment/e4/e4_3a_app7_field.md) · [取点与复用](../../verification/experiment/e4/review111b/README.md) · [第三轮软件验证](../../verification/experiment/e4/review111c/README.md) · [app11 清单](../../verification/experiment/e4/review111c/manifest.json)。d4/app11 支持 CH5 实测增益，独立 RELCON 由人工核实预充后点击请求。PS 通过 0xd8 更新许可，0xd0 请求并回读，PL 保持功率互锁。实机验证 NOT_RUN。

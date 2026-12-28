@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#110](../verification/experiment/e4/review110/README.md) 已合并，[app7 记录](../verification/experiment/e4/e4_3a_app7_field.md)已归档。[#111 交付](../verification/experiment/e4/review111c/README.md)使用 d4/app11。[app11 CH5 三点](../verification/studio/ch5_recovery.md)已采集，Studio 可从原趋势恢复，尚未下发与回读。
+[#113](../verification/studio/ch5_recovery.md) 已合并。[PR #114 交付](../verification/experiment/e4/review114/README.md)使用 d4/app12b。app11 实测三点已按原身份封存，本机另存匹配 app12b 的提案，未实机回读、未放行。
 
 | 位置 | 使用方式 |
 |---|---|
-| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | PR #113 分支 `fix/studio-record-name-ime` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
+| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | PR #114 分支 `codex/e4-first-pwm-alignment` 的源码和桌面 Studio 起始目录。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `D:/Project/AXU5EV/.runtime/e4/d4` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
-| `d4/app11` | [当前清单](../verification/experiment/e4/review111c/manifest.json)对应 schema 6。FLOW → network → Debug 选 `MBDL4_E4_Unified_Auto`，手动备用为 `MBDL4_E4_Unified_Manual`。独立吸合须经操作者本人现场核实预充后点击，重连不恢复。 |
+| `d4/app12b` | [当前清单](../verification/experiment/e4/review114/manifest.json)与[首次对齐操作卡](../verification/experiment/e4/review114/CARD.md)。schema 6，双核 `87a52c3`，FLOW → network → Debug → `MBDL4_E4_Unified_Auto`。备用 `MBDL4_E4_Unified_Manual`。中间目录 app12 不用于交付。 |
+| `d4/app11` | [整套回退](../verification/experiment/e4/review111c/manifest.json)。换回双核 `100e965` 和原一键项，打开 `D:/Project/AXU5EV/.runtime/e4/app11-studio-aae64aa/Motor Control Studio app11.lnk`。桌面原快捷方式仍用于 t11。 |
 | `d4/app10` | [第二轮清单](../verification/experiment/e4/review111b/manifest.json)对应双核 `0330b94` 和原 Auto / Manual 启动项。整套回退用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app10-studio-de83567`。app10 缺少同帧回读字段，勿混用 app11 Studio。 |
 | `d3/app9` | 回退配套用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app9-studio-060a36d`。[首轮清单](../verification/experiment/e4/review111/manifest.json)。A53_0 `network/build/network.elf`、R5F_0 `control/build/control.elf` 均为 `9448379`，schema 5。原始 `network/_ide/launch.json` 是手动项。app8、app8b、app8c 是旧判据的中间构建，请勿使用。 |
 | `d3/app7` | [CTRL_EN 修复包](../verification/experiment/e4/review110/manifest.json)。保留两核 `23afd5a`、schema 4 和现场一键项。回退用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app7-studio-82b29b3`。 |
