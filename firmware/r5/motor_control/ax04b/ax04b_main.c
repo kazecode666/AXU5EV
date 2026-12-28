@@ -87,7 +87,8 @@ typedef enum {
     AX04B_STOP_PHASE_CURRENT, AX04B_STOP_SPEED, AX04B_STOP_MEASUREMENT, AX04B_STOP_UNSET
 #ifdef E4_CONTROL
     , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK,
-    AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK
+    AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK,
+    AX04B_STOP_CONFIG, AX04B_STOP_PHASE_SAMPLE
 #endif
 } StopReason;
 
@@ -524,10 +525,18 @@ static void observe_pl_permission(uint32_t status, const Ax04bCommand *command)
 #define HOST_FRAMES 25000u
 #endif
 static volatile uint32_t host_frames;
+static bool host_required(void)
+{
+#ifdef E4_CONTROL
+    if (e4_relay_requested()) return true;
+#endif
+    return safety.armed;
+}
+
 void t11_status_received(void)
 {
     const uint32_t cpsr = irq_lock();
-    if (safety.armed) {
+    if (host_required()) {
         host_frames = HOST_FRAMES;
     }
     irq_unlock(cpsr);
@@ -718,6 +727,11 @@ static void frame_interrupt(void *unused)
     drive.peak = (phase_sample >> 4) & 0x7ffffffu;
     drive.bus_mv = read_rt(E4_BUS_Q24) * (1000.0 * 0x1p-24);
     drive.sample_flags = read_rt(E4_SAMPLE_FLAGS);
+    drive.sum_q24 = (int32_t)read_rt(E4_SUM_Q24);
+    e4.bus_gain_q24 = (int32_t)read_rt(E4_ACTIVE_GAIN);
+    drive.detail = 0;
+    drive.cal_version = feedback.calibration_version;
+    drive.bus_version = feedback.config_version;
 #endif
 #endif
     const uint32_t check_status = read_rt(AX04B_STATUS);
@@ -782,7 +796,7 @@ static void frame_interrupt(void *unused)
         observe_pl_permission(status, command);
     }
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
-    if (safety.armed && (host_frames == 0u || --host_frames == 0u)) {
+    if (host_required() && (host_frames == 0u || --host_frames == 0u)) {
         revoke_permission(AX04B_STOP_HOST_TIMEOUT, status, command);
     }
 #endif
@@ -985,7 +999,8 @@ static void frame_interrupt(void *unused)
             record.safety_pass = true;
         } else if (!transport_invalid &&
 #ifdef E4_CONTROL
-                   e4.state != E4_STOP && e4.state != E4_FAULT &&
+                   /* d4 rejects all reference commits in relay-only CH5 mode. */
+                   e4.state != E4_STOP && e4.state != E4_FAULT && !(e4.flags & E4_CH5_MODE) &&
 #endif
                    (ax04b_build_mode != AX04B_AN706 ||
                     (ax04b_current_qualified(&feedback) && (status & AX04B_LIVE_INVALID) == 0u))) {
@@ -1168,6 +1183,9 @@ static void frame_interrupt(void *unused)
             .sample_id = feedback.id, .tick = feedback.tick,
             .command_revision = command->online_revision, .mode = safety.armed ? command->online_mode : AX05A_IDLE,
             .quality = feedback.quality, .fault = feedback.fault,
+#ifdef E4_CONTROL
+            .sample_bus_valid = (e4.flags & E4_BUS_VALID) != 0u,
+#endif
             .host_status = host_receipt_status, .host_receipt_revision = host_receipt_revision,
             .position_mm = result.position_mm, .speed_mm_s = result.speed_mm_s,
             .position_ref_mm = result.position_ref_mm, .speed_ref_mm_s = result.speed_ref_mm_s,
@@ -1971,7 +1989,13 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
 #ifdef E4_CONTROL
-    if ((request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE) && !e4_snapshot_matches(true)) {
+    if ((request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE ||
+         request->action == AX05A_CH5_ENTER) && !e4_snapshot_matches(true)) {
+        reply.decision = AX05A_NOT_READY;
+        return reply;
+    }
+    if ((e4.flags & E4_CH5_MODE) && request->action != AX05A_CH5_EXIT &&
+        request->action != AX05A_CH5_RELAY && request->action != AX05A_CONTACT) {
         reply.decision = AX05A_NOT_READY;
         return reply;
     }
@@ -2368,7 +2392,7 @@ bool ax05a_read_sample(Ax05aSample *sample)
             drive.config && !e4.bus_pending && e4.bus_version && (drive.expected_enable & 16u) &&
             adc->active_enable == drive.expected_enable && adc->raw_valid &&
             adc->active_version[4] == e4.bus_version && adc->sample_version[4] == e4.bus_version &&
-            adc->active_bias_q16[4] == drive.bus_bias;
+            adc->active_bias_q16[4] == drive.bus_bias && e4.bus_gain_q24 == drive.bus_gain;
         irq_unlock(key);
         if (!bus) adc->valid_mask &= ~16u;
 #endif

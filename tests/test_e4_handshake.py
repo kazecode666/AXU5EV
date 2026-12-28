@@ -1,5 +1,7 @@
 """E4 Qt handshake against a local C mailbox and TCP dispatcher only."""
+import importlib.util
 import json
+import shutil
 import subprocess
 from zipfile import ZipFile
 from pathlib import Path
@@ -8,7 +10,6 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-import test_motor_control_ethernet as protocol
 from test_motor_control_studio import (Action, QApplication, QFontDatabase, QSettings, ROOT, Studio,
                                        style, until, native_compiler, Loopback, build_fixture)
 from scripts.motor_control_studio.worker import E4_HANDSHAKE_SECONDS
@@ -31,12 +32,19 @@ class Handshake(unittest.TestCase):
         frozen = root / "app5"
         archive = root / "app5.zip"
         subprocess.run(["git", "archive", "-o", str(archive), commit, "firmware/a53_ro",
-                        "firmware/r5", "integration/r5_ethernet"], cwd=ROOT, check=True)
+                        "firmware/r5", "integration/r5_ethernet", "tests/test_motor_control_ethernet.py",
+                        "tests/motor_control_ethernet_fixture.c", "verification/experiment/ax04b/test_r5_runtime.c",
+                        "verification/experiment/ax05a/test_online.c"],
+                       cwd=ROOT, check=True)
         with ZipFile(archive) as files:
             files.extractall(frozen)
-        with patch.object(protocol, "ROOT", frozen), patch.object(protocol, "fixture_commit", return_value=commit):
-            lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=ROOT / ".runtime/e4/r13/profiles/formal")
+        shutil.copyfile(ROOT / "tests/e2_fixture.c", frozen / "tests/e2_fixture.c")
+        spec = importlib.util.spec_from_file_location("app5", frozen / "tests/test_motor_control_ethernet.py")
+        protocol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(protocol)
+        with patch.object(protocol, "fixture_commit", return_value=commit):
+            lib = protocol.build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                                         run=ROOT / ".runtime/e4/r13/profiles/formal")
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -57,11 +65,11 @@ class Handshake(unittest.TestCase):
                 w.connect_button.click()
                 until(lambda: w.worker is None, E4_HANDSHAKE_SECONDS + 2)
                 elapsed = monotonic() - start
-                self.assertIn("R5F 握手超时", w.notice.text())
+                self.assertIn("A53 构建身份不匹配", w.notice.text())
                 self.assertFalse(w.actions[Action.ARM].isEnabled())
-                self.assertGreater(len(replies), 2)
-                self.assertTrue(all(row.get("data_valid") is False for row in replies))
-                self.assertGreaterEqual(elapsed, E4_HANDSHAKE_SECONDS - .1)
+                self.assertEqual(len(replies), 1)
+                self.assertEqual(replies[0]["build_id"], "mbdl4-e4-unified-2")
+                self.assertIs(replies[0]["data_valid"], False)
                 print("PASS app5 A53", commit, "app4 ABI 0x45340003", len(replies), "invalid",
                       round(elapsed, 3), "s", replies[0], w.notice.text(), flush=True)
             finally:
@@ -84,20 +92,22 @@ class Handshake(unittest.TestCase):
             try:
                 def waiting(packet):
                     replies.append(json.loads(packet))
-                def old(packet):
-                    waiting(packet)
-                    lib.fixture_app4_header()
+                for header in (lib.fixture_app4_header, lib.fixture_app7_header, lib.fixture_app9_header):
+                    def old(packet, publish=header):
+                        waiting(packet)
+                        publish()
 
-                with board.lock:
-                    lib.fixture_e2_pause(1)
-                    lib.fixture_app4_header()
-                    board.reply_hook = old
-                w.connect_button.click()
-                until(lambda: w.worker is None)
-                self.assertIn("不兼容", w.notice.text())
-                self.assertEqual(replies[-1]["error"], "R5_ABI_MISMATCH")
-                self.assertFalse(w.actions[Action.ARM].isEnabled())
-                print("PASS app4 header", replies, w.notice.text(), flush=True)
+                    with board.lock:
+                        lib.fixture_e2_pause(1)
+                        header()
+                        board.reply_hook = old
+                        replies.clear()
+                    w.connect_button.click()
+                    until(lambda: w.worker is None)
+                    self.assertIn("不兼容", w.notice.text())
+                    self.assertEqual(replies[-1]["error"], "R5_ABI_MISMATCH")
+                    self.assertFalse(w.actions[Action.ARM].isEnabled())
+                    print("PASS", header.__name__, w.notice.text(), flush=True)
                 w.grab().save(str(root / "abi.png"))
                 # STOP remains routable. An incompatible peer cannot confirm it.
                 with board.client() as client:

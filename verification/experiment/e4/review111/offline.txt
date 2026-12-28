@@ -1,0 +1,158 @@
+kazecode666/AXU5EV PR #111 · offline only · board NOT_RUN
+R5F / A53_0 94483795eb5a009a5d5919d1793f57d37f2402b7
+Studio ed1ff60b796477b1bc392ce0e909e7a6e4d9f0a2
+
+[C / simulated PL]
+PASS deny-cal ACK->fresh startup->lamp->34 old_irq=1 cal=35 count=1024 no_power
+PASS reject-config current tag rejected
+PASS zero-version
+PASS feedback-speed- writes=0 outputs=0 reason=0 fault=0
+PASS reset-high writes=0 outputs=0 reason=0 fault=0
+PASS reset-recover writes=0 outputs=0 reason=0 fault=0
+PASS cal-sum reason=20 outputs=0
+PASS cal-mask reason=24 outputs=0
+PASS feedback-sum reason=0 detail=0 CTRL=1
+PASS feedback-invalid reason=25 detail=9 CTRL=0
+PASS feedback-version reason=24 detail=6 CTRL=0
+PASS feedback-torn reason=2 detail=0 CTRL=0
+PASS feedback-recal reason=20 detail=11 CTRL=0
+i_sum +125/-150 mA accepted, states=0x7fa/0x7fa, peak exit check retained
+PASS formal-sum state=0 reason=0 frame=57749
+PASS ch5-relay reason=0 detail=0 CTRL=1
+PASS ch5-stop reason=0 detail=0 CTRL=0
+PASS ch5-loss reason=19 detail=0 CTRL=0
+PASS ch5-timeout reason=11 detail=0 CTRL=0
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19
+PASS no-bus cal=1024 CH5_invalid reference=1 precharge_denied=1 recovered_then_lost=19
+PASS fault state=11 reason=21 frame=50070
+PASS timeout state=11 reason=17 frame=59871
+PASS speed-run
+PASS speed-ready
+PASS travel state=11 reason=12 frame=6369
+PASS current state=0 reason=0 frame=6374
+PASS r5-current state=11 reason=13 frame=6367
+
+[C mailbox / TCP dispatch]
+CONTINUOUS {(1, 1)} 57050 [0, 1, 3, 7, 3, 1, 3, 7, 3, 1, 3, 7, 3, 1, 0]
+PASS only explicit owner heartbeat renewed 5000
+PASS queued STOP preempted CONTACT during TX
+PASS END followed by a late heartbeat: NOT_ARMED, same connection reads STOP
+PASS disconnect and replacement: no relay, no heartbeat owner, no replay
+PASS A53 reboot revoked relay
+PASS R5_COMMIT_MISMATCH STOP effective, mixed reboot blocked, correct reconnect ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1161035781
+PASS R5_COMMIT_MISSING STOP effective, mixed reboot blocked, correct reconnect ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1161035781
+PASS CH5 owner lost: relay released, no request or permission restored
+PASS mismatched R5 rejected
+
+[flow9]
+PASS P3 measured, resampled, released, saved, recalibrated, reused and read back
+test_ch5_relay_only (test_e42_flow.Flow.test_ch5_relay_only) ... ok
+PASS CH5 23 3 (708640768, 708575232, 708706304, 0, 134217728)
+PASS CH5 7 4 (708640768, 708575232, 708706304, 0, 0)
+PASS CH5 23 5 (708640768, 708575232, 708706304, 0, 134217728)
+test_independent_bus (test_e42_flow.Flow.test_independent_bus) ... ok
+PASS CH5 events ['配置生效', '校准生效', 'CH5 更新', 'CH5 撤销', 'CH5 更新']
+test_direct_high (test_e42_flow.Flow.test_direct_high) ... ok
+PASS CH5 23 3 (708640768, 708575232, 708706304, 0, 134217728)
+PASS CH5 7 4 (708640768, 708575232, 708706304, 0, 0)
+PASS CH5 23 5 (708640768, 708575232, 708706304, 0, 134217728)
+PASS +125/-198 mA steady and single-IRQ pulses in state 3
+PASS +125/-198 mA steady and single-IRQ pulses in state 4
+PASS +125/-198 mA steady and single-IRQ pulses in state 5
+PASS +125/-198 mA steady and single-IRQ pulses in state 6
+PASS +125/-198 mA steady and single-IRQ pulses in state 7
+PASS +125/-198 mA steady and single-IRQ pulses in state 8
+PASS +125/-198 mA steady and single-IRQ pulses in state 9
+PASS +125/-198 mA steady and single-IRQ pulses in state 8
+test_power_current_sum (test_e42_flow.Flow.test_power_current_sum) ... ok
+Ran 4 tests in 170.298s
+OK
+PASS Qt+C END=1 STOP=0 resets=1/0 lamp=2 configs=2 (1, 1) healthy 100
+
+[review9]
+test_application_readback_and_invalidation (test_e42_recording.Recording.test_application_readback_and_invalidation) ... ok
+test_ch5_duplicate_csv_provenance (test_e42_recording.Recording.test_ch5_duplicate_csv_provenance) ... ok
+test_ch5_fit (test_e42_recording.Recording.test_ch5_fit) ... ok
+test_ch5_replay_distinguishes_p3_from_released_feedback (test_e42_recording.Recording.test_ch5_replay_distinguishes_p3_from_released_feedback) ... ok
+test_ch5_reply_session_and_readback (test_e42_recording.Recording.test_ch5_reply_session_and_readback) ... ok
+test_ch5_summary_keeps_origin_and_distinguishes_requests (test_e42_recording.Recording.test_ch5_summary_keeps_origin_and_distinguishes_requests) ... ok
+test_conversion_and_markers (test_e42_recording.Recording.test_conversion_and_markers) ... ok
+test_diagnostic_endpoints (test_e42_recording.Recording.test_diagnostic_endpoints) ... ok
+test_feedback_paths_without_reset (test_e42_recording.Recording.test_feedback_paths_without_reset) ... ok
+test_feedback_windows_end_before_power (test_e42_recording.Recording.test_feedback_windows_end_before_power) ... ok
+test_first_current_in_legacy_records (test_e42_recording.Recording.test_first_current_in_legacy_records) ... ok
+test_first_eligible_frame_immediately_followed_by_next_operation (test_e42_recording.Recording.test_first_eligible_frame_immediately_followed_by_next_operation) ... ok
+test_first_fault_preserves_stage_and_signed_sum (test_e42_recording.Recording.test_first_fault_preserves_stage_and_signed_sum) ... ok
+test_first_high_can_lead_the_raw_sample_by_one_slot (test_e42_recording.Recording.test_first_high_can_lead_the_raw_sample_by_one_slot) ... ok
+test_history_and_repeated_packets (test_e42_recording.Recording.test_history_and_repeated_packets) ... ok
+test_incomplete_stop_ui_and_archive (test_e42_recording.Recording.test_incomplete_stop_ui_and_archive) ... ok
+test_manual_reset_waits_for_qualified_high (test_e42_recording.Recording.test_manual_reset_waits_for_qualified_high) ... ok
+test_no_reset_events_without_receipt (test_e42_recording.Recording.test_no_reset_events_without_receipt) ... ok
+test_offline_ch5_preview_never_writes (test_e42_recording.Recording.test_offline_ch5_preview_never_writes) ... ok
+test_phases_and_reset_receipt_first (test_e42_recording.Recording.test_phases_and_reset_receipt_first) ... ok
+test_reopen_trend_does_not_reapply_or_recalibrate (test_e42_recording.Recording.test_reopen_trend_does_not_reapply_or_recalibrate) ... ok
+test_short_recovery_between_pc_samples (test_e42_recording.Recording.test_short_recovery_between_pc_samples) ... ok
+test_sidecar (test_e42_recording.Recording.test_sidecar) ... ok
+test_window_requires_current_readback (test_e42_recording.Recording.test_window_requires_current_readback) ... ok
+test_automatic_selection_uses_only_latest_stable_segment (test_ch5.Ch5.test_automatic_selection_uses_only_latest_stable_segment) ... ok
+test_feedback_phase_sum_is_diagnostic_only (test_ch5.Ch5.test_feedback_phase_sum_is_diagnostic_only) ... ok
+test_interruptions_split_intervals (test_ch5.Ch5.test_interruptions_split_intervals) ... ok
+test_invalid_boot_or_incomplete_archive_never_authorizes (test_ch5.Ch5.test_invalid_boot_or_incomplete_archive_never_authorizes) ... ok
+test_meter_swing_and_independent_zero_boundaries (test_ch5.Ch5.test_meter_swing_and_independent_zero_boundaries) ... ok
+test_mismatched_gain_retains_both_residuals (test_ch5.Ch5.test_mismatched_gain_retains_both_residuals) ... ok
+test_missing_or_inconsistent_evidence (test_ch5.Ch5.test_missing_or_inconsistent_evidence) ... ok
+test_observed_statistics (test_ch5.Ch5.test_observed_statistics) ... ok
+test_only_matching_measurements_can_be_reused_without_permission (test_ch5.Ch5.test_only_matching_measurements_can_be_reused_without_permission) ... ok
+test_p3_requires_confirmed_relay_only_and_contact_drop (test_ch5.Ch5.test_p3_requires_confirmed_relay_only_and_contact_drop) ... ok
+test_rejected_third_point_never_refits (test_ch5.Ch5.test_rejected_third_point_never_refits) ... ok
+test_two_point_preview_then_independent_verification (test_ch5.Ch5.test_two_point_preview_then_independent_verification) ... ok
+test_zero_polarity_duplicate_clipping_and_quantization (test_ch5.Ch5.test_zero_polarity_duplicate_clipping_and_quantization) ... ok
+test_capture_retake_and_reuse (test_ch5_form.Ch5Form.test_capture_retake_and_reuse) ... ok
+test_old_count_after_clear_is_not_a_new_calibration (test_ch5_form.Ch5Form.test_old_count_after_clear_is_not_a_new_calibration) ... ok
+test_recording_and_p3 (test_ch5_form.Ch5Form.test_recording_and_p3) ... ok
+test_reconfigure_and_clear (test_ch5_session.Session.test_reconfigure_and_clear) ... ok
+test_disconnect (test_ch5_session.Session.test_disconnect) ... ok
+test_stop_apply_before_sample (test_ch5_session.Session.test_stop_apply_before_sample) ... ok
+Ran 43 tests in 34.670s
+OK
+
+[hs9]
+PASS fixture_app4_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS fixture_app7_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+test_prior_abi_timeout_and_reconnect (test_e4_handshake.Handshake.test_prior_abi_timeout_and_reconnect) ... ok
+Ran 1 test in 29.358s
+OK
+PASS delayed start and recovered pair 94483795eb5a009a5d5919d1793f57d37f2402b7 STOP available
+
+[startup9]
+test_default_ack_fault_new_feedback (__main__.E4Studio.test_default_ack_fault_new_feedback) ... ok
+test_first_speed_validity (__main__.E4Studio.test_first_speed_validity) ... ok
+Ran 2 tests in 26.547s
+OK
+
+[Qt + C power session, PC trend.csv rows, i_sum mA]
+state  n  min  max
+3 16 -197.671294 +124.845028
+4 7 -197.671294 +124.845028
+5 10 -197.671294 +124.845028
+6 11 -197.671294 +124.845028
+7 35 -197.671294 +124.845028
+8 25 -197.671294 +124.845028
+9 10 -197.671294 +124.845028
+10 3 -197.671294 -197.671294
+
+[Vitis offline pair check]
+E4 firmware source 94483795eb5a009a5d5919d1793f57d37f2402b7
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539 trip_ready True
+network 0x10000000 0x100349c0
+network 0x10200000 0x10851380
+network loaded commit 94483795eb5a009a5d5919d1793f57d37f2402b7
+AArch64 0x10000000 4e9daf7bfe7717bafc28dee450a4ea918eabe7526eb0453d23d731008b7a3129
+control 0x0 0x7d8
+control 0x100000 0x1899c0
+control loaded commit 94483795eb5a009a5d5919d1793f57d37f2402b7
+ARM 0x3c 5c05ef49946de605f7be2e2b5283c69cda32b355476a80658137dd035880ec5f
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d3\app9\manifest.json ba760e7007419bc901b93b89db94ef7d9d6a090f681b7977f4742448b5182100
+PASS

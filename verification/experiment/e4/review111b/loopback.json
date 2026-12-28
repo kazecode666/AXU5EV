@@ -1,0 +1,524 @@
+{
+  "source": "Qt + A53/R5F host loopback. Modeled sensor inputs. Explicit UI actions, no injected precharge signal.",
+  "runs": [
+    {
+      "test_id": "7037b5f393f34d80ad97ea01f1f12f12",
+      "commit": "0330b9478cb2959eab1b3592aefeb033291cecbe",
+      "checks": [
+        {
+          "version": 3,
+          "mask": 23,
+          "gain_q24": 51202,
+          "bias_q16": 0,
+          "result": "verified",
+          "sample": {
+            "tick": 256810000,
+            "sample_id": 25681000,
+            "r5_frame": 51362,
+            "valid_mask": 55,
+            "active_enable": 23,
+            "qep_feedback_epoch": 1,
+            "cal_samples": 1024,
+            "raw": 11796,
+            "bias_q16": 0,
+            "active_version": 3,
+            "sample_version": 3,
+            "cal_version": 2,
+            "bus_version": 3,
+            "bus_sample": 25676500,
+            "bus_gain_q24": 51202,
+            "converted": true,
+            "vdc_v": 35.99994134902954,
+            "foc_vdc_valid": false,
+            "foc_vdc_v": null
+          }
+        },
+        {
+          "version": 4,
+          "mask": 7,
+          "gain_q24": 0,
+          "bias_q16": 0,
+          "result": "verified",
+          "sample": {
+            "tick": 291160000,
+            "sample_id": 29116000,
+            "r5_frame": 58232,
+            "valid_mask": 39,
+            "active_enable": 7,
+            "qep_feedback_epoch": 1,
+            "cal_samples": 1024,
+            "raw": 11796,
+            "bias_q16": 0,
+            "active_version": 4,
+            "sample_version": 4,
+            "cal_version": 2,
+            "bus_version": 4,
+            "bus_sample": 29111500,
+            "bus_gain_q24": 0,
+            "converted": false,
+            "vdc_v": null,
+            "foc_vdc_valid": false,
+            "foc_vdc_v": null
+          }
+        },
+        {
+          "version": 5,
+          "mask": 23,
+          "gain_q24": 51202,
+          "bias_q16": 0,
+          "result": "verified",
+          "sample": {
+            "tick": 298560000,
+            "sample_id": 29856000,
+            "r5_frame": 59712,
+            "valid_mask": 55,
+            "active_enable": 23,
+            "qep_feedback_epoch": 1,
+            "cal_samples": 1024,
+            "raw": 11796,
+            "bias_q16": 0,
+            "active_version": 5,
+            "sample_version": 5,
+            "cal_version": 2,
+            "bus_version": 5,
+            "bus_sample": 29851500,
+            "bus_gain_q24": 51202,
+            "converted": true,
+            "vdc_v": 35.99994134902954,
+            "foc_vdc_valid": false,
+            "foc_vdc_v": null
+          }
+        },
+        {
+          "version": 8,
+          "mask": 23,
+          "gain_q24": 51202,
+          "bias_q16": 0,
+          "result": "verified",
+          "sample": {
+            "tick": 350885000,
+            "sample_id": 35088500,
+            "r5_frame": 70177,
+            "valid_mask": 55,
+            "active_enable": 23,
+            "qep_feedback_epoch": 1,
+            "cal_samples": 1024,
+            "raw": 11796,
+            "bias_q16": 0,
+            "active_version": 8,
+            "sample_version": 8,
+            "cal_version": 7,
+            "bus_version": 8,
+            "bus_sample": 35084000,
+            "bus_gain_q24": 51202,
+            "converted": true,
+            "vdc_v": 35.99994134902954,
+            "foc_vdc_valid": false,
+            "foc_vdc_v": null
+          }
+        }
+      ],
+      "records": [
+        {
+          "time": "2026-12-28T18:04:23.782+08:00",
+          "kind": "ch5_saved",
+          "chain": "模拟板 1 · AN706 ±5 V",
+          "record": "20261228_180423_593870.json",
+          "measurement": "P3（DC1+ 对 MOT_GND，吸合后）"
+        },
+        {
+          "time": "2026-12-28T18:04:25.557+08:00",
+          "kind": "ch5_saved",
+          "chain": "模拟板 1 · AN706 ±5 V",
+          "record": "20261228_180425_458599.json",
+          "measurement": "P3（DC1+ 对 MOT_GND，吸合后）"
+        },
+        {
+          "time": "2026-12-28T18:04:27.236+08:00",
+          "kind": "ch5_reuse",
+          "chain": "模拟板 1 · AN706 ±5 V",
+          "measurement": "P3（DC1+ 对 MOT_GND，吸合后）",
+          "source": "模拟",
+          "record": "20261228_180425_458599.json",
+          "skipped_files": [
+            "99991231_235959_999999.json"
+          ]
+        },
+        {
+          "time": "2026-12-28T18:04:28.379+08:00",
+          "kind": "ch5_saved",
+          "chain": "模拟板 1 · AN706 ±5 V",
+          "record": "20261228_180428_195607.json",
+          "measurement": "P3（DC1+ 对 MOT_GND，吸合后）"
+        }
+      ],
+      "manual": [
+        {
+          "time": "2026-12-28T18:04:18.034+08:00",
+          "kind": "receipt",
+          "operation": "CH5_ENTER",
+          "request": {
+            "action": 25,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 116,
+          "ipc_request_id": 5,
+          "firmware_request_id": 2,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 25702,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 32
+        },
+        {
+          "time": "2026-12-28T18:04:18.599+08:00",
+          "kind": "ch5_manual_request",
+          "cal_version": 2
+        },
+        {
+          "time": "2026-12-28T18:04:18.638+08:00",
+          "kind": "receipt",
+          "operation": "CH5_RELAY",
+          "request": {
+            "action": 26,
+            "mode": 0,
+            "revision": 2,
+            "values": {}
+          },
+          "id": 130,
+          "ipc_request_id": 6,
+          "firmware_request_id": 3,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 29137,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 33
+        },
+        {
+          "time": "2026-12-28T18:04:18.837+08:00",
+          "kind": "receipt",
+          "operation": "CONTACT",
+          "request": {
+            "action": 19,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 135,
+          "ipc_request_id": 10,
+          "firmware_request_id": 4,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 29657,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 33
+        },
+        {
+          "time": "2026-12-28T18:04:23.179+08:00",
+          "kind": "receipt",
+          "operation": "CH5_EXIT",
+          "request": {
+            "action": 27,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 229,
+          "ipc_request_id": 63,
+          "firmware_request_id": 5,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 49872,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 32
+        },
+        {
+          "time": "2026-12-28T18:04:28.543+08:00",
+          "kind": "receipt",
+          "operation": "CH5_ENTER",
+          "request": {
+            "action": 25,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 332,
+          "ipc_request_id": 70,
+          "firmware_request_id": 6,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 72627,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 32
+        },
+        {
+          "time": "2026-12-28T18:04:29.280+08:00",
+          "kind": "ch5_manual_request",
+          "cal_version": 7
+        },
+        {
+          "time": "2026-12-28T18:04:29.311+08:00",
+          "kind": "receipt",
+          "operation": "CH5_RELAY",
+          "request": {
+            "action": 26,
+            "mode": 0,
+            "revision": 7,
+            "values": {}
+          },
+          "id": 345,
+          "ipc_request_id": 71,
+          "firmware_request_id": 7,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 75582,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 33
+        },
+        {
+          "time": "2026-12-28T18:04:29.459+08:00",
+          "kind": "receipt",
+          "operation": "CONTACT",
+          "request": {
+            "action": 19,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 349,
+          "ipc_request_id": 74,
+          "firmware_request_id": 8,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 76092,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 33
+        }
+      ],
+      "trend": {
+        "adc_ch5_raw [count]": "15729",
+        "e4_bus_gain_q24": "51202",
+        "vdc_v [V]": "48.002973675727844",
+        "e4_ch5_converted_valid": "True",
+        "e4_first_reason": "0",
+        "e4_first_detail": "0"
+      }
+    },
+    {
+      "test_id": "c5ee96aa5d214fe5bf86b9f89b5abd4e",
+      "commit": "0330b9478cb2959eab1b3592aefeb033291cecbe",
+      "checks": [
+        {
+          "version": 3,
+          "mask": 23,
+          "gain_q24": 51189,
+          "bias_q16": 0,
+          "result": "verified",
+          "sample": {
+            "tick": 197860000,
+            "sample_id": 19786000,
+            "r5_frame": 39572,
+            "valid_mask": 55,
+            "active_enable": 23,
+            "qep_feedback_epoch": 1,
+            "cal_samples": 1024,
+            "raw": 11799,
+            "bias_q16": 0,
+            "active_version": 3,
+            "sample_version": 3,
+            "cal_version": 2,
+            "bus_version": 3,
+            "bus_sample": 19781500,
+            "bus_gain_q24": 51189,
+            "converted": true,
+            "vdc_v": 35.99995440244675,
+            "foc_vdc_valid": false,
+            "foc_vdc_v": null
+          }
+        },
+        {
+          "version": 4,
+          "mask": 7,
+          "gain_q24": 0,
+          "bias_q16": 0,
+          "result": "verified",
+          "sample": {
+            "tick": 210160000,
+            "sample_id": 21016000,
+            "r5_frame": 42032,
+            "valid_mask": 39,
+            "active_enable": 7,
+            "qep_feedback_epoch": 1,
+            "cal_samples": 1024,
+            "raw": 11799,
+            "bias_q16": 0,
+            "active_version": 4,
+            "sample_version": 4,
+            "cal_version": 2,
+            "bus_version": 4,
+            "bus_sample": 21011500,
+            "bus_gain_q24": 0,
+            "converted": false,
+            "vdc_v": null,
+            "foc_vdc_valid": false,
+            "foc_vdc_v": null
+          }
+        },
+        {
+          "version": 5,
+          "mask": 23,
+          "gain_q24": 51189,
+          "bias_q16": 0,
+          "result": "interrupted",
+          "sample": null
+        }
+      ],
+      "records": [
+        {
+          "time": "2026-12-28T18:05:04.834+08:00",
+          "kind": "ch5_saved",
+          "chain": "模拟板 1 · AN706 ±5 V",
+          "record": "20261228_180504_669869.json",
+          "measurement": "P3（DC1+ 对 MOT_GND，吸合后）"
+        }
+      ],
+      "manual": [
+        {
+          "time": "2026-12-28T18:05:00.901+08:00",
+          "kind": "receipt",
+          "operation": "CH5_ENTER",
+          "request": {
+            "action": 25,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 102,
+          "ipc_request_id": 5,
+          "firmware_request_id": 2,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 22272,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 32
+        },
+        {
+          "time": "2026-12-28T18:05:01.315+08:00",
+          "kind": "ch5_manual_request",
+          "cal_version": 2
+        },
+        {
+          "time": "2026-12-28T18:05:01.337+08:00",
+          "kind": "receipt",
+          "operation": "CH5_RELAY",
+          "request": {
+            "action": 26,
+            "mode": 0,
+            "revision": 2,
+            "values": {}
+          },
+          "id": 113,
+          "ipc_request_id": 6,
+          "firmware_request_id": 3,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 24737,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 33
+        },
+        {
+          "time": "2026-12-28T18:05:01.447+08:00",
+          "kind": "receipt",
+          "operation": "CONTACT",
+          "request": {
+            "action": 19,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 117,
+          "ipc_request_id": 9,
+          "firmware_request_id": 4,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 25247,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 33
+        },
+        {
+          "time": "2026-12-28T18:05:04.256+08:00",
+          "kind": "receipt",
+          "operation": "CH5_EXIT",
+          "request": {
+            "action": 27,
+            "mode": 0,
+            "revision": 0,
+            "values": {}
+          },
+          "id": 178,
+          "ipc_request_id": 44,
+          "firmware_request_id": 5,
+          "decision": 0,
+          "receipt_tick": null,
+          "error": null,
+          "r5_frame": 38082,
+          "version": null,
+          "submitted": null,
+          "armed": false,
+          "stop_pending": false,
+          "drive_status": 32
+        }
+      ],
+      "trend": {
+        "adc_ch5_raw [count]": "11799",
+        "e4_bus_gain_q24": "51190",
+        "vdc_v [V]": "",
+        "e4_ch5_converted_valid": "False",
+        "e4_first_reason": "24",
+        "e4_first_detail": "12"
+      }
+    }
+  ]
+}

@@ -6,9 +6,9 @@ from pathlib import Path
 
 from scripts.motor_control_client import e4_firmware_matches
 
-E4_BUILD = "mbdl4-e4-unified-2"
-E4_APP = 0x45344105
-E4_PL = 0x45345003
+E4_BUILD = "mbdl4-e4-unified-3"
+E4_APP = 0x45344106
+E4_PL = 0x45345004
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -64,7 +64,7 @@ def bench_review(info):
         digest = hashlib.sha256(json.dumps(daily, indent=2).encode()).hexdigest()
         if not (review["source"] == "bench-v1" and review["approved"] is True and
                 re.fullmatch(r"reviewed:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", review["record"]) and
-                info["application_id"] == E4_APP and info["pl_interface_id"] == E4_PL and info["e4_schema"] == 4 and
+                info["application_id"] == E4_APP and info["pl_interface_id"] == E4_PL and info["e4_schema"] == 6 and
                 re.fullmatch(r"[a-f0-9]{40}", info["firmware_commit"]) and
                 review["reviewer"].strip() and review["board"] == "AXU5EV-MBDL4-AN706-AQM30B2-parallel-ABI51X-v1" and
                 all(review[k] == info[k] for k in ("firmware_commit", "a53_commit", "r5_commit", "u_q24", "e4_abi")) and

@@ -14,7 +14,7 @@
 static uint32_t active_enable, active_bias[AN706_LANES], active_version[AN706_LANES];
 #endif
 
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
 /* Simulated MMIO inputs only. Activation, calibration transactions and
  * heartbeat decisions are always taken by the production firmware. */
 static FILE *irq_log;
@@ -32,16 +32,60 @@ EXPORT void fixture_e4_log(const char *name)
 static unsigned zero_frames;
 static uint32_t config_version, zero_version, bus_version;
 static uint32_t e4_fault_code = 8u;
+static int32_t phase_delta;
+
+/* Common offset in ADC counts, applied to all three already calibrated
+ * phases. Both the IRQ's frozen sum/peak and the PC diagnostic sample
+ * must describe the same stimulus. */
+EXPORT void fixture_e4_phase_delta(int counts)
+{
+    assert(!counts || zero_version);
+    assert(counts >= -19 && counts <= 19);
+    phase_delta = counts;
+    int32_t current = counts * (int32_t)MC_I_Q24;
+    simulated_e4.sum = (uint32_t)(3 * current);
+    test_peak = 0x80000000u | ((uint32_t)(current < 0 ? -current : current) << 4);
+}
+
 EXPORT void fixture_e4_fault(uint32_t code) { e4_fault_code = code; }
 EXPORT uint32_t fixture_e4_resets(void) { return simulated_e4.reset_writes; }
 EXPORT uint32_t fixture_e4_power_requests(void) { return pl.clears + pl.arms; }
-/* The direct dual-core sequence has a known synthetic transfer curve.
- * The separate Qt calibration fixture supplies its own zero window. */
-static uint32_t ch5_raw = 3656u;
-EXPORT void fixture_e4_bus(uint32_t mv) {
+/* Stimulus only. An ideal meter uses a fixed synthetic transfer curve.
+ * A raw injection instead describes the converter word directly. */
+static int32_t ch5_raw = 3656;
+EXPORT void fixture_e4_raw(int counts)
+{
+    assert(INT16_MIN <= counts && counts <= INT16_MAX);
+    ch5_raw = counts;
+}
+
+EXPORT void fixture_e4_bus(uint32_t mv)
+{
     const uint32_t counts = (((uint64_t)mv << 24) + 500u * MC_U_Q24) / (1000u * MC_U_Q24);
-    ch5_raw = 2048u + counts;
-    simulated_e4.bus = counts * MC_U_Q24;
+    fixture_e4_raw((int)(2048u + counts));
+}
+
+/* Simulate a faulty PL gain on the next independent commit. */
+EXPORT void fixture_e4_gain_error(int delta) { simulated_e4.gain_error = (uint32_t)delta; }
+
+static bool convert_ch5(void)
+{
+    simulated_e4.bus = 0;
+    simulated_e4.aux &= ~1u;
+    const int32_t gain = (int32_t)simulated_e4.active_gain;
+    if (!(active_enable & 16u) || gain <= 0 || ch5_raw == INT16_MIN || ch5_raw == INT16_MAX)
+        return false;
+    const int64_t delta = ch5_raw * INT64_C(65536) - (int32_t)active_bias[4];
+    if (delta < 0) {
+        if (delta >= -32768) simulated_e4.aux |= 1u;
+        return false;
+    }
+    /* T10 CH5: test the sign before rounding and round Q40 to even. */
+    const uint64_t product = (uint64_t)delta * (uint32_t)gain;
+    const uint64_t q24 = (product + 32767u + ((product >> 16) & 1u)) >> 16;
+    if (q24 > UINT32_MAX) return false;
+    simulated_e4.bus = (uint32_t)q24;
+    return true;
 }
 
 static void adc_step(void)
@@ -51,6 +95,7 @@ static void adc_step(void)
         active_enable = an706_shadow[10];
         for (unsigned i = 0; i < AN706_LANES; ++i) active_bias[i] = an706_shadow[i];
         zero_version = zero_frames = bus_version = 0;
+        fixture_e4_phase_delta(0);
         an706_shadow[12] = 0;
     } else if (an706_shadow[12] == 16u) {
         bus_version = an706_shadow[11];
@@ -59,12 +104,14 @@ static void adc_step(void)
         an706_shadow[12] = 0;
     } else if (an706_shadow[12] == 2u) {
         zero_frames = 1024;
+        fixture_e4_phase_delta(0);
         zero_version = 0;
         an706_shadow[12] = 0;
     }
     pl.feedback.fault = pl.io_enable ? e4_fault_code : 0;
-    const bool bus = (active_enable & 16u) != 0;
-    pl.feedback.quality = zero_version && bus && simulated_e4.bus ? 0x8fu : 0x81u;
+    const bool bus = convert_ch5();
+    const bool foc = bus && simulated_e4.bus >= (12u << 24) && simulated_e4.bus <= (60u << 24);
+    pl.feedback.quality = zero_version && foc ? 0x8fu : 0x81u;
     pl.feedback.config_version = bus_version;
     pl.feedback.calibration_version = zero_version ? zero_version : config_version;
     simulated_e4.flags = (active_enable << 10) | (bus ? 8u : 0u) | (zero_frames ? 16u :
@@ -72,6 +119,15 @@ static void adc_step(void)
     if (zero_version) simulated_drive |= 32u;
     else simulated_drive &= ~32u;
     if (zero_frames && !--zero_frames) zero_version = an706_shadow[11];
+}
+
+/* The P300 IRQ can precede the P2504 diagnostic latch in the same slot.
+ * Leave the previous observation intact until fixture_advance(0, 0). */
+EXPORT void fixture_e4_irq_before_diag(int counts)
+{
+    fixture_e4_raw(counts);
+    adc_step();
+    frame(true);
 }
 #endif
 
@@ -110,19 +166,21 @@ static void observe(void)
     observation[17] = 7u;
     observation[24] = (uint32_t)-125;
     observation[26] = (pl.feedback.fault << 20) | (active_enable << 15) | 3u;
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
     /* Repeatable synthetic zero currents and a signed CH5 raw sample.
      * The fixture supplies the PL accumulator's receipt, not a board result. */
     observation[2] = 0xc0u | (zero_frames ? (1u << 12) : 0u) |
-        (zero_version ? 1u << 17 : 0u) | (active_enable & 24u) |
+        (zero_version ? 1u << 17 : 0u) | (active_enable & 8u) |
+        ((simulated_e4.flags & 8u) << 1) |
         (config_version && !zero_frames ? 39u : 0u);
-    observation[6] = (10812u << 16) | 10813u;
-    observation[7] = 10814u;
-    observation[8] = ch5_raw;
+    observation[6] = ((uint32_t)(10812 + phase_delta) << 16) | (uint32_t)(10813 + phase_delta);
+    observation[7] = (uint32_t)(10814 + phase_delta);
+    observation[8] = (uint16_t)ch5_raw;
     observation[15] = 0;
     for (unsigned i = 0; i < 3; ++i) {
-        const int32_t raw = i == 0 ? 10813 : i == 1 ? 10812 : 10814;
-        if (zero_version) active_bias[i] = (uint32_t)raw << 16;
+        const int32_t zero = i == 0 ? 10813 : i == 1 ? 10812 : 10814;
+        const int32_t raw = zero + phase_delta;
+        if (zero_version) active_bias[i] = (uint32_t)zero << 16;
         observation[10 + i] = (uint32_t)((((int64_t)raw << 16) - (int32_t)active_bias[i]) *
                                          (int32_t)an706_shadow[5 + i] / 65536);
         observation[15] += observation[10 + i];
@@ -151,8 +209,9 @@ EXPORT void fixture_boot(void)
     simulated_drive = e3_left = e3_writes = 0;
 #endif
 #if AX04B_BUILD_MODE == 3
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
     active_enable = 0;
+    fixture_e4_phase_delta(0);
     memset(active_bias, 0, sizeof(active_bias));
     memset(active_version, 0, sizeof(active_version));
 #else
@@ -404,11 +463,11 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
         }
         if (e3_left && !--e3_left) simulated_drive = (simulated_drive & ~7u) | 0x600u;
 #endif
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
         adc_step();
 #endif
         frame(true);
-#ifdef E4_HOST_TEST
+#ifdef E4_CONTROL
         if (irq_log) {
             fprintf(irq_log, "%u,%u,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
                 counters.frames, drive.id, (unsigned long long)pl.feedback.tick, e4.state, e4.step,

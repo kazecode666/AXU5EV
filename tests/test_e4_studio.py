@@ -56,11 +56,11 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        return dict(application_id=0x45344105, pl_interface_id=0x45345003, transport_core="A53_0", control_core="R5F_0",
-                    build_id="mbdl4-e4-unified-2", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
+        return dict(application_id=0x45344106, pl_interface_id=0x45345004, transport_core="A53_0", control_core="R5F_0",
+                    build_id="mbdl4-e4-unified-3", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=4, e4_abi=0x45340004, u_q24=c["u_q24"],
+                    e4_schema=6, e4_abi=0x45340006, u_q24=c["u_q24"],
                     firmware_commit="a"*40, a53_commit="a"*40, r5_commit="a"*40, i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
 
@@ -170,6 +170,7 @@ class Wire:
             reply.update(self.version())
         elif verb == "sample":
             vdc = 48.0 if 3 <= phase <= 10 else 0.0
+            e["sample_bus_valid"] = bool(vdc)
             mask = 23 if 3 <= phase <= 10 else 7
             live = phase in (7, 9)
             reply.update(sample=dict(sample_id=self.frame*500, tick=self.frame*5000, groups=15, adc_schema=2,
@@ -320,8 +321,8 @@ class E4Studio(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
-                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-2", w.notice.text())
-                self.assertEqual(w.identity["e4_schema"], 4)
+                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-3", w.notice.text())
+                self.assertEqual(w.identity["e4_schema"], 6)
                 self.assertTrue(w.identity["trip_ready"])
                 for report in (w.control, w.latest):
                     for key in ("first_speed_valid", "reset_fault", "reset_epoch"):
@@ -532,6 +533,9 @@ class E4Studio(unittest.TestCase):
         self.phase(0)
         self.assertFalse(w.e4.gate.blocked or w.e4.gate.reopen or w.e4.lamp_checked or w.an706_panel.applied)
         self.assertEqual(w.latest["cal_samples"], 1024)
+        self.assertIn("本轮未校准", w.reason.text())
+        self.assertIn("CTRL_EN", w.reason.text())
+        self.assertIn("F_Reset", w.reason.text())
         self.assert_preparation_blocked()
         self.assertEqual(sum(verb == "qep-feedback" for verb, *_ in wire.requests), 1)
         wire.high_frames = 99

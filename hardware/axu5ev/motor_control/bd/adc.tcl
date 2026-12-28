@@ -136,6 +136,7 @@ proc mc_integrate {root out} {
                 }
                 if {[info exists ::env(MC_E4)] && $::env(MC_E4) == 1} {
                     set_property -dict [list CONFIG.E4_HASH $::env(MC_HASH) CONFIG.E4_BUS_GAIN $::env(MC_U_Q24) CONFIG.E4_THRESHOLD $::env(MC_TRIP)] [get_bd_cells ax04b_realtime_0]
+                    connect_bd_net [get_bd_pins ax04b_realtime_0/ch5_relay_o] [get_bd_pins adc_observer_0/ch5_relay_i]
                     connect_bd_net [get_bd_pins adc_observer_0/e4_frame_o] [get_bd_pins ax04b_realtime_0/e4_frame_i]
                 }
                 if {$e3} {set_property CONFIG.E3_PROFILE $e3 [get_bd_cells ax04b_realtime_0]}

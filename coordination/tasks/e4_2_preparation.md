@@ -2,11 +2,15 @@
 
 [执行任务书与审查意见](https://github.com/kazecode666/AXU5EV/pull/108) · [E4-1 合并基线](https://github.com/kazecode666/AXU5EV/commit/640c6ddaf3b2694df65ce81558fc8a320230f417) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [app2 回退清单](../../verification/experiment/e4/review1/manifest.json)
 
+## [PR #111](https://github.com/kazecode666/AXU5EV/pull/111) · 零偏验收与独立 CH5
+
+[app7 两份记录](../../verification/experiment/e4/e4_3a_app7_field.md) · [取点与复用](../../verification/experiment/e4/review111b/README.md) · [第三轮软件验证](../../verification/experiment/e4/review111c/README.md) · [app11 清单](../../verification/experiment/e4/review111c/manifest.json)。d4/app11 支持 CH5 实测增益，独立 RELCON 由人工核实预充后点击请求。PS 通过 0xd8 更新许可，0xd0 请求并回读，PL 保持功率互锁。实机验证 NOT_RUN。
+
 ## [PR #110](https://github.com/kazecode666/AXU5EV/pull/110) · E4-3A
 
 [app6 现场首因与原始码](../../verification/experiment/e4/e4_3a_field.md) · [app7 双核配套与定向复核](../../verification/experiment/e4/review110/README.md) · [操作卡](../../verification/experiment/e4/E4_2_ZH.md)
 
-首次有效码 8 和人工复位前 13 转 8 均重新累计连续双高，稳定码 13 仍需当次确认。保留速度和功率保护。仅离线交付，等待复审。
+首次有效码 8 和人工复位前 13 转 8 均重新累计连续双高，稳定码 13 仍需当次确认。保留速度和功率保护。已合并。
 
 ## [PR #109](https://github.com/kazecode666/AXU5EV/pull/109) · 2026-12-27
 

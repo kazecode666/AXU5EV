@@ -18,9 +18,52 @@ STOP_REASONS = (
     "重复身份下安全条件变化", "参考包编码失败", "参考提交未确认",
     "控制心跳超时", "达到行程边界",
     "实测相电流超限", "实测速度超限", "保护反馈无效", "实测保护阈值未配置，禁止启动",
-    "控制阶段等待超时", "PL 阶段不一致", "母线异常", "电流校准失效", "驱动故障反馈", "退出判据失效",
-    "上电故障反馈异常",
+    "控制阶段等待超时", "PL 阶段不一致", "母线异常", "原因未确定（需同帧证据）", "驱动故障反馈", "退出判据失效",
+    "上电故障反馈异常", "采样配置不匹配", "三相采样异常",
 )
+
+
+DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
+                  "驱动使能", "对齐中", "待运行", "运行中", "停机中", "故障停机")
+
+# Wire values in e4_control.h. Earlier revisions multiplexed several
+# independent failures onto code 20 and did not latch the triggering sum.
+FAULT_DETAILS = {
+    1: "配置回读超时", 2: "配置请求被拒", 3: "零偏采集超时", 4: "零偏采集失败或被拒",
+    5: "采样点数异常", 6: "三相版本不符", 7: "CH5 版本不符", 8: "通道掩码不符",
+    9: "采样有效标志异常", 10: "相电流峰值无效", 11: "三相代数和超过 100 mA",
+    12: "CH5 生效增益与请求不符",
+}
+
+
+def first_cause(e):
+    code, detail = e.get("first_reason"), e.get("first_detail")
+    if not code:
+        return "无"
+    state = e.get("first_state")
+    stage = DISPLAY_STATES[state] if type(state) is int and 0 <= state < len(DISPLAY_STATES) else "未知"
+    if (e.get("first_flags") or 0) & 32768:
+        stage = "CH5 独立标定"
+    cause = stop_reason(code)
+    if code == 20:
+        if e.get("first_state") != 2 or detail not in (3, 4, 5, 11):
+            return f"阶段 {stage} · 码 20 · {cause}"
+        cause = "三相零偏校准失败"
+    elif code == 19 and (e.get("first_flags") or 0) & 32768:
+        cause = "独立预充许可丢失"
+    item = FAULT_DETAILS.get(detail)
+    flags = e.get("first_sample_flags")
+    if isinstance(flags, int):
+        if detail == 5:
+            item += f" {flags >> 16}/1024"
+        elif detail == 8:
+            item += f" 实际 {(flags >> 10) & 31} / 期望 {e.get('first_expected_enable', '未知')}"
+        elif detail in (2, 4, 9):
+            item += f" 0x{flags:x}"
+    if detail in (6, 7):
+        key = "cal_version" if detail == 6 else "bus_version"
+        item += f" 实际 {e.get('first_' + key, '未知')} / 期望 {e.get(key, '未知')}"
+    return f"阶段 {stage} · 码 {code} · {cause}" + (f" · {item}" if item else "")
 
 
 def signed32(value):

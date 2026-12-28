@@ -46,7 +46,8 @@ module ax04b_realtime_axi #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi RREADY" *) input wire s_axi_rready,
     input wire frame_publish_i,
     input wire [287:0] frame_data_i,
-    input wire [97:0] e4_frame_i,
+    input wire [129:0] e4_frame_i,
+    output wire ch5_relay_o,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
     input wire [7:0] drive_status_i,
@@ -111,7 +112,8 @@ module ax04b_realtime_axi #(
     localparam bit E4_ENABLED = 0;
     localparam bit POWER_BUILD = 1;
 `endif
-    reg [97:0] e4_pending;
+    reg [129:0] e4_pending;
+    reg ch5_mode, ch5_request, ch5_permit, ch5_feedback;
     reg [287:0] pending_frame;
     reg [31:0] pending_seq, event_seq, overrun_count;
     reg pending, overrun, frame_seen;
@@ -165,7 +167,7 @@ module ax04b_realtime_axi #(
         word_write && awaddr == IO_CTRL && wdata == 0 && ctrl_enable_o;
     // 送观察器的同步命令事件独立于 invalidate_i，避免撤销组合环。
     assign ps_revoke_o = AN706_PROFILE && (stop_write || io_disabled);
-    assign calibration_blocked_o = armed_o ||
+    assign calibration_blocked_o = armed_o || ch5_mode ||
         (queued && hazardous(queued_ref[223:192])) ||
         (active_valid_o && hazardous(active_reference_o[223:192]));
     wire invalid_feedback = new_event && !qualified(frame_data_i[191:160], frame_data_i[287:256]);
@@ -182,16 +184,51 @@ module ax04b_realtime_axi #(
     // AN706 的清除、重新 ARM 和危险参考都依赖本 P0 槽内撤销后的证明。
     wire fresh_permission = !AN706_PROFILE ||
         (qualified_since_revoke && last_observed_frame[31:0] == p0_id);
-    wire may_clear = POWER_BUILD && (!E4_ENABLED || (!armed_o &&
+    wire may_clear = POWER_BUILD && !ch5_mode && (!E4_ENABLED || (!armed_o &&
         last_observed_frame[287] && last_observed_frame[286:260] < E4_THRESHOLD)) &&
         frame_seen && qualified(last_observed_frame[191:160], last_observed_frame[287:256]) &&
         p0_age < FRAME_LIMIT && !current_fault && (!AN706_PROFILE || !fast_fault_i) &&
         !invalidate_i && fresh_permission;
-    wire accept_commit = write_fire && awaddr == COMMIT && commit_shape_ok &&
+    wire accept_commit = !ch5_mode && write_fire && awaddr == COMMIT && commit_shape_ok &&
         !queued && target_ok && recent_version && !cancel_all &&
         (!AN706_PROFILE || (pending_qualified && !current_fault && !fast_fault_i)) &&
         !(hazardous(ref_flags) && (hazard_blocked || !pending_qualified ||
             (AN706_PROFILE && (!fresh_permission || !armed_o || watchdog))));
+
+    // Independent, inhibited calibration. A missing CH5 voltage intentionally
+    // invalidates formal FOC frames. Check phase/QEP feedback separately and
+    // require the normal IRQ acknowledgements even while the drive is idle.
+    wire ch5_frame_ok = frame_data_i[160] && frame_data_i[167] &&
+        frame_data_i[259:256] == 4'h8 && frame_data_i[287] &&
+        frame_data_i[286:260] < E4_THRESHOLD && &e4_frame_i[66:64] &&
+        e4_frame_i[73:68] == 6'b001110 && !e4_frame_i[79];
+    wire ch5_safe = E4_ENABLED && POWER_BUILD && s_axi_aresetn &&
+        ctrl_enable_o && !ps_revoke_o && !fast_fault_i && !current_fault &&
+        !armed_o && inhibit_latched && !overrun_now && p0_age < FRAME_LIMIT &&
+        drive_status_i[6:5] == 2'b01 && !e4_frame_i[79] &&
+        ch5_feedback && (!new_event || ch5_frame_ok);
+    wire ch5_write = E4_ENABLED && word_write && awaddr == 'hd0;
+    // PS grants only for the current manual request. No board precharge pin.
+    wire permit_write = E4_ENABLED && word_write && awaddr == 'hd8;
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn || !ctrl_enable_o || ps_revoke_o)
+            ch5_feedback <= 0;
+        else if (new_event) ch5_feedback <= ch5_frame_ok;
+        if (!ch5_safe || (ch5_write && wdata == 0)) begin
+            ch5_mode <= 0;
+            ch5_permit <= 0;
+            ch5_request <= 0;
+        end else begin
+            if (ch5_write && wdata == 1 && drive_status_i[4:0] == 0)
+                ch5_mode <= 1;
+            if (permit_write && ch5_mode) begin
+                ch5_permit <= wdata == 1;
+                if (wdata != 1) ch5_request <= 0;
+            end
+            if (ch5_write && wdata == 3 && ch5_mode && ch5_permit) ch5_request <= 1;
+        end
+    end
+    assign ch5_relay_o = ch5_mode && ch5_request && ch5_permit && ch5_safe;
 
     // Separate E3 path. The ordinary controller remains inhibited. No ADC,
     // encoder or motion permission is synthesized for a disconnected bus.
@@ -403,7 +440,7 @@ module ax04b_realtime_axi #(
                 w_seen <= 0;
                 s_axi_bvalid <= 1;
                 s_axi_bresp <= SLVERR;
-                if (wstrb == 4'hf && (e3_attempt || awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
+                if (wstrb == 4'hf && (e3_attempt || ch5_write || permit_write || awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
                     (MBDL4 && awaddr == 'h5c) || awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
                     (awaddr >= REF_FIRST && awaddr <= REF_LAST && awaddr[1:0] == 0)))
                     s_axi_bresp <= OKAY;
@@ -413,7 +450,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345003 :
+                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345004 :
                         E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= E4_ENABLED ? E4_HASH : `MC_HASH;
@@ -427,6 +464,8 @@ module ax04b_realtime_axi #(
                     'hc4: s_axi_rdata <= pending ? e4_pending[95:64] : 0;
                     'hc8: s_axi_rdata <= {29'd0, e4_frame_i[97], pending ? e4_pending[97:96] : 2'b00};
                     'hcc: s_axi_rdata <= E4_BUS_GAIN;
+                    'hd0: s_axi_rdata <= {28'd0, drive_status_i[0], ch5_permit, ch5_request, ch5_mode};
+                    'hd4: s_axi_rdata <= pending ? e4_pending[129:98] : 0;
 `endif
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;
                     'h68: s_axi_rdata <= ID_LIMIT_Q24;

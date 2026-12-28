@@ -8,9 +8,10 @@ import re
 import subprocess
 from time import monotonic
 
+from .ch5 import CH5_MODE, P3
 from .e42_stop import RESULTS, observe_stop
-from .diagnostic_values import COUNTERS, counter_deltas
-from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, foc_bus_valid, measured
+from .diagnostic_values import COUNTERS, counter_deltas, first_cause
+from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text, foc_bus_valid, measured
 
 
 def studio_revision():
@@ -81,8 +82,9 @@ class BusCheck:
             row.update(last_verified="配置已回读", sample=dict(
                 **pick(sample, "tick sample_id r5_frame valid_mask active_enable qep_feedback_epoch cal_samples"),
                 **pick(lane, "raw bias_q16 active_version sample_version"),
-                **pick(sample["e4"], "cal_version bus_version bus_sample"),
-                converted=bus_valid(sample), vdc_v=sample["vdc_v"]))
+                **pick(sample["e4"], "cal_version bus_version bus_sample bus_gain_q24 sample_bus_valid"),
+                converted=bus_valid(sample), vdc_v=sample["vdc_v"],
+                foc_vdc_valid=foc_bus_valid(sample), foc_vdc_v=sample.get("foc_vdc_v")))
         row.update(result=result, message=message, finished=stamp())
         self.owner.evidence.event("ch5_result", ticket=self.ticket, version=row["version"],
                                   result=result, message=message, last_verified=row["last_verified"])
@@ -119,6 +121,7 @@ HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
 COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MBDL4": "ARM",
             "ALIGN_START": "对齐", "START": "启动", "PAUSE": "暂停", "END": "结束",
             "PREPARE": "准备预充", "PRECHARGE": "确认预充", "CONTACT": "触点确认",
+            "CH5_ENTER": "进入独立标定", "CH5_RELAY": "请求继电器吸合", "CH5_EXIT": "退出独立标定",
             "an706-bus": "CH5 请求", "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
             "an706-clear": "清配置", "an706-abort": "取消"}
 
@@ -129,6 +132,15 @@ def zero_feedback(e):
     drive = e.get("drive_status")
     return (e.get("state") == 1 and e.get("target") == 0 and type(drive) is int
             and 0 <= drive < 256 and not drive & 0x4f and e.get("flags", 0) & 1)
+
+
+def _ch5_source(result):
+    point = result.get("measurement") or "测点未知"
+    if result.get("chain"):
+        point += " · " + result["chain"]
+    if result.get("measurement") == P3:
+        point += f" · 触点压降上界 {result.get('contact_drop_v') or '未知'} V"
+    return point
 
 
 def summary(data):
@@ -147,15 +159,43 @@ def summary(data):
     for core in ("a53", "r5"):
         out.append(("A53" if core == "a53" else "R5F") + " 固件提交 · " + (report.get(core + "_commit") or "未知"))
     if fault := report.get("first_fault"):
-        out.append(f"首故障 #{fault.get('first_sample', '未知')} · 电流峰值 {first_peak_text(fault)} A")
+        out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
+                   f" · 三相代数和 {first_sum_text(fault)} · 单相电流峰值 {first_peak_text(fault)} A")
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
     previews = [x for x in report.get("events", ()) if x.get("kind") == "ch5_preview"]
     if previews:
-        out.append(f"CH5 预览 {len(previews)} 次（不代表生效） · 末次 {previews[-1].get('result', '未知')}")
+        latest = previews[-1]
+        out.append(f"CH5 预览 {len(previews)} 次（不代表生效） · {_ch5_source(latest.get('preview') or {})}"
+                   f" · 末次 {latest.get('result', '未知')}")
     for check in report.get("ch5_checks", ()):
         out.append(f"CH5 #{check['version']} · {check['last_verified']} · {check.get('message', '结果未确认')}")
+        if verified := check.get("sample"):
+            out.append(f"设备回读 · B16 {verified.get('bias_q16', '未知')} · G24 {verified.get('bus_gain_q24', '未知')}"
+                       f" · CH5 #{verified.get('bus_version', '未知')} · 换算有效 {verified.get('converted', '未知')}")
+    in_ch5 = False
     for event in report.get("events", ()):
-        if event.get("kind") != "receipt" or event.get("operation") not in ("PREPARE", "PRECHARGE", "CONTACT", "END"):
+        kind = event.get("kind")
+        if kind == "ch5_manual_request":
+            out.append(f"手动请求继电器吸合 · 人工确认预充 · 三相校准 #{event.get('cal_version', '未知')}")
+        elif kind == "feedback":
+            standalone = bool((event.get("flags") or 0) & CH5_MODE)
+            if standalone or in_ch5:
+                drive = event.get("drive_status")
+                logic = str(drive & 1) if type(drive) is int else "未知"
+                out.append(f"CH5 反馈 · R5F #{event.get('r5_frame', '未知')} · RELCON 逻辑回读 {logic}")
+            in_ch5 = standalone
+        elif kind == "ch5_point":
+            window = event.get("window") or {}
+            name = {0: "拟合 1", 1: "拟合 2", 2: "独立复核"}.get(event.get("index"), "未知")
+            out.append(f"CH5 {name} · {event.get('measurement') or '测点未知'} · 表读 {event.get('voltage_v') or '未知'} V"
+                       f" · 均值 {window.get('mean') or '未知'} count · 有效 {window.get('n', '未知')} 个"
+                       f" · {window.get('record') or '记录未知'} · tick {window.get('first_tick')}–{window.get('last_tick')}")
+        elif kind in ("ch5_saved", "ch5_reuse"):
+            action = "已保存" if kind == "ch5_saved" else "载入复核（未应用）"
+            out.append(f"CH5 {action} · {event.get('measurement') or '测点未知'} · {event.get('chain') or '测量链未知'}"
+                       f" · {event.get('record') or event.get('source') or '来源未知'}")
+        if kind != "receipt" or event.get("operation") not in (
+                "PREPARE", "PRECHARGE", "CONTACT", "END", "CH5_ENTER", "CH5_RELAY", "CH5_EXIT"):
             continue
         decision = "受理" if event.get("decision") == 0 and not event.get("error") else "未确认"
         values = event.get("request", {}).get("values") or {}
@@ -176,6 +216,8 @@ def summary(data):
             out.append(f"CH5 #{window['bus_version']} · {ch5.get('source', '已撤销' if not window['mask'] & 16 else '来源未知')}"
                        f" · Q16 {ch5.get('bias_q16', '—')} · Q24 {ch5.get('gain_q24', '—')}"
                        f" · 独立复核偏差 {ch5.get('check_error_v', '未知')} V · 首帧换算 {window.get('ch5_converted', '未知')}")
+            if ch5:
+                out.append(_ch5_source(ch5))
             if first := window.get("first_conversion"):
                 out.append(f"首次有效换算 · tick {first['tick']} · 原码 {first['raw']} → {first['vdc_v']} V")
         for key in (*CHANNELS, *PHASES):
@@ -278,11 +320,13 @@ class Evidence:
             self.window = None
         if e.get("first_reason") and not self.report["first_fault"]:
             fault = {k: v for k, v in e.items() if k.startswith("first_")}
+            fault["first_sum_q24"] = first_sum_q24(e)
+            fault.update(pick(e, "cal_version bus_version"))
             fault["first_peak_raw_q24"] = e.get("first_peak_q24")
             fault["first_peak_q24"] = first_peak_q24(e)
             fault["first_speed_um_s"] = first_speed_um_s(e)
             self.report["first_fault"] = fault
-            self.event("first_fault", f"故障{e['first_reason']} · 峰值 {first_peak_text(e)} A", r5_frame=frame, **fault)
+            self.event("first_fault", f"{first_cause(e)} · 三相代数和 {first_sum_text(e)} · 单相电流峰值 {first_peak_text(e)} A", r5_frame=frame, **fault)
         self.flags = flags
 
     def receipt(self, operation, row, **request):
@@ -387,7 +431,7 @@ class Evidence:
         point = pick(s, "tick sample_id r5_frame qep_buffer_requested qep_feedback_qualified measurement_fault "
                         "raw_valid active_enable valid_mask cal_samples")
         point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason "
-                             "bus_version bus_sample bus_pending supply_mv capacitor_mv target step"))
+                             "bus_version bus_sample bus_gain_q24 bus_pending supply_mv capacitor_mv target step"))
         point.update(adc_lanes=s.get("adc_lanes"), vdc_v=s.get("vdc_v") if bus_valid(s) else None)
         raw = adc_value(s, "adc_ch5_raw")
         point.update(ch5_raw=raw, ch5_converted=bus_valid(s), ch5_foc=foc_bus_valid(s))
@@ -397,7 +441,7 @@ class Evidence:
         self.raw.add(raw)
         self.report["ch5_raw_count"] = self.raw.result()
         key = tuple(point[k] for k in ("state", "flags", "reset_epoch", "reset_fault", "measurement_fault",
-                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version", "bus_version", "bus_pending", "target", "step",
+                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version", "bus_version", "bus_gain_q24", "bus_pending", "target", "step",
                                       "drive_status", "ch5_converted", "ch5_foc"))
         if key != self.feedback:
             self.event("feedback", **point)
@@ -436,7 +480,8 @@ class Evidence:
                 stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
                 bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
-                bus_sample=sample["e4"].get("bus_sample"), valid_mask=sample.get("valid_mask"),
+                bus_sample=sample["e4"].get("bus_sample"), bus_gain_q24=sample["e4"].get("bus_gain_q24"),
+                valid_mask=sample.get("valid_mask"),
                 sample_id=sample.get("sample_id"), vdc_v=sample.get("vdc_v") if bus_valid(sample) else None,
                 ch5_converted=bus_valid(sample), ch5_foc=foc_bus_valid(sample), first_conversion=None,
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,

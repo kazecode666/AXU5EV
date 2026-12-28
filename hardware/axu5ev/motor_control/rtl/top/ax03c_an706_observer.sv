@@ -49,7 +49,8 @@ module ax03c_an706_observer #(
     output wire ax04b_p0_o, ax04b_frame_o, ax04b_fault_o, ax04b_invalidate_o,
     output wire [31:0] ax04b_p0_id_o,
     output wire [287:0] ax04b_frame_data_o,
-    output wire [97:0] e4_frame_o,
+    output wire [129:0] e4_frame_o,
+    input wire ch5_relay_i,
     output wire ax04b_pwm_stop_o, ax04b_pwm_enable_o, ax04b_ctrl_enable_o,
     output wire [7:0] drive_status_o,
     input wire [31:0] mechanical_zero_i,
@@ -320,7 +321,7 @@ module ax03c_an706_observer #(
         !ax04b_calibration_blocked_i && !ax04b_ps_revoke_i && !ax04b_fault_o &&
         enable_seed[3:0] == active_enable[3:0] && &active_enable[2:0] &&
         config_version_q != 0 && config_version_q != bus_version &&
-        (!enable_seed[4] || (BUS_GAIN > 0 && gain_seed[4] == BUS_GAIN));
+        (!enable_seed[4] || (BUS_GAIN > 0 && $signed(gain_seed[4]) > 0));
     // START 是显式零流确认。无功率配置允许驱动故障或关闭反馈缓冲时采样。
     wire cal_begin = cal_start && !cal_permit && !cal_busy &&
         !ax04b_calibration_blocked_i && !ax04b_ps_revoke_i;
@@ -474,7 +475,7 @@ module ax03c_an706_observer #(
         // can be explained by quantisation alone. Never mark it valid.
         wire [15:0] ch5 = measured_raw[79:64];
         assign negative_half_code = aligned && !valid && !quality[4] &&
-            bus_version != 0 && bus_gain == BUS_GAIN && BUS_GAIN > 0 &&
+            bus_version != 0 && bus_gain > 0 && BUS_GAIN > 0 &&
             ch5 != 16'h8000 && ch5 != 16'h7fff && ch5 == bus_bias[31:16] &&
             bus_bias[15:0] != 0 && bus_bias[15:0] <= 16'h8000;
         AX03C_AN706_FOC_Qualification qualify_bus (
@@ -619,12 +620,12 @@ module ax03c_an706_observer #(
         measured_sum[31:0] : (measured_sum[63] ? 32'h80000000 : 32'h7fffffff);
     wire near_zero = measurement_current && !slot_revoked && !revoke_now &&
         !slot_phase_cal && !phase_cal && slot_adc_error == 0 && measured_negative;
-    assign e4_frame_o = E4_ENABLED ? {config_tag, near_zero, cal_count, current_trip, active_enable,
+    assign e4_frame_o = E4_ENABLED ? {bus_gain, config_tag, near_zero, cal_count, current_trip, active_enable,
         config_rejected_seen, cal_start_denied || cal_timed_out || cal_failed_seen,
         ax04b_f_reset_n_o, ax04b_ctrl_enable_o, cal_done_seen, cal_busy || cal_permit,
         measurement_current && measured_vdc_valid, observed_phase_valid,
         (&observed_phase_valid ? clipped_sum : 32'd0),
-        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 98'd0;
+        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 130'd0;
     wire [31:0] frame_fault = {current_sample, fault_diag_valid, ax04b_fault_o,
         fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault,
@@ -765,11 +766,17 @@ module ax03c_an706_observer #(
         end
         assign drive_trip=trip;
         assign drive_intent={1'b0,stage};
-        assign ax04b_relcon_o=POWER_BUILD && stage[0] && !veto;
+        // Only the relay can bypass the formal sequence. The formal
+        // inhibit remains asserted through the entire independent session.
+        wire relay_only = E4_ENABLED && ch5_relay_i && ax04b_inhibit_i &&
+            stage == 0 && ax04b_ctrl_enable_o && cal_done_seen &&
+            !fault_assert && !ax04b_fault_o && !current_trip && !resetting &&
+            !change_cal && !ax04b_ps_revoke_i;
+        assign ax04b_relcon_o=POWER_BUILD && ((stage[0] && !veto) || relay_only);
         assign ax04b_encon_o=POWER_BUILD && stage[1] && !veto;
         assign ax04b_pwm_enable_o=POWER_BUILD && stage[2] && !veto && !auto_inhibit_o;
         assign drive_status_o={reset_toggle,resetting,cal_done_seen,ready && !veto,
-            ax04b_pwm_enable_o,stage & {3{!veto}}};
+            ax04b_pwm_enable_o,stage[2:1] & {2{!veto}},ax04b_relcon_o};
     end else begin : isolated
         assign drive_status_o=0;
         assign drive_trip=0;

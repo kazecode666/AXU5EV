@@ -8,7 +8,7 @@ from time import monotonic
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
 from .ch5_form import BusForm
-from .ch5 import valid_zero_load
+from .ch5 import CH5_MODE, valid_zero_load
 from .telemetry import adc_value, bus_valid
 from .e42_stop import observe_stop
 from .e42_recording import BusCheck
@@ -31,6 +31,11 @@ def fixed_value(text, bits):
     return scaled
 
 
+def ch5_ps_missing(sample):
+    # An unmatched ADC snapshot carries zero placeholders for both QEP fields.
+    return bool(sample.get("active_enable", 0) & 16 and not sample.get("groups", 1) & 1)
+
+
 @dataclass(frozen=True)
 class AppliedConfig:
     """One acknowledged E4 configuration, bound to the qualified QEP interval."""
@@ -43,18 +48,19 @@ class AppliedConfig:
     evidence: dict | None = None
     boots: tuple = ()
 
-    def matches(self, sample):
+    def matches(self, sample, *, retaining=False):
         e = sample.get("e4", {})
         lanes = sample.get("adc_lanes", ())
         flags = e.get("flags", 0)
         quality = sample.get("adc_quality", CAL_BUSY)
+        qep_matches = sample.get("qep_feedback_qualified") and self.epoch == sample.get("qep_feedback_epoch")
         if self.boots and (sample.get("boot"), sample.get("net_boot")) != self.boots:
             return False
         if (not self.version or self.mask not in (7, 15, 23, 31) or len(lanes) != 5
                 or sample.get("active_enable") != self.mask or sample.get("gain_source") != "nominal"
                 or not sample.get("raw_valid") or quality & (CAL_BUSY | CAL_DENIED | CAL_FAILED | CAL_TIMEOUT | (1 << 13))
-                or sample.get("qep_buffer_requested") is not True or not sample.get("qep_feedback_qualified")
-                or self.epoch is None or self.epoch != sample.get("qep_feedback_epoch")
+                or sample.get("qep_buffer_requested") is not True or self.epoch is None
+                or not (qep_matches or retaining and ch5_ps_missing(sample))
                 or sample.get("measurement_fault") != 8 or e.get("state") not in (1, 3, 4, 5, 6, 7, 8, 9, 10) or not flags & 1
                 or flags & 256 or e.get("first_reason") or bool(flags & 2) != bool(self.cal_version) or e.get("cal_version") != self.cal_version):
             return False
@@ -100,18 +106,28 @@ class Operation:
 def bus_value_matches(cfg, sample):
     """Accept an explicitly invalid frame, never a missing or contradictory value."""
     raw = adc_value(sample, "adc_ch5_raw")
-    flags = sample.get("e4", {}).get("flags", 0)
+    e = sample.get("e4", {})
+    # Live flags may already describe the next IRQ. Only compare the matched PS frame.
+    paired = e.get("sample_bus_valid")
+    actual_gain = e.get("bus_gain_q24")
+    expected_gain = (cfg.evidence or {}).get("gain_q24") if cfg.mask & 16 else 0
     mask = sample.get("valid_mask")
     if (raw is None or type(mask) is not int or "vdc_v" not in sample
-            or bool(mask & 16) != bool(flags & 8) or cfg.mask & 16 and not cfg.evidence):
+            or type(actual_gain) is not int or actual_gain != expected_gain
+            or (type(paired) is bool and bool(mask & 16) != paired)):
         return False
     if not mask & 16:
         return sample["vdc_v"] is None and sample.get("foc_vdc_valid") is False
     if not cfg.mask & 16 or not bus_valid(sample):
         return False
-    expected = (raw * 65536 - cfg.biases[4]) * cfg.evidence["gain_q24"] / 2**40
+    expected = (raw * 65536 - cfg.biases[4]) * actual_gain / 2**40
     # Allow one Q24 LSB plus the controller's float/JSON representation.
-    return expected >= 0 and abs(sample["vdc_v"] - expected) <= 2**-24 + abs(expected) * 2**-22
+    tolerance = 2**-24 + abs(expected) * 2**-22
+    if sample.get("foc_vdc_valid") is True:
+        foc = sample.get("foc_vdc_v")
+        if type(foc) not in (float, int) or not abs(foc - expected) <= tolerance:
+            return False
+    return expected >= 0 and abs(sample["vdc_v"] - expected) <= tolerance
 
 
 class An706Panel(QGroupBox):
@@ -445,8 +461,9 @@ class An706Panel(QGroupBox):
             if (op.receipt_frame is None or type(frame) is not int or not 0 <= frame <= MASK32
                     or not 0 < (frame - op.receipt_frame) & MASK32 < 2**31
                     or not valid_zero_load(sample) or state.get("state") != 1 or state.get("bus_pending") != 0
-                    or not state.get("flags", 0) & 8192 or state.get("target") != 0
-                    or state.get("drive_status", 255) & 95):
+                    or (op.mask & 16 and state.get("sample_bus_valid") is not bool(state.get("flags", 0) & 8))
+                    or state.get("flags", 0) & CH5_MODE or not state.get("flags", 0) & 8192
+                    or state.get("target") != 0 or state.get("drive_status", 255) & 95):
                 return None
         if op.verb == "an706-zero":
             biases = tuple(lane.get("bias_q16") for lane in sample["adc_lanes"][:3]) + cfg.biases[3:]
@@ -569,7 +586,7 @@ class An706Panel(QGroupBox):
         if not op.timed_out:
             self.summary.setText({
                 "stop": "STOP 已接受 · 正在确认停机",
-                "an706-bus": "CH5 已受理 · 核对独立版本和三相偏置",
+                "an706-bus": "CH5 已受理 · 核对版本、B16、G24 和三相偏置",
                 "an706-config": "参数请求已接受 · 正在确认生效",
                 "an706-zero": "标定请求已接受 · 等待有效样本",
                 "an706-abort": "取消请求已接受 · 正在确认标定停止",
@@ -619,7 +636,7 @@ class An706Panel(QGroupBox):
     def update_sample(self, sample):
         self.received = monotonic()
         self.sample = sample
-        if self.applied and not self.applied.matches(sample):
+        if self.applied and not self.applied.matches(sample, retaining=True):
             self.invalidate_config()
             self.summary.setText("本轮配置回读失效 · 请核实后重新应用")
         if self.applied and self.applied.mask & 16:
@@ -655,6 +672,7 @@ class An706Panel(QGroupBox):
                 self.show_active_biases(sample)
                 if op.mask & 16:
                     self.finish(self.bus.update_voltage(op.version, bus_valid(sample), initial=True))
+                    self.bus.save_verified(self.applied.evidence)
                 else:
                     self.finish(f"CH5 #{op.version} 已撤销 · 三相校准保持")
         elif op.verb == "an706-config":

@@ -1,4 +1,4 @@
-"""Check the paired ELF files and manual launch without a target."""
+"""Check the paired ELF files and launch settings without a target."""
 from hashlib import sha256
 import json
 import os
@@ -66,7 +66,7 @@ def check(name, tool, machine, entry, regions, required, forbidden):
         assert not any(n.startswith(('XEmacPs_', 'lwip_', 'tcp_')) for n in names)
         if e3 or e4:
             address = int(re.search(r'^(\w+) 0*4 R ax04b_application_id$', symbols, re.M)[1], 16)
-            app_bytes = (0x45344105 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
+            app_bytes = (0x45344106 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
             found = False
             for segment in loads:
                 off, va, _, size = (int(value, 16) for value in segment[1:5])
@@ -89,9 +89,19 @@ for suffix in ('xsa', 'bit'):
 fsbl = platform/'sw/boot/fsbl.elf'
 assert 'XFsbl_Exit' in inspect(a53, 'nm', fsbl)
 configs = json.loads((run/'network/_ide/launch.json').read_text())['configurations']
-if e3 or e4:
-    assert len(configs) == 1
-launch = configs[0]
+if e4:
+    auto, launch = configs
+    assert auto['name'] == 'MBDL4_E4_Unified_Auto'
+    automatic = auto['targetSetup']
+    manual = launch['targetSetup']
+    assert automatic == dict(manual, programDevice=True, device=automatic['device'])
+    assert not automatic['partialBitstream'] and not automatic['skipRevisionCheck']
+    assert all(item['resetProcessor'] for item in automatic['downloadElf'])
+    print('E4 Auto + Manual, matched BIT, FSBL and ELF paths')
+else:
+    if e3:
+        assert len(configs) == 1
+    launch = configs[0]
 setup = launch['targetSetup']
 assert setup['enableRPUSplitMode']
 if e3 or e4:

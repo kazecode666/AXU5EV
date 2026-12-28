@@ -72,7 +72,11 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
         break;
     }
     case E2_HEARTBEAT:
-        if (ax05a_control_status().armed) {
+        if (ax05a_control_status().armed
+#ifdef E4_CONTROL
+            || e4_relay_requested()
+#endif
+        ) {
             t11_status_received();
             out->ok = 1;
         }

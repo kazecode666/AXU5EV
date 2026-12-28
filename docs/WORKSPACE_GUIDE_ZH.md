@@ -2,21 +2,24 @@
 
 ## 当前工作区与配套包
 
-[#109 已合并](https://github.com/kazecode666/AXU5EV/pull/109)，[#110](../verification/experiment/e4/review110/README.md) 用 d3/app7 离线复核启动。上次[现场记录](../verification/experiment/e4/e4_3a_field.md)来自 app6。以后仅限另获授权的[无母线核对](../verification/experiment/e4/E4_2_ZH.md)。
+[#110](../verification/experiment/e4/review110/README.md) 已合并，[app7 记录](../verification/experiment/e4/e4_3a_app7_field.md)已归档。[#111 交付](../verification/experiment/e4/review111c/README.md)使用 d4/app11。只做离线验证，实板吸合未测。
 
 | 位置 | 使用方式 |
 |---|---|
-| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | 分支 `fix/e4-3a-ctrl-en-startup` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
+| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | 分支 `fix/e4-3a-feedback-current-sum` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
-| `D:/Project/AXU5EV/.runtime/e4/d3` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
-| `d3/app7` | [CTRL_EN 候选](../verification/experiment/e4/review110/manifest.json)。A53_0 `network/build/network.elf`、R5F_0 `control/build/control.elf` 同为 `23afd5a`。原始 `network/_ide/launch.json` 是手动项，一键配置见 [README](../README.md#首次设置一键-debug)。 |
+| `D:/Project/AXU5EV/.runtime/e4/d4` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
+| `d4/app11` | [当前清单](../verification/experiment/e4/review111c/manifest.json)对应 schema 6。FLOW → network → Debug 选 `MBDL4_E4_Unified_Auto`，手动备用为 `MBDL4_E4_Unified_Manual`。独立吸合须经操作者本人现场核实预充后点击，重连不恢复。 |
+| `d4/app10` | [第二轮清单](../verification/experiment/e4/review111b/manifest.json)对应双核 `0330b94` 和原 Auto / Manual 启动项。整套回退用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app10-studio-de83567`。app10 缺少同帧回读字段，勿混用 app11 Studio。 |
+| `d3/app9` | 回退配套用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app9-studio-060a36d`。[首轮清单](../verification/experiment/e4/review111/manifest.json)。A53_0 `network/build/network.elf`、R5F_0 `control/build/control.elf` 均为 `9448379`，schema 5。原始 `network/_ide/launch.json` 是手动项。app8、app8b、app8c 是旧判据的中间构建，请勿使用。 |
+| `d3/app7` | [CTRL_EN 修复包](../verification/experiment/e4/review110/manifest.json)。保留两核 `23afd5a`、schema 4 和现场一键项。回退用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app7-studio-82b29b3`。 |
 | `d3/app6` | [原统一配套](../verification/experiment/e4/review14/README.md)，整套回退使用两份 `c919ccd` ELF 和原一键 Debug 项。Studio 用原解释器和模块参数，起始目录用独立快照 `D:/Project/AXU5EV/.runtime/e4/app6-studio-d40a1d6`，保留当前快捷方式。 |
 | `d3/app5` | [第 13 节回退清单](../verification/experiment/e4/review13/manifest.json)使用同一 d3 硬件和平台，换回 app5 两核和启动项，原解释器及模块参数配 `D:/Project/AXU5EV/.runtime/e4/app5-studio-90a24b9`。App、ABI 与参数相同，按两核提交区分。 |
 | `d2/app4` | [第 12 节旧包](../verification/experiment/e4/unified/manifest.json)连同同目录硬件、平台和启动项整套回退。原解释器和模块参数不变，工作目录选 `D:/Project/AXU5EV/.runtime/e4/app4-studio-4b824f1`。app4 的 PL、邮箱和审核依据与 app6 不兼容。 |
 | `d1/app3` | [旧版](../verification/experiment/e4/app3/README.md) `MBDL4_E4_2_Manual` 仅无母线禁驱动。回退整套 d1/app3，旧桌面入口可在 `D:/Project/AXU5EV/.runtime/e4/app3-studio-906bb30` 用同一解释器和参数启动。不要覆盖当前快捷方式。 |
 | `d1/app2` | [#107 整套回退清单](../verification/experiment/e4/review1/manifest.json)及其同版 Studio。旧手动项 `MBDL4_E4_Manual`，App `0x45344102`，禁用 F_Reset，要求 CH5，不能按 app3 卡操作。 |
 
-桌面 `Motor Control Studio.lnk` 用 `D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe` 执行 `-m scripts.motor_control_studio`。加载源码取决于快捷方式的起始目录。当前应命中 t11 下的 [Studio 包](../scripts/motor_control_studio)与 [E4 参数](../scripts/motor_control_studio/e4_motor.json)。迁回主线前先核实 #110 的修复提交已在目标工作树、保全本地编辑、对照应用及参数，再按[交付说明](../verification/experiment/e4/review110/README.md)核对快捷方式并离线复查。旧目录不能只因分支已合入就移除。
+桌面 `Motor Control Studio.lnk` 用 `D:/Project/AXU5EV/.runtime/studio/venv/Scripts/python.exe` 执行 `-m scripts.motor_control_studio`。加载源码取决于快捷方式的起始目录。当前应命中 t11 下的 [Studio 包](../scripts/motor_control_studio)与 [E4 参数](../scripts/motor_control_studio/e4_motor.json)。迁回主线前先核实 #111 的修复提交已在目标工作树、保全本地编辑、对照应用及参数，再按[交付说明](../verification/experiment/e4/review111/README.md)核对快捷方式并离线复查。旧目录不能只因分支已合入就移除。
 
 ## 日常入口
 

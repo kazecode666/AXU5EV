@@ -1,0 +1,49 @@
+Vivado 2026.1 | d4 | synth_manual -> impl_manual | xczu5ev-sfvc784-2-i
+No incremental checkpoint used in final run (BASIC 12-29181).
+XSA HWH: ch5_precharged_i absent. No external precharge input.
+ax04b_realtime_0/ch5_relay_o -> ax04b_realtime_0_ch5_relay_o -> adc_observer_0/ch5_relay_i
+XSA BIT == standalone BIT == app10 network/_ide BIT
+
+Routed design: all_fanin -flat -startpoints_only -to [get_ports j16_relcon_o] (CH5 subset)
+design_1_i/ax04b_realtime_0/inst/ch5_feedback_reg/C
+design_1_i/ax04b_realtime_0/inst/ch5_mode_reg/C
+design_1_i/ax04b_realtime_0/inst/ch5_request_reg/C
+design_1_i/ax04b_realtime_0/inst/ch5_permit_reg/C
+
+Routed J16 drivers (port / ball / primitive / cell)
+j16_pwm_h_o[2] C12 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[2]_INST_0
+j16_pwm_h_o[1] F10 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[1]_INST_0
+j16_pwm_h_o[0] B10 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[0]_INST_0
+j16_pwm_l_o[2] D12 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[2]_INST_0
+j16_pwm_l_o[1] G11 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[1]_INST_0
+j16_pwm_l_o[0] C11 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[0]_INST_0
+j16_pwm_enable_o A14 LUT6 design_1_i/adc_observer_0/inst/controller/drive_status_o[3]_INST_0
+j16_relcon_o A11 LUT6 design_1_i/adc_observer_0/inst/ax04b_relcon_o_INST_0
+j16_encon_o A12 LUT6 design_1_i/adc_observer_0/inst/ax04b_encon_o_INST_0
+j16_f_reset_n_o F11 LUT5 design_1_i/adc_observer_0/inst/ax04b_f_reset_n_o_INST_0
+j16_ctrl_enable_o B14 LUT3 design_1_i/adc_observer_0/ax04b_ctrl_enable_o_INST_0
+
+Design Route Status                            :      # nets :
+   ------------------------------------------- : ----------- :
+   # of logical nets.......................... :      610858 :
+       # of nets not needing routing.......... :      455415 :
+           # of internally routed nets........ :      406095 :
+           # of nets with no loads............ :       49320 :
+       # of routable nets..................... :      155443 :
+           # of fully routed nets............. :      155443 :
+       # of nets with routing errors.......... :           0 :
+   ------------------------------------------- : ----------- :
+
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.122, 'adc_input_min': 18.521, 'adc_output_max': 0.972, 'adc_output_min': 3.337, 'bus_skew': 9.453}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.175, 'WHS': 0.01, 'WPWS': 4.0} {'bit': 'e0948b394ca34ffe3563c6ba4eea8d9b6e7e99d309a274f4a5004d3c39307b3d', 'xsa': '4c70626dcc1fa4d53b03c030fad372b8471756813b44bf4df5abc47d6fed6eb0', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source 0330b9478cb2959eab1b3592aefeb033291cecbe
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede PL 803490539 trip_ready True
+network loaded commit 0330b9478cb2959eab1b3592aefeb033291cecbe
+AArch64 0x10000000 751fa2ccf93dde376cb3d93661e130095293dbe746ac351d9955cd54107ee5fe
+control loaded commit 0330b9478cb2959eab1b3592aefeb033291cecbe
+ARM 0x3c cf6b26c76866e6fd40aa9ba7fb78070edbf259e4bd72cfce12a3fd14232c3b4e
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d4\app10\manifest.json 9b023ab51a45bc0aedca87d2cf579a5c33f4a1beb2bb42721eafe90eced751ec
+PASS

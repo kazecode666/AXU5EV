@@ -6,6 +6,7 @@ import math
 from collections import deque
 from itertools import islice
 
+from .ch5 import CH5_MODE
 from .style import CURVE_COLORS
 
 TICK_HZ = 50_000_000
@@ -81,7 +82,9 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
              "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
              "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
-             "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24")
+             "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
+             "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
+             "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -175,6 +178,16 @@ def first_peak_text(e):
     return "未知" if peak is None else f"{peak/2**24:g}"
 
 
+def first_sum_q24(e):
+    value = e.get("first_sum_q24")
+    return value if e.get("first_sum_valid") == 1 and type(value) is int else None
+
+
+def first_sum_text(e):
+    value = first_sum_q24(e)
+    return "未知" if value is None else f"{value * 1000 / 2**24:+.2f} mA"
+
+
 def first_speed_um_s(e):
     # Invalid speed is encoded as zero on the wire. Older records have no validity bit.
     speed = e.get("first_speed_um_s")
@@ -194,6 +207,8 @@ def measured(sample, series):
             return None
         if field == "e4_first_peak_q24":
             return first_peak_q24(e)
+        if field == "e4_first_sum_q24":
+            return first_sum_q24(e)
         if field == "e4_first_speed_um_s":
             return first_speed_um_s(e)
         result = e.get(field[3:])
@@ -249,14 +264,22 @@ def e4_csv(sample):
     values.setdefault("first_peak_raw_q24", values.get("first_peak_q24"))
     values["first_peak_q24"] = first_peak_q24(values)
     values["first_speed_um_s"] = first_speed_um_s(values)
+    values["first_sum_q24"] = first_sum_q24(values)
     # ABI-51X at 20x is 1 µm/count. Preserve raw words as well as the
     # signed displacement across counter wrap, only after angle adoption.
     if values.get("angle_switched") and {"hold_count", "drop_count"} <= values.keys():
         delta = values["drop_count"] - values["hold_count"]
         values["drop_delta_um"] = (delta + 2**31) % 2**32 - 2**31
     flags = values.get("flags")
+    # Bit 5 is the operator's one-shot permission in standalone CH5 mode.
+    precharged = manual_permit = None
+    if type(flags) is int:
+        if flags & CH5_MODE:
+            manual_permit = bool(flags & 32)
+        else:
+            precharged = bool(flags & 32)
     return (*[values.get(key) for key in E4_FIELDS], bus_valid(sample), foc_bus_valid(sample),
-            bool(flags & 32) if type(flags) is int else None, sample.get("e4_events"))
+            precharged, manual_permit, sample.get("e4_events"))
 
 
 class TrendCsv:
@@ -277,7 +300,7 @@ class TrendCsv:
                                   *(col for col, _ in self.adc_columns),
                                   *(("e4_" + key for key in E4_FIELDS) if e4 else ()),
                                   *(("e4_ch5_converted_valid", "e4_ch5_foc_valid", "e4_precharged",
-                                     "e4_events") if e4 else ())))
+                                     "e4_ch5_manual_permit", "e4_events") if e4 else ())))
         except OSError:
             self.stream.close()
             raise
@@ -336,7 +359,7 @@ class Timeline:
                     fields = ("tick", "sample_id", "boot", "net_boot", "adc_schema", "raw_valid",
                               "adc_lanes", "active_enable", "qep_feedback_epoch", "measurement_fault")
                     state = ("state", "flags", "drive_status", "target", "first_reason", "reset_epoch",
-                             "cal_version", "bus_version", "bus_pending")
+                             "cal_version", "bus_version", "bus_gain_q24", "bus_pending")
                     conflict = (any(previous.get(k) != sample.get(k) for k in fields) or
                                 any((previous.get("e4") or {}).get(k) != sample["e4"].get(k) for k in state)
                                 or bool(sample.get("e4_events")))

@@ -2,17 +2,17 @@
 
 ## E4 当前入口与构建范围
 
-[统一交付](../../verification/experiment/e4/review14/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
+[统一交付](../../verification/experiment/e4/review111c/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
 
 实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
 
-E4 的 CH5 认可斜率仅由 `e4.json` 的 `u_gain` 指定，电压增益由正有符号 Q24 就近取偶生成。日常冻结输入保留。审核更新须按[标定说明](../../verification/experiment/e4/review13/CH5_ZH.md)重新生成快照，重建 PL、平台、FSBL 与两份 ELF，复核 Studio、清单及独立双核版本。归档提交与固件来源可不同。
+E4 的 CH5 工程名义增益由 `e4.json` 的 `u_gain` 就近取偶生成，保留 PL 身份核对。独立标定经[复核和应用](../../verification/experiment/e4/review111b/README.md)采用本轮正 G24、B16，重新读回，无需重建。只有更改工程参数才重新生成快照，重建 PL、平台、FSBL 与两份 ELF，复核 Studio、清单及独立双核版本。归档提交与固件来源可不同。
 
-在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验手动项。全程离线。
+第三轮 app11 仅用 d4 现成 XSA 及已导出的平台构建两份应用，见[软件交付](../../verification/experiment/e4/review111c/README.md)。在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验一键和手动项。全程离线。
 
 ```powershell
 $base = 'D:/Project/AXU5EV'
-python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d3" app6
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d4" app11
 
 # 复建示例。输出目录须不存在
 $d = "$base/.runtime/e4/next"

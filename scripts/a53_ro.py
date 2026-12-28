@@ -167,6 +167,19 @@ try:
             elfFile=template['elfFile'].replace('ax04b_realtime',name)))
     if independent:
         (apps/'binaries.json').write_text(json.dumps(binaries(candidate, apps), indent=2))
+    if e4:
+        # Copy only the local cable selection. Both launch entries use the
+        # new platform's FSBL, the new workspace BIT and the two new ELFs.
+        setup_auto = dict(setup, programDevice=True)
+        prior = baseline/'.runtime/e4/d3/app7/network/_ide/launch.json'
+        if prior.is_file():
+            previous = json.loads(prior.read_bytes())['configurations']
+            for config in previous:
+                target = config.get('targetSetup', {})
+                if target.get('programDevice') and target.get('device'):
+                    setup_auto['device'] = target['device']
+                    break
+        launch['configurations'].insert(0, dict(entry, name='MBDL4_E4_Unified_Auto', targetSetup=setup_auto))
     (apps/'network/_ide/launch.json').write_text(json.dumps(launch,indent=2))
 finally:
     vitis.dispose()

@@ -1,7 +1,7 @@
 """Read-only presentation of archived fields. Never consult the connected controller."""
 
 from .e42_stop import RESULTS
-from .diagnostic_values import stop_reason
+from .diagnostic_values import first_cause
 from .selection import MODES
 from .tuning import PARAMS
 
@@ -56,7 +56,7 @@ def overview(entry):
         mode = "监测与校准"
     refs = "  ".join(f"{k} {v}" for k, v in choice.get("给定", {}).items() if v is not None)
     motor = entry.get("motor") or local.get("电机") or "未知"
-    cause = stop_reason(fault["first_reason"]) if fault.get("first_reason") else "未知"
+    cause = first_cause(fault) if fault.get("first_reason") else "未知"
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",
                       entry.get("sampling") or "采样信息未知", f"电机  {motor}    ·    模式  {mode.split(' · ')[-1]}",
                       "已确认给定  " + (refs or "未知"), f"零偏  {zero}",

@@ -6,11 +6,26 @@ from itertools import combinations
 from .parameters import E4_BUILD, config_for
 
 
+DCIN = "DCIN1+ 对 MOT_GND"
+P3 = "P3（DC1+ 对 MOT_GND，吸合后）"
+ADC_RANGE = "AN706 CH5 ±5 V"
+CH5_MODE = 32768
+
+
 def valid_zero_load(sample):
-    limit = config_for({"build_id": E4_BUILD})["values"]["e4"]["sum_ma"]
-    current_sum = sample.get("current_sum_a")
-    return (sample.get("reference_permitted") is False and type(current_sum) in (int, float)
-            and abs(current_sum) * 1000 <= limit)
+    """After calibration the phase sum is telemetry, not a CH5 interlock."""
+    return sample.get("reference_permitted") is False and sample.get("current_valid") is True
+
+
+def p3_connected(state):
+    # Independent CH5 mode, manual precharge permission, verified contacts and
+    # relay-only PL readback must all belong to the selected interval.
+    required = CH5_MODE | 32 | 64 | 8192 | 2 | 1
+    flags, drive = state.get("flags"), state.get("drive_status")
+    return (state.get("state") == 1 and state.get("target") == 1
+            and type(flags) is int and flags & required == required
+            and type(drive) is int and 0 <= drive < 256 and drive & 0x5f == 1
+            and state.get("first_reason") == state.get("bus_pending") == 0)
 
 
 def quantize(value, bits):
@@ -35,7 +50,7 @@ def meter_problem(meter_range, fluctuation_v, voltage=None):
     span, swing = _number(meter_range), _number(fluctuation_v)
     if (voltage is not None or meter_range) and (span is None or span <= 0):
         return "缺少有效仪表量程"
-    if (voltage is not None or fluctuation_v) and (swing is None or swing < 0):
+    if fluctuation_v and (swing is None or swing < 0):
         return "缺少有效仪表峰峰波动"
     if span is not None and (voltage or 0) + (swing or 0) > span:
         return "读数与峰峰波动超出仪表量程"
@@ -60,7 +75,7 @@ def _check(g, b, u, n):
                 relative_pct=str(100 * error / u) if u else None)
 
 
-def _check_windows(points, windows, uncertainty, cfg, reasons):
+def _check_windows(points, windows, uncertainty, cfg, reasons, measurement):
     """Check each selected interval separately. Never pool different operating conditions."""
     usable = []
     for i, (u, n) in enumerate(points):
@@ -82,14 +97,22 @@ def _check_windows(points, windows, uncertainty, cfg, reasons):
                 or w.get("observed") != w["n"] or w.get("clipped") != 0):
             reasons.append(f"{name}窗口证据不完整或含无效观测")
             continue
+        if w.get("measurement", DCIN) != measurement:
+            reasons.append(f"{name}测点与原窗口不符")
+        if measurement == P3 and not p3_connected(w):
+            reasons.append(f"{name}缺少 P3 吸合及触点确认")
         if not w.get("record") or not w.get("supply"):
             reasons.append(f"{name}缺少记录编号或供电状态")
+        if "voltage_v" in w and _number(w["voltage_v"]) != u:
+            reasons.append(f"{name}表读数与采集时不符，请重采")
         if _number(w.get("mean")) != n:
             reasons.append(f"{name}原码与所选窗口均值不符")
         if problem := meter_problem(w.get("meter_range"), w.get("fluctuation_v"), u):
             reasons.append(name + problem)
             continue
-        usable.append((name, u, n, w, _number(w["fluctuation_v"])))
+        # When no separate meter swing was entered, it is included in the
+        # reviewed uncertainty. Keep the recorded field blank.
+        usable.append((name, u, n, w, _number(w.get("fluctuation_v")) or Decimal(0)))
 
     for (a, u1, n1, w1, s1), (b, u2, n2, w2, s2) in combinations(usable, 2):
         if w1["firmware_commit"] != w2["firmware_commit"]:
@@ -103,7 +126,7 @@ def _check_windows(points, windows, uncertainty, cfg, reasons):
 
 
 def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_v="",
-        tolerance_v="", basis="", reviewed=False):
+        tolerance_v="", basis="", reviewed=False, measurement=DCIN, contact_drop_v="", chain=""):
     """Two points define the line. The third can only check it, never change it.
 
     Eligibility covers measurement evidence only. The live session and actual
@@ -111,6 +134,8 @@ def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_
     """
     if not isinstance(rows, (list, tuple)) or len(rows) not in (2, 3):
         raise ValueError("请填写两个拟合点，另留独立复核点")
+    if measurement not in (DCIN, P3):
+        raise ValueError("请选取 DCIN1+ 或吸合后的 P3 测点")
     cfg = config_for({"build_id": E4_BUILD})
     c = cfg["values"]
     policy = c["e4"]
@@ -127,12 +152,14 @@ def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_
         g = (u2 - u1) / (n2 - n1)
         if g <= 0:
             raise ValueError("斜率异常，请检查测点与极性")
-        b = n1 if zero else n1 - u1 / g
+        # Avoid dividing by a rounded slope before subtracting two large counts.
+        b = n1 if zero else (n1 * u2 - n2 * u1) / (u2 - u1)
         evidence = {k: v.strip() if isinstance(v, str) else ""
                     for k, v in dict(source=source, meter=meter, accuracy=accuracy, basis=basis).items()}
         result = dict(**evidence, pairs=deepcopy(rows), zero=zero, windows=windows,
                       uncertainty_v=str(uncertainty_v).strip(), tolerance_v=str(tolerance_v).strip(), reviewed=reviewed,
-                      measurement="DCIN1+ 对 MOT_GND", adc_range="AN706 CH5 ±5 V",
+                      measurement=measurement, adc_range=ADC_RANGE, chain=str(chain).strip(),
+                      contact_drop_v=str(contact_drop_v).strip() if measurement == P3 else "",
                       params=cfg["fingerprint"], nominal_g=str(c["u_gain"]), nominal_q24=c["u_q24"],
                       b=str(b), g=str(g), bias_q16=None, gain_q24=None, deployed_b=None, deployed_g=None,
                       delta_b=None, delta_g=None, fit_check=None, quantized_check=None, check_error_v=None,
@@ -145,8 +172,8 @@ def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_
             gd, bd = Decimal(gain) / 2**24, Decimal(bias) / 2**16
             result.update(bias_q16=bias, gain_q24=gain, deployed_b=str(bd), deployed_g=str(gd),
                           delta_b=str(bd - b), delta_g=str(gd - g))
-            if gain != c["u_q24"]:
-                reasons.append(f"增益不匹配 · G24 {gain} ≠ {c['u_q24']}，请核查测量与配套来源")
+            if gain <= 0:
+                reasons.append("量化增益 G24 必须为正")
 
         third = rows[2] if len(rows) == 3 else None
         if third is None or (isinstance(third, (list, tuple)) and not any(str(x).strip() for x in third)):
@@ -173,15 +200,22 @@ def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_
             uncertainty = None
         if tolerance is None or tolerance <= 0 or not result["basis"]:
             reasons.append("缺少允许误差或评审依据")
+        if measurement == P3:
+            drop = _number(contact_drop_v)
+            if drop is None or drop < 0:
+                reasons.append("缺少有效触点压降上界")
+            elif uncertainty is not None:
+                uncertainty += drop
         if result["quantized_check"]:
             error = max(Decimal(result[k]["abs_error_v"]) for k in ("fit_check", "quantized_check"))
             if error * 1000 > policy["vdc_diff_mv"]:
                 reasons.append("第三点偏差超出预充压差粗筛")
             if tolerance and uncertainty and error + uncertainty > tolerance:
-                reasons.append("第三点最大绝对误差加仪表不确定度超出允许误差")
+                additions = "仪表不确定度与触点压降" if measurement == P3 else "仪表不确定度"
+                reasons.append(f"第三点最大绝对误差加{additions}超出允许误差")
         if not result["source"] or not result["meter"] or not result["accuracy"]:
             reasons.append("缺少来源、仪表型号或精度")
-        _check_windows(points, windows, uncertainty, cfg, reasons)
+        _check_windows(points, windows, uncertainty, cfg, reasons, measurement)
         if reviewed is not True:
             reasons.append("待人工核对同窗、线性区与独立复核依据")
         return dict(result, reasons=reasons, eligible=not reasons)

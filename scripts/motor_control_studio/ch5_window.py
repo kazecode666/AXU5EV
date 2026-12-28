@@ -1,11 +1,18 @@
 """Statistics for a selected, contiguous E4 PC trend interval. No device access."""
+from collections import deque
 from decimal import Decimal, localcontext
 from statistics import pstdev
 
-from .ch5 import meter_problem
+from .ch5 import DCIN, P3, meter_problem, p3_connected
 from .e42_recording import zero_feedback
 from .parameters import E4_APP, E4_BUILD, E4_PL, matched
 from .telemetry import TICK_MASK, Timeline, adc_value
+
+
+STABLE_SAMPLES = 10
+_SAMPLE = ("active_enable", "qep_feedback_epoch", "measurement_fault")
+_STATE = ("state", "flags", "drive_status", "target", "first_reason", "reset_epoch",
+          "cal_version", "bus_version", "bus_pending")
 
 
 def _configuration(s):
@@ -15,21 +22,48 @@ def _configuration(s):
             or len(lanes) != 5 or not all(isinstance(x, dict) for x in lanes)):
         raise ValueError("缺少五路版本，无法确认同窗")
     return {
-        **{k: s.get(k) for k in ("active_enable", "qep_feedback_epoch", "measurement_fault")},
-        **{k: e.get(k) for k in ("state", "flags", "drive_status", "target", "first_reason", "reset_epoch",
-                                 "cal_version", "bus_version", "bus_pending")},
+        **{k: s.get(k) for k in _SAMPLE},
+        **{k: e.get(k) for k in _STATE},
+        # Pre-d4 recordings have no gain readback. Keep it unknown for historical inspection.
+        **({"bus_gain_q24": e["bus_gain_q24"]} if "bus_gain_q24" in e else {}),
         "active_versions": [x.get("active_version") for x in lanes],
         "sample_versions": [x.get("sample_version") for x in lanes],
         "biases_q16": [x.get("bias_q16") for x in lanes],
     }
 
 
-def stats(samples, identity, *, record, supply, meter_range, fluctuation_v):
+def configuration_problem(w, measurement):
+    """The same calibration evidence is needed at capture and after reopening a record."""
+    if (any(type(w.get(k)) is not int for k in (*_SAMPLE, *_STATE))
+            or any(not isinstance(w.get(k), list) or len(w[k]) != 5 or any(type(x) is not int for x in w[k])
+                   for k in ("active_versions", "sample_versions", "biases_q16"))
+            or w["active_versions"] != w["sample_versions"]
+            or "bus_gain_q24" in w and type(w["bus_gain_q24"]) is not int):
+        return "采样版本或状态未知、不一致"
+    if (w["measurement_fault"] != 8 or w["first_reason"] or w["bus_pending"]
+            or w["flags"] & (256 | 1024) or not w["flags"] & 2 or not w["cal_version"]
+            or w["active_enable"] not in (7, 15, 23, 31) or w["active_versions"][:3] != [w["cal_version"]] * 3
+            or measurement == DCIN and (not zero_feedback(w) or w["drive_status"] & 16)
+            or measurement == P3 and not p3_connected(w)):
+        return "非健康反馈或存在故障、待处理配置"
+    return ""
+
+
+def _interrupted(s):
+    mask = s.get("valid_mask")
+    return (s.get("reference_permitted") is True or s.get("current_valid") is False
+            or s.get("qep_feedback_qualified") is False or "cal_samples" in s and s["cal_samples"] != 1024
+            or "valid_mask" in s and (type(mask) is not int or mask & 39 != 39))
+
+
+def stats(samples, identity, *, record, supply="", meter_range="", fluctuation_v="", measurement=DCIN):
     """Use the same tick/sample continuity checks as the plotted trend.
 
     A None row or any transition inside the selection requires a smaller
     interval. A constant but unsuitable interval can still be inspected.
     """
+    if measurement not in (DCIN, P3):
+        raise ValueError("未知测点")
     identity = identity if isinstance(identity, dict) else {}
     boots = {k: identity.get(k) for k in ("boot", "net_boot")}
     reasons = []
@@ -57,6 +91,10 @@ def stats(samples, identity, *, record, supply, meter_range, fluctuation_v):
             raise ValueError("启动编号变化，请按会话分段")
         raw = adc_value(s, "adc_ch5_raw")
         current = _configuration(s)
+        if measurement == P3 and not p3_connected(current):
+            raise ValueError("P3 须在独立标定中确认吸合后取点")
+        if _interrupted(s):
+            raise ValueError("窗口含运行许可或无效反馈，请分段取点")
         if not observed:
             first, configuration = tick, current
         elif current != configuration or s.get("e4_events"):
@@ -77,13 +115,8 @@ def stats(samples, identity, *, record, supply, meter_range, fluctuation_v):
 
     if not observed:
         raise ValueError("选中范围内没有 PC 观测")
-    if (not all(type(x) is int for v in configuration.values() for x in (v if isinstance(v, list) else [v]))
-            or configuration["active_versions"] != configuration["sample_versions"]):
-        reasons.append("采样版本或状态未知、不一致")
-    elif (not zero_feedback(configuration) or configuration["drive_status"] & 16
-          or configuration["measurement_fault"] != 8
-          or configuration["first_reason"] or configuration["bus_pending"]):
-        reasons.append("非健康反馈或存在故障、待处理配置")
+    if problem := configuration_problem(configuration, measurement):
+        reasons.append(problem)
     n = len(values)
     if clipped:
         reasons.append("原码削顶")
@@ -95,11 +128,60 @@ def stats(samples, identity, *, record, supply, meter_range, fluctuation_v):
         ctx.prec = 50
         mean = str(Decimal(sum(values)) / n) if n else None
     low, high = min(values, default=None), max(values, default=None)
-    return dict(record=record.strip() if isinstance(record, str) else "",
-                supply=supply.strip() if isinstance(supply, str) else "",
+    supply = supply.strip() if isinstance(supply, str) else ""
+    return dict(record=record.strip() if isinstance(record, str) else "", measurement=measurement,
+                supply=supply or ("RELCON 已吸合 · 触点已确认" if measurement == P3 else "仅反馈"),
                 meter_range=str(meter_range).strip(), fluctuation_v=str(fluctuation_v).strip(), **boots, **configuration,
                 params=identity.get("params"), firmware_commit=identity.get("firmware_commit"),
                 first_tick=first, last_tick=previous[0], observed=observed, duplicates=duplicates,
                 n=n, valid_rate=n / observed, clipped=clipped, mean=mean, minimum=low, maximum=high,
                 sigma=pstdev(values) if n > 1 else None, peak_to_peak=high - low if n > 1 else None,
                 reasons=reasons)
+
+
+def stable_window(samples, identity, *, record, **options):
+    """Pick the newest plateau only. Never fall back to a stale earlier voltage.
+
+    The two app7 field trends on 2026-12-28 showed up to four counts
+    peak-to-peak over ten PC observations. Use this for automatic selection
+    only. An explicit cursor interval still uses stats() directly.
+    """
+    timeline = Timeline()
+    for s in deque(samples or (), maxlen=STABLE_SAMPLES):
+        if (not isinstance(s, dict) or type(s.get("tick")) is not int or type(s.get("sample_id")) is not int
+                or s.get("ch5_conflict") or s.get("e4_events") or _interrupted(s)):
+            timeline = Timeline()
+        else:
+            timeline.append(s)
+
+    tail = []
+    direction = steps = 0
+    for _, sample in reversed(timeline.rows):
+        raw = adc_value(sample, "adc_ch5_raw")
+        if raw is None or raw in (-32768, 32767) or sample.get("ch5_conflict"):
+            break
+        current = _configuration(sample)
+        if not tail:
+            config, low, high = current, raw, raw
+        if current != config:
+            break
+        low, high = min(low, raw), max(high, raw)
+        if high - low > 4:
+            break
+        # Exclude a slow ramp even when its last few steps fit the noise band.
+        if tail and raw != previous:
+            sign = 1 if raw > previous else -1
+            if sign != direction:
+                direction, steps, end = sign, 0, len(tail)
+            steps += 1
+            if steps >= 3:
+                tail = tail[:end]
+                break
+        tail.append(sample)
+        previous = raw
+    if len(tail) < 2:
+        raise ValueError("当前原码未稳定或新观测不足，请在稳定后采集")
+    result = stats(reversed(tail), identity, record=record, **options)
+    if result["reasons"]:
+        raise ValueError("、".join(result["reasons"]))
+    return result

@@ -3,7 +3,7 @@ static Progress progress;
 static bool negotiated;
 #ifdef E4_CONTROL
 const char *r5_build_error;
-/* app4 uses the same seqlock and header, but a shorter snapshot. Only
+/* app4 through app9 share the seqlock and header, but have shorter snapshots. Only
  * diagnose a live old publisher, never negotiate or parse its payload.
  * A lone old header can survive reset until R5F starts. */
 static uint32_t old_boot, old_rx;
@@ -13,7 +13,7 @@ static bool prior_e4_publisher(volatile Mailbox *box)
     fence_ro();
     const uint32_t abi = box->snapshot.abi, boot = box->snapshot.boot;
     fence_ro();
-    if ((seq & 1u) || seq != box->rx || !boot || abi != 0x45340003U)
+    if ((seq & 1u) || seq != box->rx || !boot || (abi != 0x45340003U && abi != 0x45340004U && abi != 0x45340005U))
         return false;
     if (boot == old_boot && seq != old_rx) r5_build_error = "R5_ABI_MISMATCH";
     old_boot = boot;
@@ -71,8 +71,8 @@ bool ro_read(Snapshot *s, bool version)
 #endif
         if (s->peer != request.boot || !s->ready) break;
 #ifdef E4_CONTROL
-        if (!s->status.armed) owns_drive = false;
-        if (s->status.armed && !owns_drive) break;
+        if (!heartbeat_required(s)) owns_drive = false;
+        if (heartbeat_required(s) && !owns_drive) break;
 #endif
 #ifdef E2_DUAL
         if (s->ack != request.stop) break;
@@ -133,8 +133,12 @@ bool e2_exchange(Snapshot *s, Call call)
             if (confirmed(&request, s) && s->result.ok &&
                 s->result.decision == AX05A_ACCEPTED) return true;
         } else if (s->ready) {
-            if (!s->status.armed) owns_drive = false;
-            else if (call.op == E2_COMMAND && call.arg == AX05A_ARM_MBDL4 &&
+            if (!heartbeat_required(s)) owns_drive = false;
+            else if (call.op == E2_COMMAND && (call.arg == AX05A_ARM_MBDL4
+#ifdef E4_CONTROL
+                     || call.arg == AX05A_CH5_RELAY
+#endif
+                     ) &&
                      s->result.ok && s->result.decision == AX05A_ACCEPTED)
                 owns_drive = true;
             return true;
