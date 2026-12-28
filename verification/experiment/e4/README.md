@@ -1,6 +1,6 @@
 # E4 统一工程
 
-[当前交付 app6](review14/README.md) · [迁移表与保护](review13/control.md) · [CH5 标定](review13/CH5_ZH.md) · [无母线操作卡](E4_2_ZH.md) · [构建入口](../../../simulation/MotorControl/README.md)。新 PL 与两核同套，现场 `NOT_RUN`，无台架放行。仅反馈结束走 STOP，后续功率流程另由用户决定。
+[当前交付 app9](review111/README.md) · [历史 app6](review14/README.md) · [迁移表与保护](review13/control.md) · [CH5 取点与复用](review111/README.md) · [无母线操作卡](E4_2_ZH.md) · [构建入口](../../../simulation/MotorControl/README.md)。新 PL 与两核同套，现场 `NOT_RUN`，无台架放行。仅反馈结束走 STOP，后续功率流程另由用户决定。
 
 [历史 app3](app3/README.md) · [首轮修订](app3/review1/README.md) · [旧版界面](app3/ui/README.md)。下文为旧版实验与复跑记录，现行统一工程不使用旧的参数分包命令。
 
@@ -39,7 +39,7 @@ AXU5EVB-E、AN706、J16 V0.3、26 针整口、MBDL4、AQM30-B2 并联、ABI-51X 
 2. `offline-only` 仅供主机和 RTL。MATLAB 通过独立六行文件、记录 `offline:e4-1` 调用 `motor_config`，与[主机入口](../../../scripts/e4_params.py)的模拟快照逐字段一致。候选 1.5 Apeak / 30 mm/s / 10 mm/s。0.5 与 1.2 A 合成 1.3 A，Q24 四舍五入为 21810381，门限向下取整 25165824，须严格大于前者。2 A 为定点输入上界。正速度间隔只用于构建校验，运行按 |v| ≥ v_trip 一次判定。离线头要求 `E4_HOST_TEST`，禁止 ARM 与 AArch64 目标。旧 1.5/100/30 测试值未进入发布包。
 3. 正式入口为 `scripts/e4_hw.py` 的 `--power --bench <独立快照目录>`，只能输入 [read_motor_protection](../../../simulation/MotorControl/read_motor_protection.m) 对应的 `motor_config(folder,init_params(),protectionFile)` 结果。除 `bench-v1`、`reviewed:<编号>`、日常参数和范围校验外，还必须存在 `coordination/reports/e4_bench/<编号>.json`。字段 `record` 为完整编号，`reviewer` 为评审人，`approved` 为 true，`board` 为 T06 首行，`params_sha256` 为该快照原字节摘要，`evidence` 为评审目录内相对路径到文件 SHA-256 的非空映射。缺文件、混用头文件、只换标签或哈希不合均拒绝。审核材料应随评审提交并由人核实其真实性。
 
-评审记录的 `policy` 必须单独给出全部整数。`zero_ma`、`sum_ma` 为退出峰值和三相和上限（mA），`zero_um_s` 为停稳速度（µm/s），`vdc_lo_mv`、`vdc_hi_mv`、`vdc_diff_mv` 为预充窗口和容差（mV）。`settle_n`、`exit_n`、`precharge_n`、`precharge_timeout`、`heartbeat_n` 均以 100 µs 帧计。离线测试的 44–50 V、1 V、0.5 s 窗口、10 s 预充超时、0.1 A、1 mm/s、连续 100 帧和 1 s 退出超时仅用于区分通过与拒绝。缺省包仅用诊断计时和三相和检查，退出低流低速及预充窗口未配置。参数、来源、记录号、策略、参考限幅及 FOC 进入 PL 摘要，整套指纹再包含 ERT。
+评审记录的 `policy` 必须单独给出全部整数。`zero_ma` 为独立低流峰值上限（mA），app9 的 `sum_ma` 只用于每次 1024 点零偏结果验收（mA），`zero_um_s` 为停稳速度（µm/s），`vdc_lo_mv`、`vdc_hi_mv`、`vdc_diff_mv` 为预充窗口和容差（mV）。`settle_n`、`exit_n`、`precharge_n`、`precharge_timeout`、`heartbeat_n` 均以 100 µs 帧计。离线测试的 44–50 V、1 V、0.5 s 窗口、10 s 预充超时、0.1 A、1 mm/s、连续 100 帧和 1 s 退出超时仅用于区分通过与拒绝。缺省包仅用诊断计时和三相和检查，退出低流低速及预充窗口未配置。参数、来源、记录号、策略、参考限幅及 FOC 进入 PL 摘要，整套指纹再包含 ERT。
 
 ## 后续定值需要的证据
 
