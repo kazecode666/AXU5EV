@@ -155,11 +155,6 @@ proc mc_integrate {root out} {
     create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset rst_pl0
     create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant zero
     set_property CONFIG.CONST_VAL 0 [get_bd_cells zero]
-    if {[info exists ::env(MC_E4)] && $::env(MC_E4) == 1} {
-        # No independent indication across R90 is routed on this assembly.
-        # No PS override. Connect only a qualified, synchronized indication here.
-        connect_bd_net [get_bd_pins zero/dout] [get_bd_pins ax04b_realtime_0/ch5_precharged_i]
-    }
     create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant one
     set_property CONFIG.CONST_VAL 1 [get_bd_cells one]
     # Physical encoder pins remain unassigned. Explicit TEST_ABZ goes through

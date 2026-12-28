@@ -193,7 +193,7 @@ module e4_control_tb;
         d.check(power_pins===0 && !d.armed && !d.ctrl_pin && d.inhibit,"no spontaneous restart");
     endtask
 
-    // Vary only the external permission input (tied low on this assembly).
+    // Use the same two AXI writes as R5 after the explicit manual action.
     // Mode, watchdog, output gating and readback are deployment RTL.
     always @(posedge d.pwm_clk) if (d.realtime_axi.ch5_mode)
         d.check({d.armed,d.drive_en,d.pwm_enable,d.j16_high,d.j16_low}===0 &&
@@ -210,16 +210,20 @@ module e4_control_tb;
 
     task automatic independent_on;
         d.put(1,'hd0,1);
+        check_relay(1);
+        d.put(1,'hd8,1);
         d.put(1,'hd0,3);
         check_relay(15);
     endtask
 
     task automatic relay_session;
         d.stage="independent";
+        d.put(1,'hd8,1); // cannot pre-grant before entry
+        check_relay(0);
         d.put(1,'hd0,1);
         d.put(1,'hd0,3);
         check_relay(1);
-        d.ch5_precharged=1;
+        d.put(1,'hd8,1);
         check_relay(5);
         d.put(1,'hd0,3);
         check_relay(15);
@@ -231,39 +235,39 @@ module e4_control_tb;
         d.receive_frame();
         check_relay(15);
         d.put(1,'hd0,0);
-        check_relay(4);
+        check_relay(0);
         d.check(d.adc.cal_count==1024 && d.adc.cal_done_seen,"normal exit retained offsets");
         independent_on();
-        d.ch5_precharged=0;
+        d.put(1,'hd8,0);
         check_relay(1);
-        d.ch5_precharged=1;
+        d.put(1,'hd8,1);
         check_relay(5);
         d.put(1,'hd0,3);
         check_relay(15);
         stop();
-        check_relay(4);
+        check_relay(0);
         ack();
         d.put(1,'h90,1);
         repeat(3) begin d.receive_frame(); ack(); end
-        check_relay(4);
+        check_relay(0);
         independent_on();
         d.erri_n=0;
         repeat(6) @(negedge d.clk);
-        check_relay(4);
+        check_relay(0);
         d.erri_n=1;
         repeat(3) begin d.receive_frame(); ack(); end
-        check_relay(4);
+        check_relay(0);
         independent_on();
         d.receive_frame();
         // Leave this event pending to model a stalled CPU.
         repeat(5001) @(negedge d.clk);
-        check_relay(4);
+        check_relay(0);
         ack();
-        d.ch5_precharged=0;
+        d.put(1,'hd8,0);
         d.stimulus[79:64]=0;
         d.receive_frame();
         check_relay(0);
-        $display("CH5_RELAY PASS no_bus=1 release=1 permit_loss=1 STOP=1 ERRI=1 overrun=1");
+        $display("CH5_RELAY PASS manual=1 no_bus=1 release=1 permit_loss=1 STOP=1 ERRI=1 overrun=1");
     endtask
 
     initial begin

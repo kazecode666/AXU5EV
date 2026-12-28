@@ -45,7 +45,6 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
     wire [7:0] drive_status;
     wire [129:0] e4_frame;
-    logic ch5_precharged = 0;
     wire ch5_relay;
     bit unload = 0, cal_replay = 0;
 `ifdef E4_CONTROL
@@ -85,7 +84,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
     wire e3_pulse, e3_rel, e3_en, e3_reset_n;
     ax04b_realtime_axi #(.SELFTEST(0), .AN706_PROFILE(1),.MBDL4(MBDL4 || E3!=0),.E3_PROFILE(E3),
         .E4_BUS_GAIN(U_Q24),.E4_THRESHOLD(TRIP),.E4_HASH(HASH)) realtime_axi (
-        .e4_frame_i(e4_frame), .ch5_precharged_i(ch5_precharged), .ch5_relay_o(ch5_relay),
+        .e4_frame_i(e4_frame), .ch5_relay_o(ch5_relay),
         .e3_pulse_o(e3_pulse), .e3_buffer_active_i(ctrl_pin),
         .e3_relcon_o(e3_rel), .e3_encon_o(e3_en), .e3_reset_n_o(e3_reset_n),
         .mechanical_zero_o(mechanical_zero),.drive_status_i(drive_status),

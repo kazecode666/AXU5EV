@@ -104,10 +104,10 @@ def hardware(candidate):
     def signal(instance, port):
         return modules[instance].find(f"./PORTS/PORT[@NAME='{port}']").attrib["SIGNAME"]
     assert signal("ax04b_realtime_0", "ch5_relay_o") == signal("adc_observer_0", "ch5_relay_i")
-    assert signal("ax04b_realtime_0", "ch5_precharged_i") == signal("zero", "dout")
+    assert modules["ax04b_realtime_0"].find("./PORTS/PORT[@NAME='ch5_precharged_i']") is None
     constant = modules["zero"].find("./PARAMETERS/PARAMETER[@NAME='CONST_VAL']")
     assert int(constant.attrib["VALUE"], 0) == 0
-    print("E4 CH5 130-bit frame, relay path, independent permit tied low")
+    print("E4 CH5 130-bit frame, relay path, manual PS permit (no external precharge input)")
     ports = io_check(reports)
     print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
     assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()
@@ -180,7 +180,7 @@ def manifest(base, run, profile):
                                           else "e4_outputs.txt")]
     source = source_commit(run)
     value = dict(launch="MBDL4_E4_Unified_Auto", fallback="MBDL4_E4_Unified_Manual",
-                 ch5_precharge="unavailable, tied low", app="0x45344106", interface="0x45345004",
+                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x45344106", interface="0x45345004",
                  build="mbdl4-e4-unified-3", firmware_commit=source, a53_commit=source, r5_commit=source,
                  u_q24=profile["values"]["u_q24"], schema=6, abi="0x45340006", model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},

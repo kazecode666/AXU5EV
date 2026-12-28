@@ -47,7 +47,6 @@ module ax04b_realtime_axi #(
     input wire frame_publish_i,
     input wire [287:0] frame_data_i,
     input wire [129:0] e4_frame_i,
-    input wire ch5_precharged_i,
     output wire ch5_relay_o,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
@@ -114,7 +113,7 @@ module ax04b_realtime_axi #(
     localparam bit POWER_BUILD = 1;
 `endif
     reg [129:0] e4_pending;
-    reg ch5_mode, ch5_request, ch5_feedback;
+    reg ch5_mode, ch5_request, ch5_permit, ch5_feedback;
     reg [287:0] pending_frame;
     reg [31:0] pending_seq, event_seq, overrun_count;
     reg pending, overrun, frame_seen;
@@ -209,21 +208,27 @@ module ax04b_realtime_axi #(
         drive_status_i[6:5] == 2'b01 && !e4_frame_i[79] &&
         ch5_feedback && (!new_event || ch5_frame_ok);
     wire ch5_write = E4_ENABLED && word_write && awaddr == 'hd0;
+    // PS grants only for the current manual request. No board precharge pin.
+    wire permit_write = E4_ENABLED && word_write && awaddr == 'hd8;
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn || !ctrl_enable_o || ps_revoke_o)
             ch5_feedback <= 0;
         else if (new_event) ch5_feedback <= ch5_frame_ok;
         if (!ch5_safe || (ch5_write && wdata == 0)) begin
             ch5_mode <= 0;
+            ch5_permit <= 0;
             ch5_request <= 0;
         end else begin
             if (ch5_write && wdata == 1 && drive_status_i[4:0] == 0)
                 ch5_mode <= 1;
-            if (!ch5_precharged_i) ch5_request <= 0;
-            else if (ch5_write && wdata == 3 && ch5_mode) ch5_request <= 1;
+            if (permit_write && ch5_mode) begin
+                ch5_permit <= wdata == 1;
+                if (wdata != 1) ch5_request <= 0;
+            end
+            if (ch5_write && wdata == 3 && ch5_mode && ch5_permit) ch5_request <= 1;
         end
     end
-    assign ch5_relay_o = ch5_mode && ch5_request && ch5_precharged_i && ch5_safe;
+    assign ch5_relay_o = ch5_mode && ch5_request && ch5_permit && ch5_safe;
 
     // Separate E3 path. The ordinary controller remains inhibited. No ADC,
     // encoder or motion permission is synthesized for a disconnected bus.
@@ -435,7 +440,7 @@ module ax04b_realtime_axi #(
                 w_seen <= 0;
                 s_axi_bvalid <= 1;
                 s_axi_bresp <= SLVERR;
-                if (wstrb == 4'hf && (e3_attempt || ch5_write || awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
+                if (wstrb == 4'hf && (e3_attempt || ch5_write || permit_write || awaddr == ACK || awaddr == CONTROL || awaddr == COMMIT ||
                     (MBDL4 && awaddr == 'h5c) || awaddr == IO_CTRL || awaddr == SHADOW_TARGET ||
                     (awaddr >= REF_FIRST && awaddr <= REF_LAST && awaddr[1:0] == 0)))
                     s_axi_bresp <= OKAY;
@@ -459,7 +464,7 @@ module ax04b_realtime_axi #(
                     'hc4: s_axi_rdata <= pending ? e4_pending[95:64] : 0;
                     'hc8: s_axi_rdata <= {29'd0, e4_frame_i[97], pending ? e4_pending[97:96] : 2'b00};
                     'hcc: s_axi_rdata <= E4_BUS_GAIN;
-                    'hd0: s_axi_rdata <= {28'd0, drive_status_i[0], ch5_precharged_i, ch5_request, ch5_mode};
+                    'hd0: s_axi_rdata <= {28'd0, drive_status_i[0], ch5_permit, ch5_request, ch5_mode};
                     'hd4: s_axi_rdata <= pending ? e4_pending[129:98] : 0;
 `endif
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;
