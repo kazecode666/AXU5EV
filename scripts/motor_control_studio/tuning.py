@@ -96,7 +96,7 @@ def e4_values(w):
                    "e4.reset_ack": ("历史确认" if e["state"] == 0 and f & RESET_PL else
                                     "已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else "未发出"),
                    "e4.cause": first_cause(e),
-                   "e4.charge": (("独立许可" if f & 32 else "无独立许可") if f & CH5_MODE else
+                   "e4.charge": (("人工许可已生效" if f & 32 else "人工许可未生效") if f & CH5_MODE else
                                  "已人工确认" if f & 32 else "待现场确认"),
                    "e4.contact": "已人工确认" if f & 64 else "待现场确认",
                    "e4.first": str(e["first_sample"]) if e["first_reason"] else "无",

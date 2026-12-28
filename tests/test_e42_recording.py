@@ -276,6 +276,10 @@ class Recording(unittest.TestCase):
         feedback = evidence.report["phase_windows"][0]
         self.assertEqual(feedback["pc"]["current_sum_a"]["max"], .2)
         self.assertEqual(feedback["observations"], 3)
+        with writer.path.open(encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual([r["e4_ch5_manual_permit"] for r in rows], [""] * 3 + ["True"] * 3)
+        self.assertEqual([r["e4_precharged"] for r in rows], ["False"] * 3 + [""] * 3)
         points = [row for _, row in read_page(writer.path, PageStart())[0]]
         self.assertEqual([row["current_sum_a"] for row in points], sums)
         for measurement, part in ((DCIN, points[:3]), (P3, points[3:])):
@@ -292,7 +296,14 @@ class Recording(unittest.TestCase):
         pc = SimpleNamespace(evidence=Evidence(BOOTS), duration=None)
         view = SimpleNamespace(pc=pc, trace=None)
         for action in (Action.CH5_ENTER, Action.CH5_RELAY, Action.CONTACT, Action.CH5_EXIT):
+            if action == Action.CH5_RELAY:
+                Experiments.ch5_event(view, "ch5_manual_request", cal_version=5)
             Experiments.observe_packet(view, "reply", (action, dict(decision=0, r5_frame=20), 0, 5, {}))
+            if action in (Action.CH5_RELAY, Action.CH5_EXIT):
+                row = sample(20 + int(action))
+                if action == Action.CH5_RELAY:
+                    row["e4"].update(target=1, drive_status=33, flags=32768 | 32 | 3)
+                pc.evidence.observe("sample", row)
         origin = dict(measurement=P3, chain="模拟链路", source="原记录")
         Experiments.ch5_event(view, "ch5_point", index=2, measurement=P3, voltage_v="48.02",
                               window=dict(mean="15736", n=6, record="原记录", first_tick=1, last_tick=6))
@@ -300,7 +311,8 @@ class Recording(unittest.TestCase):
         Experiments.ch5_event(view, "ch5_saved", record="模拟标定.json", **origin)
         Experiments.ch5_event(view, "ch5_reuse", **origin)
         detail = "\n".join(summary(dict(e42=pc.evidence.report)))
-        for text in ("请求继电器吸合 · 受理", "触点确认 · 受理", "退出独立标定", "独立复核", "48.02 V",
+        for text in ("手动请求继电器吸合 · 人工确认预充 · 三相校准 #5", "RELCON 逻辑回读 1", "RELCON 逻辑回读 0",
+                     "请求继电器吸合 · 受理", "触点确认 · 受理", "退出独立标定", "独立复核", "48.02 V",
                      "15736 count", P3, "触点压降上界 .02 V", "模拟链路", "模拟标定.json", "载入复核（未应用）", "原记录"):
             self.assertIn(text, detail)
         self.assertNotIn("电容侧", detail)

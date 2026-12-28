@@ -195,8 +195,7 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             if e["target"]:
                 return ("独立标定 · 确认触点后测 P3，完成后释放并退出。" if not flags & 64 else
                         "独立标定 · 测 P3，完成后释放并退出。")
-            return ("独立预充已核实 · 可手动请求吸合。" if flags & 32 else
-                    "独立标定 · 缺少独立预充压差依据，保持释放。")
+            return "独立标定 · 现场确认预充完成后手动申请吸合，无已验证方法请勿操作。"
         if flags & RESET_SPENT and not flags & RESET_PL:
             return "PL 复位请求未确认 · 请 STOP 并排查，禁止重试。"
         if not healthy_feedback(s, sample):
@@ -413,8 +412,10 @@ class E4Panel:
     def send_ch5(self, action):
         self.refresh()
         if self.ch5_buttons[action].isEnabled():
+            revision = self.w.an706_panel.applied.cal_version if action == Action.CH5_RELAY else 0
             self.busy = action
-            self.w.send("command", action, Mode.IDLE, 0, {})
+            self.ch5_buttons[action].setEnabled(False)
+            self.w.send("command", action, Mode.IDLE, revision, {})
 
     def cancel(self):
         self.pending = None
@@ -721,10 +722,11 @@ class E4Panel:
         if prepare and phase == 1 and not panel.operation and not self.pending:
             if in_ch5:
                 panel.bus.exit_mode.setEnabled(True)
-                if e["flags"] & 32:
+                if self.calibrated(s, sample) and sample["e4"]["flags"] & CH5_MODE:
                     bits = s["drive_status"] & 0x5f
                     panel.bus.request_relay.setEnabled(not e["target"] and not bits and not w.records.downloading)
-                    panel.bus.confirm_contact.setEnabled(e["target"] == bits == 1 and not e["flags"] & 64)
+                    panel.bus.confirm_contact.setEnabled(bool(e["flags"] & 32 and e["target"] == bits == 1
+                                                              and not e["flags"] & 64))
             elif self.can_apply(s, sample) and self.calibrated(s, sample):
                 panel.bus.enter_mode.setEnabled(True)
         if prepare and self.can_apply(s, sample):

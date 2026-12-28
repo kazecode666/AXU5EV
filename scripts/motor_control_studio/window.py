@@ -1320,6 +1320,9 @@ class Studio(QMainWindow):
                 action, mode, revision, values, *_ = args
                 if action == Action.CAUSE_CLEARED:
                     detail = f"故障码 {values['position_mm']} · 本次故障 #{revision}"
+                elif action == Action.CH5_RELAY:
+                    detail = f"人工确认预充 · 三相校准 #{revision}"
+                    self.experiments.ch5_event("ch5_manual_request", cal_version=revision)
                 else:
                     detail = f"{MODES.get(mode)} · 请求所用版本 #{revision}"
                     if action == Action.PRECHARGE:
@@ -1624,6 +1627,12 @@ class Studio(QMainWindow):
             if action == Action.CAUSE_CLEARED:
                 detail = f"原始码 {sent['position_mm']} · 故障 #{revision}"
                 self.experiments.log(f"F_Reset 命令 · {decision} · {detail}")
+            elif self.e4.active and action in self.e4.ch5_buttons and (
+                    action != Action.CONTACT or reply["e4"]["flags"] & CH5_MODE):
+                detail = f"RELCON 逻辑回读 {reply['drive_status'] & 1}"
+                if action == Action.CH5_RELAY:
+                    detail = f"三相校准 #{revision} · {detail}"
+                self.experiments.log(f"{self.action_name(action)} · {decision} · {detail}")
             else:
                 detail = f"给定 #{reply['accepted_revision'] or '—'}"
                 self.experiments.log(f"{self.action_name(action)} · {decision} · 给定 #{reply['accepted_revision']}")

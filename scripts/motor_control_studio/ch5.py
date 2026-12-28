@@ -18,7 +18,7 @@ def valid_zero_load(sample):
 
 
 def p3_connected(state):
-    # Independent CH5 mode, precharge, operator-confirmed contacts and
+    # Independent CH5 mode, manual precharge permission, verified contacts and
     # relay-only PL readback must all belong to the selected interval.
     required = CH5_MODE | 32 | 64 | 8192 | 2 | 1
     flags, drive = state.get("flags"), state.get("drive_status")

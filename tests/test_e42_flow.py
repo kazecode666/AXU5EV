@@ -348,10 +348,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(w.identity["u_q24"], 51200)
         saved_dir = w.library.root / "CH5标定"
 
-        def precharged(value):
-            with board.lock:
-                board.c.fixture_ch5_precharged(value)
-                board.c.fixture_advance(5, 0)
+        relay_versions = []
 
         def relay_state(target, flags):
             return all(row and row["e4"]["target"] == target and
@@ -360,18 +357,23 @@ class Flow(unittest.TestCase):
                        for row in (w.fresh_status(), e.fresh_sample()))
 
         for stop in (False, True):
-            precharged(0)
             until(form.enter_mode.isEnabled)
             form.enter_mode.click()
-            until(lambda: relay_state(0, 32768))
+            until(lambda: relay_state(0, 32768) and form.request_relay.isEnabled())
             self.assertEqual(form.measurement.currentIndex(), 1)
-            self.assertFalse(form.request_relay.isEnabled())
-            form.request_relay.click()
+            self.assertEqual(form.request_relay.text(), "请求继电器吸合")
+            self.assertIn("P3", form.precharge.text())
+            self.assertIn("请勿操作", form.precharge.text())
+            self.assertFalse(form.confirm_contact.isEnabled())
+            # Adjust the synthetic input with no operator request. Sampling and
+            # settling alone must not grant permission or close the relay.
+            with board.lock:
+                board.c.fixture_e4_raw(readings[0][1])
+            phase_offset(12)
             samples(2)
             self.assertTrue(relay_state(0, 32768))
-            phase_offset(12)
-            precharged(1)
-            until(lambda: relay_state(0, 32768 | 32) and form.request_relay.isEnabled())
+            self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+            self.assertEqual(sum(r["action"] == Action.CH5_RELAY for r in traffic), len(relay_versions))
             if not stop:
                 w.records.downloading = True
                 e.refresh()
@@ -379,10 +381,23 @@ class Flow(unittest.TestCase):
                 self.assertEqual(a.applied, before)
                 w.records.downloading = False
                 e.refresh()
+                if case == "measured":
+                    capture(w, root/"precharge.png", "尚未许可 · 仅模拟操作者确认预充并请求吸合",
+                            form.precharge, form.request_relay, stage="E4-3A")
+            # One deliberate action sends the current three-phase calibration
+            # version. The manual permission does not confirm physical contact.
+            until(form.request_relay.isEnabled)
+            self.assertGreater(a.applied.cal_version, 0)
+            relay_versions.append(a.applied.cal_version)
             form.request_relay.click()
             until(lambda: relay_state(1, 32768 | 32) and form.confirm_contact.isEnabled())
+            self.assertIn("人工预充许可", form.precharge.text())
+            self.assertFalse(form.request_relay.isEnabled())
             self.assertFalse(w.control["armed"] or w.latest["reference_permitted"])
             if not stop:
+                if case == "measured":
+                    capture(w, root/"relay.png", "模拟人工许可 · RELCON 逻辑回读为 1 · 尚未确认触点",
+                            form.relay, form.confirm_contact, stage="E4-3A")
                 form.inputs[1][0].setText(readings[1][0])
                 form.collect[1].click()
                 self.assertIsNone(form.windows[1])
@@ -420,7 +435,7 @@ class Flow(unittest.TestCase):
                 self.assertGreater(form.windows[1]["first_tick"], previous[2]["last_tick"])
                 points = list(form.windows)
                 self.assertFalse(form.apply.isEnabled() or form.reviewed.isChecked())
-                capture(w, root/"p3.png", "模拟独立预充与触点确认 · 三点采集及单行重采 · ENCON 与 PWM_EN 关闭",
+                capture(w, root/"p3.png", "模拟人工确认预充及触点 · 三点采集及单行重采 · ENCON 与 PWM_EN 关闭",
                         form.relay, form.collect[1], form.exit_mode, stage="E4-3A")
                 form.exit_mode.click()
                 until(lambda: relay_state(0, 0) and form.enter_mode.isEnabled())
@@ -538,7 +553,27 @@ class Flow(unittest.TestCase):
         self.assertEqual({int(r["e4_target"]) for r in rows}, {0, 1})
         self.assertEqual({int(r["e4_drive_status"]) & 0x5f for r in rows}, {0, 1})
         self.assertTrue(any(int(r["e4_target"]) == 1 and float(r["current_sum_a [A]"]) < -0.1 for r in rows))
-        report = json.loads((path.parent / "experiment.json").read_bytes())["e42"]
+        record = json.loads((path.parent / "experiment.json").read_bytes())
+        report = record["e42"]
+        if case == "measured":
+            from scripts.motor_control_studio.e42_recording import summary
+            self.assertEqual([r["cal_version"] for r in report["events"]
+                              if r["kind"] == "ch5_manual_request"], relay_versions)
+            manual = [r for r in rows if int(r["e4_flags"]) & 32768]
+            self.assertEqual({r["e4_ch5_manual_permit"] for r in manual}, {"False", "True"})
+            self.assertTrue(all(not r["e4_precharged"] for r in manual))
+            self.assertTrue(all((r["e4_ch5_manual_permit"] == "True") == (r["e4_target"] == "1")
+                                for r in manual))
+            self.assertFalse(any(r["e4_ch5_manual_permit"] for r in rows if not int(r["e4_flags"]) & 32768))
+            detail = "\n".join(summary(record))
+            self.assertIn("人工确认预充", detail)
+            self.assertIn("RELCON 逻辑回读 1", detail)
+            self.assertIn("RELCON 逻辑回读 0", detail)
+        receipts = [r for r in report["events"]
+                    if r["kind"] == "receipt" and r.get("operation") == "CH5_RELAY"]
+        self.assertEqual([(r["request"]["revision"], r["decision"]) for r in receipts],
+                         [(version, 0) for version in relay_versions])
+        print("PASS operator command 26 with current calibration versions", relay_versions, flush=True)
         applied = [x["bus_gain_q24"] for x in report["phase_windows"] if x["mask"] == 23]
         if case == "wrong_readback":
             self.assertTrue(any(row["e4_bus_gain_q24"] == str(gain + 1) and
@@ -1339,6 +1374,23 @@ class Flow(unittest.TestCase):
                     # The worker sends a separate STOP on a deliberate disconnect.
                     self.assertEqual([r["action"] for r in traffic[disconnect_at:] if r["verb"] == "command"],
                                      [Action.STOP])
+                if relay == "nominal":
+                    reconnect_at = len(traffic)
+                    w.connect_button.click()
+                    w.worker.event.connect(lambda topic, data: traffic.append(data) if topic == "traffic" else None)
+                    until(lambda: w.control and w.latest)
+                    self.assertEqual((w.identity["boot"], w.identity["net_boot"]), boots)
+                    tick = w.latest["tick"]
+                    until(lambda: w.latest["tick"] != tick)
+                    for row in (w.latest, w.control):
+                        status = row["e4"]
+                        self.assertFalse(status["target"] or status["drive_status"] & 0x5f)
+                        self.assertFalse(status["flags"] & (32768 | 32 | 64))
+                    self.assertFalse(a.bus.request_relay.isEnabled() or a.bus.confirm_contact.isEnabled())
+                    self.assertFalse(any(r["verb"] == "command" for r in traffic[reconnect_at:]))
+                    print("PASS same-boot Studio reconnect: no CH5 permission or command replay", flush=True)
+                    w.disconnect_button.click()
+                    until(lambda: w.worker is None)
                 self.assertEqual(lib.fixture_e4_resets(), 0 if direct else 2 if repower else 1)
                 self.assertEqual(lib.fixture_e4_power_requests(), 2 if power else 0)
             except Exception:

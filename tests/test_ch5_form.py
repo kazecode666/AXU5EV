@@ -196,7 +196,12 @@ class Ch5Form(unittest.TestCase):
         self.feed(56, flags=32768)
         self.feed(56, flags=32768)
         self.assertEqual(f.measurement.currentData(), P3)
-        self.assertIn("禁止吸合", f.precharge.text())
+        self.assertEqual(f.request_relay.text(), "请求继电器吸合")
+        self.assertIn("无已验证方法请勿操作", f.precharge.text())
+        self.assertIn("P3 单侧电压或等待时间均不能证明预充完成", f.precharge.text())
+        self.feed(56, flags=32768 | 32, closed=True)
+        self.assertIn("人工预充许可已生效", f.precharge.text())
+        self.assertIn("触点未核实", f.relay.text())
         f.inputs[0][0].setText("12.5")
         f.collect[0].click()
         self.assertIsNone(f.windows[0])
@@ -206,9 +211,16 @@ class Ch5Form(unittest.TestCase):
         self.assertIn("空载稳定后测 P3", f.precharge.text())
         self.assertEqual(f.windows[0]["measurement"], P3)
         self.assertIsNone(f.live_context())
+        w.fresh_status = lambda: {}
+        f.refresh_status()
+        self.assertIn("状态未知", f.relay.text())
+        self.assertNotIn("已生效", f.precharge.text())
+        w.fresh_status = lambda: self.panel.sample
         self.feed(56)
         self.assertFalse(f.in_mode)
         self.assertIsNotNone(f.windows[0])
+        self.assertIn("RELCON 逻辑关", f.relay.text())
+        self.assertIn("无已验证方法请勿操作", f.precharge.text())
 
 
 if __name__ == "__main__":

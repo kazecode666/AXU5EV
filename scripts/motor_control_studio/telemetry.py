@@ -6,6 +6,7 @@ import math
 from collections import deque
 from itertools import islice
 
+from .ch5 import CH5_MODE
 from .style import CURVE_COLORS
 
 TICK_HZ = 50_000_000
@@ -270,8 +271,15 @@ def e4_csv(sample):
         delta = values["drop_count"] - values["hold_count"]
         values["drop_delta_um"] = (delta + 2**31) % 2**32 - 2**31
     flags = values.get("flags")
+    # Bit 5 is the operator's one-shot permission in standalone CH5 mode.
+    precharged = manual_permit = None
+    if type(flags) is int:
+        if flags & CH5_MODE:
+            manual_permit = bool(flags & 32)
+        else:
+            precharged = bool(flags & 32)
     return (*[values.get(key) for key in E4_FIELDS], bus_valid(sample), foc_bus_valid(sample),
-            bool(flags & 32) if type(flags) is int else None, sample.get("e4_events"))
+            precharged, manual_permit, sample.get("e4_events"))
 
 
 class TrendCsv:
@@ -292,7 +300,7 @@ class TrendCsv:
                                   *(col for col, _ in self.adc_columns),
                                   *(("e4_" + key for key in E4_FIELDS) if e4 else ()),
                                   *(("e4_ch5_converted_valid", "e4_ch5_foc_valid", "e4_precharged",
-                                     "e4_events") if e4 else ())))
+                                     "e4_ch5_manual_permit", "e4_events") if e4 else ())))
         except OSError:
             self.stream.close()
             raise

@@ -8,7 +8,7 @@ import re
 import subprocess
 from time import monotonic
 
-from .ch5 import P3
+from .ch5 import CH5_MODE, P3
 from .e42_stop import RESULTS, observe_stop
 from .diagnostic_values import COUNTERS, counter_deltas, first_cause
 from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text, foc_bus_valid, measured
@@ -172,9 +172,19 @@ def summary(data):
         if verified := check.get("sample"):
             out.append(f"设备回读 · B16 {verified.get('bias_q16', '未知')} · G24 {verified.get('bus_gain_q24', '未知')}"
                        f" · CH5 #{verified.get('bus_version', '未知')} · 换算有效 {verified.get('converted', '未知')}")
+    in_ch5 = False
     for event in report.get("events", ()):
         kind = event.get("kind")
-        if kind == "ch5_point":
+        if kind == "ch5_manual_request":
+            out.append(f"手动请求继电器吸合 · 人工确认预充 · 三相校准 #{event.get('cal_version', '未知')}")
+        elif kind == "feedback":
+            standalone = bool((event.get("flags") or 0) & CH5_MODE)
+            if standalone or in_ch5:
+                drive = event.get("drive_status")
+                logic = str(drive & 1) if type(drive) is int else "未知"
+                out.append(f"CH5 反馈 · R5F #{event.get('r5_frame', '未知')} · RELCON 逻辑回读 {logic}")
+            in_ch5 = standalone
+        elif kind == "ch5_point":
             window = event.get("window") or {}
             name = {0: "拟合 1", 1: "拟合 2", 2: "独立复核"}.get(event.get("index"), "未知")
             out.append(f"CH5 {name} · {event.get('measurement') or '测点未知'} · 表读 {event.get('voltage_v') or '未知'} V"

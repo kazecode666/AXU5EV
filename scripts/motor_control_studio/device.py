@@ -565,7 +565,7 @@ class Device(QSplitter):
             foc = result(foc_bus_valid(sample), "合格", "无资格")
             charge = result(status["flags"] & 32 if status else None, "已人工确认", "未确认")
             if status.get("flags", 0) & CH5_MODE:
-                charge = result(status["flags"] & 32, "压差已核实", "压差未核实")
+                charge = result(status["flags"] & 32, "人工许可已生效", "人工许可未生效")
             self.voltage.setText(f"CH5 ADC 端名义电压 {voltage}   ·   FOC 电压{foc}   ·   预充{charge}   ·   PL 时间 {sample['tick']/50_000_000:.6f} s")
             versions = "   ".join(f"{lane.get('active_version', '—')}/{lane.get('sample_version', '—')}"
                                   for lane in sample["adc_lanes"])

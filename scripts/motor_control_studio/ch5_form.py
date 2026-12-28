@@ -14,6 +14,10 @@ from .parameters import matched
 from .e42_recording import zero_feedback
 
 
+PRECHARGE_NOTICE = ("现场确认预充完成后点击「请求继电器吸合」，无已验证方法请勿操作。"
+                    "P3 单侧电压或等待时间均不能证明预充完成。")
+
+
 def selection(w, history):
     """Use the two cursor indices, otherwise the visible chart span, including gap markers."""
     if history:
@@ -241,8 +245,7 @@ class BusForm(QGroupBox):
         self.invalidate()
         p3 = self.measurement.currentData() == P3
         self.contact_drop.setEnabled(p3)
-        self.precharge.setText("P3 采集须已确认触点吸合。当前缺少独立预充压差依据，设备不开放吸合。"
-                               if p3 else "直接测 DCIN1+ 时继电器保持释放。测 P3 须有独立预充依据并确认吸合。")
+        self.precharge.setText(PRECHARGE_NOTICE if p3 else "直接测 DCIN1+ 时继电器保持释放。")
 
     def focus_capture(self):
         self.details.setChecked(False)
@@ -358,6 +361,7 @@ class BusForm(QGroupBox):
         self.in_mode = False
         self.measurement.setEnabled(True)
         self.measurement.setCurrentIndex(1)
+        self.precharge.setText(PRECHARGE_NOTICE)
         self.confirm_contact.hide()
         self.enter_mode.show()
         self.exit_mode.hide()
@@ -564,6 +568,9 @@ class BusForm(QGroupBox):
         s = (w.fresh_status() or {}).get("e4")
         if not s:
             self.relay.setText("继电器请求、逻辑与触点状态未知")
+            self.confirm_contact.hide()
+            if self.measurement.currentData() == P3:
+                self.precharge.setText(PRECHARGE_NOTICE)
             return
         flags = s.get("flags", 0)
         mode = bool(flags & CH5_MODE)
@@ -580,11 +587,11 @@ class BusForm(QGroupBox):
         self.relay.setText(f"{'独立标定' if mode else '继电器'} · 请求{'吸合' if requested else '释放'} · "
                            f"RELCON 逻辑{'开' if logic else '关'} · 触点{'已确认吸合' if contact else '未核实'}")
         if p3_connected(s):
-            self.precharge.setText("触点已确认 · 空载稳定后测 P3，结束后释放继电器并退出。")
+            self.precharge.setText("人工预充许可已生效 · 触点已确认 · 空载稳定后测 P3，结束后释放继电器并退出。")
         elif mode and flags & 32:
-            self.precharge.setText("独立预充已通过 · 确认触点吸合后测 P3，结束后释放并退出。")
+            self.precharge.setText("人工预充许可已生效 · 请现场确认触点吸合后再测 P3。")
         elif self.measurement.currentData() == P3:
-            self.precharge.setText("P3 须在确认吸合后测量。当前未取得独立预充完成信号，禁止吸合。")
+            self.precharge.setText(PRECHARGE_NOTICE)
 
     def refresh_permissions(self, available):
         self.refresh_status()
