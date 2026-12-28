@@ -2,11 +2,11 @@
 
 ## 当前工作区与配套包
 
-[#110](../verification/experiment/e4/review110/README.md) 已合并，[app7 记录](../verification/experiment/e4/e4_3a_app7_field.md)已归档。[#111 交付](../verification/experiment/e4/review111c/README.md)使用 d4/app11。只做离线验证，实板吸合未测。
+[#110](../verification/experiment/e4/review110/README.md) 已合并，[app7 记录](../verification/experiment/e4/e4_3a_app7_field.md)已归档。[#111 交付](../verification/experiment/e4/review111c/README.md)使用 d4/app11。[app11 CH5 三点](../verification/studio/ch5_recovery.md)已采集，Studio 可从原趋势恢复，尚未下发与回读。
 
 | 位置 | 使用方式 |
 |---|---|
-| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | 分支 `fix/e4-3a-feedback-current-sum` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
+| `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | PR #113 分支 `fix/studio-record-name-ime` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `D:/Project/AXU5EV/.runtime/e4/d4` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
 | `d4/app11` | [当前清单](../verification/experiment/e4/review111c/manifest.json)对应 schema 6。FLOW → network → Debug 选 `MBDL4_E4_Unified_Auto`，手动备用为 `MBDL4_E4_Unified_Manual`。独立吸合须经操作者本人现场核实预充后点击，重连不恢复。 |

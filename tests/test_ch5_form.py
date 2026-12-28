@@ -13,7 +13,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from test_ch5 import device, sample, PAIRS, REVIEW
+from test_ch5 import device, sample, PAIRS
 from test_motor_control_studio import until
 from scripts.motor_control_studio.an706_panel import An706Panel, CAL_BUSY
 from scripts.motor_control_studio.archive import Jobs
@@ -107,11 +107,9 @@ class Ch5Form(unittest.TestCase):
         self.assertIsNone(f.draft)
         self.screenshot("ch5-default.png")
         f.details.setChecked(True)
-        f.span.setText("200")
-        f.chain.setText("模拟板 1 · AN706 ±5 V")
-        for name, text in REVIEW.items():
-            if name != "reviewed":
-                getattr(f, name).setText(text)
+        self.assertEqual(f.chain.text(), "")
+        self.assertIn("相对", f.calculation.text())
+        self.assertIn("约 1%", f.error.text())
         f.reviewed.click()
         self.assertTrue(f.apply.isEnabled(), (f.result.text(), f.calculation.text()))
         self.screenshot("ch5-details.png")
@@ -151,11 +149,10 @@ class Ch5Form(unittest.TestCase):
         self.assertFalse(f.reviewed.isChecked() or f.draft or f.apply.isEnabled())
         f.reviewed.click()
         self.assertEqual(draft, f.draft)
-        f.conditions[1][1].setText("100")
+        f.inputs[1][0].setText("37.5001")
         f.reviewed.click()
         self.assertIn("请重采", f.result.text())
         self.assertIsNone(f.draft)
-        f.conditions[1][1].setText("200")
         f.chain.setText("另一块板")
         f.reuse.click()
         until(lambda: not w.library.jobs.pending)

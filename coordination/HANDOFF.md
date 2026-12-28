@@ -1,11 +1,15 @@
 # AXU5EV 当前交接 · 统一 E4
 
-**[PR #111](https://github.com/kazecode666/AXU5EV/pull/111) · [零偏验收与 CH5](../verification/experiment/e4/review111c/README.md) · Draft 待审。** `fix/e4-3a-feedback-current-sum`，仅离线验证。上板另需许可。[一键 Debug](../README.md#e4-vitis-debug) 选 d4/app11，Auto 已勾选 Program Device，手动备用项未勾选。app7、d3/app9、d4/app10、原一键配置及实验原件保留，勿混用。
+**[PR #113](https://github.com/kazecode666/AXU5EV/pull/113) · Studio · Draft 待审。** `fix/studio-record-name-ime` 延续 #112，桌面入口不变。[记录名称](../verification/studio/record_name_ime.md)改为同窗编辑，Qt 模拟通过，Windows 实际候选选词为 `NOT_RUN`。
+
+**[d4/app11 现场三点](../verification/studio/ch5_recovery.md)**　2026-12-28 的 P3 实测已人工接受，未下发、未回读、无功率许可。设备状态 → 采样与校准 → CH5 标定 → 从 PC 趋势恢复 → `20261228_221228_CH5电压标定_005`。副本核对 6/10/10 点，候选 G24 57638、B16 16013616，量化偏差 +0.117785 V（+0.240868%）。无需重采。另获授权后，同一测量链、本轮三相校准通过且 PC 趋势记录中，按[操作说明](../docs/MOTOR_CONTROL_STUDIO_ZH.md)载入、复核并单独确认应用，再核新版本与三相不变。
+
+**[配套](../verification/experiment/e4/review111c/README.md)**　此次仅离线修复与验证，上板另需许可。[一键 Debug](../README.md#e4-vitis-debug) 选 d4/app11，Auto 已勾选 Program Device，手动备用项未勾选。app7、d3/app9、d4/app10、原一键配置及实验原件保留，勿混用。
 
 - **日常启动**　选 `network` 的一键项，只点一次 **Debug**。JTAG FSBL 检测到 `PL_DONE` 后解除 PS–PL 隔离并释放 PL 复位。下载和初始化无报错、两核停在入口后，先继续 R5F_0，等它显示 **Running** 再继续 A53_0。两核均为 **Running** 后连接 Studio。正常启动无需手动执行 Tcl 或读取隔离寄存器。
 - **备用**　仅在一键方式不可用时，按 README 单独下载 PL，再用 **Program Device** 未勾选的备用项启动双核。
-**[app7 两次码 20](../verification/experiment/e4/e4_3a_app7_field.md)**　两次均已完成零偏，PC 未采到首故障帧的三相和。接表是否相关未确定。1.48 V / 481 count 只作观察。保留 [app6 的 −30 mm/s 速度保护记录](../verification/experiment/e4/e4_3a_field.md)。100 mA 三相和仅用于每次 1024 点零偏验收。通过后所有阶段只显示与记录，含正式预充、ARM、对齐、运行及退出。相峰值、速度和其他保护保留。第二轮 d4 已增加独立 RELCON 控制，由现场人工核实预充，一次点击请求。无自动判定，未核实不得请求。PS 更新许可，PL 强制关闭驱动和桥臂。第三点复核、匹配记录复用与回读见[操作说明](../verification/experiment/e4/review111b/README.md)。实机 CH5 未完成，功率未放行。
-**E4-3A 实机记录**　[两份 app6 记录](../verification/experiment/e4/e4_3a_field.md)分别锁存原因 23、原始码 8 和原因 14、速度 −30 mm/s。后者达到阈值，动子是否被碰未证实。清锁存与再上电灯灭据操作者报告，未取得该次重开的原始码。B 记录以通信超时结束，最终停机与物理断能待核。CH5 首个有效点、拟合、复核及应用均未完成。禁止把 1.47 V、旧轮约 12 V 或名义 ADC 端电压当标定点。功率未放行。
+**[app7 两次码 20](../verification/experiment/e4/e4_3a_app7_field.md)**　两次均已完成零偏，PC 未采到首故障帧的三相和。接表是否相关未确定。1.48 V / 481 count 只作观察。保留 [app6 的 −30 mm/s 速度保护记录](../verification/experiment/e4/e4_3a_field.md)。100 mA 三相和仅用于每次 1024 点零偏验收。通过后所有阶段只显示与记录，含正式预充、ARM、对齐、运行及退出。相峰值、速度和其他保护保留。第二轮 d4 已增加独立 RELCON 控制，由现场人工核实预充，一次点击请求。无自动判定，未核实不得请求。PS 更新许可，PL 强制关闭驱动和桥臂。实机 CH5 下发与回读待核，功率未放行。
+**E4-3A 实机记录**　[两份 app6 记录](../verification/experiment/e4/e4_3a_field.md)分别锁存原因 23、原始码 8 和原因 14、速度 −30 mm/s。后者达到阈值，动子是否被碰未证实。清锁存与再上电灯灭据操作者报告，未取得该次重开的原始码。B 记录以通信超时结束，最终停机与物理断能待核。app6 当时未取得有效 CH5 点。禁止把 1.47 V、旧轮约 12 V 或名义 ADC 端电压当标定点。功率未放行。
 
 **[#109 已合并](https://github.com/kazecode666/AXU5EV/pull/109)**　[E4-2 现场](../verification/experiment/e4/review109/field.md)已完成一键启动、24 V 复位与三相校准，码 20、末次断开告警另案保留。[CH5 与刷新](../verification/experiment/e4/review109/README.md)有 47 项离线验证。
 

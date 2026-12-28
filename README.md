@@ -1,6 +1,6 @@
 # AXU5EV · 双核与 PL 永磁直线电机研究平台
 
-**[PR #111 · 零偏验收与 CH5 标定](verification/experiment/e4/review111c/README.md)**　d4/app11 双核与 Studio 配套，离线验证，Draft 待审。三相和 100 mA 仅在每次零偏 1024 点结果验收时判断一次，之后所有阶段只显示与记录。[app7 现场记录](verification/experiment/e4/e4_3a_app7_field.md)两次旧码 20 的同帧三相和均缺失。app11 复用 d4，修复 CH5 重入时报码 10 和零偏附近错帧清除配置的问题。**仅在独立标定中，由操作者现场核实预充后点一次「请求继电器吸合」。释放时单侧 P3 不足以确认预充。实板未测，功率未放行。**[Vitis 一键 Debug](#e4-vitis-debug) · [当前进度](coordination/HANDOFF.md)。
+**[PR #113 · Studio 记录名称与 CH5 三点恢复](verification/studio/ch5_recovery.md)**　Draft 待审。沿用 [d4/app11 配套](verification/experiment/e4/review111c/README.md)。三相和 100 mA 仅在每次零偏 1024 点结果验收时判断一次，之后所有阶段只显示与记录。[app7 现场记录](verification/experiment/e4/e4_3a_app7_field.md)两次旧码 20 的同帧三相和均缺失。app11 复用 d4，修复 CH5 重入时报码 10 和零偏附近错帧清除配置的问题。**仅在独立标定中，由操作者现场核实预充后点一次「请求继电器吸合」。释放时单侧 P3 不足以确认预充。实机三点已采并获人工接受，CH5 未下发、未回读，功率未放行。**[Vitis 一键 Debug](#e4-vitis-debug) · [当前进度](coordination/HANDOFF.md)。
 
 [交付索引](coordination/tasks/e4_2_preparation.md) · [状态与参数](verification/experiment/e4/review13/control.md) · [配套与验证](verification/experiment/e4/review111c/README.md) · [操作卡](verification/experiment/e4/E4_2_ZH.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
 

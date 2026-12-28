@@ -3,7 +3,7 @@ from collections import deque
 from decimal import Decimal, localcontext
 from statistics import pstdev
 
-from .ch5 import DCIN, P3, meter_problem, p3_connected
+from .ch5 import DCIN, P3, p3_connected
 from .e42_recording import zero_feedback
 from .parameters import E4_APP, E4_BUILD, E4_PL, matched
 from .telemetry import TICK_MASK, Timeline, adc_value
@@ -56,7 +56,7 @@ def _interrupted(s):
             or "valid_mask" in s and (type(mask) is not int or mask & 39 != 39))
 
 
-def stats(samples, identity, *, record, supply="", meter_range="", fluctuation_v="", measurement=DCIN):
+def stats(samples, identity, *, record, supply="", measurement=DCIN):
     """Use the same tick/sample continuity checks as the plotted trend.
 
     A None row or any transition inside the selection requires a smaller
@@ -69,8 +69,6 @@ def stats(samples, identity, *, record, supply="", meter_range="", fluctuation_v
     reasons = []
     if not all(type(v) is int and 0 < v < 2**32 for v in boots.values()):
         reasons.append("启动编号未知")
-    if problem := meter_problem(meter_range, fluctuation_v):
-        reasons.append(problem)
     if not (identity.get("build_id") == E4_BUILD and identity.get("pl_interface_id") == E4_PL
             and identity.get("application_id") == E4_APP and matched(identity)):
         reasons.append("采点工程未知或不匹配")
@@ -131,7 +129,7 @@ def stats(samples, identity, *, record, supply="", meter_range="", fluctuation_v
     supply = supply.strip() if isinstance(supply, str) else ""
     return dict(record=record.strip() if isinstance(record, str) else "", measurement=measurement,
                 supply=supply or ("RELCON 已吸合 · 触点已确认" if measurement == P3 else "仅反馈"),
-                meter_range=str(meter_range).strip(), fluctuation_v=str(fluctuation_v).strip(), **boots, **configuration,
+                **boots, **configuration,
                 params=identity.get("params"), firmware_commit=identity.get("firmware_commit"),
                 first_tick=first, last_tick=previous[0], observed=observed, duplicates=duplicates,
                 n=n, valid_rate=n / observed, clipped=clipped, mean=mean, minimum=low, maximum=high,

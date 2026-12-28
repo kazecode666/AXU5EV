@@ -10,11 +10,11 @@ from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
-from PySide6.QtCore import QTimer, QSettings, Qt
+from PySide6.QtCore import QEvent, QTimer, QSettings, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QStackedWidget, QSplitter, QSizePolicy,
-    QVBoxLayout, QWidget, QToolButton, QMenu, QWidgetAction,
+    QVBoxLayout, QWidget, QToolButton, QApplication,
 )
 
 from scripts.motor_control_client import Action, Mode
@@ -84,6 +84,58 @@ def fold_button(title):
     btn.setArrowType(Qt.ArrowType.RightArrow)
     btn.toggled.connect(lambda open_: btn.setArrowType(Qt.ArrowType.DownArrow if open_ else Qt.ArrowType.RightArrow))
     return btn
+
+
+class RecordPanel(QFrame):
+    """Keep the editor in the active Windows IME window, outside menu key handling."""
+
+    def __init__(self, studio):
+        super().__init__(studio, objectName="paper")
+        self.hide()
+        studio.record_button.clicked.connect(self.toggle)
+
+    def toggle(self):
+        w = self.parentWidget()
+        if self.isVisible() or w.e3.enabled:
+            self.hide()
+            return
+        w.record_options()
+        self.adjustSize()
+        corner = w.record_button.mapTo(w, w.record_button.rect().bottomRight())
+        self.move(max(0, corner.x() + 1 - self.width()), min(corner.y() + 1, w.height() - self.height()))
+        self.show()
+        self.raise_()
+        w.record_name.setFocus()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.window().windowHandle().installEventFilter(self)
+
+    def hideEvent(self, event):
+        if handle := self.window().windowHandle():
+            handle.removeEventFilter(self)
+        super().hideEvent(event)
+
+    def eventFilter(self, obj, event):
+        # Observe clicks only on Studio's own window. Never consume a click (including STOP).
+        if event.type() not in (QEvent.FocusOut, QEvent.MouseButtonPress) or QApplication.activePopupWidget():
+            return False
+        if event.type() == QEvent.FocusOut:
+            if event.reason() != Qt.PopupFocusReason:
+                self.hide()
+        else:
+            button = self.parentWidget().record_button
+            point = event.position().toPoint()
+            over_button = button.rect().contains(button.mapFrom(self.window(), point))
+            if not self.geometry().contains(point) and not over_button:
+                self.hide()
+        return False
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.hide()
+        else:
+            super().keyPressEvent(event)
 
 
 class Studio(QMainWindow):
@@ -710,13 +762,17 @@ class Studio(QMainWindow):
         self.record_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.record_button.setText("记录")
         icon_button(self.record_button, "record", "长时趋势、控制器高速记录与实验目录")
-        menu = QMenu(self.record_button)
-        self.record_button.setMenu(menu)
-        sub = QWidget()
-        options = QVBoxLayout(sub)
+        # The same button still hosts the native E3 menu. Draw its arrow only once.
+        self.record_button.setStyleSheet("""
+            QToolButton { background-image: url(studioicons:down.svg);
+                          background-position: right center; background-repeat: no-repeat; }
+            QToolButton::menu-indicator { image: none; }
+        """)
+        self.record_panel = RecordPanel(self)
+        options = QVBoxLayout(self.record_panel)
         options.setSpacing(7)
         self.start_trend_button = button("长时趋势（PC）", self.choose_trend_file, "primary")
-        self.start_trend_button.clicked.connect(menu.close)
+        self.start_trend_button.clicked.connect(self.record_panel.hide)
         self.trend_flat_adc = QCheckBox("展开 ADC 列")
         self.trend_flat_adc.setToolTip("追加 CH1–5 原码与名义输入电压列")
         options.addWidget(QLabel("保存到实验分类", objectName="sectionTitle"))
@@ -738,14 +794,10 @@ class Studio(QMainWindow):
             self.trace_buttons[text] = item
             if text != "结束":
                 options.addWidget(item)
-                item.clicked.connect(menu.close)
+                item.clicked.connect(self.record_panel.hide)
         config = button("管理分类与目录…", lambda: self.open_tool(self.records), "link")
-        config.clicked.connect(menu.close)
+        config.clicked.connect(self.record_panel.hide)
         options.addWidget(config)
-        block = QWidgetAction(menu)
-        block.setDefaultWidget(sub)
-        menu.addAction(block)
-        menu.aboutToShow.connect(self.record_options)
         trend_bar.addWidget(self.record_button)
         self.full_plot = button("最大化", lambda: self.workspace.maximize())
         icon_button(self.full_plot, "expand", "最大化波形 / 还原三栏")

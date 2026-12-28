@@ -8,7 +8,7 @@ import re
 import subprocess
 from time import monotonic
 
-from .ch5 import CH5_MODE, P3
+from .ch5 import CH5_MODE
 from .e42_stop import RESULTS, observe_stop
 from .diagnostic_values import COUNTERS, counter_deltas, first_cause
 from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text, foc_bus_valid, measured
@@ -138,8 +138,8 @@ def _ch5_source(result):
     point = result.get("measurement") or "测点未知"
     if result.get("chain"):
         point += " · " + result["chain"]
-    if result.get("measurement") == P3:
-        point += f" · 触点压降上界 {result.get('contact_drop_v') or '未知'} V"
+    if result.get("adc_range"):
+        point += " · " + result["adc_range"]
     return point
 
 
