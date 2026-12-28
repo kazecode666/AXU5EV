@@ -999,7 +999,8 @@ static void frame_interrupt(void *unused)
             record.safety_pass = true;
         } else if (!transport_invalid &&
 #ifdef E4_CONTROL
-                   e4.state != E4_STOP && e4.state != E4_FAULT &&
+                   /* d4 rejects all reference commits in relay-only CH5 mode. */
+                   e4.state != E4_STOP && e4.state != E4_FAULT && !(e4.flags & E4_CH5_MODE) &&
 #endif
                    (ax04b_build_mode != AX04B_AN706 ||
                     (ax04b_current_qualified(&feedback) && (status & AX04B_LIVE_INVALID) == 0u))) {

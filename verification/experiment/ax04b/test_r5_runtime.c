@@ -409,6 +409,10 @@ void Xil_Out32(UINTPTR address, uint32_t value)
             pl.phase = 4990u;
         }
         pl.result = pl.reject_next ? pl.reject_next : AX04B_COMMIT_ACCEPTED;
+#ifdef E4_CONTROL
+        /* d4 rejects even a non-driving reference in independent CH5 mode. */
+        if (simulated_e4.ch5 & E4_CH5_ACTIVE) pl.result = AX04B_COMMIT_SAFETY;
+#endif
         pl.reject_next = 0u;
         if (pl.result == AX04B_COMMIT_ACCEPTED) {
             pl.version = pl.shadow[7];

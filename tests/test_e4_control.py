@@ -61,6 +61,7 @@ if __name__ == "__main__":
                     "reset-erru", "reset-high", "reset-both", "reset-recover", "reset-denied", "reset-stall", "cal-sum", "cal-mask",
                     "feedback-sum", "feedback-gain", "feedback-invalid", "feedback-version", "feedback-torn", "feedback-recal", "formal-sum",
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
+                    "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
                     "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
                          "speed+", "speed-", "speed-run", "speed-ready", "travel",

@@ -241,6 +241,28 @@ static void calibrate(void)
     assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
 }
 
+static void ch5_frames(unsigned n)
+{
+    const uint32_t irq = counters.frames, ack = pl.acknowledgments, attempts = pl.commits;
+    const uint32_t relay = e4.target;
+    advance_frames(n);
+    printf("CH5 relay=%u quality=%#x IRQ=%u ACK=%u COMMIT attempts=%u rejects=%u reason=%u\n",
+           relay, pl.feedback.quality, counters.frames - irq, pl.acknowledgments - ack,
+           pl.commits - attempts, counters.rejected, e4.first_reason);
+    assert(counters.frames - irq == n && pl.acknowledgments - ack == n && pl.commits == attempts);
+    assert(!e4.first_reason && (e4.flags & E4_CH5_MODE) && (simulated_drive & 0x5fu) == relay);
+}
+
+static void ch5_valid_bus(void)
+{
+    /* 7965 counts with B16 = 100.5 counts and G24 = 51202, near 24 V. */
+    const uint64_t delta = (7965u << 16) - an706_shadow[4];
+    simulated_e4.bus = (uint32_t)((delta * simulated_e4.active_gain) >> 16);
+    simulated_e4.flags |= 8u;
+    pl.feedback.quality = 0x8fu;
+    pl.status &= ~AX04B_LIVE_INVALID;
+}
+
 static void feedback_checks(const char *name)
 {
     for (int i = 0; i < 100; ++i) {
@@ -316,9 +338,23 @@ static void feedback_checks(const char *name)
         assert(!e4.bus_gain_q24 && !e4.bus_pending && !(e4.flags & E4_BUS_VALID) && (e4.flags & E4_CALIBRATED));
         return;
     }
+    const bool reject = !strcmp(name, "ch5-exit-reject"), ramp = !strcmp(name, "ch5-ramp");
+    const bool reentry = reject || !strcmp(name, "ch5-reentry");
+    if (reentry || ramp) {
+        const uint32_t attempts = pl.commits;
+        assert(ax05a_an706_bus(26, 31, 0x648000, 51202));
+        pl.feedback.config_version = 26;
+        simulated_e4.flags |= 16u << 10;
+        if (reentry) ch5_valid_bus();
+        advance_frames(2);
+        adc_snapshot(24, 25);
+        if (ramp) observation[2] &= ~16u;
+        assert(e4.bus_gain_q24 == 51202 && e4.bus_version == 26 && !e4.bus_pending);
+        assert(!!(e4.flags & E4_BUS_VALID) == reentry && pl.commits - attempts == (reentry ? 2u : 0u));
+    } else assert(!e4.bus_version);
     ok(AX05A_CH5_ENTER);
-    advance_frames(2);
-    assert(!referenced && !e4.bus_version && !safety.armed && (e4.flags & E4_CH5_MODE));
+    ch5_frames(2);
+    assert(!referenced && !safety.armed);
     assert(!(e4.flags & E4_PRECHARGED) && e4.cal_version == 25u);
     revision = 0;
     assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_NOT_READY);
@@ -345,27 +381,52 @@ static void feedback_checks(const char *name)
         AX05A_ENABLE, AX05A_ALIGN_START, AX05A_SELECT, AX05A_START, AX05A_SETPOINT};
     for (unsigned i = 0; i < sizeof(denied)/sizeof(*denied); ++i)
         assert(act(denied[i], 0, 0).decision != AX05A_ACCEPTED);
-    advance_frames(50);
+    ch5_frames(50);
+    if (ramp) {
+        ch5_valid_bus();
+        ch5_frames(50);
+        assert(e4.flags & E4_BUS_VALID);
+    }
     assert((simulated_drive & 0x5fu) == 1 && !safety.armed && !pl.arms && !pl.clears);
     assert(!ax05a_an706_bus(26, 31, 0, MC_U_Q24));
     t11_status_received();
     assert(host_frames == HOST_FRAMES);
-    if (!strcmp(name, "ch5-relay")) {
+    if (reentry || !strcmp(name, "ch5-relay")) {
+        const uint32_t attempts = pl.commits;
         ok(AX05A_CH5_EXIT);
         advance_frames(2);
         assert(e4.state == E4_FEEDBACK && (e4.flags & E4_CALIBRATED) && e4.cal_version == 25);
         assert(!(e4.flags & (E4_CONTACT | E4_PRECHARGED | E4_CH5_MODE)) && pl.io_enable);
         assert(!read_rt(E4_CH5_CONTROL));
         adc_snapshot(24, 25);
+        if (reentry) {
+            assert(pl.commits == attempts + 2 && pl.result == AX04B_COMMIT_ACCEPTED);
+            assert(e4.bus_version == 26 && e4.bus_gain_q24 == 51202 && drive.bus_bias == 0x648000);
+            assert(e4_snapshot_matches(true));
+            printf("CH5 exit: cal=%u bus=%u G24=%d B16=%d COMMIT accepted=%u\n",
+                   e4.cal_version, e4.bus_version, e4.bus_gain_q24, drive.bus_bias, pl.commits - attempts);
+        }
         ok(AX05A_CH5_ENTER);
-        advance_frames(2);
+        ch5_frames(2);
         assert(read_rt(E4_CH5_CONTROL) == 1u && !(e4.flags & E4_PRECHARGED));
         assert(!e4.target && !host_frames && simulated_e4.permission_writes == 1u);
+        if (reentry) {
+            ok(AX05A_CH5_RELAY);
+            ch5_frames(2);
+            assert(e4.target == 1 && !safety.armed && !(e4.flags & E4_CONTACT));
+        }
         ok(AX05A_CH5_EXIT);
+        if (reject) {
+            pl.reject_next = AX04B_COMMIT_SAFETY;
+            advance_frames(1);
+            assert(pl.commits == attempts + 3 && e4.first_reason == AX04B_STOP_COMMIT && !pl.io_enable);
+            printf("CH5 exit: 2 accepted, forced rejection outside mode reason=%u\n", e4.first_reason);
+            return;
+        }
     } else if (!strcmp(name, "ch5-stop")) {
         ok(AX05A_STOP);
         assert(!pl.io_enable && e4.state == E4_STOP);
-    } else if (!strcmp(name, "ch5-fault")) {
+    } else if (ramp || !strcmp(name, "ch5-fault")) {
         pl.feedback.fault = 14u;
         advance_frames(1);
         assert(e4.first_reason == AX04B_STOP_FEEDBACK && e4.first_fault == 14u && !pl.io_enable);
