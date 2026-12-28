@@ -4,7 +4,7 @@
 
 ## E4 · AN706 调度与采用
 
-app9、app7 与 app6 共用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001` 不能混用），硬件类型 3。P 为 50 MHz 逻辑相位，一拍 20 ns。选中帧 k 的 `sample_id` 加 500，P0 的 64 位 `tick` 加 5000，分别回绕。物理 CONVST、IRQ 序号、模型参考版本和传输版本分开计数。[观察器](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L80-L100) · [调度验证](../../coordination/reports/ax03c_an706_t4_r1.md#联合数字链回归) · [E4 RTL 证据](../../verification/experiment/e4/rtl/README.md)
+app10 采用新 PL `0x45345004`（旧 d3/app9、app7 和 app6 的 `0x45345003`、app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001` 不能混用），硬件类型 3。P 为 50 MHz 逻辑相位，一拍 20 ns。选中帧 k 的 `sample_id` 加 500，P0 的 64 位 `tick` 加 5000，分别回绕。物理 CONVST、IRQ 序号、模型参考版本和传输版本分开计数。[观察器](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L80-L100) · [调度验证](../../coordination/reports/ax03c_an706_t4_r1.md#联合数字链回归) · [E4 RTL 证据](../../verification/experiment/e4/rtl/README.md)
 
 | 相位 | 50 MHz 逻辑 | 判断依据 |
 |---|---|---|
@@ -16,15 +16,15 @@ app9、app7 与 app6 共用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / a
 | P4984 / P4985 | 最晚可接受 COMMIT / 已迟交 | 截止按 PL 完成判定计，余 16 拍 |
 | P0[k+1] | 只采用目标 `sample_id[k]+500` 的整包 | 比较 accepted / applied 的版本及目标 |
 
-名义 IRQ 至最晚接受 `(4984 − 300) × 20 ns = 93.68 µs`。AXI 写完、PL 接受、参考采用、PWM 最终许可是四件事。app9、app7 与 app6 复用 app5 已综合的快速封锁与分级门控。初始禁止，配置有效不会发出吸合、使能或 PWM 请求。采样号、目标、版本、阶段采用、PWM_EN 及物理触点应分别记录。见已受理的 END 和 STOP 返回 R5F 回执 tick。退出采样号按 32 位回绕比较，状态 0 可能与上一槽采样共存。[当前证据](../../verification/experiment/e4/review111/README.md)。
+名义 IRQ 至最晚接受 `(4984 − 300) × 20 ns = 93.68 µs`。AXI 写完、PL 接受、参考采用、PWM 最终许可是四件事。d4/app10 保留正式功率快速封锁与分级门控。初始禁止，配置有效不会发出吸合、使能或 PWM 请求。采样号、目标、版本、阶段采用、PWM_EN 及物理触点应分别记录。见已受理的 END 和 STOP 返回 R5F 回执 tick。退出采样号按 32 位回绕比较，状态 0 可能与上一槽采样共存。[当前证据](../../verification/experiment/e4/review111b/README.md)。
 
 ### E4 读表与窗口
 
-下列覆盖旧表的同名项。[实时读表](../../hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv#L413-L449) · [同帧打包](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L508-L521) · [R5F 消费](../../firmware/r5/motor_control/ax04b/e4_control.h)。地址均为实时基址 `0x80002000` 加字节偏移。冻结字段只在 pending 时解释，0 不表示测量有效。
+下列覆盖旧表的同名项。[实时读表](../../hardware/axu5ev/motor_control/rtl/axi/ax04b_realtime_axi.sv#L448-L478) · [同帧打包](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L619-L636) · [R5F 消费](../../firmware/r5/motor_control/ax04b/e4_control.h)。地址均为实时基址 `0x80002000` 加字节偏移。冻结字段只在 pending 时解释，0 不表示测量有效。
 
 | 偏移 | E4 字段 |
 |---|---|
-| 00 / 04 / 08 | PL 身份 0x45345003 / AN706=3 / 每计数 1000 nm |
+| 00 / 04 / 08 | PL 身份 0x45345004 / AN706=3 / 每计数 1000 nm |
 | 0c–40，54 | 共用下方状态、银行、计数、提交与相位字段 |
 | 44 | bit0 QEP 就绪，1–3 均为 frame_good，7 原码收齐且合格，9 方向反转，其他保留 |
 | 48 / 4c | CH1 采样版本（校准后为零偏版本）/ 本槽 CH5 独立采样版本，无新测量为 0。逐路活动与采样版本查观察器，不再把 4c 当 CH1 副本 |
@@ -35,26 +35,31 @@ app9、app7 与 app6 共用 PL `0x45345003`（app4 的 `0x45345002` 和 app3 / a
 | 7c / c0 | 同帧母线 Q24 / 有符号三相和 Q24。无效返回 0，先看 c4 |
 | c4 | 2:0 三相有效，3 母线换算有效，4 校准忙或已许可，5 校准完成，6 CTRL_EN，7 F_Reset_n，8 校准失败，9 配置拒绝，14:10 活动掩码，15 电流封锁，31:16 校准点数 |
 | c8 | bit0 同帧负半码残差，bit1 同帧全配事务翻转位，bit2 实时全配翻转位。无 pending 时 1:0 为 0 |
-| cc | PL 综合认可的 CH5 增益 Q24，R5F 初始化与生成头逐字核对 |
+| cc | 工程名义 CH5 增益 Q24，51200。R5F 初始化与生成头逐字核对 |
+| d0 | 独立标定。写 1 进入，3 人工请求 RELCON，0 释放退出。读 bit0 模式、1 已接收的请求、2 本次人工许可、3 RELCON 逻辑（同 58 bit0） |
+| d4 | 与 7c、c0、c4 同槽冻结的实际 G24，扩展帧 [129:98]。未启用或无 pending 返回 0 |
+| d8 | 独立模式内整字写 1 设置本次人工许可，写其他值清许可与请求。模式外写入不预存许可。通过 d0 bit2 读回 |
+
+d4 不依赖外接自动预充信号。R5F 仅在本次命令 26 校验通过后写 d8，再写 d0。退出清模式、许可和请求。独立模式保持 inhibit，CLEAR、ARM、参考提交均不得授予驱动权限。PL 使用三相有效和单相峰值、QEP、故障线、校准状态及 IRQ 应答，独立于 CH5 换算和 FOC 资格。请求只有在许可已高时才接收，许可掉线清请求。STOP、控制缓冲关闭、驱动故障或丢失应答撤销。实物触点需现场另行确认。
 
 写 80–bc 沿用下表握手。E4 的 90 bit0 请求共享缓冲，b8 bit8 仅用于有序逐级退回。独立驱动复位走观察器 `0x80000000 + 0x134` 写 `0x46525354`，核对 58 bit7 变化及后续 50 有效双高。ADC 影子配置、校准也走观察器。PWM 诊断在 `0x80001000`。禁止把旧参考字的复位位当作本次人工脉冲入口。
 
-观察器偏移 `100–110` 五路 B16，`114–124` 五路 G24，`128` 掩码，`12c` 非零版本，`130` 写 1 全配 7/15、2 同步校准、4 取消、8 清配置、16 只提交 CH5。最后一种只写 CH5 偏置、增益、掩码和新版本。低四位须不变，撤销时 B16/G24 归零，仍核对撤销版本。启用时 G24 必须与 cc 完全相同，本版 51200。切换槽使换算失效。R5F 等待同槽新版本和掩码，再与诊断快照的活动、采样版本及偏置核对。cc 是综合常量，PL 不回读独立的活动增益寄存器，增益来源由限定写值、版本与换算结果共同核实。1024 点、三相校准来源与三相和另判。
+观察器偏移 `100–110` 五路 B16，`114–124` 五路 G24，`128` 掩码，`12c` 非零版本，`130` 写 1 全配 7/15、2 同步校准、4 取消、8 清配置、16 只提交 CH5。最后一种只写 CH5 偏置、增益、掩码和新版本。低四位须不变，撤销时 B16/G24 归零，仍核对撤销版本。全配清 CH5 资格。独立 `an706-bus version mask B16 G24` 启用时接受正 int32 增益。切换槽使换算失效。R5F 等待同槽新版本、掩码和 d4 匹配，核对诊断快照的活动、采样版本及偏置。T10 按 `(N × 65536 − B16) × G24` 右移 16 位就近取偶得到 Q24 电压。负半码只标残差，不赋予电压有效位。FOC 取同槽有效电压，正式预充仍要求 44～50 V。1024 点、三相校准来源与三相和另判。
 
 观察器诊断 word 2 的 bit12 忙，13 配置拒绝，14 失败，15 超时，16 启动拒绝，17 完成，18 负半码。c4 bit8 合并 14–16。全配前读 c8 bit2，等待 bit1 翻转后才判该事务的结果。忙与 4 帧期限独立。仅在禁止且闲置时显式清配置或新全配清旧结果。c8 bit0 永不置 c4 bit3。详见[事务边界](../../verification/experiment/e4/review13/control.md)。
 
-app9 的 `E4Status` 188 字节，`Snapshot` 1968，`Mailbox` 2176，双核 ABI `0x45340005`。快照偏移 1924 为 R5F 自身 40 位 Git 提交和终止符。A53 每次比对，版本回复含 e4_schema=5、e4_abi、a53_commit、r5_commit、firmware_commit 和 u_q24。旧 ABI 03/04 只读公共头，推进的旧发布报告不兼容。命令 21 仅收稳定码 13 和同一编号。码 8 直接累计连续双高，100 帧后人工核灯用 23，正式准备预充用 24 绑定 CH5 版本。
+app10 的 `E4Status` 192 字节，`Snapshot` 1976，`Mailbox` 2176，双核 ABI `0x45340006`。快照偏移 1928 为 R5F 自身 40 位 Git 提交和终止符。A53 每次比对，版本回复含 e4_schema=6、e4_abi、a53_commit、r5_commit、firmware_commit 和 u_q24。旧 ABI 03/04/05 只读公共头，推进的旧发布报告不兼容。命令 21 仅收稳定码 13 和同一编号。码 8 直接累计连续双高，100 帧后人工核灯用 23，正式准备预充用 24 绑定 CH5 版本。
 
 | 新增或复用的命令 | R5F 行为 |
 |---|---|
 | 25 CH5_ENTER | 本轮校准、掩码、版本、反馈和禁止输出合格后置 flags bit15，state 仍为 1，不需 CH5 或 ARM |
-| 26 CH5_RELAY | 仅在独立预充许可 bit5 有效且操作者请求时置 target=1。当前 d3 缺许可和独立输出通路，实机固件拒绝 |
+| 26 CH5_RELAY | 操作者本人现场核实预充并点击一次，revision 携带当前非零三相 cal_version。R5F 核对模式、校准、空闲与版本，写 d8=1 核对 d0=5，写 d0=3 核对 d0=15 和 58。成功后 target=1，独立模式 flags bit5 仅表人工许可，非实测预充或触点。重入重新点击 |
 | 19 CONTACT | 独立模式只在请求与 RELCON 逻辑开、其余功率输出关时接受人工触点确认，置 bit6。正式流程保留原判断 |
 | 27 CH5_EXIT | 释放并核对禁止输出，清请求、bit15、bit5、bit6，保留三相校准。吸合请求期间沿用连接归属及 drive-heartbeat，STOP、失联或故障撤销 |
 
-每次 CALIBRATION 的 1024 点结果仅在验收帧比较一次 `abs(i_sum) > sum_ma`（100 mA）。通过后所有状态及前台入口均只上报代数和。独立的 `zero_ma` 检查单相峰值。CH5 回读保留 `bus_version/bus_pending/bus_sample`。
+每次 CALIBRATION 的 1024 点结果仅在验收帧比较一次 `abs(i_sum) > sum_ma`（100 mA）。通过后所有状态及前台入口均只上报代数和。独立的 `zero_ma` 检查单相峰值。CH5 回读保留 `bus_version/bus_pending/bus_sample`，新增 `bus_gain_q24`，趋势 CSV 对应 `e4_bus_gain_q24`。
 
-新增首因字段 `first_state/first_flags/first_detail/first_sample_flags/first_expected_enable/first_cal_version/first_bus_version/first_sum_valid/first_sum_q24`。三相和为有符号 Q24 A，有效位 0 时显示未知。配置异常为 24，采样异常为 25，20 用于零偏验收或采集失败。子码 1/2 为配置超时/拒绝，3/4 为校准超时/拒绝，5 点数，6/7 三相及 CH5 版本，8 掩码，9 采样标志，10 峰值无效，11 零偏验收三相和超限。旧码 20 无子码时原因未确定。
+新增首因字段 `first_state/first_flags/first_detail/first_sample_flags/first_expected_enable/first_cal_version/first_bus_version/first_sum_valid/first_sum_q24`。三相和为有符号 Q24 A，有效位 0 时显示未知。配置异常为 24，采样异常为 25，20 用于零偏验收或采集失败。子码 1/2 为配置超时/拒绝，3/4 为校准超时/拒绝，5 点数，6/7 三相及 CH5 版本，8 掩码，9 采样标志，10 峰值无效，11 零偏验收三相和超限，12 CH5 实际增益不符。旧码 20 无子码时原因未确定。
 
 ### 诊断能证明什么
 

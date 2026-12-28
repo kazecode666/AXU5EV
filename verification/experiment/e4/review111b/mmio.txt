@@ -1,0 +1,36 @@
+R5F host IRQ, simulated AXI registers
+PASS zero-cross
+PASS cal-sum reason=20 outputs=0
+PASS feedback-sum reason=0 detail=0 CTRL=1
+PASS feedback-gain reason=24 detail=12 CTRL=0
+PASS formal-sum state=0 reason=0 frame=57749
+CH5 MMIO 0xd0 = 1 (rev 0/24 refused), 5 (rev 25, 0xd8=1), 15 (REL only), 0 (ch5-relay)
+PASS ch5-relay reason=0 detail=0 CTRL=1
+CH5 MMIO 0xd0 = 1 (rev 0/24 refused), 5 (rev 25, 0xd8=1), 15 (REL only), 0 (ch5-stop)
+PASS ch5-stop reason=0 detail=0 CTRL=0
+CH5 MMIO 0xd0 = 1 (rev 0/24 refused), 5 (rev 25, 0xd8=1), 15 (REL only), 0 (ch5-loss)
+PASS ch5-loss reason=19 detail=0 CTRL=0
+CH5 MMIO 0xd0 = 1 (rev 0/24 refused), 5 (rev 25, 0xd8=1), 15 (REL only), 0 (ch5-timeout)
+PASS ch5-timeout reason=11 detail=0 CTRL=0
+PASS ch5-denied reason=18 detail=0 CTRL=0
+CH5 MMIO 0xd0 = 1 (rev 0/24 refused), 5 (rev 25, 0xd8=1), 15 (REL only), 0 (ch5-fault)
+PASS ch5-fault reason=21 detail=0 CTRL=0
+PASS precharge manual=48V live=46V delay=100001 manual_relay=1 contact=0 51V_reason=19
+A53 + R5F host mailbox, simulated AXI registers
+PASS only explicit owner heartbeat renewed 5000
+PASS queued STOP preempted CONTACT during TX
+PASS END followed by a late heartbeat: NOT_ARMED, same connection reads STOP
+PASS disconnect and replacement: no relay, no heartbeat owner, no replay
+PASS A53 reboot revoked relay
+PASS R5_COMMIT_MISMATCH STOP effective, mixed reboot blocked, correct reconnect ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1161035782
+PASS R5_COMMIT_MISSING STOP effective, mixed reboot blocked, correct reconnect ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede 1161035782
+PASS CH5 refused missing/stale/duplicate requests, manual REL only, cal_version 25
+PASS CH5 owner lost: relay released, no request or permission restored
+PASS CH5 7864 B16 0 G24 51202 version 26 V 23.999960899353027
+PASS CH5 11796 B16 0 G24 51202 version 26 V 35.99994134902954
+PASS CH5 15729 B16 0 G24 51202 version 26 V 48.002973675727844
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None
+PASS CH5 101 B16 6586368 G24 51199 version 27 V 0.00152587890625
+PASS CH5 32767 B16 6586368 G24 51199 version 27 V None
+PASS CH5 wrong gain readback blocked {'drive_status': 32, 'state': 11, 'step': 0, 'target': 0, 'wait': 0, 'flags': 5632, 'healthy': 0, 'stable': 0, 'settled': 0, 'heartbeat': 0, 'cal_version': 25, 'bus_version': 28, 'bus_gain_q24': 51200, 'bus_pending': 0, 'bus_sample': 0, 'first_state': 1, 'first_flags': 12803, 'first_detail': 12, 'first_sample_flags': 67132655, 'first_expected_enable': 23, 'first_cal_version': 25, 'first_bus_version': 28, 'first_sum_valid': 1, 'first_sum_q24': 0, 'first_stage': 0, 'first_target': 0, 'first_current_valid': 1, 'first_reason': 24, 'first_sample': 43310500, 'first_peak_q24': 0, 'first_i_limit_q24': 25165824, 'first_v_limit_um_s': 30000, 'first_fault': 8, 'first_speed_valid': 0, 'reset_fault': 0, 'reset_epoch': 0, 'align_frames': 0, 'hold_count': 0, 'drop_count': 0, 'angle_switched': 0, 'supply_mv': 0, 'capacitor_mv': 0, 'exit_sample': 0, 'pwm_off_sample': 0, 'en_off_sample': 0, 'relay_off_sample': 0, 'first_speed_um_s': 0, 'hold_speed_um_s': 0, 'drop_speed_um_s': 0}
+PASS mismatched R5 rejected

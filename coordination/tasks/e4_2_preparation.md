@@ -4,7 +4,7 @@
 
 ## [PR #111](https://github.com/kazecode666/AXU5EV/pull/111) · 零偏验收与独立 CH5
 
-[app7 两份记录](../../verification/experiment/e4/e4_3a_app7_field.md) · [取点、复用与离线验证](../../verification/experiment/e4/review111/README.md) · [app9 清单](../../verification/experiment/e4/review111/manifest.json)。当前 d3 保留独立吸合限制。实机验证 NOT_RUN。
+[app7 两份记录](../../verification/experiment/e4/e4_3a_app7_field.md) · [取点、复用与离线验证](../../verification/experiment/e4/review111b/README.md) · [app10 清单](../../verification/experiment/e4/review111b/manifest.json)。d4/app10 支持 CH5 实测增益，独立 RELCON 由人工核实预充后点击请求。PS 通过 0xd8 更新许可，0xd0 请求并回读，PL 保持功率互锁。实机验证 NOT_RUN。
 
 ## [PR #110](https://github.com/kazecode666/AXU5EV/pull/110) · E4-3A
 

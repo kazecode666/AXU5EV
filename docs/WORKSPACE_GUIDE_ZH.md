@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#110](../verification/experiment/e4/review110/README.md) 已合并，[app7 记录](../verification/experiment/e4/e4_3a_app7_field.md)已归档。[#111 交付](../verification/experiment/e4/review111/README.md)使用 d3/app9。只做离线验证，首次独立吸合缺少必要条件。
+[#110](../verification/experiment/e4/review110/README.md) 已合并，[app7 记录](../verification/experiment/e4/e4_3a_app7_field.md)已归档。[#111 交付](../verification/experiment/e4/review111b/README.md)使用 d4/app10。只做离线验证，实板吸合未测。
 
 | 位置 | 使用方式 |
 |---|---|
 | `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | 分支 `fix/e4-3a-feedback-current-sum` 的源码和桌面 Studio 起始目录。先检查分支和本地改动，避免同名旧模型、模块和参数串用。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
-| `D:/Project/AXU5EV/.runtime/e4/d3` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
-| `d3/app9` | [当前清单](../verification/experiment/e4/review111/manifest.json)。A53_0 `network/build/network.elf`、R5F_0 `control/build/control.elf` 均为 `9448379`，schema 5。原始 `network/_ide/launch.json` 是手动项，一键配置见 [README](../README.md#首次设置一键-debug)。app8、app8b、app8c 是旧判据的中间构建，请勿使用。 |
+| `D:/Project/AXU5EV/.runtime/e4/d4` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
+| `d4/app10` | [当前清单](../verification/experiment/e4/review111b/manifest.json)对应 schema 6。FLOW → network → Debug 选 `MBDL4_E4_Unified_Auto`，手动备用为 `MBDL4_E4_Unified_Manual`。独立吸合须经操作者本人现场核实预充后点击，重连不恢复。 |
+| `d3/app9` | 回退配套用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app9-studio-060a36d`。[首轮清单](../verification/experiment/e4/review111/manifest.json)。A53_0 `network/build/network.elf`、R5F_0 `control/build/control.elf` 均为 `9448379`，schema 5。原始 `network/_ide/launch.json` 是手动项。app8、app8b、app8c 是旧判据的中间构建，请勿使用。 |
 | `d3/app7` | [CTRL_EN 修复包](../verification/experiment/e4/review110/manifest.json)。保留两核 `23afd5a`、schema 4 和现场一键项。回退用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app7-studio-82b29b3`。 |
 | `d3/app6` | [原统一配套](../verification/experiment/e4/review14/README.md)，整套回退使用两份 `c919ccd` ELF 和原一键 Debug 项。Studio 用原解释器和模块参数，起始目录用独立快照 `D:/Project/AXU5EV/.runtime/e4/app6-studio-d40a1d6`，保留当前快捷方式。 |
 | `d3/app5` | [第 13 节回退清单](../verification/experiment/e4/review13/manifest.json)使用同一 d3 硬件和平台，换回 app5 两核和启动项，原解释器及模块参数配 `D:/Project/AXU5EV/.runtime/e4/app5-studio-90a24b9`。App、ABI 与参数相同，按两核提交区分。 |
