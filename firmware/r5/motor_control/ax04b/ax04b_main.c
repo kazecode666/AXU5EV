@@ -378,6 +378,12 @@ static uint32_t alignment_stages, running_frames, done_version;
 static volatile StopReason trip_latch;
 static volatile bool feedback_safe;
 
+#ifdef E4_CONTROL
+static double speed_trip_limit(void);
+#else
+#define speed_trip_limit() MC_V_TRIP
+#endif
+
 static StopReason measured_trip(uint32_t sample, bool valid, double speed)
 {
 #if MC_TRIP_READY
@@ -388,7 +394,7 @@ static StopReason measured_trip(uint32_t sample, bool valid, double speed)
     if (!current_valid) return AX04B_STOP_MEASUREMENT;
 #endif
     if (!valid || !isfinite(speed)) return AX04B_STOP_MEASUREMENT;
-    if (fabs(speed) >= MC_V_TRIP) return AX04B_STOP_SPEED;
+    if (fabs(speed) >= speed_trip_limit()) return AX04B_STOP_SPEED;
     return current_valid ? AX04B_STOP_NONE : AX04B_STOP_MEASUREMENT;
 #else
     (void)sample; (void)valid; (void)speed;

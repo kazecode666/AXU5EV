@@ -38,6 +38,16 @@ static struct {
     double speed, bus_mv;
 } drive;
 
+/* The sensitivity run is deliberately unavailable to either BSP. The
+ * deployed limit remains the reviewed export until coast/clearance data exist. */
+static double speed_trip_limit(void)
+{
+#if defined(E4_SCENARIO) && defined(E4_COMPARE_ALIGNMENT)
+    if (e4.state == E4_ALIGNMENT && drive.adopted == 7u) return 33.0;
+#endif
+    return MC_V_TRIP;
+}
+
 static void e4_flag(uint32_t bit, bool on)
 {
     if (on) e4.flags |= bit;
@@ -138,7 +148,7 @@ static void e4_revoke(StopReason reason)
             ? um_s(drive.speed) : INT32_MIN;
         e4.first_speed_valid = speed != INT32_MIN;
         e4.first_speed_um_s = e4.first_speed_valid ? speed : 0;
-        e4.first_v_limit_um_s = (uint32_t)um_s(MC_V_TRIP);
+        e4.first_v_limit_um_s = (uint32_t)um_s(speed_trip_limit());
         e4.first_i_limit_q24 = MC_TRIP_Q24;
         trip_latch = reason;
     }

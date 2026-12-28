@@ -476,6 +476,7 @@ static void startup(void)
 {
     enable_alignment();
     ok(AX05A_ALIGN_START);
+    assert(speed_trip_limit() == MC_V_TRIP);
     advance_frames(3);
     assert(e4.state == E4_ALIGNMENT);
 }
@@ -941,6 +942,31 @@ int main(int argc, char **argv)
     startup();
     if (*name == 'a' && name[1] != 'b') {
         angle_case(atoi(name + 1));
+    } else if (!strcmp(name, "rise+") || !strcmp(name, "rise-") || !strcmp(name, "exit-speed")) {
+#ifdef E4_COMPARE_ALIGNMENT
+        const int limit = 33000;
+#else
+        const int limit = 30000;
+#endif
+        assert(um_s(speed_trip_limit()) == limit);
+        const bool exiting = !strcmp(name, "exit-speed");
+        if (exiting) {
+            ok(AX05A_END);
+            assert(e4.state == E4_STOPPING && speed_trip_limit() == MC_V_TRIP);
+        }
+        const int sign = !strcmp(name, "rise-") ? -1 : 1;
+        const int threshold = exiting ? 30000 : limit;
+        pl.feedback.raw_count += sign * (threshold / 200 - 1);
+        advance_frames(1);
+        assert(!e4.first_reason && drive.speed_valid && um_s(drive.speed) == sign * (threshold - 200));
+        pl.feedback.raw_count += sign;
+        advance_frames(1);
+        assert(e4.state == E4_FAULT && !pl.io_enable && e4.first_reason == AX04B_STOP_SPEED &&
+               e4.first_speed_valid && e4.first_sample == pl.feedback.id &&
+               e4.first_v_limit_um_s == (uint32_t)threshold && e4.first_speed_um_s == sign * threshold);
+        ok(AX05A_STOP);
+        assert(speed_trip_limit() == MC_V_TRIP && e4.first_v_limit_um_s == (uint32_t)threshold);
+        printf("PASS %s trip=%d um/s\n", name, sign * threshold);
     } else if (!strcmp(name, "abort")) {
         advance_frames(5000);
         assert(pl.offered_id > 0 && !aligned);
