@@ -88,7 +88,7 @@ typedef enum {
 #ifdef E4_CONTROL
     , AX04B_STOP_TIMEOUT, AX04B_STOP_STAGE, AX04B_STOP_BUS, AX04B_STOP_CAL, AX04B_STOP_FEEDBACK,
     AX04B_STOP_EXIT_CONDITION, AX04B_STOP_STARTUP_FEEDBACK,
-    AX04B_STOP_CONFIG, AX04B_STOP_SUM, AX04B_STOP_PHASE_SAMPLE
+    AX04B_STOP_CONFIG, AX04B_STOP_PHASE_SAMPLE
 #endif
 } StopReason;
 
@@ -1984,8 +1984,8 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
     have_request = true;
     last_request_id = request->request_id;
 #ifdef E4_CONTROL
-    const bool formal = request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE;
-    if ((formal || request->action == AX05A_CH5_ENTER) && !e4_snapshot_matches(true, formal)) {
+    if ((request->action == AX05A_REFERENCE || request->action == AX05A_PREPARE ||
+         request->action == AX05A_CH5_ENTER) && !e4_snapshot_matches(true)) {
         reply.decision = AX05A_NOT_READY;
         return reply;
     }

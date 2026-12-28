@@ -376,11 +376,11 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
     if (!(drive.phase & 0x80000000u)) return e4_issue(AX04B_STOP_PHASE_SAMPLE, E4_PEAK_INVALID);
 #if MC_TRIP_READY
     if (drive.peak >= MC_TRIP_Q24) return AX04B_STOP_PHASE_CURRENT;
-    /* Accept the last zeroing frame before moving to FEEDBACK. CH5 stays
-     * in FEEDBACK. Formal PRECHARGE and all powered stages retain the limit. */
-    if (e4.state != E4_FEEDBACK && fabs(drive.sum_q24 * 0x1p-24) * 1000.0 > MC_SUM_MA)
-        return e4_issue(e4.state == E4_CALIBRATION ? AX04B_STOP_CAL : AX04B_STOP_SUM, E4_SUM_LIMIT);
     if (e4.state == E4_CALIBRATION) {
+        /* Only this completed 1024-sample result is subject to the sum
+         * limit. Subsequent samples are telemetry, including under power. */
+        if (fabs(drive.sum_q24 * 0x1p-24) * 1000.0 > MC_SUM_MA)
+            return e4_issue(AX04B_STOP_CAL, E4_SUM_LIMIT);
         e4.state = E4_FEEDBACK;
         e4.flags |= E4_CALIBRATED;
     }
@@ -505,8 +505,8 @@ static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
 
 /* A CAL success indication alone is not permission. The foreground checks
  * every active lane against the requested configuration and zeroing epoch,
- * then the IRQ keeps checking that epoch. Only formal entry gates on sum. */
-static bool e4_snapshot_matches(bool calibrated, bool formal)
+ * then the IRQ keeps checking that epoch. The sum belongs to zeroing only. */
+static bool e4_snapshot_matches(bool calibrated)
 {
     Ax05aSample s;
     if (!ax05a_read_sample(&s) || !s.an706.present || !s.an706.raw_valid ||
@@ -521,8 +521,7 @@ static bool e4_snapshot_matches(bool calibrated, bool formal)
             return false;
     }
     if (calibrated && (!(e4.flags & E4_CALIBRATED) || !e4.cal_version || !s.current_valid ||
-        s.an706.cal_samples != E4_ZERO_SAMPLES ||
-        (formal && !(fabs(s.an706.current_sum_a) * 1000.0 <= MC_SUM_MA))))
+        s.an706.cal_samples != E4_ZERO_SAMPLES))
         return false;
     if (calibrated && !drive.phase_saved) {
         for (unsigned i = 0; i < 3; ++i) drive.phase_bias[i] = s.an706.active_bias_q16[i];
@@ -534,7 +533,7 @@ static bool e4_snapshot_matches(bool calibrated, bool formal)
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain)
 {
     if (!version || enable > 31u || ((enable & 16u) ? gain != (int32_t)MC_U_Q24 : (gain || bias)) ||
-        !e4_feedback_only() || !(e4.flags & E4_CALIBRATED) || !e4_snapshot_matches(true, false)) return false;
+        !e4_feedback_only() || !(e4.flags & E4_CALIBRATED) || !e4_snapshot_matches(true)) return false;
     const uint32_t lock = irq_lock();
     const bool ok = e4_feedback_only() && an706_qep.qualified && !(drive.sample_flags & 16u) &&
         (e4.flags & E4_CALIBRATED) && (enable & 15u) == (drive.expected_enable & 15u) &&
@@ -583,7 +582,7 @@ static bool e4_accept_config(uint32_t version, uint32_t enable, const int32_t *g
 
 static bool e4_calibration(uint32_t op, uint32_t version)
 {
-    if (op == 2 && (!version || !e4_snapshot_matches(false, false))) return false;
+    if (op == 2 && (!version || !e4_snapshot_matches(false))) return false;
     const uint32_t lock = irq_lock();
     bool ok = false;
     if (op == 2 && e4_feedback_only() && an706_qep.qualified && !(drive.sample_flags & 16u) &&

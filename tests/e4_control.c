@@ -11,12 +11,25 @@ static uint32_t revision;
 static bool recovering, retry, deny_start, reject_config, crossing;
 static Ax05aMode mode;
 static const char *feedback_case;
+static bool formal_sum;
+static unsigned positive_states, negative_states;
 
 static void advance_frames(unsigned n)
 {
     static unsigned previous = ~0u, prior_align = 0u;
     for (unsigned k = 0; k < n; ++k) {
         if (safety.armed && host_frames < 4200) t11_status_received();
+        if (formal_sum && (e4.flags & E4_CALIBRATED)) {
+            /* Opposite signs on the first two frames of each state, then
+             * sustained blocks. Each phase can still be below zero_ma. */
+            const unsigned state = 1u << e4.state;
+            const bool negative = (positive_states & state) &&
+                (!(negative_states & state) || (counters.frames & 128u));
+            if (negative) negative_states |= state;
+            else positive_states |= state;
+            simulated_e4.sum = negative ? (uint32_t)-2516582 : 2097152u;
+            if (test_peak == 0x80000000u) test_peak |= 838861u << 4;
+        }
         frame(true);
         if (relay_required && !(simulated_drive & 1u)) {
             printf("failure frame=%u first=%u flags=%u state=%u step=%u timing=%u stages=%u ver=%u align=%u done=%u\n",
@@ -82,6 +95,8 @@ static void adc_snapshot(uint32_t config, uint32_t zero)
     observation[5] = (uint32_t)(pl.feedback.tick >> 32);
     observation[38] = drive.bus_bias;
     observation[23] = zero ? 1024u : 0;
+    observation[15] = simulated_e4.sum;
+    observation[16] = (int32_t)simulated_e4.sum < 0 ? UINT32_MAX : 0;
     observation[26] = drive.expected_enable << 15;
     for (unsigned i = 0; i < AN706_LANES; ++i)
         observation[i < 2u ? 39u + i : 75u + i] = observation[17u + i] = (i < 3 && zero) ? zero : i == 4 ? e4.bus_version : config;
@@ -169,9 +184,10 @@ static void calibrate(void)
     simulated_e4.flags = (1024u << 16) | base_flags | 0x27u;
     pl.feedback.calibration_version = cfg + 1;
     simulated_drive |= 32;
+    if (formal_sum) simulated_e4.sum = 1677721;  /* last Q24 count below 100 mA */
     if (bad_mask || bad_sum) {
         if (bad_mask) simulated_e4.flags ^= 8u << 10;
-        if (bad_sum) simulated_e4.sum = (MC_SUM_MA + 1u) * (1u << 24) / 1000u;
+        if (bad_sum) simulated_e4.sum = 1677722u;  /* first Q24 count above 100 mA */
         advance_frames(1);
         assert(e4.first_reason == (bad_mask ? AX04B_STOP_CONFIG : AX04B_STOP_CAL));
         assert(e4.first_state == E4_CALIBRATION && !(e4.flags & E4_CALIBRATED));
@@ -185,7 +201,7 @@ static void calibrate(void)
     if (feedback_case) return;
     if (retry) {
         adc_snapshot(cfg, cfg+1);
-        assert(e4.cal_version == cfg+1 && e4_snapshot_matches(true, true) && !e4.first_reason);
+        assert(e4.cal_version == cfg+1 && e4_snapshot_matches(true) && !e4.first_reason);
         return;
     }
     adc_snapshot(24, 26);
@@ -233,8 +249,27 @@ static void feedback_checks(const char *name)
         assert(e4.state == E4_FEEDBACK && (e4.flags & E4_CALIBRATED) && pl.io_enable);
     }
     adc_snapshot(24, 25);
-    observation[15] = simulated_e4.sum;
-    assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
+    assert(e4_snapshot_matches(true));
+    if (!strcmp(name, "feedback-recal")) {
+        /* A new zeroing transaction must evaluate its own result, once. */
+        const int32_t biases[5] = {0}, gains[5] = {MC_I_Q24, MC_I_Q24, MC_I_Q24, MC_DC_Q24, 0};
+        assert(ax05a_an706_configure(34, 15, biases, gains));
+        simulated_e4.flags = (15u << 10) | 7u;
+        pl.feedback.calibration_version = 34;
+        advance_frames(2);
+        adc_snapshot(34, 0);
+        assert(ax05a_an706_calibration(2, 35));
+        simulated_e4.flags = (15u << 10) | 16u;
+        advance_frames(1024);
+        assert(!e4.first_reason && e4.state == E4_CALIBRATION);
+        simulated_e4.sum = (uint32_t)-1677722;  /* first negative Q24 count beyond 100 mA */
+        simulated_e4.flags = (1024u << 16) | (15u << 10) | 0x27u;
+        pl.feedback.calibration_version = 35;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_CAL && e4.first_detail == E4_SUM_LIMIT &&
+               e4.first_sum_valid && e4.first_sum_q24 == -1677722 && e4.first_cal_version == 35);
+        return;
+    }
     if (!strcmp(name, "feedback-torn")) {
         revoke_permission(AX04B_STOP_SNAPSHOT, pl.status, &command_slots[active_command]);
         assert(e4.first_reason == AX04B_STOP_SNAPSHOT && !e4.first_sum_valid &&
@@ -663,6 +698,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     setvbuf(stdout, NULL, _IONBF, 0);
     const char *name = argv[1];
+    formal_sum = !strcmp(name, "formal-sum");
     verbose = !strcmp(name, "cycle");
     missing_cal = !strcmp(name, "missing-cal");
     no_bus = !strcmp(name, "no-bus");
@@ -688,14 +724,6 @@ int main(int argc, char **argv)
     if (feedback_case) {
         feedback_checks(name);
         printf("PASS %s reason=%u detail=%u CTRL=%u\n", name, e4.first_reason, e4.first_detail, pl.io_enable);
-        return 0;
-    }
-    if (!strcmp(name, "formal-sum")) {
-        simulated_e4.sum = (uint32_t)-2516582;
-        advance_frames(1);
-        assert(e4.first_reason == AX04B_STOP_SUM && e4.first_state == E4_PRECHARGE &&
-               e4.first_sum_valid && e4.first_sum_q24 == -2516582 && !pl.io_enable);
-        printf("PASS formal-sum\n");
         return 0;
     }
     if (recovering || reject_config) {
@@ -999,6 +1027,12 @@ int main(int argc, char **argv)
                    e4.en_off_sample < e4.relay_off_sample);
             assert(pl.arms == 1 && pl.clears == 1 && pl.stops == 2);
         }
+    }
+    if (formal_sum) {
+        const unsigned all = ((1u << E4_FAULT) - 1u) & ~((1u << E4_CALIBRATION) | (1u << E4_STOP));
+        assert(!e4.first_reason && positive_states == all && negative_states == all);
+        printf("i_sum +125/-150 mA accepted, states=0x%x/0x%x, peak exit check retained\n",
+               positive_states, negative_states);
     }
     printf("PASS %s state=%u reason=%u frame=%u\n", name, e4.state, e4.first_reason, counters.frames);
     return 0;
