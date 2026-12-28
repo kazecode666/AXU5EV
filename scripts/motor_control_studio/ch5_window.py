@@ -24,6 +24,8 @@ def _configuration(s):
     return {
         **{k: s.get(k) for k in _SAMPLE},
         **{k: e.get(k) for k in _STATE},
+        # Pre-d4 recordings have no gain readback. Keep it unknown for historical inspection.
+        **({"bus_gain_q24": e["bus_gain_q24"]} if "bus_gain_q24" in e else {}),
         "active_versions": [x.get("active_version") for x in lanes],
         "sample_versions": [x.get("sample_version") for x in lanes],
         "biases_q16": [x.get("bias_q16") for x in lanes],
@@ -35,7 +37,8 @@ def configuration_problem(w, measurement):
     if (any(type(w.get(k)) is not int for k in (*_SAMPLE, *_STATE))
             or any(not isinstance(w.get(k), list) or len(w[k]) != 5 or any(type(x) is not int for x in w[k])
                    for k in ("active_versions", "sample_versions", "biases_q16"))
-            or w["active_versions"] != w["sample_versions"]):
+            or w["active_versions"] != w["sample_versions"]
+            or "bus_gain_q24" in w and type(w["bus_gain_q24"]) is not int):
         return "采样版本或状态未知、不一致"
     if (w["measurement_fault"] != 8 or w["first_reason"] or w["bus_pending"]
             or w["flags"] & (256 | 1024) or not w["flags"] & 2 or not w["cal_version"]

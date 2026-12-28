@@ -57,7 +57,7 @@ class Recording(unittest.TestCase):
         self.assertEqual((result["gain_q24"], result["bias_q16"]), (51200, 100 << 16))
         self.assertEqual(Decimal(result["check_error_v"]), 0)
         for bad in (points[:2]+[points[1]], points[:2]+[["49","17156.16"]],
-                    [["0","100"]]+points[1:], [["5","1800"]]+points[1:],
+                    [["0","100"]]+points[1:], [["5","2800"]]+points[1:],
                     [["5","-32768"]]+points[1:]):
             try:
                 v = fit(bad, False, "simulated")
@@ -84,11 +84,76 @@ class Recording(unittest.TestCase):
         self.assertIn("缺少允许误差", form.calculation.text())
         form.inputs[1][0].setText("37.51")
         form.compute.click()
-        self.assertIn("增益不匹配", form.result.text())
+        self.assertIn("仅预览", form.result.text())
         self.assertIn("51220", form.calculation.text())
         self.assertIn("量化复核", form.calculation.text())
         form.apply.click()
         self.assertFalse(requests or form.draft or form.apply.isEnabled())
+
+    def test_ch5_failed_retake_cannot_pair_new_voltage_with_old_window(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from test_ch5 import REVIEW, device, sample as raw
+        from scripts.motor_control_studio.ch5_store import load_calibration, save_calibration
+
+        requests = []
+        panel = An706Panel(lambda *args: requests.append(args))
+        self.addCleanup(panel.close)
+        form = panel.bus
+        form.studio = SimpleNamespace(e4=SimpleNamespace(active=False, pending=None), trend_file=None)
+        form.measurement.setCurrentIndex(0)
+        form.chain.setText("模拟 A")
+        form.span.setText("200")
+        for name, text in REVIEW.items():
+            if name != "reviewed":
+                getattr(form, name).setText(text)
+
+        def collect(i, volts, code):
+            form.inputs[i][0].setText(volts)
+            samples = [raw(i*10+j, code) for j in range(3)]
+            with patch("scripts.motor_control_studio.ch5_form.selection", return_value=(samples, device(), "模拟窗")):
+                form.capture(i)
+            self.assertEqual(form.windows[i]["mean"], str(code))
+
+        for i, (volts, code) in enumerate((("24", 7864), ("36", 11796), ("48", 15729))):
+            collect(i, volts, code)
+        form.reviewed.setChecked(True)
+        self.assertTrue(form.evaluate()["eligible"])
+        old = list(form.windows)
+        form.inputs[2][0].setText("48.015625")
+        self.assertFalse(form.reviewed.isChecked())
+        self.assertIsNone(form.windows[2])
+        form.capture(2, live=True)  # no trend, failed recapture
+        self.assertIn("待采集", form.result.text())
+        self.assertEqual(form.inputs[2][1].text(), "")
+        self.assertEqual(form.windows[:2], old[:2])
+        form.inputs[2][1].setText("15729")  # even manually restoring the old code is preview only
+        form.reviewed.setChecked(True)
+        bad = form.evaluate()
+        self.assertFalse(bad["eligible"])
+        with self.assertRaises(ValueError):
+            save_calibration(self.root, bad, device(), "模拟 A")
+        with self.assertRaises(ValueError):
+            load_calibration(self.root, device(), "模拟 A")
+        form.compute.click()
+        form.apply.click()
+        self.assertFalse(requests or form.draft)
+        collect(2, "48.015625", 15733)
+        form.reviewed.setChecked(True)
+        recovered = form.evaluate()
+        self.assertTrue(recovered["eligible"], recovered["reasons"])
+        save_calibration(self.root, recovered, device(), "模拟 A")
+        record = load_calibration(self.root, device(), "模拟 A")
+        self.assertEqual(record["pairs"][2], ["48.015625", "15733"])
+        self.assertEqual(record["gain_q24"], 51202)
+        form.conditions[2][1].setText("100")
+        self.assertIsNone(form.windows[2])
+        self.assertEqual(form.windows[:2], old[:2])
+        form.capture(1, live=True)  # same voltage, but the request failed
+        self.assertIsNone(form.windows[1])
+        self.assertEqual(form.windows[0], old[0])
+        form.meter.setText("另一只表")
+        self.assertFalse(any(form.windows))
 
     def test_ch5_duplicate_csv_provenance(self):
         from copy import deepcopy
@@ -140,21 +205,38 @@ class Recording(unittest.TestCase):
 
     def test_ch5_reply_session_and_readback(self):
         from copy import deepcopy
+        from types import SimpleNamespace
         from scripts.motor_control_studio.an706_panel import Operation
+        from scripts.motor_control_studio.e42_recording import BusCheck
         a = An706Panel(lambda *args: None)
         self.addCleanup(a.close)
         a.e4 = True
-        cfg = AppliedConfig(23, 3, (32768,) * 5, 9, 4, 5, {"gain_q24": 51200}, (7, 9))
+        cfg = AppliedConfig(23, 3, (32768,) * 5, 9, 4, 5, {"gain_q24": 51202}, (7, 9))
         ack = dict(boot=7, net_boot=9, submitted=True, version=5, mask=23, r5_frame=10, receipt_tick=50000)
         for mismatch in (dict(net_boot=10), dict(boot=6), dict(version=6), dict(mask=7), dict(submitted=False), {}):
             a.operation = Operation("an706-bus", 12, 0, version=5, mask=23, config=cfg)
             a.receipt(12, "an706-bus", dict(ack, **mismatch))
             self.assertEqual(a.operation is None, bool(mismatch))
-        row = dict(sample(12, 23, True), boot=7, net_boot=9, vdc_v=4096.5*51200/2**24)
-        row["e4"].update(flags=12811, bus_version=5, bus_pending=0, first_reason=0)
+        voltage = 4096.5*51202/2**24
+        row = dict(sample(12, 23, True), boot=7, net_boot=9, vdc_v=voltage, foc_vdc_v=voltage)
+        row["e4"].update(flags=12811, bus_version=5, bus_pending=0, first_reason=0, bus_gain_q24=51202)
         row["adc_lanes"][4].update(active_version=5, sample_version=5, raw=4097)
         self.assertEqual(a.verified_for(row), cfg)
-        for changes in (dict(net_boot=10), dict(boot=8), dict(tick=59999), dict(r5_frame=10),
+        capture = SimpleNamespace(evidence=Evidence(dict(boot=7, net_boot=9)))
+        check = BusCheck(capture, a.operation, (5, 23, 32768, 51202))
+        check.finish("verified", "已回读", row)
+        self.assertEqual(check.record["sample"]["bus_gain_q24"], 51202)
+        self.assertEqual(check.record["sample"]["foc_vdc_v"], voltage)
+        self.assertIn("B16 32768 · G24 51202", "\n".join(summary(dict(e42=capture.evidence.report))))
+        invalid = deepcopy(row)
+        invalid.update(valid_mask=39, vdc_v=None, foc_vdc_valid=False, foc_vdc_v=None)
+        invalid["adc_lanes"][4]["raw"] = 0  # −0.5 count, still a valid coefficient readback.
+        invalid["e4"]["flags"] &= ~8
+        self.assertEqual(a.verified_for(invalid), cfg)
+        for point in (row, invalid):
+            for gain in (0, 51200, None):
+                self.assertIsNone(a.verified_for(dict(point, e4=dict(point["e4"], bus_gain_q24=gain))))
+        for changes in (dict(foc_vdc_v=48), dict(vdc_v=4096.5*51200/2**24), dict(net_boot=10), dict(boot=8), dict(tick=59999), dict(r5_frame=10),
                         dict(valid_mask=39), dict(cal_samples=0), dict(vdc_v=0), dict(vdc_v=None),
                         dict(current_valid=False), dict(active_enable=31), dict(reference_permitted=True)):
             self.assertIsNone(a.verified_for(dict(row, **changes)), changes)

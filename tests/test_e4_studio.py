@@ -56,11 +56,11 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        return dict(application_id=0x45344105, pl_interface_id=0x45345003, transport_core="A53_0", control_core="R5F_0",
-                    build_id="mbdl4-e4-unified-2", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
+        return dict(application_id=0x45344106, pl_interface_id=0x45345004, transport_core="A53_0", control_core="R5F_0",
+                    build_id="mbdl4-e4-unified-3", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=5, e4_abi=0x45340005, u_q24=c["u_q24"],
+                    e4_schema=6, e4_abi=0x45340006, u_q24=c["u_q24"],
                     firmware_commit="a"*40, a53_commit="a"*40, r5_commit="a"*40, i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
 
@@ -320,8 +320,8 @@ class E4Studio(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
-                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-2", w.notice.text())
-                self.assertEqual(w.identity["e4_schema"], 5)
+                self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-3", w.notice.text())
+                self.assertEqual(w.identity["e4_schema"], 6)
                 self.assertTrue(w.identity["trip_ready"])
                 for report in (w.control, w.latest):
                     for key in ("first_speed_valid", "reset_fault", "reset_epoch"):

@@ -196,7 +196,7 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
                 return ("独立标定 · 确认触点后测 P3，完成后释放并退出。" if not flags & 64 else
                         "独立标定 · 测 P3，完成后释放并退出。")
             return ("独立预充已核实 · 可手动请求吸合。" if flags & 32 else
-                    "独立标定 · 缺少预充压差依据及 PL 单独吸合通路，保持释放。")
+                    "独立标定 · 缺少独立预充压差依据，保持释放。")
         if flags & RESET_SPENT and not flags & RESET_PL:
             return "PL 复位请求未确认 · 请 STOP 并排查，禁止重试。"
         if not healthy_feedback(s, sample):

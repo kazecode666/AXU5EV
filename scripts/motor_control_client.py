@@ -11,7 +11,7 @@ import time
 
 def e4_firmware_matches(info):
     commit = info.get("a53_commit")
-    return (info.get("e4_schema") == 5 and info.get("e4_abi") == 0x45340005
+    return (info.get("e4_schema") == 6 and info.get("e4_abi") == 0x45340006
             and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
             and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
@@ -121,7 +121,7 @@ class MotorControlClient:
                                          "R5_COMMIT_MISMATCH", "STOP_UNCONFIRMED", "STALE_REQUEST"):
                 raise ConnectionError(response["error"])
             if "error" not in response:
-                if (verb == "version" and response.get("build_id") == "mbdl4-e4-unified-2"
+                if (verb == "version" and response.get("build_id") == "mbdl4-e4-unified-3"
                         and response.get("data_valid") is True and not e4_firmware_matches(response)):
                     raise ConnectionError("E4 双核固件版本缺失或不匹配")
                 boots = (response.get("net_boot"), response.get("boot"))
@@ -134,10 +134,10 @@ class MotorControlClient:
                                 not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
                             raise ConnectionError("R5 采样未推进，请重新连接")
                         self._sample_frame = frame
-                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-unified-2")
+                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-unified-3")
                       and response.get("data_valid") is True):
                     self._boots = boots
-                    if response["build_id"] == "mbdl4-e4-unified-2":
+                    if response["build_id"] == "mbdl4-e4-unified-3":
                         self._e4_identity = dict(response)
                         self._reply_size = 8192
         except (OSError, ValueError, KeyError):

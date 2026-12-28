@@ -103,6 +103,8 @@ def _check_windows(points, windows, uncertainty, cfg, reasons, measurement):
             reasons.append(f"{name}缺少 P3 吸合及触点确认")
         if not w.get("record") or not w.get("supply"):
             reasons.append(f"{name}缺少记录编号或供电状态")
+        if "voltage_v" in w and _number(w["voltage_v"]) != u:
+            reasons.append(f"{name}表读数与采集时不符，请重采")
         if _number(w.get("mean")) != n:
             reasons.append(f"{name}原码与所选窗口均值不符")
         if problem := meter_problem(w.get("meter_range"), w.get("fluctuation_v"), u):
@@ -150,7 +152,8 @@ def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_
         g = (u2 - u1) / (n2 - n1)
         if g <= 0:
             raise ValueError("斜率异常，请检查测点与极性")
-        b = n1 if zero else n1 - u1 / g
+        # Avoid dividing by a rounded slope before subtracting two large counts.
+        b = n1 if zero else (n1 * u2 - n2 * u1) / (u2 - u1)
         evidence = {k: v.strip() if isinstance(v, str) else ""
                     for k, v in dict(source=source, meter=meter, accuracy=accuracy, basis=basis).items()}
         result = dict(**evidence, pairs=deepcopy(rows), zero=zero, windows=windows,
@@ -169,8 +172,8 @@ def fit(rows, zero, source, *, windows=None, meter="", accuracy="", uncertainty_
             gd, bd = Decimal(gain) / 2**24, Decimal(bias) / 2**16
             result.update(bias_q16=bias, gain_q24=gain, deployed_b=str(bd), deployed_g=str(gd),
                           delta_b=str(bd - b), delta_g=str(gd - g))
-            if gain != c["u_q24"]:
-                reasons.append(f"增益不匹配 · G24 {gain} ≠ {c['u_q24']}，请核查测量与配套来源")
+            if gain <= 0:
+                reasons.append("量化增益 G24 必须为正")
 
         third = rows[2] if len(rows) == 3 else None
         if third is None or (isinstance(third, (list, tuple)) and not any(str(x).strip() for x in third)):

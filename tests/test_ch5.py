@@ -23,7 +23,7 @@ def device():
     cfg = config_for({"build_id": E4_BUILD})
     c = cfg["values"]
     return dict(boot=1, net_boot=2, build_id=E4_BUILD, application_id=E4_APP, pl_interface_id=E4_PL,
-                e4_schema=5, e4_abi=0x45340005, a53_commit="a"*40, r5_commit="a"*40, firmware_commit="a"*40,
+                e4_schema=6, e4_abi=0x45340006, a53_commit="a"*40, r5_commit="a"*40, firmware_commit="a"*40,
                 params=cfg["fingerprint"], pl_hash=cfg["pl_hash"], protection_record="",
                 **{k: c[k] for k in ("u_q24", "i_trip", "v_trip", "v_margin", "trip_ready",
                                      "trip_q24", "protection_source")})
@@ -119,10 +119,45 @@ class Ch5(unittest.TestCase):
         self.assertTrue(checked["eligible"])
         self.assertEqual((checked["gain_q24"], checked["bias_q16"]), (51200, 100 << 16))
 
+    def test_measured_gain_and_corrupt_record_recovery(self):
+        root = Path(__file__).resolve().parents[1] / ".runtime/e4/review111r2" / uuid4().hex
+        def result(chain, codes, check="48"):
+            pairs = [[u, str(n)] for u, n in zip(("24", "36", check), codes)]
+            points = [dict(interval([sample(10*i+j, n) for j in range(3)]),
+                           chain=chain, meter=REVIEW["meter"], voltage_v=pairs[i][0]) for i, n in enumerate(codes)]
+            return fit(pairs, False, **REVIEW, windows=points, chain=chain)
+
+        a = result("A", (7864, 11796, 15729))
+        self.assertTrue(a["eligible"], a["reasons"])
+        self.assertEqual((a["gain_q24"], a["bias_q16"]), (51202, 0))
+        self.assertEqual(Decimal(a["b"]), 0)
+        self.assertAlmostEqual(float(a["fit_check"]["error_v"]), .003051881994)
+        self.assertAlmostEqual(float(a["quantized_check"]["error_v"]), .002973675728)
+        b = result("B", (7865, 11798, 15731))
+        self.assertTrue(b["eligible"], b["reasons"])
+        self.assertEqual((b["gain_q24"], b["bias_q16"]), (51189, -65536))
+        excessive = result("A", (7864, 11796, 15729), "48.05")
+        self.assertFalse(excessive["eligible"])
+        with self.assertRaises(ValueError):
+            save_calibration(root, excessive, device(), "A")
+        first = save_calibration(root, a, device(), "A")
+        second = save_calibration(root, b, device(), "B")
+        self.assertEqual(load_calibration(root, device(), "B")["gain_q24"], 51189)
+        self.assertFalse(list(first.parent.glob("*.tmp")))
+        second.write_text("{", encoding="utf8")
+        restored = load_calibration(root, dict(device(), boot=9), "A")
+        self.assertEqual(restored["record_file"], first.name)
+        self.assertEqual(restored["skipped_files"], [second.name])
+        self.assertEqual(restored["gain_q24"], 51202)
+        self.assertFalse(restored["reviewed"] or restored["eligible"])
+        with self.assertRaisesRegex(ValueError, "已跳过损坏记录"):
+            load_calibration(root, device(), "B")
+
     def test_only_matching_measurements_can_be_reused_without_permission(self):
         root = Path(__file__).resolve().parents[1] / ".runtime/e4/review111" / uuid4().hex
         chain = "模拟驱动板 A / AN706 ±5 V"
-        result = fit(PAIRS, False, **REVIEW, windows=windows(), chain=chain)
+        points = [dict(w, voltage_v=row[0], meter=REVIEW["meter"], chain=chain) for w, row in zip(windows(), PAIRS)]
+        result = fit(PAIRS, False, **REVIEW, windows=points, chain=chain)
         with self.assertRaises(ValueError):
             save_calibration(root, dict(result, reviewed=False), device(), chain)
         path = save_calibration(root, result, device(), chain)
@@ -138,7 +173,7 @@ class Ch5(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_calibration(root, identity, name)
         original = path.read_bytes()
-        for key in ("sigma", "cal_version", "active_versions", "fluctuation_v", "measurement"):
+        for key in ("sigma", "cal_version", "active_versions", "fluctuation_v", "measurement", "voltage_v"):
             data = json.loads(original)
             data["result"]["windows"][1].pop(key)
             path.write_text(json.dumps(data), encoding="utf8")
@@ -169,12 +204,11 @@ class Ch5(unittest.TestCase):
         points[0]["record"] = "改动"
         self.assertEqual(json.loads(json.dumps(result))["windows"][0]["record"], "模拟-01")
 
-    def test_mismatched_gain_retains_both_residuals(self):
+    def test_measured_gain_retains_both_residuals(self):
         rows = [PAIRS[0], ["37.51", "12388.25"], PAIRS[2]]
         result = fit(rows, False, **REVIEW, windows=windows())
-        self.assertFalse(result["eligible"])
+        self.assertTrue(result["eligible"], result["reasons"])
         self.assertEqual((result["gain_q24"], result["nominal_q24"]), (51220, 51200))
-        self.assertIn("增益不匹配", str(result["reasons"]))
         self.assertEqual(Decimal(result["fit_check"]["error_v"]), Decimal(".01375"))
         self.assertAlmostEqual(float(result["quantized_check"]["error_v"]), .01331060537268)
         self.assertGreater(Decimal(result["quantized_check"]["relative_pct"]), 0)
@@ -188,6 +222,8 @@ class Ch5(unittest.TestCase):
         for n in ("-32768", "32767", "NaN", "Infinity", "13333", "12388.25"):
             with self.assertRaises(ValueError):
                 fit([["12.5", n], PAIRS[1]], False, "")
+        tiny = fit([["0", "0"], ["0.000001", "100"]], True, "")
+        self.assertIn("量化增益 G24 必须为正", tiny["reasons"])
         for i in (-3, -2, 2, 3):
             self.assertEqual(quantize((Decimal(i) + Decimal(".5")) / 65536, 16), i + i % 2)
         result = fit([["1", "1"], ["25", "1.001"], PAIRS[2]], False, "")
@@ -240,6 +276,12 @@ class Ch5(unittest.TestCase):
                     dict(b, e4=dict(b["e4"], bus_version=5)), dict(b, active_enable=15)):
             with self.assertRaises(ValueError):
                 interval([a, bad])
+        a["e4"]["bus_gain_q24"] = 51202
+        b["e4"]["bus_gain_q24"] = 51200
+        with self.assertRaises(ValueError):
+            interval([a, b])
+        b["e4"]["bus_gain_q24"] = 51202
+        self.assertEqual(interval([a, b])["bus_gain_q24"], 51202)
         b["adc_lanes"][4]["sample_version"] += 1
         with self.assertRaises(ValueError):
             interval([a, b])

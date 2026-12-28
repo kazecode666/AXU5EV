@@ -83,7 +83,7 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
              "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
              "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
-             "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24")
+             "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -351,7 +351,7 @@ class Timeline:
                     fields = ("tick", "sample_id", "boot", "net_boot", "adc_schema", "raw_valid",
                               "adc_lanes", "active_enable", "qep_feedback_epoch", "measurement_fault")
                     state = ("state", "flags", "drive_status", "target", "first_reason", "reset_epoch",
-                             "cal_version", "bus_version", "bus_pending")
+                             "cal_version", "bus_version", "bus_gain_q24", "bus_pending")
                     conflict = (any(previous.get(k) != sample.get(k) for k in fields) or
                                 any((previous.get("e4") or {}).get(k) != sample["e4"].get(k) for k in state)
                                 or bool(sample.get("e4_events")))

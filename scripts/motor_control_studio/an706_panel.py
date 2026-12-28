@@ -101,17 +101,25 @@ def bus_value_matches(cfg, sample):
     """Accept an explicitly invalid frame, never a missing or contradictory value."""
     raw = adc_value(sample, "adc_ch5_raw")
     flags = sample.get("e4", {}).get("flags", 0)
+    actual_gain = sample.get("e4", {}).get("bus_gain_q24")
+    expected_gain = (cfg.evidence or {}).get("gain_q24") if cfg.mask & 16 else 0
     mask = sample.get("valid_mask")
     if (raw is None or type(mask) is not int or "vdc_v" not in sample
-            or bool(mask & 16) != bool(flags & 8) or cfg.mask & 16 and not cfg.evidence):
+            or type(actual_gain) is not int or actual_gain != expected_gain
+            or bool(mask & 16) != bool(flags & 8)):
         return False
     if not mask & 16:
         return sample["vdc_v"] is None and sample.get("foc_vdc_valid") is False
     if not cfg.mask & 16 or not bus_valid(sample):
         return False
-    expected = (raw * 65536 - cfg.biases[4]) * cfg.evidence["gain_q24"] / 2**40
+    expected = (raw * 65536 - cfg.biases[4]) * actual_gain / 2**40
     # Allow one Q24 LSB plus the controller's float/JSON representation.
-    return expected >= 0 and abs(sample["vdc_v"] - expected) <= 2**-24 + abs(expected) * 2**-22
+    tolerance = 2**-24 + abs(expected) * 2**-22
+    if sample.get("foc_vdc_valid") is True:
+        foc = sample.get("foc_vdc_v")
+        if type(foc) not in (float, int) or not abs(foc - expected) <= tolerance:
+            return False
+    return expected >= 0 and abs(sample["vdc_v"] - expected) <= tolerance
 
 
 class An706Panel(QGroupBox):
@@ -569,7 +577,7 @@ class An706Panel(QGroupBox):
         if not op.timed_out:
             self.summary.setText({
                 "stop": "STOP 已接受 · 正在确认停机",
-                "an706-bus": "CH5 已受理 · 核对独立版本和三相偏置",
+                "an706-bus": "CH5 已受理 · 核对版本、B16、G24 和三相偏置",
                 "an706-config": "参数请求已接受 · 正在确认生效",
                 "an706-zero": "标定请求已接受 · 等待有效样本",
                 "an706-abort": "取消请求已接受 · 正在确认标定停止",

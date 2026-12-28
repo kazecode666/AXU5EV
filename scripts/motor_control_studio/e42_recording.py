@@ -82,8 +82,9 @@ class BusCheck:
             row.update(last_verified="配置已回读", sample=dict(
                 **pick(sample, "tick sample_id r5_frame valid_mask active_enable qep_feedback_epoch cal_samples"),
                 **pick(lane, "raw bias_q16 active_version sample_version"),
-                **pick(sample["e4"], "cal_version bus_version bus_sample"),
-                converted=bus_valid(sample), vdc_v=sample["vdc_v"]))
+                **pick(sample["e4"], "cal_version bus_version bus_sample bus_gain_q24"),
+                converted=bus_valid(sample), vdc_v=sample["vdc_v"],
+                foc_vdc_valid=foc_bus_valid(sample), foc_vdc_v=sample.get("foc_vdc_v")))
         row.update(result=result, message=message, finished=stamp())
         self.owner.evidence.event("ch5_result", ticket=self.ticket, version=row["version"],
                                   result=result, message=message, last_verified=row["last_verified"])
@@ -168,6 +169,9 @@ def summary(data):
                    f" · 末次 {latest.get('result', '未知')}")
     for check in report.get("ch5_checks", ()):
         out.append(f"CH5 #{check['version']} · {check['last_verified']} · {check.get('message', '结果未确认')}")
+        if verified := check.get("sample"):
+            out.append(f"设备回读 · B16 {verified.get('bias_q16', '未知')} · G24 {verified.get('bus_gain_q24', '未知')}"
+                       f" · CH5 #{verified.get('bus_version', '未知')} · 换算有效 {verified.get('converted', '未知')}")
     for event in report.get("events", ()):
         kind = event.get("kind")
         if kind == "ch5_point":
@@ -417,7 +421,7 @@ class Evidence:
         point = pick(s, "tick sample_id r5_frame qep_buffer_requested qep_feedback_qualified measurement_fault "
                         "raw_valid active_enable valid_mask cal_samples")
         point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason "
-                             "bus_version bus_sample bus_pending supply_mv capacitor_mv target step"))
+                             "bus_version bus_sample bus_gain_q24 bus_pending supply_mv capacitor_mv target step"))
         point.update(adc_lanes=s.get("adc_lanes"), vdc_v=s.get("vdc_v") if bus_valid(s) else None)
         raw = adc_value(s, "adc_ch5_raw")
         point.update(ch5_raw=raw, ch5_converted=bus_valid(s), ch5_foc=foc_bus_valid(s))
@@ -427,7 +431,7 @@ class Evidence:
         self.raw.add(raw)
         self.report["ch5_raw_count"] = self.raw.result()
         key = tuple(point[k] for k in ("state", "flags", "reset_epoch", "reset_fault", "measurement_fault",
-                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version", "bus_version", "bus_pending", "target", "step",
+                                      "qep_buffer_requested", "qep_feedback_qualified", "active_enable", "cal_version", "bus_version", "bus_gain_q24", "bus_pending", "target", "step",
                                       "drive_status", "ch5_converted", "ch5_foc"))
         if key != self.feedback:
             self.event("feedback", **point)
@@ -466,7 +470,8 @@ class Evidence:
                 stage="after" if calibrated else "before", first_tick=sample["tick"], origin=origin,
                 mask=key[0], config_version=applied.version, qep_epoch=applied.epoch,
                 bus_version=applied.bus_version, ch5=applied.evidence, active_lanes=sample["adc_lanes"],
-                bus_sample=sample["e4"].get("bus_sample"), valid_mask=sample.get("valid_mask"),
+                bus_sample=sample["e4"].get("bus_sample"), bus_gain_q24=sample["e4"].get("bus_gain_q24"),
+                valid_mask=sample.get("valid_mask"),
                 sample_id=sample.get("sample_id"), vdc_v=sample.get("vdc_v") if bus_valid(sample) else None,
                 ch5_converted=bus_valid(sample), ch5_foc=foc_bus_valid(sample), first_conversion=None,
                 cal_version=applied.cal_version, versions=versions, bias_q16=biases,

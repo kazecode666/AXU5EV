@@ -96,6 +96,8 @@ class Ch5Form(unittest.TestCase):
     def test_capture_retake_and_reuse(self):
         f, w = self.form, self.w
         self.assertFalse(f.details.isChecked())
+        self.assertEqual(f.measurement.currentData(), P3)
+        f.measurement.setCurrentIndex(0)  # Simulated direct DCIN1+ measurement.
         for i in range(3):
             self.collect(i)
             if i == 1:
@@ -114,9 +116,16 @@ class Ch5Form(unittest.TestCase):
         self.assertTrue(f.apply.isEnabled(), (f.result.text(), f.calculation.text()))
         self.screenshot("ch5-details.png")
         old = list(f.windows)
+        f.inputs[2][0].setText("46.890625")
+        self.assertIsNone(f.windows[2])
         self.feed(28000)
         f.collect[2].click()
-        self.assertEqual(old, f.windows)
+        self.assertIn("待采集", f.result.text())
+        self.assertEqual(old[:2], f.windows[:2])
+        self.assertFalse(f.inputs[2][1].text())
+        f.reviewed.click()
+        self.assertFalse(f.draft or f.apply.isEnabled())
+        self.assertIn("请重采", f.result.text())
         self.collect(2)
         self.assertEqual(old[:2], f.windows[:2])
         self.assertNotEqual(old[2], f.windows[2])
@@ -127,11 +136,18 @@ class Ch5Form(unittest.TestCase):
         f.save_verified(draft)
         until(lambda: not w.library.jobs.pending)
         self.assertIn("已保存", f.persist.text())
+        archive = self.path / "CH5标定"
+        first = next(archive.glob("*.json"))
+        broken = archive / "20991231_235959_999999.json"
+        broken.write_text("{", encoding="utf8")
         f.reset()
         self.assertEqual(f.chain.text(), draft["chain"])
         f.reuse.click()
         until(lambda: not w.library.jobs.pending)
         self.assertIn("已载入", f.persist.text())
+        self.assertIn(first.name, f.persist.text())
+        self.assertIn("已跳过损坏记录", f.persist.text())
+        self.assertIn(broken.name, f.persist.text())
         self.assertFalse(f.reviewed.isChecked() or f.draft or f.apply.isEnabled())
         f.reviewed.click()
         self.assertEqual(draft, f.draft)
@@ -146,7 +162,7 @@ class Ch5Form(unittest.TestCase):
         self.assertIn("未找到", f.persist.text())
         f.reviewed.click()
         self.assertIsNone(f.draft)
-        self.assertIn("测量链", f.result.text())
+        self.assertIn("请重采", f.result.text())
 
     def test_old_count_after_clear_is_not_a_new_calibration(self):
         w, row = self.w, self.panel.sample

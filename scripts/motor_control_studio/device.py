@@ -541,9 +541,11 @@ class Device(QSplitter):
                                   " · 运行参考许可 " + result(sample.get("reference_permitted"), "已授予", "未授予"))
             form.actual.setText(f"设备回读 · 活动 / 采样 #{lane.get('active_version','—')} / "
                                 f"{lane.get('sample_version','—')} · B16 {lane.get('bias_q16','—')} · "
+                                f"G24 {(sample.get('e4') or {}).get('bus_gain_q24','—')} · "
                                 f"采样号 {sample.get('sample_id','—')} · 掩码 {sample.get('active_enable','—')}")
         self.source.setVisible(w.is_an706() and self.bus.isChecked())
-        self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · 增益为本机提交值或草稿，无固件回读。ADC 引脚电压不是母线电压。")
+        gain_source = "CH5 生效增益见设备回读，其余为本机参数" if w.e4.active else "增益为本机提交值或草稿，无固件回读"
+        self.source.setText(f"参数来源  {sample.get('gain_source', '未知')} · {gain_source}。ADC 引脚电压不是母线电压。")
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
                                    if w.is_an706() else "—" if not w.identity else "双通道采样与校准")
         if w.e4.active and sample:

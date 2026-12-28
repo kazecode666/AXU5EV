@@ -56,7 +56,7 @@ def display_decimal(text):
 
 def details_text(v):
     lines = [f"拟合  b = {display_decimal(v['b']):.15g} count，g = {display_decimal(v['g']):.15g} V/count",
-             f"工程认可  {v['nominal_g']} V/count · G24 {v['nominal_q24']}（e4_motor.json）"]
+             f"工程名义值  {v['nominal_g']} V/count · G24 {v['nominal_q24']}（仅用于配套核对）"]
     if v["gain_q24"] is not None:
         lines.insert(1, f"量化候选  B16 {v['bias_q16']} · G24 {v['gain_q24']}  →  "
                         f"{v['deployed_b']} count，{v['deployed_g']} V/count")
@@ -81,8 +81,7 @@ class BusForm(QGroupBox):
         self.windows = [None] * 3
         self.voltage_state = None
         self.revision = 0
-        self.bound_chains = [None] * 3
-        self.reused = None
+        self.bindings = [None] * 3
         self.in_mode = False
         self.setMaximumWidth(1000)
         body = QVBoxLayout(self)
@@ -104,6 +103,7 @@ class BusForm(QGroupBox):
         self.measurement = QComboBox()
         self.measurement.addItem(DCIN, DCIN)
         self.measurement.addItem(P3, P3)
+        self.measurement.setCurrentIndex(1)
         self.record_state = label("未记录")
         self.start_record = button("开启 PC 趋势", self.begin_record)
         self.start_record.setEnabled(False)
@@ -230,6 +230,10 @@ class BusForm(QGroupBox):
         self.apply.setEnabled(False)
         self.revoke.setEnabled(False)
         self.measurement.currentIndexChanged.connect(self.point_changed)
+        self.measurement.currentIndexChanged.connect(self.conditions_changed)
+        for edit_field in (self.chain, self.meter, self.span, self.fluctuation,
+                           *(pair[0] for pair in self.inputs), *(f for row in self.conditions for f in row)):
+            edit_field.textChanged.connect(self.conditions_changed)
         self.point_changed()
         self.result.setText("填实测电压后点采集。两点拟合，第三点单独复核。")
 
@@ -238,7 +242,7 @@ class BusForm(QGroupBox):
         p3 = self.measurement.currentData() == P3
         self.contact_drop.setEnabled(p3)
         self.precharge.setText("P3 采集须已确认触点吸合。当前缺少独立预充压差依据，设备不开放吸合。"
-                               if p3 else "直接测 DCIN1+，继电器保持释放。当前缺少独立预充压差依据和 PL 单独吸合通路。")
+                               if p3 else "直接测 DCIN1+ 时继电器保持释放。测 P3 须有独立预充依据并确认吸合。")
 
     def focus_capture(self):
         self.details.setChecked(False)
@@ -251,8 +255,30 @@ class BusForm(QGroupBox):
         if w and w.e4.active and not w.trend_file and w.start_trend_button.isEnabled():
             w.choose_trend_file()
 
+    def point_conditions(self, i):
+        supply, span, swing = (field.text().strip() for field in self.conditions[i])
+        return dict(voltage_v=self.inputs[i][0].text().strip(), measurement=self.measurement.currentData(),
+                    chain=self.chain.text().strip(), meter=self.meter.text().strip(), supply=supply,
+                    meter_range=span or self.span.text().strip(), fluctuation_v=swing or self.fluctuation.text().strip())
+
+    def conditions_changed(self):
+        changed = []
+        for i, bound in enumerate(self.bindings):
+            if bound:
+                current = self.point_conditions(i)
+                if any(current[k] != value for k, value in bound.items()):
+                    self.discard(i)
+                    changed.append(str(i + 1))
+        if changed:
+            self.result.setText("第 " + "、".join(changed) + " 行读数或测量条件已变，请重采")
+
+    def discard(self, i):
+        self.unbind(i)
+        self.inputs[i][1].clear()
+        self.points[i].setText("待采集")
+
     def unbind(self, i):
-        self.windows[i] = self.bound_chains[i] = None
+        self.windows[i] = self.bindings[i] = None
         if i == 0:
             self.zero.setChecked(False)
         self.summaries[i].clear()
@@ -262,7 +288,8 @@ class BusForm(QGroupBox):
     def bind_window(self, i, v):
         self.inputs[i][1].setText(v["mean"] or "")
         self.windows[i] = v
-        self.bound_chains[i] = self.chain.text().strip()
+        # Optional meter details may be completed after collecting the three points.
+        self.bindings[i] = {k: value for k, value in self.point_conditions(i).items() if value}
         self.collect[i].setText("重采")
         avg = f"{display_decimal(v['mean']):.9g}" if v["mean"] else "无效"
         self.points[i].setText(f"{avg}  ·  {v['first_tick']/TICK_HZ:.3f} – {v['last_tick']/TICK_HZ:.3f}")
@@ -274,19 +301,21 @@ class BusForm(QGroupBox):
             f"校准 #{v['cal_version']} · CH5 #{v['bus_version']}  " + "、".join(v["reasons"]))
 
     def capture(self, i, live=False):
+        self.invalidate()
         w = self.studio
-        measurement = self.measurement.currentData()
+        point = self.point_conditions(i)
+        measurement = point["measurement"]
         try:
+            if live and (not w or not w.trend_file or not w.experiments.pc or w.experiments.pc.duration is not None):
+                raise ValueError("请先开启 PC 趋势记录，再采集本点")
+            if not point["voltage_v"]:
+                raise ValueError("请填写本点万用表实测电压")
             if live:
-                if not w or not w.trend_file or not w.experiments.pc or w.experiments.pc.duration is not None:
-                    raise ValueError("请先开启 PC 趋势记录，再采集本点")
                 current, sample = w.fresh_status(), w.e4.fresh_sample()
                 if not current or not sample or not w.e4.calibrated(current, sample):
                     raise ValueError("等待本轮三相校准和新反馈")
                 if measurement == P3 and not p3_connected(current["e4"]):
                     raise ValueError("P3 须在独立标定中确认吸合后取点")
-                if not self.inputs[i][0].text().strip():
-                    raise ValueError("请填写本点万用表实测电压")
                 samples = []
                 for _, row in reversed(w.timeline.rows):
                     if not row or row.get("e4_session") != w.experiments.pc.time:
@@ -301,13 +330,13 @@ class BusForm(QGroupBox):
                 v = stable_window(samples, w.identity, record=record, measurement=measurement)
             else:
                 samples, identity, record = selection(w, self.origin.currentIndex())
-                supply, span, swing = (field.text().strip() for field in self.conditions[i])
-                v = stats(samples, identity, record=record, measurement=measurement,
-                          supply=supply, meter_range=span, fluctuation_v=swing)
+                v = stats(samples, identity, record=record, measurement=measurement)
         except ValueError as error:
-            self.result.setText(str(error))
+            self.discard(i)
+            self.result.setText(f"第 {i+1} 行待采集 · {error}")
             return
-        self.invalidate()
+        point["supply"] = point["supply"] or v["supply"]
+        v.update(point)
         self.bind_window(i, v)
         if i == 0:
             self.zero.setChecked(False)
@@ -328,7 +357,7 @@ class BusForm(QGroupBox):
         self.details.setChecked(False)
         self.in_mode = False
         self.measurement.setEnabled(True)
-        self.measurement.setCurrentIndex(0)
+        self.measurement.setCurrentIndex(1)
         self.confirm_contact.hide()
         self.enter_mode.show()
         self.exit_mode.hide()
@@ -338,7 +367,6 @@ class BusForm(QGroupBox):
         self.start_record.setEnabled(False)
         if self.studio:
             self.chain.setText(self.studio.settings.value("ch5Chain", ""))
-        self.reused = None
         self.persist.clear()
         self.actual.clear()
         self.readback.setText("当前设备未知 · 可离线预览")
@@ -417,20 +445,23 @@ class BusForm(QGroupBox):
             self.measurement.setCurrentIndex(self.measurement.findData(result["measurement"]))
             self.span.clear()
             self.fluctuation.clear()
+            for name in ("meter", "accuracy", "basis", "source", "uncertainty_v", "tolerance_v"):
+                getattr(self, name).setText(result[name])
+            self.contact_drop.setText(result["contact_drop_v"])
             for i, window in enumerate(result["windows"]):
                 self.inputs[i][0].setText(result["pairs"][i][0])
                 for field, key in zip(self.conditions[i], ("supply", "meter_range", "fluctuation_v")):
                     field.setText(window[key])
                 self.bind_window(i, window)
-            for name in ("meter", "accuracy", "basis", "source", "uncertainty_v", "tolerance_v"):
-                getattr(self, name).setText(result[name])
-            self.contact_drop.setText(result["contact_drop_v"])
-            self.reused = result
             self.zero.setChecked(result["zero"])
             self.calculate()
-            self.persist.setText("已载入原三点并重算 · 请核对测量链和量程，再仅应用 CH5")
+            message = f"已载入原三点并重算 · {result['record_file']} · 请复核后仅应用 CH5"
+            if result["skipped_files"]:
+                message += "\n已跳过损坏记录 " + "、".join(result["skipped_files"])
+            self.persist.setText(message)
             w.experiments.ch5_event("ch5_reuse", chain=chain, measurement=result["measurement"],
-                                    source=result["source"])
+                                    source=result["source"], record=result["record_file"],
+                                    skipped_files=result["skipped_files"])
 
         self.persist.setText("正在查找匹配记录")
         w.library.jobs.submit(lambda: load_calibration(root, identity, chain), restore, self.persist.setText)
@@ -442,17 +473,11 @@ class BusForm(QGroupBox):
         records = []
         for i, window in enumerate(self.windows):
             if window:
-                if self.bound_chains[i] and self.bound_chains[i] != chain:
-                    raise ValueError("测量链或量程已变，请重采相应测点")
-                supply, span, swing = (f.text().strip() for f in self.conditions[i])
-                span = span or self.span.text().strip()
-                saved = self.reused
-                if saved and window is saved["windows"][i] and (
-                        pairs[i] != saved["pairs"][i] or span != window["meter_range"]
-                        or self.meter.text().strip() != saved["meter"]):
-                    raise ValueError(f"第 {i+1} 点的实测值、仪表或量程已变，请重采")
-                window = dict(window, supply=supply or window["supply"], meter_range=span,
-                              fluctuation_v=swing or self.fluctuation.text().strip())
+                point = self.point_conditions(i)
+                if any(point[k] != value for k, value in self.bindings[i].items()):
+                    raise ValueError(f"第 {i+1} 行读数或测量条件已变，请重采")
+                point["supply"] = point["supply"] or window["supply"]
+                window = dict(window, **point)
                 records.append(window["record"])
             windows.append(window)
         source = self.source.text().strip() or "、".join(dict.fromkeys(records))
@@ -464,6 +489,11 @@ class BusForm(QGroupBox):
     def calculate(self):
         self.withdraw()
         self.calculation.clear()
+        missing = [str(i+1) for i, window in enumerate(self.windows) if not window]
+        if missing and self.reviewed.isChecked():
+            self.reviewed.setChecked(False)
+            self.result.setText("第 " + "、".join(missing) + " 行缺少同窗数据，请重采")
+            return
         try:
             v = self.evaluate()
         except (ArithmeticError, ValueError) as error:
@@ -488,7 +518,7 @@ class BusForm(QGroupBox):
             self.reviewed.setChecked(False)
         else:
             self.context, self.draft = context, v
-            self.bound_chains = [v["chain"]] * 3
+            self.bindings = [self.point_conditions(i) for i in range(3)]
             message = "复核完成 · 可确认仅应用 CH5，尚未下发"
         self.result.setText(message)
         if w and w.e4.active:
@@ -554,7 +584,7 @@ class BusForm(QGroupBox):
         elif mode and flags & 32:
             self.precharge.setText("独立预充已通过 · 确认触点吸合后测 P3，结束后释放并退出。")
         elif self.measurement.currentData() == P3:
-            self.precharge.setText("P3 须在确认吸合后测量。缺少独立预充压差依据和 PL 单独吸合通路，当前禁止吸合。")
+            self.precharge.setText("P3 须在确认吸合后测量。当前未取得独立预充完成信号，禁止吸合。")
 
     def refresh_permissions(self, available):
         self.refresh_status()
