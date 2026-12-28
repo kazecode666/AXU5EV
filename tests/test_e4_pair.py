@@ -123,12 +123,12 @@ class E4(Direct):
             self.request("an706-bus", 26, enable, bias, gain, error="NOT_READY")
         self.request("an706-bus", 26, 23, 0, 2**31, error="BAD_REQUEST")
 
-        def read(raw, version, bias, gain, converted):
-            self.c.fixture_e4_raw(raw)
-            self.c.fixture_advance(3, 0)
+        def check_sample(raw, version, bias, gain, converted, *, live=None):
             packet = self.request("sample")
             e, s = packet["e4"], packet["sample"]
             lane = s["adc_lanes"][4]
+            assert e["sample_bus_valid"] is (converted is not None)
+            assert bool(e["flags"] & 8) == (e["sample_bus_valid"] if live is None else live)
             assert e["bus_gain_q24"] == gain and not e["bus_pending"]
             assert e["bus_version"] == lane["active_version"] == lane["sample_version"] == version
             assert lane["raw"] == raw and lane["bias_q16"] == bias
@@ -138,7 +138,15 @@ class E4(Direct):
                 assert s["vdc_v"] is None
             else:
                 assert abs(s["vdc_v"] - converted / 2**24) < 1e-7, s["vdc_v"]
-            print("PASS CH5", raw, "B16", bias, "G24", gain, "version", version, "V", s["vdc_v"])
+            print("PASS CH5", raw, "B16", bias, "G24", gain, "version", version, "V", s["vdc_v"],
+                  "paired", e["sample_bus_valid"], "live", bool(e["flags"] & 8),
+                  "sample", s["sample_id"], "tick", s["tick"], "IRQ", packet["r5_frame"])
+            return packet
+
+        def read(raw, version, bias, gain, converted):
+            self.c.fixture_e4_raw(raw)
+            self.c.fixture_advance(3, 0)
+            return check_sample(raw, version, bias, gain, converted)
 
         self.request("an706-bus", 26, 23, 0, 51202)
         for raw in (7864, 11796, 15729):
@@ -146,8 +154,25 @@ class E4(Direct):
         # A negative half-count must stay invalid. Positive half ties round to even.
         bias = (100 << 16) + 32768
         self.request("an706-bus", 27, 23, bias, 51199)
-        read(100, 27, bias, 51199, None)
-        read(101, 27, bias, 51199, 25600)
+        previous = read(100, 27, bias, 51199, None)
+        self.c.fixture_e2_stream(0)  # Step IRQ and diagnostic latch separately.
+        try:
+            for old, new in ((100, 101), (101, 100)):
+                self.c.fixture_e4_irq_before_diag(new)
+                lag = check_sample(old, 27, bias, 51199, 25600 if old == 101 else None, live=new == 101)
+                self.c.fixture_advance(0, 0)
+                current = check_sample(new, 27, bias, 51199, 25600 if new == 101 else None)
+                assert current["r5_frame"] == lag["r5_frame"] == previous["r5_frame"] + 1
+                assert lag["e4"]["flags"] == current["e4"]["flags"]
+                for key, step in (("sample_id", 500), ("tick", 5000)):
+                    assert previous["sample"][key] == lag["sample"][key] == current["sample"][key] - step
+                for packet in (lag, current):
+                    assert packet["sample"]["active_enable"] == 23
+                    assert packet["sample"]["adc_lanes"][:3] == previous["sample"]["adc_lanes"][:3]
+                    assert not packet["sample"]["reference_permitted"]
+                previous = current
+        finally:
+            self.c.fixture_e2_stream(1)
         read(32767, 27, bias, 51199, None)
 
         self.c.fixture_e4_raw(7864)

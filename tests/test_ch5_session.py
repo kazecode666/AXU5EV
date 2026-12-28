@@ -15,7 +15,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 from test_e4_studio import Wire, until
-from scripts.motor_control_client import Action
+from scripts.motor_control_client import Action, Mode
+from scripts.motor_control_studio.e4 import permissions
+from scripts.motor_control_studio.telemetry import SERIES, measured
 from scripts.motor_control_studio import parameters
 from scripts.motor_control_studio.an706_panel import AppliedConfig
 from scripts.motor_control_studio.window import Studio
@@ -63,7 +65,7 @@ class Session(unittest.TestCase):
         self.cap = self.w.experiments.pc
         self.path = self.cap.path.parent / "experiment.json"
 
-    def push(self, mask, version, raw=101, bad=False):
+    def push(self, mask, version, raw=101, bad=False, *, paired=True, status_valid=None):
         self.wire.sendall(b"2 sample")
         data = json.loads(self.wire.reply)
         s = data.pop("sample")
@@ -74,7 +76,14 @@ class Session(unittest.TestCase):
                  foc_vdc_valid=False, foc_vdc_v=None)
         s["adc_lanes"][4].update(active_version=version, sample_version=version, raw=raw,
                                  bias_q16=6586368 if mask == 23 else 0)
-        s["e4"].update(flags=24587 if valid else 24579, cal_version=2, bus_pending=0,
+        if status_valid is None:
+            status_valid = valid
+        if paired:
+            s["e4"]["sample_bus_valid"] = valid
+        else:
+            s["e4"].pop("sample_bus_valid", None)
+        s["e4"].update(flags=24587 if status_valid else 24579, cal_version=2, bus_pending=0,
+                       bus_gain_q24=51200 if mask & 16 else 0,
                        bus_version=version, bus_sample=s["sample_id"])
         self.w.status_time = monotonic()
         self.w.control["e4"].update(flags=s["e4"]["flags"], bus_version=version)
@@ -106,6 +115,39 @@ class Session(unittest.TestCase):
     def reply(self):
         self.w.on_event("traffic", self.traffic)
         self.w.on_event("an706-operation-reply", self.ack)
+
+    def test_ch5_adjacent_frames(self):
+        self.submit()
+        self.reply()
+        # The new application is still pending without a consistent readback.
+        self.push(23, 3, 100, paired=False)
+        self.assertIsNotNone(self.a.operation)
+        self.push(23, 3, 100)
+        cfg = self.a.applied
+        self.assertEqual((cfg.cal_version, cfg.bus_version, cfg.biases[4]), (2, 3, 6586368))
+        voltage = next(row for row in SERIES if row[1] == "vdc_v")
+        # Hold the independent status gates open to isolate the sample gate.
+        status = dict(self.w.control, e4=dict(self.w.control["e4"], flags=24591))
+        for raw, paired, live in ((100, True, True), (101, True, True), (101, True, False),
+                                  (100, True, False), (101, False, True), (101, True, True)):
+            point = self.push(23, 3, raw, paired=paired, status_valid=live)
+            self.assertIs(self.a.applied, cfg)
+            self.assertIs(self.a.verified_for(point), cfg)
+            self.assertEqual(measured(self.w.latest, voltage), 25600 / 2**24 if raw == 101 else None)
+            self.assertIn("已应用" if raw == 101 else "当前电压无效", self.form.result.text())
+            allowed = permissions(status, point, Mode.IDLE, False, True)
+            self.assertEqual(Action.PREPARE in allowed, raw == 101 and paired and live)
+        self.assertTrue(self.form.revoke.isEnabled())
+        self.assertFalse(self.a.operation)
+        # Independent mismatches still invalidate the configuration.
+        for key, value in (("bus_gain_q24", 51201), ("bus_version", 4), ("sample_bus_valid", False)):
+            self.assertFalse(cfg.matches(dict(point, e4={**point["e4"], key: value})), key)
+        self.assertFalse(cfg.matches(dict(point, active_enable=7)))
+        for key, value in (("bias_q16", 6586369), ("active_version", 4), ("sample_version", 4)):
+            lanes = [*point["adc_lanes"][:4], {**point["adc_lanes"][4], key: value}]
+            self.assertFalse(cfg.matches(dict(point, adc_lanes=lanes)), key)
+        self.a.update_sample(dict(point, e4=dict(point["e4"], sample_bus_valid=False)))
+        self.assertIsNone(self.a.applied)
 
     def test_low_frame_and_conflicting_recovery(self):
         self.submit()

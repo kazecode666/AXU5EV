@@ -100,13 +100,15 @@ class Operation:
 def bus_value_matches(cfg, sample):
     """Accept an explicitly invalid frame, never a missing or contradictory value."""
     raw = adc_value(sample, "adc_ch5_raw")
-    flags = sample.get("e4", {}).get("flags", 0)
-    actual_gain = sample.get("e4", {}).get("bus_gain_q24")
+    e = sample.get("e4", {})
+    # Live flags may already describe the next IRQ. Only compare the matched PS frame.
+    paired = e.get("sample_bus_valid")
+    actual_gain = e.get("bus_gain_q24")
     expected_gain = (cfg.evidence or {}).get("gain_q24") if cfg.mask & 16 else 0
     mask = sample.get("valid_mask")
     if (raw is None or type(mask) is not int or "vdc_v" not in sample
             or type(actual_gain) is not int or actual_gain != expected_gain
-            or bool(mask & 16) != bool(flags & 8)):
+            or (type(paired) is bool and bool(mask & 16) != paired)):
         return False
     if not mask & 16:
         return sample["vdc_v"] is None and sample.get("foc_vdc_valid") is False
@@ -453,6 +455,7 @@ class An706Panel(QGroupBox):
             if (op.receipt_frame is None or type(frame) is not int or not 0 <= frame <= MASK32
                     or not 0 < (frame - op.receipt_frame) & MASK32 < 2**31
                     or not valid_zero_load(sample) or state.get("state") != 1 or state.get("bus_pending") != 0
+                    or (op.mask & 16 and state.get("sample_bus_valid") is not bool(state.get("flags", 0) & 8))
                     or state.get("flags", 0) & CH5_MODE or not state.get("flags", 0) & 8192
                     or state.get("target") != 0 or state.get("drive_status", 255) & 95):
                 return None

@@ -170,6 +170,7 @@ class Wire:
             reply.update(self.version())
         elif verb == "sample":
             vdc = 48.0 if 3 <= phase <= 10 else 0.0
+            e["sample_bus_valid"] = bool(vdc)
             mask = 23 if 3 <= phase <= 10 else 7
             live = phase in (7, 9)
             reply.update(sample=dict(sample_id=self.frame*500, tick=self.frame*5000, groups=15, adc_schema=2,

@@ -120,6 +120,15 @@ static void adc_step(void)
     else simulated_drive &= ~32u;
     if (zero_frames && !--zero_frames) zero_version = an706_shadow[11];
 }
+
+/* The P300 IRQ can precede the P2504 diagnostic latch in the same slot.
+ * Leave the previous observation intact until fixture_advance(0, 0). */
+EXPORT void fixture_e4_irq_before_diag(int counts)
+{
+    fixture_e4_raw(counts);
+    adc_step();
+    frame(true);
+}
 #endif
 
 static void observe(void)

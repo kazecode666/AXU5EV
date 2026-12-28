@@ -63,6 +63,7 @@ class HalfCountStudio(Studio):
                         data["foc_vdc_v"] = data["vdc_v"]
                 else:
                     data = dict(data, vdc_v=None, foc_vdc_valid=False, foc_vdc_v=None,
+                                e4=dict(data["e4"], sample_bus_valid=False),
                                 valid_mask=data["valid_mask"] & ~16,
                                 adc_quality=data["adc_quality"] & ~16)
             else:

@@ -107,6 +107,12 @@ def healthy_feedback(s, sample):
             and (status["flags"] & (RESET_SPENT | RESET_PL)) in (0, RESET_SPENT | RESET_PL))
 
 
+def bus_for_power(sample):
+    """A valid ADC conversion alone cannot authorize the next power action."""
+    e = sample.get("e4", {})
+    return bool(bus_valid(sample) and e.get("sample_bus_valid") is True and e.get("flags", 0) & 8)
+
+
 def permissions(s, sample, mode, same_selection, trip):
     """Project fresh controller state into a conservative set of available actions."""
     if not s or s.get("stop_pending"):
@@ -133,7 +139,7 @@ def permissions(s, sample, mode, same_selection, trip):
         return allowed
     if phase == 1 and off and flags & 2 and not flags & 4:
         allowed.add(Action.REFERENCE)
-    if phase == 1 and off and trip and flags & 14 == 14 and not e.get("bus_pending") and bus_valid(sample):
+    if phase == 1 and off and trip and flags & 14 == 14 and not e.get("bus_pending") and bus_for_power(sample):
         allowed.add(Action.PREPARE)
     alignment = mode == Mode.ALIGNMENT and phase == 3 and off
     motion = mode in (Mode.SPEED, Mode.POSITION)
@@ -228,6 +234,8 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             return "三相已校准 · 打开 CH5 标定，采集或复用匹配记录。"
         if not bus_valid(sample):
             return "CH5 当前无效 · 请核查测量。"
+        if not bus_for_power(sample):
+            return "CH5 配置保留 · 等待同帧电压回读。"
         if not flags & 4:
             return "请核实方向与余量，确认行程零点。"
         return "条件已核对 · 人工准备预充。" if trip else "现场未放行 · 仅反馈可按 STOP 结束。"
@@ -606,7 +614,7 @@ class E4Panel:
 
     def meters_match(self):
         sample = self.fresh_sample()
-        if not bus_valid(sample):
+        if not bus_for_power(sample):
             return False
         policy = config_for(self.w.identity)["values"]["e4"]
         supply, capacitor = (round(m.value() * 1000) for m in self.meters)
@@ -739,7 +747,7 @@ class E4Panel:
                 allowed.add(panel.zero)
         if phase == 1 and not (self.calibrated(s, sample) and self.can_apply(s, sample)):
             allowed.difference_update((Action.PREPARE, Action.REFERENCE))
-        if phase in range(3, 10) and not (trip and self.calibrated(s, sample) and bus_valid(sample)):
+        if phase in range(3, 10) and not (trip and self.calibrated(s, sample) and bus_for_power(sample)):
             allowed.intersection_update({Action.END, Action.PAUSE})
         if panel.stop_check and panel.stop_check.action == Action.END and not panel.stop_check.closed:
             allowed.discard(Action.END)

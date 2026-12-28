@@ -124,6 +124,9 @@ typedef struct {
     uint32_t command_revision, quality, fault, stop_reason, mode, alignment_state;
     uint32_t commit_version, commit_target, commit_result, accepted_version, accepted_target;
     uint32_t p0_version, p0_target, host_status, host_receipt_revision;
+#ifdef E4_CONTROL
+    bool sample_bus_valid; /* IRQ value paired by matching_ps_frame(), before double alignment. */
+#endif
     double position_mm, speed_mm_s, position_ref_mm, speed_ref_mm_s, position_loop_speed_ref_mm_s;
     double selected_position_mm, selected_speed_mm_s, selected_id_a, selected_iq_a;
     double fine_phase_rad, auto_phase_rad;

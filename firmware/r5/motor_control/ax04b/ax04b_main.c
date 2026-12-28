@@ -1183,6 +1183,9 @@ static void frame_interrupt(void *unused)
             .sample_id = feedback.id, .tick = feedback.tick,
             .command_revision = command->online_revision, .mode = safety.armed ? command->online_mode : AX05A_IDLE,
             .quality = feedback.quality, .fault = feedback.fault,
+#ifdef E4_CONTROL
+            .sample_bus_valid = (e4.flags & E4_BUS_VALID) != 0u,
+#endif
             .host_status = host_receipt_status, .host_receipt_revision = host_receipt_revision,
             .position_mm = result.position_mm, .speed_mm_s = result.speed_mm_s,
             .position_ref_mm = result.position_ref_mm, .speed_ref_mm_s = result.speed_ref_mm_s,

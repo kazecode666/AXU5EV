@@ -82,7 +82,7 @@ class BusCheck:
             row.update(last_verified="配置已回读", sample=dict(
                 **pick(sample, "tick sample_id r5_frame valid_mask active_enable qep_feedback_epoch cal_samples"),
                 **pick(lane, "raw bias_q16 active_version sample_version"),
-                **pick(sample["e4"], "cal_version bus_version bus_sample bus_gain_q24"),
+                **pick(sample["e4"], "cal_version bus_version bus_sample bus_gain_q24 sample_bus_valid"),
                 converted=bus_valid(sample), vdc_v=sample["vdc_v"],
                 foc_vdc_valid=foc_bus_valid(sample), foc_vdc_v=sample.get("foc_vdc_v")))
         row.update(result=result, message=message, finished=stamp())

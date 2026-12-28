@@ -975,6 +975,8 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     append(response, ",\"bus_gain_q24\":%" PRId32, e->bus_gain_q24);
     UINT_FIELD(e, bus_pending);
     UINT_FIELD(e, bus_sample);
+    if (!strcmp(verb, "sample") && (view.sample.groups & AX05A_PS))
+        BOOL_FIELD(&view.sample.ps, sample_bus_valid);
     UINT_FIELD(e, first_state);
     UINT_FIELD(e, first_flags);
     UINT_FIELD(e, first_detail);

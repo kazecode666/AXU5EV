@@ -114,7 +114,8 @@ _Static_assert(sizeof(Call) == 112 && offsetof(Call, position) == 72 &&
     offsetof(Snapshot, sample) == 128 && offsetof(Snapshot, diag) == 640 &&
     offsetof(Snapshot, result) == 1088 && offsetof(Result, record) == 136, "dual ABI mismatch");
 #ifdef E4_CONTROL
-_Static_assert(offsetof(Snapshot, e4) == 1736 && sizeof(E4Status) == 192 &&
+_Static_assert(offsetof(Ax05aPsFrame, sample_bus_valid) == 76 && offsetof(Ax05aPsFrame, position_mm) == 80 &&
+    offsetof(Snapshot, e4) == 1736 && sizeof(E4Status) == 192 &&
     offsetof(Snapshot, r5_commit) == 1928 && sizeof(Snapshot) == 1976 && sizeof(Mailbox) == 2176, "E4 ABI mismatch");
 #else
 _Static_assert(
