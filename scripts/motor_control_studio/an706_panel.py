@@ -31,6 +31,11 @@ def fixed_value(text, bits):
     return scaled
 
 
+def ch5_ps_missing(sample):
+    # An unmatched ADC snapshot carries zero placeholders for both QEP fields.
+    return bool(sample.get("active_enable", 0) & 16 and not sample.get("groups", 1) & 1)
+
+
 @dataclass(frozen=True)
 class AppliedConfig:
     """One acknowledged E4 configuration, bound to the qualified QEP interval."""
@@ -43,18 +48,19 @@ class AppliedConfig:
     evidence: dict | None = None
     boots: tuple = ()
 
-    def matches(self, sample):
+    def matches(self, sample, *, retaining=False):
         e = sample.get("e4", {})
         lanes = sample.get("adc_lanes", ())
         flags = e.get("flags", 0)
         quality = sample.get("adc_quality", CAL_BUSY)
+        qep_matches = sample.get("qep_feedback_qualified") and self.epoch == sample.get("qep_feedback_epoch")
         if self.boots and (sample.get("boot"), sample.get("net_boot")) != self.boots:
             return False
         if (not self.version or self.mask not in (7, 15, 23, 31) or len(lanes) != 5
                 or sample.get("active_enable") != self.mask or sample.get("gain_source") != "nominal"
                 or not sample.get("raw_valid") or quality & (CAL_BUSY | CAL_DENIED | CAL_FAILED | CAL_TIMEOUT | (1 << 13))
-                or sample.get("qep_buffer_requested") is not True or not sample.get("qep_feedback_qualified")
-                or self.epoch is None or self.epoch != sample.get("qep_feedback_epoch")
+                or sample.get("qep_buffer_requested") is not True or self.epoch is None
+                or not (qep_matches or retaining and ch5_ps_missing(sample))
                 or sample.get("measurement_fault") != 8 or e.get("state") not in (1, 3, 4, 5, 6, 7, 8, 9, 10) or not flags & 1
                 or flags & 256 or e.get("first_reason") or bool(flags & 2) != bool(self.cal_version) or e.get("cal_version") != self.cal_version):
             return False
@@ -630,7 +636,7 @@ class An706Panel(QGroupBox):
     def update_sample(self, sample):
         self.received = monotonic()
         self.sample = sample
-        if self.applied and not self.applied.matches(sample):
+        if self.applied and not self.applied.matches(sample, retaining=True):
             self.invalidate_config()
             self.summary.setText("本轮配置回读失效 · 请核实后重新应用")
         if self.applied and self.applied.mask & 16:

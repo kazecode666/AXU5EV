@@ -8,7 +8,7 @@ from time import monotonic
 from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from scripts.motor_control_client import Action, Mode
-from .an706_panel import CAL_BUSY
+from .an706_panel import CAL_BUSY, ch5_ps_missing
 from .ch5 import CH5_MODE
 from .diagnostic_values import DISPLAY_STATES, first_cause
 from .panels import button, label
@@ -334,8 +334,8 @@ class FeedbackGate:
                 and e.get("reset_fault") == e.get("reset_epoch") == 0 and not flags & HEALTHY
                 and fault in (0, 4, 13)):
             return
-        if self.epoch is not None and (row.get("qep_feedback_epoch") != self.epoch
-                                      or not row.get("qep_feedback_qualified")):
+        if (self.epoch is not None and not ch5_ps_missing(row)
+                and (row.get("qep_feedback_epoch") != self.epoch or not row.get("qep_feedback_qualified"))):
             self.invalidate()
         elif not row.get("qep_buffer_requested") or fault not in (8, 13):
             if self.recovered or self.high_seen or self.low_epoch or fault in (14, 15):

@@ -65,7 +65,7 @@ class Session(unittest.TestCase):
         self.cap = self.w.experiments.pc
         self.path = self.cap.path.parent / "experiment.json"
 
-    def push(self, mask, version, raw=101, bad=False, *, paired=True, status_valid=None):
+    def push(self, mask, version, raw=101, bad=False, *, paired=True, status_valid=None, ps=True):
         self.wire.sendall(b"2 sample")
         data = json.loads(self.wire.reply)
         s = data.pop("sample")
@@ -78,7 +78,11 @@ class Session(unittest.TestCase):
                                  bias_q16=6586368 if mask == 23 else 0)
         if status_valid is None:
             status_valid = valid
-        if paired:
+        if not ps:
+            # Without a matching PS history entry, the wire has no QEP epoch either.
+            s.update(groups=s["groups"] & ~1, qep_receiver_ready=None,
+                     qep_feedback_qualified=False, qep_feedback_epoch=0)
+        if paired and ps:
             s["e4"]["sample_bus_valid"] = valid
         else:
             s["e4"].pop("sample_bus_valid", None)
@@ -139,6 +143,18 @@ class Session(unittest.TestCase):
             self.assertEqual(Action.PREPARE in allowed, raw == 101 and paired and live)
         self.assertTrue(self.form.revoke.isEnabled())
         self.assertFalse(self.a.operation)
+        gap = self.push(23, 3, 100, ps=False)
+        self.assertIs(self.a.applied, cfg)
+        self.assertIsNone(self.a.verified_for(gap))
+        self.assertFalse(cfg.matches(dict(gap, e4=dict(gap["e4"], bus_gain_q24=51201)), retaining=True))
+        self.assertFalse(self.w.e4.calibrated(status, gap))
+        self.assertIsNone(measured(self.w.latest, voltage))
+        self.assertFalse(self.form.revoke.isEnabled())
+        point = self.push(23, 3, 101)
+        self.assertIs(self.a.applied, cfg)
+        self.assertTrue(self.form.revoke.isEnabled())
+        self.assertFalse(cfg.matches(dict(point, qep_feedback_qualified=False), retaining=True))
+        self.assertFalse(cfg.matches(dict(point, qep_feedback_epoch=2), retaining=True))
         # Independent mismatches still invalidate the configuration.
         for key, value in (("bus_gain_q24", 51201), ("bus_version", 4), ("sample_bus_valid", False)):
             self.assertFalse(cfg.matches(dict(point, e4={**point["e4"], key: value})), key)
