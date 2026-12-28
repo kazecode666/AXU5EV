@@ -7,6 +7,7 @@ from time import monotonic
 from PySide6.QtCore import QThread, Signal
 
 from scripts.motor_control_client import Action, Mode, MotorControlClient, RequestError
+from .ch5 import CH5_MODE
 from .e3_session import BUILD, E3Session, validate_identity
 from .parameters import E4_APP, E4_BUILD, E4_PL, matched
 
@@ -33,7 +34,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and (info.get("e4_schema") != 4 or info.get("application_id") != E4_APP
+    if e4 and (info.get("e4_schema") != 5 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -249,6 +250,9 @@ class Connection(QThread):
                                 verify_exit = False
                             if action > Action.PAUSE and not e4:
                                 raise RequestError("仅 E4 工程支持该操作")
+                            if action == Action.CH5_RELAY and transfer is not None:
+                                self.event.emit("ch5_deferred", "请等待 Trace 下载完成后再请求吸合")
+                                continue
                             if action == Action.ARM_MBDL4 and transfer is not None:
                                 raise RequestError("请等待历史数据下载完成再准备驱动")
                             try:
@@ -262,10 +266,13 @@ class Connection(QThread):
                                     # Drop overtaken motion jobs, including requests queued
                                     # during the reply. A subsequent END can escalate PAUSE.
                                     exit_sequence, exit_priority = next(self._sequence), priority
-                            if action == Action.ARM_MBDL4 and reply["decision"] == 0:
+                            if action in (Action.ARM_MBDL4, Action.CH5_RELAY) and reply["decision"] == 0:
                                 operator = True
                                 if e4:
                                     next_status = monotonic()
+                            elif e4 and action == Action.CH5_EXIT and reply["decision"] == 0:
+                                operator = False
+                                next_status = monotonic()
                             elif (action == Action.STOP or action == Action.PAUSE and not e4) and identity.get("mbdl4_control"):
                                 if action == Action.STOP and (reply["decision"] or reply["armed"]
                                                               or reply["drive_status"] & 31):
@@ -369,7 +376,8 @@ class Connection(QThread):
                                             state["e4"]["state"] not in (0, 11)):
                                         raise ConnectionError("心跳被拒绝，驱动退出未确认")
                                     verify_exit = False
-                                operator = operator and state["armed"]
+                                relay = e4 and state["e4"]["flags"] & CH5_MODE and state["e4"]["target"] == 1
+                                operator = operator and bool(state["armed"] or relay)
                                 if e4 and "drive-heartbeat" == status_verb:
                                     state["heartbeat_reply"] = True
                                 self.event.emit("status", state)

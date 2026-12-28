@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.motor_control_studio.ch5 import fit, quantize
-from scripts.motor_control_studio.ch5_window import stats
+from scripts.motor_control_studio.ch5 import DCIN, P3, fit, quantize, valid_zero_load
+from scripts.motor_control_studio.ch5_store import load_calibration, save_calibration
+from scripts.motor_control_studio.ch5_window import stable_window, stats
 from scripts.motor_control_studio.parameters import E4_APP, E4_BUILD, E4_PL, config_for
 
 
@@ -21,7 +23,7 @@ def device():
     cfg = config_for({"build_id": E4_BUILD})
     c = cfg["values"]
     return dict(boot=1, net_boot=2, build_id=E4_BUILD, application_id=E4_APP, pl_interface_id=E4_PL,
-                e4_schema=4, e4_abi=0x45340004, a53_commit="a"*40, r5_commit="a"*40, firmware_commit="a"*40,
+                e4_schema=5, e4_abi=0x45340005, a53_commit="a"*40, r5_commit="a"*40, firmware_commit="a"*40,
                 params=cfg["fingerprint"], pl_hash=cfg["pl_hash"], protection_record="",
                 **{k: c[k] for k in ("u_q24", "i_trip", "v_trip", "v_margin", "trip_ready",
                                      "trip_q24", "protection_source")})
@@ -47,6 +49,107 @@ def windows(first=4196):
 
 
 class Ch5(unittest.TestCase):
+    def test_feedback_phase_sum_is_diagnostic_only(self):
+        s = dict(current_valid=True, reference_permitted=False)
+        self.assertTrue(valid_zero_load(s))
+        for value in (0, .100, .101, -.101, .2, -.2):
+            self.assertTrue(valid_zero_load(dict(s, current_sum_a=value)))
+        for invalid in (dict(current_valid=False), dict(reference_permitted=True)):
+            self.assertFalse(valid_zero_load(dict(s, **invalid)))
+        points = [stable_window([dict(sample(10*i+j, n+int(j == 3)), **s, current_sum_a=(-1)**j*.2)
+                                 for j in range(4)], device(), record="模拟")
+                  for i, n in enumerate((4196, 12388, 15460))]
+        self.assertEqual([w["mean"] for w in points], [pair[1] for pair in PAIRS])
+        self.assertFalse(fit(PAIRS, False, **REVIEW, windows=points)["eligible"])
+        for point in points:
+            point["meter_range"] = "200"
+        self.assertTrue(fit(PAIRS, False, **REVIEW, windows=points)["eligible"])
+
+    def test_automatic_selection_uses_only_latest_stable_segment(self):
+        def latest(rows):
+            return stable_window(rows, device(), record="模拟")
+        rows = [sample(i, n) for i, n in enumerate((100, 200, 300, 301, 302, 303, 303, 303))]
+        w = latest(rows)
+        self.assertEqual((w["first_tick"], w["n"], w["mean"]), (rows[5]["tick"], 3, "303"))
+        a, b, c = sample(0, 10), sample(1, 11), sample(2, 11)
+        for bad in ([a], [a, a], [a, b, None], [a, b, sample(5, 10)], [a, b, sample(2, 500)],
+                    rows[2:6], [a, b, sample(1, 10)], [a, b, dict(c, e4_events="中断")],
+                    [a, b, dict(c, current_valid=False)], [a, b, sample(2, 32767)],
+                    [a, b, dict(c, valid_mask=7)], [a, b, dict(c, cal_samples=1023)]):
+            with self.assertRaises(ValueError):
+                latest(bad)
+        self.assertEqual(latest([a, None, b, c])["first_tick"], b["tick"])
+        self.assertEqual(latest([dict(a, current_valid=False), b, c])["first_tick"], b["tick"])
+        # A deliberate cursor interval remains inspectable outside the automatic noise band.
+        self.assertEqual(interval([a, sample(1, 20)])["peak_to_peak"], 10)
+
+    def test_p3_requires_confirmed_relay_only_and_contact_drop(self):
+        def connected(i, n):
+            s = sample(i, n)
+            e = s["e4"]
+            e.update(flags=e["flags"] | 32768 | 32 | 64, target=1, drive_status=161)
+            return s
+        def capture(rows):
+            return stable_window(rows, device(), record="模拟", measurement=P3, meter_range="200")
+        for key, bit in (("flags", 32768), ("flags", 32), ("flags", 64), ("target", 1),
+                         ("drive_status", 1), ("drive_status", 2), ("drive_status", 8)):
+            rows = [connected(0, 11), connected(1, 12)]
+            for row in rows:
+                row["e4"][key] ^= bit
+            with self.assertRaises(ValueError):
+                capture(rows)
+        with self.assertRaises(ValueError):
+            capture([sample(0, 11), sample(1, 12)])
+        points = [capture([connected(10*i+j, n+int(j == 3)) for j in range(4)])
+                  for i, n in enumerate((4196, 12388, 15460))]
+        def result(drop, measurement=P3):
+            return fit(PAIRS, False, **REVIEW, windows=points, measurement=measurement, contact_drop_v=drop)
+        self.assertTrue(result(".04")["eligible"])
+        for drop in ("", "-.01", ".041"):
+            self.assertIn("触点压降", str(result(drop)["reasons"]))
+        self.assertFalse(result("", DCIN)["eligible"])
+        points[1] = windows()[1]
+        self.assertFalse(result(".04")["eligible"])
+
+        # Simulate the three intended meter levels with discrete ADC codes.
+        codes = ((7964, 7964, 7965), (11896, 11897), (15828, 15829, 15829))
+        points = [capture([connected(10*i+j, n) for j, n in enumerate(row)]) for i, row in enumerate(codes)]
+        pairs = [[u, w["mean"]] for u, w in zip(("24", "36", "48"), points)]
+        checked = fit(pairs, False, **REVIEW, windows=points, measurement=P3, contact_drop_v=".03")
+        self.assertTrue(checked["eligible"])
+        self.assertEqual((checked["gain_q24"], checked["bias_q16"]), (51200, 100 << 16))
+
+    def test_only_matching_measurements_can_be_reused_without_permission(self):
+        root = Path(__file__).resolve().parents[1] / ".runtime/e4/review111" / uuid4().hex
+        chain = "模拟驱动板 A / AN706 ±5 V"
+        result = fit(PAIRS, False, **REVIEW, windows=windows(), chain=chain)
+        with self.assertRaises(ValueError):
+            save_calibration(root, dict(result, reviewed=False), device(), chain)
+        path = save_calibration(root, result, device(), chain)
+        reloaded = load_calibration(root, dict(device(), boot=3, net_boot=4), chain)
+        self.assertEqual(reloaded["pairs"], PAIRS)
+        self.assertEqual(reloaded["gain_q24"], result["gain_q24"])
+        self.assertFalse(reloaded["reviewed"])
+        self.assertFalse(reloaded["eligible"])
+        other = dict(device(), a53_commit="b"*40, r5_commit="b"*40, firmware_commit="b"*40)
+        for identity, name in ((device(), "B"), (other, chain), (dict(device(), params="old"), chain),
+                               (dict(device(), e4_abi=0x45340004), chain), (dict(device(), pl_hash=0), chain),
+                               (dict(device(), u_q24=51300), chain), (dict(device(), r5_commit="b"*40), chain)):
+            with self.assertRaises(ValueError):
+                load_calibration(root, identity, name)
+        original = path.read_bytes()
+        for key in ("sigma", "cal_version", "active_versions", "fluctuation_v", "measurement"):
+            data = json.loads(original)
+            data["result"]["windows"][1].pop(key)
+            path.write_text(json.dumps(data), encoding="utf8")
+            with self.assertRaises(ValueError):
+                load_calibration(root, device(), chain)
+        data = json.loads(original)
+        data["result"]["gain_q24"] += 1
+        path.write_text(json.dumps(data), encoding="utf8")
+        with self.assertRaises(ValueError):
+            load_calibration(root, device(), chain)
+
     def test_two_point_preview_then_independent_verification(self):
         for rows in (PAIRS[:2], PAIRS[:2] + [["", ""]]):
             preview = fit(rows, False, **REVIEW, windows=windows()[:2])

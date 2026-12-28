@@ -8,7 +8,7 @@ from time import monotonic
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLineEdit, QMessageBox, QProgressBar, QStackedWidget
 
 from .ch5_form import BusForm
-from .ch5 import valid_zero_load
+from .ch5 import CH5_MODE, valid_zero_load
 from .telemetry import adc_value, bus_valid
 from .e42_stop import observe_stop
 from .e42_recording import BusCheck
@@ -445,8 +445,8 @@ class An706Panel(QGroupBox):
             if (op.receipt_frame is None or type(frame) is not int or not 0 <= frame <= MASK32
                     or not 0 < (frame - op.receipt_frame) & MASK32 < 2**31
                     or not valid_zero_load(sample) or state.get("state") != 1 or state.get("bus_pending") != 0
-                    or not state.get("flags", 0) & 8192 or state.get("target") != 0
-                    or state.get("drive_status", 255) & 95):
+                    or state.get("flags", 0) & CH5_MODE or not state.get("flags", 0) & 8192
+                    or state.get("target") != 0 or state.get("drive_status", 255) & 95):
                 return None
         if op.verb == "an706-zero":
             biases = tuple(lane.get("bias_q16") for lane in sample["adc_lanes"][:3]) + cfg.biases[3:]
@@ -655,6 +655,7 @@ class An706Panel(QGroupBox):
                 self.show_active_biases(sample)
                 if op.mask & 16:
                     self.finish(self.bus.update_voltage(op.version, bus_valid(sample), initial=True))
+                    self.bus.save_verified(self.applied.evidence)
                 else:
                     self.finish(f"CH5 #{op.version} 已撤销 · 三相校准保持")
         elif op.verb == "an706-config":

@@ -9,14 +9,14 @@ from PySide6.QtWidgets import (
 from scripts.motor_control_client import Mode
 from .monitor import LIVE, FIELDS, matches
 from .telemetry import MEANINGS, REFERENCE_FIELDS, adc_value, bus_valid, foc_bus_valid, meaning
-from .diagnostic_values import stop_reason
+from .diagnostic_values import first_cause
 from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
 from .parameters import E4_BUILD, CONFIG, config_for, matched
 from .telemetry import first_peak_text
-from .e4 import RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
+from .e4 import CH5_MODE, RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
 
 
 EDIT = REFERENCE_FIELDS
@@ -46,7 +46,7 @@ E4_FIELDS = {
     "step": "退出步骤", "source": "保护来源",
     "i_trip": "相电流保护", "v_trip": "速度保护", "v_margin": "构建余量",
     "heartbeat": "心跳剩余", "first": "首故障采样号",
-    "first_current": "首故障电流峰值", "first_speed": "首故障速度", "record": "保护记录",
+    "first_current": "首故障单相电流峰值", "first_speed": "首故障速度", "record": "保护记录",
 }
 E4_NAMES = {"e4." + key: title for key, title in E4_FIELDS.items()}
 E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧",
@@ -90,18 +90,19 @@ def e4_values(w):
         return values
     e, bits = status["e4"], status["drive_status"]
     f = e["flags"]
-    values.update({"e4.state": state_name(DISPLAY_STATES, e["state"]),
+    values.update({"e4.state": "CH5 独立标定" if f & CH5_MODE else state_name(DISPLAY_STATES, e["state"]),
                    "e4.step": state_name(STEPS, e["step"]) if e["state"] == 10 else "—",
                    "e4.reset": "低 · 有效" if bits & 64 else "高",
                    "e4.reset_ack": ("历史确认" if e["state"] == 0 and f & RESET_PL else
                                     "已确认" if f & RESET_PL else "未确认" if f & RESET_SPENT else "未发出"),
-                   "e4.cause": stop_reason(e["first_reason"]) if e["first_reason"] else "无",
-                   "e4.charge": "已人工确认" if f & 32 else "待现场确认",
+                   "e4.cause": first_cause(e),
+                   "e4.charge": (("独立许可" if f & 32 else "无独立许可") if f & CH5_MODE else
+                                 "已人工确认" if f & 32 else "待现场确认"),
                    "e4.contact": "已人工确认" if f & 64 else "待现场确认",
                    "e4.first": str(e["first_sample"]) if e["first_reason"] else "无",
                    "e4.first_current": first_peak_text(e) if e["first_reason"] else "—",
                    "e4.first_speed": first_speed_text(e) if e["first_reason"] else "—",
-                   "e4.heartbeat": str(e["heartbeat"]) if status["armed"] else "—"})
+                   "e4.heartbeat": str(e["heartbeat"]) if status["armed"] or f & CH5_MODE and e["target"] else "—"})
     for i, key in enumerate(("relay", "enable", "pwm")):
         values["e4." + key] = f"{e['target'] >> i & 1} / {bits >> (3 if i == 2 else i) & 1}"
     sample = w.e4.fresh_sample()
@@ -135,8 +136,9 @@ def e4_values(w):
             "e4.ch5": "未标定" if not mask & 16 else f'{sample["vdc_v"]:.4f}' if bus
                       else "无效" if bus is False else "未知",
             "e4.foc": "有效" if foc else "无资格" if foc is False else "未知",
-            "e4.cal": (f'旧值 {sample["cal_samples"]}' if sample["cal_samples"] and not w.an706_panel.applied
-                       else f'{sample["cal_samples"]} / 1024'),
+            "e4.cal": ("本轮未校准" if e["state"] != 2 and not f & 2 else
+                       f'{sample["cal_samples"]} / 1024' if e["state"] == 2 else
+                       "本轮已通过" if w.an706_panel.applied else "待核对本轮版本"),
         })
     return values
 

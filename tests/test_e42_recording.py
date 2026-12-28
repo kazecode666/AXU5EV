@@ -156,9 +156,11 @@ class Recording(unittest.TestCase):
         self.assertEqual(a.verified_for(row), cfg)
         for changes in (dict(net_boot=10), dict(boot=8), dict(tick=59999), dict(r5_frame=10),
                         dict(valid_mask=39), dict(cal_samples=0), dict(vdc_v=0), dict(vdc_v=None),
-                        dict(current_valid=False), dict(active_enable=31), dict(reference_permitted=True),
-                        dict(current_sum_a=None), dict(current_sum_a=.101)):
+                        dict(current_valid=False), dict(active_enable=31), dict(reference_permitted=True)):
             self.assertIsNone(a.verified_for(dict(row, **changes)), changes)
+        # The sum is diagnostic. The valid mask and actual sample quality remain mandatory.
+        for value in (None, .100, .101, -.101, .2, .2, -.2):
+            self.assertEqual(a.verified_for(dict(row, current_sum_a=value)), cfg)
         for i in (0, 4):
             for field in ("bias_q16", "sample_version", "active_version"):
                 bad = deepcopy(row)
@@ -166,6 +168,60 @@ class Recording(unittest.TestCase):
                 self.assertIsNone(a.verified_for(bad))
         a.invalidate_config()
         self.assertIsNone(a.verified_for(row))
+
+    def test_ch5_replay_distinguishes_p3_from_released_feedback(self):
+        from test_ch5 import device
+        from scripts.motor_control_studio.ch5 import DCIN, P3
+        from scripts.motor_control_studio.ch5_window import stats
+
+        evidence = Evidence(BOOTS)
+        writer = TrendCsv(self.root / "ch5_feedback_and_relay.csv", e4=True)
+        config = AppliedConfig(7, 3, (32768,) * 5, 9, 4)
+        sums = [.101, .2, .2, -.2, -.2, -.101]
+        try:
+            for i, value in enumerate(sums, 1):
+                row = sample(i, calibrated=True)
+                row.update(current_sum_a=value, ia_a=value+.10)
+                row["e4"].update(first_reason=0, reset_epoch=0, bus_version=0, bus_pending=0,
+                                 flags=8192 | 3, drive_status=32)
+                if i > 3:
+                    row["e4"].update(flags=8192 | 3 | 32768 | 32 | 64, drive_status=33, target=1)
+                evidence.observe("sample", row, config)
+                writer.append(row)
+        finally:
+            writer.close()
+        self.assertEqual(len(evidence.report["phase_windows"]), 1)
+        feedback = evidence.report["phase_windows"][0]
+        self.assertEqual(feedback["pc"]["current_sum_a"]["max"], .2)
+        self.assertEqual(feedback["observations"], 3)
+        points = [row for _, row in read_page(writer.path, PageStart())[0]]
+        self.assertEqual([row["current_sum_a"] for row in points], sums)
+        for measurement, part in ((DCIN, points[:3]), (P3, points[3:])):
+            window = stats(part, device(), record="模拟", measurement=measurement)
+            self.assertFalse(window["reasons"])
+            self.assertEqual(window["measurement"], measurement)
+        with self.assertRaisesRegex(ValueError, "P3"):
+            stats(points[:3], device(), record="模拟", measurement=P3)
+
+    def test_ch5_summary_keeps_origin_and_distinguishes_requests(self):
+        from types import SimpleNamespace
+        from scripts.motor_control_studio.ch5 import P3
+        from scripts.motor_control_studio.experiments import Experiments
+        pc = SimpleNamespace(evidence=Evidence(BOOTS), duration=None)
+        view = SimpleNamespace(pc=pc, trace=None)
+        for action in (Action.CH5_ENTER, Action.CH5_RELAY, Action.CONTACT, Action.CH5_EXIT):
+            Experiments.observe_packet(view, "reply", (action, dict(decision=0, r5_frame=20), 0, 5, {}))
+        origin = dict(measurement=P3, chain="模拟链路", source="原记录")
+        Experiments.ch5_event(view, "ch5_point", index=2, measurement=P3, voltage_v="48.02",
+                              window=dict(mean="15736", n=6, record="原记录", first_tick=1, last_tick=6))
+        Experiments.ch5_event(view, "ch5_preview", preview=dict(origin, contact_drop_v=".02"))
+        Experiments.ch5_event(view, "ch5_saved", record="模拟标定.json", **origin)
+        Experiments.ch5_event(view, "ch5_reuse", **origin)
+        detail = "\n".join(summary(dict(e42=pc.evidence.report)))
+        for text in ("请求继电器吸合 · 受理", "触点确认 · 受理", "退出独立标定", "独立复核", "48.02 V",
+                     "15736 count", P3, "触点压降上界 .02 V", "模拟链路", "模拟标定.json", "载入复核（未应用）", "原记录"):
+            self.assertIn(text, detail)
+        self.assertNotIn("电容侧", detail)
 
     def test_sidecar(self):
         from types import SimpleNamespace
@@ -300,6 +356,34 @@ class Recording(unittest.TestCase):
             other = Evidence(BOOTS)
             other.observe("sample", row, AppliedConfig(7,3,(32768,)*5,9,4))
             self.assertFalse(other.report["phase_windows"])
+
+    def test_first_fault_preserves_stage_and_signed_sum(self):
+        from scripts.motor_control_studio.e4 import first_fault
+        e = dict(first_sample=3260384500, first_reason=20, first_peak_q24=652633,
+                 first_current_valid=1, first_i_limit_q24=25165824, first_v_limit_um_s=30000)
+        old = first_fault(e)
+        self.assertIn("码 20 · 原因未确定", old)
+        self.assertIn("三相代数和 未知", old)
+        self.assertNotIn("校准失败", old)
+        e.update(first_state=2, first_detail=11, first_sum_valid=1, first_sum_q24=-2516582)
+        self.assertIn("三相零偏校准失败", first_fault(e))
+        self.assertIn("-150.00 mA", first_fault(e))
+        e.update(first_state=1, first_flags=32768, first_detail=8, first_reason=24,
+                 first_sample_flags=7 << 10, first_expected_enable=15)
+        self.assertIn("CH5 独立标定", first_fault(e))
+        self.assertIn("实际 7 / 期望 15", first_fault(e))
+        path = self.root / "first_frame.csv"
+        writer = TrendCsv(path, e4=True)
+        row = sample(1)
+        row["e4"].update(e)
+        writer.append(row)
+        writer.close()
+        restored = read_page(path, PageStart())[0][0][1]["e4"]
+        self.assertEqual(first_fault(restored), first_fault(e))
+        e.update(first_flags=0, first_reason=25, first_detail=9, first_sum_valid=0)
+        self.assertIn("三相采样异常", first_fault(e))
+        self.assertNotIn("校准失败", first_fault(e))
+        self.assertIn("三相代数和 未知", first_fault(e))
 
     def test_first_current_in_legacy_records(self):
         from scripts.motor_control_studio.e4 import first_fault

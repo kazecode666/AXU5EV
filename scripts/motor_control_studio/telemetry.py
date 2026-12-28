@@ -81,7 +81,9 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
              "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
              "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
-             "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24")
+             "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
+             "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
+             "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -175,6 +177,16 @@ def first_peak_text(e):
     return "未知" if peak is None else f"{peak/2**24:g}"
 
 
+def first_sum_q24(e):
+    value = e.get("first_sum_q24")
+    return value if e.get("first_sum_valid") == 1 and type(value) is int else None
+
+
+def first_sum_text(e):
+    value = first_sum_q24(e)
+    return "未知" if value is None else f"{value * 1000 / 2**24:+.2f} mA"
+
+
 def first_speed_um_s(e):
     # Invalid speed is encoded as zero on the wire. Older records have no validity bit.
     speed = e.get("first_speed_um_s")
@@ -194,6 +206,8 @@ def measured(sample, series):
             return None
         if field == "e4_first_peak_q24":
             return first_peak_q24(e)
+        if field == "e4_first_sum_q24":
+            return first_sum_q24(e)
         if field == "e4_first_speed_um_s":
             return first_speed_um_s(e)
         result = e.get(field[3:])
@@ -249,6 +263,7 @@ def e4_csv(sample):
     values.setdefault("first_peak_raw_q24", values.get("first_peak_q24"))
     values["first_peak_q24"] = first_peak_q24(values)
     values["first_speed_um_s"] = first_speed_um_s(values)
+    values["first_sum_q24"] = first_sum_q24(values)
     # ABI-51X at 20x is 1 µm/count. Preserve raw words as well as the
     # signed displacement across counter wrap, only after angle adoption.
     if values.get("angle_switched") and {"hold_count", "drop_count"} <= values.keys():

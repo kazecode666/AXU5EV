@@ -305,7 +305,7 @@ class Interface(unittest.TestCase):
                          ["mbdl4-e4-unified-2", "0x45344105", "0x45345003", "版本匹配"])
         self.assertIn("保护已配置", w.device.system[4].text())
         self.assertIn("现场未放行", w.device.system[4].text())
-        self.assertIn("e4_schema   4", w.device.ids.text())
+        self.assertIn("e4_schema   5", w.device.ids.text())
         w.device.select(0)
         w.device.show_ids.setChecked(True)
         for key in ("a53_commit", "r5_commit", "u_q24", "e4_abi"):

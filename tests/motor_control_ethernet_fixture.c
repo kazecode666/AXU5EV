@@ -32,6 +32,21 @@ EXPORT void fixture_e4_log(const char *name)
 static unsigned zero_frames;
 static uint32_t config_version, zero_version, bus_version;
 static uint32_t e4_fault_code = 8u;
+static int32_t phase_delta;
+
+/* Common offset in ADC counts, applied to all three already calibrated
+ * phases. Both the IRQ's frozen sum/peak and the PC diagnostic sample
+ * must describe the same stimulus. */
+EXPORT void fixture_e4_phase_delta(int counts)
+{
+    assert(!counts || zero_version);
+    assert(counts >= -19 && counts <= 19);
+    phase_delta = counts;
+    int32_t current = counts * (int32_t)MC_I_Q24;
+    simulated_e4.sum = (uint32_t)(3 * current);
+    test_peak = 0x80000000u | ((uint32_t)(current < 0 ? -current : current) << 4);
+}
+
 EXPORT void fixture_e4_fault(uint32_t code) { e4_fault_code = code; }
 EXPORT uint32_t fixture_e4_resets(void) { return simulated_e4.reset_writes; }
 EXPORT uint32_t fixture_e4_power_requests(void) { return pl.clears + pl.arms; }
@@ -51,6 +66,7 @@ static void adc_step(void)
         active_enable = an706_shadow[10];
         for (unsigned i = 0; i < AN706_LANES; ++i) active_bias[i] = an706_shadow[i];
         zero_version = zero_frames = bus_version = 0;
+        fixture_e4_phase_delta(0);
         an706_shadow[12] = 0;
     } else if (an706_shadow[12] == 16u) {
         bus_version = an706_shadow[11];
@@ -59,6 +75,7 @@ static void adc_step(void)
         an706_shadow[12] = 0;
     } else if (an706_shadow[12] == 2u) {
         zero_frames = 1024;
+        fixture_e4_phase_delta(0);
         zero_version = 0;
         an706_shadow[12] = 0;
     }
@@ -116,13 +133,14 @@ static void observe(void)
     observation[2] = 0xc0u | (zero_frames ? (1u << 12) : 0u) |
         (zero_version ? 1u << 17 : 0u) | (active_enable & 24u) |
         (config_version && !zero_frames ? 39u : 0u);
-    observation[6] = (10812u << 16) | 10813u;
-    observation[7] = 10814u;
+    observation[6] = ((uint32_t)(10812 + phase_delta) << 16) | (uint32_t)(10813 + phase_delta);
+    observation[7] = (uint32_t)(10814 + phase_delta);
     observation[8] = ch5_raw;
     observation[15] = 0;
     for (unsigned i = 0; i < 3; ++i) {
-        const int32_t raw = i == 0 ? 10813 : i == 1 ? 10812 : 10814;
-        if (zero_version) active_bias[i] = (uint32_t)raw << 16;
+        const int32_t zero = i == 0 ? 10813 : i == 1 ? 10812 : 10814;
+        const int32_t raw = zero + phase_delta;
+        if (zero_version) active_bias[i] = (uint32_t)zero << 16;
         observation[10 + i] = (uint32_t)((((int64_t)raw << 16) - (int32_t)active_bias[i]) *
                                          (int32_t)an706_shadow[5 + i] / 65536);
         observation[15] += observation[10 + i];
@@ -153,6 +171,7 @@ EXPORT void fixture_boot(void)
 #if AX04B_BUILD_MODE == 3
 #ifdef E4_HOST_TEST
     active_enable = 0;
+    fixture_e4_phase_delta(0);
     memset(active_bias, 0, sizeof(active_bias));
     memset(active_version, 0, sizeof(active_version));
 #else

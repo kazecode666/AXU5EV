@@ -4,6 +4,7 @@ from collections import deque
 from datetime import datetime
 from time import monotonic
 from .parameters import E4_APP, E4_BUILD, config_for, matched, describe
+from .ch5 import CH5_MODE
 from .e4 import E4Panel, ACTIONS as E4_ACTIONS, CHECKS as E4_CHECKS
 from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
@@ -1337,6 +1338,8 @@ class Studio(QMainWindow):
     def action_name(self, action):
         if action == Action.LAMP:
             return "人工确认灯灭"
+        if action in (Action.CH5_ENTER, Action.CH5_RELAY, Action.CH5_EXIT):
+            return self.e4.ch5_buttons[action].text()
         if self.e4.active and action in (Action.CLEAR, Action.PAUSE):
             return "控制器 CLEAR" if action == Action.CLEAR else "暂停至带电待机"
         if self.identity.get("mbdl4_control") and action in DRIVE_ACTIONS:
@@ -1757,6 +1760,10 @@ class Studio(QMainWindow):
             self.an706_panel.receipt(ticket, verb, response)
             self.experiments.log(f"{verb} #{ticket} · {response.get('error', self.an706_panel.summary.text())}",
                                  pc_only=verb == "an706-bus")
+        elif topic == "ch5_deferred":
+            if self.e4.busy == Action.CH5_RELAY:
+                self.e4.busy = None
+            self.report(data)
         elif topic == "error":
             self.e4.busy = None
             if self.library.pending_trace:
@@ -1825,7 +1832,8 @@ class Studio(QMainWindow):
             self.e4.observe(status)
         if not self.status_time:
             self.status_time = monotonic()
-        self.records.drive_armed = bool(self.identity.get("mbdl4_control") and status["armed"])
+        relay = self.e4.active and status["e4"]["flags"] & CH5_MODE and status["e4"]["target"] == 1
+        self.records.drive_armed = bool(self.identity.get("mbdl4_control") and (status["armed"] or relay))
         self.records.update_buttons()
         mode = MODES.get(status["selected_mode"], "未知")
         ready = "已确认" if status["selection_confirmed"] else "待确认"

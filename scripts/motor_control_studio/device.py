@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
 )
 
 from scripts.motor_control_client import Action
+from .an706_panel import CAL_BUSY
+from .ch5 import CH5_MODE
 from .diagnostic_values import stop_reason
 from .telemetry import adc_value, bus_valid, foc_bus_valid
 from .e3_variables import values as e3_values
@@ -535,7 +537,8 @@ class Device(QSplitter):
                     value = "已标定 · " + value if valid else "配置已回读 · 当前电压无效"
                 else:
                     value = "本轮待核 · " + value
-            form.readback.setText(value + " · FOC " + result(foc_bus_valid(sample), "有资格", "无资格"))
+            form.readback.setText(value + " · FOC " + result(foc_bus_valid(sample), "有资格", "无资格") +
+                                  " · 运行参考许可 " + result(sample.get("reference_permitted"), "已授予", "未授予"))
             form.actual.setText(f"设备回读 · 活动 / 采样 #{lane.get('active_version','—')} / "
                                 f"{lane.get('sample_version','—')} · B16 {lane.get('bias_q16','—')} · "
                                 f"采样号 {sample.get('sample_id','—')} · 掩码 {sample.get('active_enable','—')}")
@@ -544,13 +547,23 @@ class Device(QSplitter):
         self.sample_status.setText(f"原码  {result(sample.get('raw_valid'), '有效', '无效')}    ·    {cal}    ·    零流采集 {sample.get('cal_samples', '—')} / 1024"
                                    if w.is_an706() else "—" if not w.identity else "双通道采样与校准")
         if w.e4.active and sample:
-            if not w.an706_panel.applied and active:
-                self.sample_status.setText(f"PL 保留值 · 掩码 {active} · {sample.get('cal_samples', '—')} 点 · 本轮配置待确认")
+            control = w.fresh_status()
+            status = control.get("e4", {})
+            count = sample.get("cal_samples")
+            if status.get("state") == 2 and sample.get("adc_quality", 0) & CAL_BUSY:
+                self.sample_status.setText(f"三相零偏校准中 · 本轮 {count} / 1024 点")
+            elif not w.e4.calibrated(control, sample):
+                if not status or status["flags"] & 2:
+                    message = f"本轮待核 · PL 回读 {count} 点" if count else "本轮待核"
+                else:
+                    message = f"本轮未校准 · PL 历史 {count} 点" if count else "本轮未校准"
+                self.sample_status.setText(f"{message} · 掩码 {active}\n{w.reason.text()}")
             raw = adc_value(sample, "adc_ch5_input_v")
             voltage = f"{raw:.6f} V" if raw is not None else "无效"
             foc = result(foc_bus_valid(sample), "合格", "无资格")
-            status = w.fresh_status().get("e4", {})
             charge = result(status["flags"] & 32 if status else None, "已人工确认", "未确认")
+            if status.get("flags", 0) & CH5_MODE:
+                charge = result(status["flags"] & 32, "压差已核实", "压差未核实")
             self.voltage.setText(f"CH5 ADC 端名义电压 {voltage}   ·   FOC 电压{foc}   ·   预充{charge}   ·   PL 时间 {sample['tick']/50_000_000:.6f} s")
             versions = "   ".join(f"{lane.get('active_version', '—')}/{lane.get('sample_version', '—')}"
                                   for lane in sample["adc_lanes"])

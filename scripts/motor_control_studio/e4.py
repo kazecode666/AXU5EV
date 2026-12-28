@@ -9,11 +9,12 @@ from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLay
 
 from scripts.motor_control_client import Action, Mode
 from .an706_panel import CAL_BUSY
-from .diagnostic_values import stop_reason
+from .ch5 import CH5_MODE
+from .diagnostic_values import DISPLAY_STATES, first_cause
 from .panels import button, label
 from .parameters import E4_BUILD, bench_review, config_for, matched
 from .style import set_alert
-from .telemetry import first_peak_text, first_speed_um_s, bus_valid
+from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_valid
 
 
 HEALTHY, CALIBRATED = 1, 2
@@ -21,8 +22,6 @@ RESET_LOW, RESET_SPENT, RESET_PL = 256, 512, 4096
 LATCHED, LAMP, REOPEN = 1024, 8192, 16384
 STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
           "DRIVE_ENABLED", "ALIGNMENT", "READY", "RUN", "STOPPING", "FAULT")
-DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
-                  "驱动使能", "对齐中", "待运行", "运行中", "停机中", "故障停机")
 STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤驱动并核对电流", "释放继电器")
 ACTIONS = {Action.PREPARE: "准备预充", Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
            Action.CAUSE_CLEARED: "F_Reset", Action.ACK_FAULT: "清锁存"}
@@ -49,8 +48,8 @@ def first_speed_text(e):
 def first_fault(e):
     if not e.get("first_reason"):
         return "无首故障记录"
-    return (f"首故障 #{e['first_sample']} · {stop_reason(e['first_reason'])}\n"
-            f"电流峰值 / 阈值 {first_peak_text(e)} / {e['first_i_limit_q24']/2**24:g} A\n"
+    return (f"首故障 #{e['first_sample']} · {first_cause(e)}\n"
+            f"三相代数和 {first_sum_text(e)} · 单相电流峰值 / 阈值 {first_peak_text(e)} / {e['first_i_limit_q24']/2**24:g} A\n"
             f"速度 / 阈值 {first_speed_text(e)} / ±{e['first_v_limit_um_s']/1000:g} mm/s")
 
 
@@ -119,7 +118,7 @@ def permissions(s, sample, mode, same_selection, trip):
     if phase == 11:
         idle = off and not bits & 64 and sample.get("qep_buffer_requested") is False
         return {Action.ACK_FAULT} if idle else set()
-    if phase == 0:
+    if phase == 0 or flags & CH5_MODE:
         return set()
     if phase == 10 and not flags & 2048:
         return set()
@@ -192,6 +191,12 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             return "ERRU 异常 · 请 STOP、保留首因并排查。"
         if gate and gate.blocked:
             return "故障复发或反馈不一致 · 请 STOP 留证核查。"
+        if flags & CH5_MODE:
+            if e["target"]:
+                return ("独立标定 · 确认触点后测 P3，完成后释放并退出。" if not flags & 64 else
+                        "独立标定 · 测 P3，完成后释放并退出。")
+            return ("独立预充已核实 · 可手动请求吸合。" if flags & 32 else
+                    "独立标定 · 缺少预充压差依据及 PL 单独吸合通路，保持释放。")
         if flags & RESET_SPENT and not flags & RESET_PL:
             return "PL 复位请求未确认 · 请 STOP 并排查，禁止重试。"
         if not healthy_feedback(s, sample):
@@ -217,11 +222,11 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not applied:
             if e.get("bus_pending"):
                 return "CH5 等待新帧及版本回读。"
-            return "请应用本轮采样参数，旧值仅供核对。"
+            return "本轮未校准 · 请应用采样参数。PL 保留值仅供核对。"
         if not applied.cal_version:
             return "确认动力隔离和实际零流后校准。"
         if not applied.mask & 16:
-            return "三相已校准 · 仅反馈可按 STOP 结束。继续前请单独标定 CH5。"
+            return "三相已校准 · 打开 CH5 标定，采集或复用匹配记录。"
         if not bus_valid(sample):
             return "CH5 当前无效 · 请核查测量。"
         if not flags & 4:
@@ -229,6 +234,8 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         return "条件已核对 · 人工准备预充。" if trip else "现场未放行 · 仅反馈可按 STOP 结束。"
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
+    if phase == 0:
+        return "已停止 · 本轮未校准。核实隔离后申请 CTRL_EN。\n清软件锁存不会对驱动板执行 F_Reset。"
     if not trip:
         return ("保护已配置 · 现场未放行。"
                 + ("确认隔离后申请 CTRL_EN。" if phase == 0 else "核对禁止态后 STOP。"))
@@ -346,6 +353,11 @@ class E4Panel:
         self.gate = FeedbackGate()
         self.review = self.review_identity = None
         w.an706_panel.confirm_e4 = self.confirm_feedback
+        form = w.an706_panel.bus
+        self.ch5_buttons = {Action.CH5_ENTER: form.enter_mode, Action.CH5_RELAY: form.request_relay,
+                            Action.CONTACT: form.confirm_contact, Action.CH5_EXIT: form.exit_mode}
+        for action, control in self.ch5_buttons.items():
+            control.clicked.connect(lambda checked=False, a=action: self.send_ch5(a))
         layout = w.reason.parentWidget().layout()
         self.new = {action: w.action_button(action) for action in ACTIONS}
         layout.addWidget(self.new[Action.END])
@@ -396,9 +408,13 @@ class E4Panel:
 
     def open_bus(self):
         self.w.go_task(1)
-        form = self.w.an706_panel.bus
-        form.details.setChecked(True)
-        form.inputs[0][0].setFocus()
+        self.w.an706_panel.bus.focus_capture()
+
+    def send_ch5(self, action):
+        self.refresh()
+        if self.ch5_buttons[action].isEnabled():
+            self.busy = action
+            self.w.send("command", action, Mode.IDLE, 0, {})
 
     def cancel(self):
         self.pending = None
@@ -464,6 +480,7 @@ class E4Panel:
 
     def can_apply(self, status, sample):
         return bool(self.gate.can_confirm(status, sample) and sample.get("qep_feedback_qualified")
+                    and not (status["e4"]["flags"] | sample["e4"]["flags"]) & CH5_MODE
                     and not sample["adc_quality"] & CAL_BUSY and not status["e4"].get("bus_pending")
                     and status["e4"]["flags"] & sample["e4"]["flags"] & LAMP and self.lamp_checked)
 
@@ -648,6 +665,8 @@ class E4Panel:
 
     def refresh(self):
         w = self.w
+        for control in self.ch5_buttons.values():
+            control.setEnabled(False)
         for action, item in self.new.items():
             if not self.active:
                 item.hide()
@@ -675,7 +694,8 @@ class E4Panel:
             self.review_identity = w.identity
             self.review = bench_review(w.identity)
         trip = bool(self.review and matched(w.identity))
-        self.new[Action.PREPARE].setVisible(phase == 1 and e["flags"] & 14 == 14)
+        in_ch5 = bool(e.get("flags", 0) & CH5_MODE)
+        self.new[Action.PREPARE].setVisible(phase == 1 and not in_ch5 and e["flags"] & 14 == 14)
         self.new[Action.PRECHARGE].setVisible(phase == 3 and not e["flags"] & 32)
         self.new[Action.CONTACT].setVisible(phase == 5 and not e["flags"] & 64)
         self.lamp.setVisible(not self.lamp_checked and phase == 1 and self.gate.can_confirm(s, sample))
@@ -697,6 +717,16 @@ class E4Panel:
                 self.gate.epoch = sample.get("qep_feedback_epoch")
             if not self.lamp_checked:
                 allowed.add(self.lamp)
+        panel.bus.request_relay.setToolTip("等待 Trace 下载完成" if w.records.downloading else "")
+        if prepare and phase == 1 and not panel.operation and not self.pending:
+            if in_ch5:
+                panel.bus.exit_mode.setEnabled(True)
+                if e["flags"] & 32:
+                    bits = s["drive_status"] & 0x5f
+                    panel.bus.request_relay.setEnabled(not e["target"] and not bits and not w.records.downloading)
+                    panel.bus.confirm_contact.setEnabled(e["target"] == bits == 1 and not e["flags"] & 64)
+            elif self.can_apply(s, sample) and self.calibrated(s, sample):
+                panel.bus.enter_mode.setEnabled(True)
         if prepare and self.can_apply(s, sample):
             allowed.add(panel.apply)
             if self.calibrated(s, sample):
@@ -739,7 +769,7 @@ class E4Panel:
         w.run_title.setVisible(phase in range(3, 11))
         done = bool(e.get("flags", 0) & CALIBRATED)
         self.bus_link.setVisible(phase == 1 and done)
-        w.quick_prep["确认行程零点"].setVisible(phase == 1 and done and not e["flags"] & 4)
+        w.quick_prep["确认行程零点"].setVisible(phase == 1 and done and not in_ch5 and not e["flags"] & 4)
         for title in ("应用采样参数", "三相零点校准"):
             w.quick_prep[title].setVisible(self.lamp_checked and phase in (1, 2) and not done)
         w.prep_summary.parentWidget().setVisible(phase in (3, 5) or not self.lamp.isHidden()
@@ -781,7 +811,7 @@ class E4Panel:
                       "24 V 连续请保持连接，重开后重新核灯。\n"
                       "仅驱动板已重新上电请先断开重连。\n"
                       "同次复发或供电存疑请 STOP 留证核查。")
-        state = name(DISPLAY_STATES, phase)
+        state = "CH5 独立标定" if in_ch5 else name(DISPLAY_STATES, phase)
         if s.get("stop_pending") or panel.operation and panel.operation.verb == "stop" or (
                 exit_check and exit_check.result != "passed" and not (ending and phase == 10)):
             state = "停机核对" + (panel.stop_check.text if panel.stop_check else "中")

@@ -11,7 +11,7 @@ import time
 
 def e4_firmware_matches(info):
     commit = info.get("a53_commit")
-    return (info.get("e4_schema") == 4 and info.get("e4_abi") == 0x45340004
+    return (info.get("e4_schema") == 5 and info.get("e4_abi") == 0x45340005
             and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
             and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
@@ -42,6 +42,9 @@ class Action(IntEnum):
     ACK_FAULT = 22
     LAMP = 23
     PREPARE = 24
+    CH5_ENTER = 25
+    CH5_RELAY = 26
+    CH5_EXIT = 27
 
 
 class Mode(IntEnum):
