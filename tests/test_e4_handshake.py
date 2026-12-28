@@ -84,20 +84,22 @@ class Handshake(unittest.TestCase):
             try:
                 def waiting(packet):
                     replies.append(json.loads(packet))
-                def old(packet):
-                    waiting(packet)
-                    lib.fixture_app4_header()
+                for header in (lib.fixture_app4_header, lib.fixture_app7_header):
+                    def old(packet, publish=header):
+                        waiting(packet)
+                        publish()
 
-                with board.lock:
-                    lib.fixture_e2_pause(1)
-                    lib.fixture_app4_header()
-                    board.reply_hook = old
-                w.connect_button.click()
-                until(lambda: w.worker is None)
-                self.assertIn("不兼容", w.notice.text())
-                self.assertEqual(replies[-1]["error"], "R5_ABI_MISMATCH")
-                self.assertFalse(w.actions[Action.ARM].isEnabled())
-                print("PASS app4 header", replies, w.notice.text(), flush=True)
+                    with board.lock:
+                        lib.fixture_e2_pause(1)
+                        header()
+                        board.reply_hook = old
+                        replies.clear()
+                    w.connect_button.click()
+                    until(lambda: w.worker is None)
+                    self.assertIn("不兼容", w.notice.text())
+                    self.assertEqual(replies[-1]["error"], "R5_ABI_MISMATCH")
+                    self.assertFalse(w.actions[Action.ARM].isEnabled())
+                    print("PASS", header.__name__, w.notice.text(), flush=True)
                 w.grab().save(str(root / "abi.png"))
                 # STOP remains routable. An incompatible peer cannot confirm it.
                 with board.client() as client:

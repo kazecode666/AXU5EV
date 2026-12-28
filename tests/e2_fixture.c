@@ -51,17 +51,20 @@ EXPORT void fixture_e2_restart(void)
 
 #if defined(E3_PROFILE) || defined(E4_HOST_TEST)
 #ifdef E4_HOST_TEST
-/* Publish only the common header of an app4 snapshot. A mismatched
+/* Publish only the common header of an older snapshot. A mismatched
  * request ABI is never consumed by the old R5F. */
-EXPORT void fixture_app4_header(void)
+static void fixture_prior_header(uint32_t abi, uint32_t app)
 {
     uint32_t seq = shared.rx | 1u;
     shared.rx = seq;
-    shared.snapshot.abi = 0x45340003u;
+    shared.snapshot.abi = abi;
     shared.snapshot.boot = 21;
-    shared.snapshot.app = 0x45344104u;
+    shared.snapshot.app = app;
     shared.rx = seq + 1u;
 }
+
+EXPORT void fixture_app4_header(void) { fixture_prior_header(0x45340003u, 0x45344104u); }
+EXPORT void fixture_app7_header(void) { fixture_prior_header(0x45340004u, 0x45344105u); }
 
 EXPORT void fixture_r5_commit(int missing)
 {
