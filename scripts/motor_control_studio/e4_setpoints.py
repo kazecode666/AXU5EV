@@ -147,6 +147,8 @@ class Setpoints:
                       if "fine_phase_rad" in target else "角度来自 QEP"
                       if target and sample.get("fixed_angle") is False else "角度来源待回读")
             self.limits.setText(info[mode].split("\n")[0] + "\n" + source)
+        elif phase == 11:
+            self.limits.setText("先保存故障拍和未下载的短窗。")
         elif mode in (Mode.SPEED, Mode.POSITION) and not aligned:
             self.limits.setText(info[mode] + "\n请先完成初始对齐。")
         elif mode == Mode.ALIGNMENT and aligned:
@@ -154,7 +156,7 @@ class Setpoints:
         selected = status.get("selected_mode")
         chosen = bool(status.get("selection_confirmed"))
         active = sample.get("adopted_mode") if sample.get("adopted_revision") else None
-        w.actual.setText(("退出中" if phase == 10 else "运行 " + MODES.get(active, "待回读")
+        w.actual.setText(("故障停机" if phase == 11 else "退出中" if phase == 10 else "运行 " + MODES.get(active, "待回读")
                           if phase in (7, 9) and status.get("drive_status", 0) & 8
                           else "已选 " + MODES.get(selected, "未知") if chosen else "未启动" if status else "状态未知"))
         w.actual.setToolTip("按控制器选择回执与当前采样判断，PWM 状态见顶栏")

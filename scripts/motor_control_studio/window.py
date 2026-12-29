@@ -1239,7 +1239,19 @@ class Studio(QMainWindow):
         target = state.get("selected_mode")
         confirmed = state.get("selection_confirmed")
         selected = state.get("selected_revision")
-        self.edits.readback(state, self.e4.fresh_sample() if self.e4.active else sample, self.e4.active)
+        readback = self.e4.fresh_sample() if self.e4.active else sample
+        self.edits.readback(state, readback, self.e4.active)
+        if self.edits.awaiting_hold and self.edits.phase == Phase.APPLIED:
+            # START holds the current position. Replace the protocol's zero
+            # placeholder exactly once so an id-only change cannot request zero.
+            hold = readback["adopted_position_mm"]
+            spin = self.refs["position_mm"]
+            untouched = spin.value() == self.edits.baseline["position_mm"] and "position_mm" not in self.edits.invalid
+            self.edits.awaiting_hold = False
+            self.edits.baseline["position_mm"] = self.edits.attempt["position_mm"] = hold
+            self.edits.applied.add("position_mm")
+            if untouched:
+                spin.setValue(hold)
         phase = self.edits.phase
         chosen = self.confirmed_selection()
         text = ""
@@ -1749,8 +1761,19 @@ class Studio(QMainWindow):
             if apply_selection and not index:
                 # Complete only this click, only for its exact controller revision.
                 # Never retry from a poll, reconnect, restored layout or stale reply.
-                if self.accepted_selection and self.actions[Action.CONFIRM].isEnabled():
-                    self.send_action(Action.CONFIRM)
+                # The selection receipt identifies this non-actuating operation.
+                # A previous poll can age out while Qt redraws the mode plots.
+                # ARM, ENABLE and START still require a fresh separate sample.
+                self.expire_live_feedback()
+                choice = self.accepted_selection
+                if (choice and choice.mode == self.mode.currentData()
+                        and choice.values == self.draft_values(choice.mode)
+                        and not self.edits.invalid.intersection(choice.values)
+                        and not self.disconnecting and not self.e4.gate.blocked and self.e4.busy is None
+                        and not reply.get("stop_pending") and reply["e4"]["state"] in (3, 4, 5, 8)):
+                    self.e4.busy = Action.CONFIRM
+                    self.send("command", Action.CONFIRM, choice.mode, choice.revision, {})
+                    self.e4.refresh()
                 else:
                     self.edits.phase = Phase.UNKNOWN
                     self.edits.detail = "未确认，请检查条件后重新应用"

@@ -66,6 +66,7 @@ class Edits:
     def reset(self):
         self.phase = Phase.IDLE
         self.mode = self.revision = None
+        self.awaiting_hold = False
         self.attempt = {}
         self.detail = ""
         self.applied = set()
@@ -101,6 +102,7 @@ class Edits:
                 if "e4" in reply and self.mode == Mode.POSITION:
                     # Zero at SELECT is a protocol placeholder, never a MOVE.
                     self.attempt.pop("position_mm", None)
+                    self.awaiting_hold = True
         elif action in (Action.PAUSE, Action.REFERENCE, Action.STOP) and not reply["decision"]:
             self.reset()
 
@@ -121,6 +123,9 @@ class Edits:
                        and self.mode == state.get("selected_mode") == sample.get("adopted_mode")
                        and state.get("selection_confirmed") and sample.get("groups", 0) & 1)
             if matched:
+                if self.awaiting_hold and "position_mm" not in values:
+                    self.phase = Phase.WAITING
+                    return
                 self.applied = {k for k, value in self.attempt.items() if k in values and
                                 isclose(value, values[k], rel_tol=1e-6, abs_tol=1e-6)}
                 self.phase = Phase.APPLIED if self.applied == self.attempt.keys() else Phase.UNKNOWN

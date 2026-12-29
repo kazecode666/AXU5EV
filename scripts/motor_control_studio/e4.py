@@ -156,8 +156,6 @@ def permissions(s, sample, mode, same_selection, trip):
     choosing = initial or standby or phase == 4 and bits & 31 == 16 or phase == 5 and bits & 31 == 17
     if flags & 6 == 6 and choosing and (alignment or run):
         allowed.add(Action.SELECT)
-        if same_selection and not s["selection_confirmed"]:
-            allowed.add(Action.CONFIRM)
     if not trip or flags & 6 != 6:
         return allowed
     confirmed = same_selection and s["selection_confirmed"]
@@ -664,6 +662,8 @@ class E4Panel:
             return
         self.w.experiments.log(status_event(s))
         previous, self.last = self.last, key
+        if e["state"] == 11 and (not previous or previous[0] != 11):
+            self.w.report("已故障停机，请核查输出并保存首故障记录。")
         if e["state"] == 1 and e["reset_epoch"] and (not previous or previous[6] != e["reset_epoch"]):
             self.w.experiments.log(f"启动反馈 · 原始码 {e['reset_fault']} · 本次故障 #{e['reset_epoch']}")
         if previous and self.gate.reset_accepted and e["state"] == 1 and e["flags"] & RESET_PL:
@@ -725,6 +725,8 @@ class E4Panel:
         allowed = permissions(s, sample, mode, same, trip)
         if not valid:
             allowed.difference_update((Action.SELECT, Action.SETPOINT))
+        if w.edits.awaiting_hold:
+            allowed.discard(Action.SETPOINT)
         if mode == Mode.POSITION and w.refs["position_mm"].value() != 0:
             allowed.discard(Action.SELECT)
         panel = w.an706_panel
@@ -832,7 +834,8 @@ class E4Panel:
             can_edit = ((editable and field != "position_mm") or last_phase == 9 and
                         (field != "position_mm" or position_ready(s, sample)
                          or spin.isEnabled() and not (s and sample)))
-            spin.setEnabled(not read_only and can_edit and field in fields)
+            spin.setEnabled(not read_only and can_edit and field in fields
+                            and not (field == "position_mm" and w.edits.awaiting_hold))
         panel.setEnabled(prepare and not self.pending and phase in (0, 1, 2))
         panel.e4_allowed = allowed
         panel.update_controls()
@@ -841,6 +844,8 @@ class E4Panel:
         if w.conditions[3].text() != alignment:
             w.conditions[3].setText(alignment)
         reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
+        if phase == 9 and w.edits.awaiting_hold:
+            reason = "等待控制器回读当前保持位置，此前不能更新给定。"
         if phase == 1 and done and not in_ch5 and panel.applied and not panel.applied.mask & 16:
             if panel.bus.draft:
                 reason = "三相已校准 · 已带出 CH5 实测结果，请确认仅应用 CH5。"

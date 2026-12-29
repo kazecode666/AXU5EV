@@ -318,13 +318,22 @@ class Tuning(QFrame):
 
     def resize_columns(self):
         wide = self.width() > 400
-        widths = (98 if wide else 78, 120 if wide else 118, 78 if wide else 70)
+        compact = self.e4 and self.editors and not wide
+        widths = (76, 98, 56) if compact else (98 if wide else 78, 120 if wide else 118, 78 if wide else 70)
         if not self.e3 and not self.editors:
             widths = (120 if wide else 104, 48, 76)
         elif self.e3:
             widths = (116 if wide else 104, 48, 60 if wide else 48)
         for i, width in enumerate(widths, 1):
             self.table.setColumnWidth(i, width)
+        header = self.table.horizontalHeader()
+        if compact:
+            # Preserve the symbol and sign, including the favourite marker.
+            # Very narrow custom layouts can scroll instead of hiding labels.
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+            self.table.setColumnWidth(0, max(86, self.table.viewport().width() - sum(widths)))
+        elif header.sectionResizeMode(0) != QHeaderView.ResizeMode.Stretch:
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
 
     @property
     def members(self):
@@ -474,7 +483,7 @@ class Tuning(QFrame):
                 if col == 1 and key not in INTERLOCKS and key not in E4_NAMES:
                     font = item.font()
                     font.setFamily("Consolas")
-                    font.setPixelSize(14)
+                    font.setPixelSize(13 if self.e4 and key in EDIT else 14)
                     item.setFont(font)
                 self.table.setItem(i, col, item)
             if (key in EDIT and self.w.identity and not self.w.identity.get("read_only")
@@ -486,6 +495,8 @@ class Tuning(QFrame):
                 spin = DraftSpin(self.w, EDIT[key])
                 spin.setAlignment(Qt.AlignmentFlag.AlignRight)
                 spin.setObjectName("cellSpin")
+                if self.e4:
+                    spin.setStyleSheet("QDoubleSpinBox#cellSpin {font: 13px Consolas;}")
                 spin.setDecimals(origin.decimals())
                 spin.setRange(origin.minimum(), origin.maximum())
                 spin.setValue(origin.value())
