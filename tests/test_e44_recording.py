@@ -55,6 +55,18 @@ class Records(unittest.TestCase):
             self.assertNotIn("Apeak", applied_text(row))
             self.assertEqual(self.row["adc_lanes"], row["adc_lanes"])
 
+    def test_position_p_output_and_slew_are_separate(self):
+        path = self.root / "位置.csv"
+        writer = TrendCsv(path, e4=True)
+        writer.append(dict(self.row, mode=3, adopted_mode=3, position_valid=True, speed_valid=True,
+                           position_loop_speed_ref_mm_s=-20., speed_ref_mm_s=-.01, speed_mm_s=0.))
+        writer.close()
+        rows, _ = read_page(path, PageStart())
+        sample = rows[0][1]
+        for key, expected in (("position_loop_speed_ref_mm_s", -20.), ("speed_ref_mm_s", -.01), ("speed_mm_s", 0.)):
+            line = next(item for item in SERIES if item[1] == key)
+            self.assertEqual(display_value(sample, line), expected)
+
     def test_gap_and_missing_ps(self):
         path = self.root / "采集.ndjson"
         veto = dict(self.row, sample_id=1500, tick=15000, groups=2, pwm_receipt=False,

@@ -20,7 +20,8 @@ REFERENCE_FIELDS = {"speed_ref_mm_s": "speed_mm_s", "position_ref_mm": "position
 MEANINGS = {
     "ud_ref_v": "d 轴试验电压", "uq_ref_v": "q 轴试验电压", "electrical_angle_rad": "FOC 采用电角度",
     "adopted_speed_mm_s": "速度目标", "adopted_position_mm": "位置目标",
-    "speed_ref_mm_s": "速度参考", "speed_mm_s": "实际速度",
+    "speed_ref_mm_s": "斜坡及保护后的速度参考", "speed_mm_s": "实际速度",
+    "position_loop_speed_ref_mm_s": "位置环 P 输出 · 速度限幅后、斜坡前",
     "position_ref_mm": "位置参考", "position_mm": "相对位置",
     "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相电流和",
     "id_ref_a": "d 轴电流参考", "id_a": "d 轴电流", "iq_ref_a": "q 轴电流参考", "iq_a": "q 轴电流",
@@ -56,6 +57,7 @@ PANELS = (
         ("v", "speed_mm_s", 1, "speed_valid", CURVE_COLORS[0]),
         ("v_ref", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
         ("v_target", "adopted_speed_mm_s", 1, None, CURVE_COLORS[3]),
+        ("v_ref_pos", "position_loop_speed_ref_mm_s", 1, "position_valid", CURVE_COLORS[2]),
     )),
     ("控制器计算电压（非端电压）", "V", (
         ("ud_raw", "ud_raw_v", 8, None, CURVE_COLORS[1]),
@@ -115,7 +117,7 @@ TREND_COLUMNS = tuple(
     f"{line[1]} [{unit}]" for _, unit, lines in PANELS for line in lines
 ) + ("electrical_angle_rad [rad]",)
 AN706_CHANNEL_BITS = {"ia_a": 0, "ib_a": 1, "ic_a": 2, "idc_a": 3, "vdc_v": 4, "current_sum_a": 5}
-AN706_COLUMNS = {"adopted_speed_mm_s", "adopted_position_mm", "ud_ref_v", "uq_ref_v", "electrical_angle_rad", "idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
+AN706_COLUMNS = {"position_loop_speed_ref_mm_s", "adopted_speed_mm_s", "adopted_position_mm", "ud_ref_v", "uq_ref_v", "electrical_angle_rad", "idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
 AN706_CSV_FIELDS = ("adc_schema", "adc_quality", "valid_mask", "raw_valid", "active_enable", "measurement_fault",
                     "cal_samples", "foc_vdc_valid", "convst_count", "encoder_version", "phase_count",
                     "qep_buffer_requested", "qep_receiver_ready", "qep_feedback_qualified", "qep_feedback_epoch",
@@ -245,6 +247,9 @@ def measured(sample, series):
             return None
         return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
+        return None
+    if field == "position_loop_speed_ref_mm_s" and (sample.get("mode") != 3
+            or sample.get("reference_permitted") is not True):
         return None
     if field in ("adopted_speed_mm_s", "adopted_position_mm") and (
             not sample.get("adopted_revision") or sample.get("adopted_mode") != (2 if field == "adopted_speed_mm_s" else 3)):
