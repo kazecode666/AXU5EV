@@ -1825,6 +1825,11 @@ class Studio(QMainWindow):
                 self.cal_snapshot.setText(result)
         elif topic == "diagnostic_error":
             self.diagnostics.complete(str(data))
+        elif topic == "trace-cancelled":
+            self.library.checkpoint(self.library.pending_trace, "STOP 已取消采集请求")
+            self.library.pending_trace = None
+            self.experiments.trace_pending = False
+            self.send("request", "trace-status")
         elif topic == "trace-started":
             if not self.trend_file:
                 self.trend_status.clear()

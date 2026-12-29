@@ -250,9 +250,14 @@ class Connection(QThread):
                         if kind == "an706-operation" and sequence < exit_sequence:
                             self.event.emit("an706-operation-reply", (*args[:2], {"error": "E4_EXIT"}))
                             continue
-                        if kind not in ("poll", "download") and sequence < stop_sequence:
+                        # STOP supersedes queued writes. Keep read-only evidence
+                        # requests alive behind it, including a pending first trip.
+                        evidence = kind == "request" and args in (("fault-sample",), ("trace-status",))
+                        if kind not in ("poll", "download") and sequence < stop_sequence and not evidence:
                             if args == ("diagnostics",):
                                 self.event.emit("diagnostic_error", "STOP 优先，本次读取已取消")
+                            elif kind == "request" and args[:1] == ("trace-start",):
+                                self.event.emit("trace-cancelled", None)
                             continue
                         if kind == "command":
                             action, mode, revision, values, *operation_ticket = args
