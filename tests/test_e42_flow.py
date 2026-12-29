@@ -721,7 +721,7 @@ class Flow(unittest.TestCase):
         """Run the C target through formal power states with an offset in all three phases."""
         e = w.e4
 
-        reminder = "已等待 10 秒，请现场核实预充状态"
+        reminder = "进入预充准备已超过 10 秒，预充是否完成请现场确认"
         warning = "超出本次 48 V 实验参考范围 44～50 V"
 
         def act(action):
@@ -781,6 +781,8 @@ class Flow(unittest.TestCase):
                 board.c.fixture_advance(100000, 0)
             until(lambda: reminder in w.reason.text())
             self.assertEqual(w.reason.text().count(reminder), 1)
+            self.assertEqual(w.reason.text().splitlines()[1], reminder)
+            self.assertIn("清故障", w.reason.text().splitlines()[0])
             self.assertNotIn(warning, w.reason.text())
         act(Action.CLEAR)
         act(Action.ARM)
@@ -793,6 +795,11 @@ class Flow(unittest.TestCase):
         self.assertIn(f"{w.latest['vdc_v']:.3f} V · 有效", e.bus_voltage.text())
         self.assertIn("电源侧", w.reason.text())
         self.assertEqual(w.reason.text().count(reminder), int(window))
+        if window:
+            self.assertIn("请求继电器吸合", w.reason.text().splitlines()[0])
+            self.assertEqual(w.reason.text().splitlines()[1], reminder)
+            capture(w, w.library.root.parent / "precharge-reminder.png",
+                    "等待现场确认 · 10 秒提醒不代表电源已开启或预充完成", stage="E4-4B")
         self.assertNotIn(warning, w.reason.text())
         act(Action.RELAY)
         exercise(5)

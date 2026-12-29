@@ -861,7 +861,7 @@ class E4Panel:
             reason = "请结合电源侧实测判断预充。确认完成后单击「请求继电器吸合」，存疑勿点。"
         remind = phase in (3, 4) and bool(e["flags"] & PRECHARGE_REMINDER)
         if remind:
-            reason += "\n已等待 10 秒，请现场核实预充状态"
+            reason += "\n进入预充准备已超过 10 秒，预充是否完成请现场确认"
         if Action.ENABLE in allowed:
             udc = sample["vdc_v"]
             reason += f"\n实测 Udc {udc:.3f} V"
@@ -871,7 +871,14 @@ class E4Panel:
             reason = "驱动已使能，PWM 未输出。"
             if w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
                 armed = w.records.info.get("active") and w.records.info.get("channel_mask") == 31
-                reason += "短窗已就绪。" if armed else "可先开启高速采样。"
+                if armed:
+                    reason += "短窗已就绪，等待启动。"
+                elif w.library.pending_trace:
+                    reason += "等待短窗回执。"
+                elif w.experiments.awaiting_download():
+                    reason += "上一窗待下载。"
+                elif not w.records.info.get("active"):
+                    reason += "短窗尚未开启。"
         elif phase == 6 and trip and not e["wait"] and not s["stop_pending"]:
             if not sample or not sample.get("qep_feedback_qualified"):
                 reason = "反馈过期或未就绪 · 禁止启动，请核查。"
