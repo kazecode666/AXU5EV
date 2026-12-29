@@ -54,6 +54,7 @@ class Wire:
         self.aligned = self.hold = False
         self.reply = None
         self.reject_selection = False
+        self.reject_setpoint = False
 
     def connect(self, address, **kwargs):
         assert address == ("127.0.0.1", 5002)
@@ -130,7 +131,8 @@ class Wire:
         seq, verb, *args = data.decode().split()
         self.requests.append((verb, args, monotonic()))
         self.frame += 200
-        deny = verb == "command" and self.reject_selection and int(args[0]) == Action.SELECT
+        deny = verb == "command" and ((self.reject_selection and int(args[0]) == Action.SELECT)
+                                      or (self.reject_setpoint and int(args[0]) == Action.SETPOINT))
         if verb == "command" and not deny:
             self.command(*map(int, args[:3]))
             if self.mode == Mode.POSITION:
@@ -948,7 +950,7 @@ class E4Studio(unittest.TestCase):
             self.action(action)
         self.phase(9)
         wire.pos_ready = True
-        wire.position_revisions = iter((47, 48, 49, 50))
+        wire.position_revisions = iter((45, 46, 47, 48, 49, 50))
         x, current = w.refs["position_mm"], w.refs["id_a"]
         update = w.actions[Action.SETPOINT]
         until(update.isEnabled)
@@ -974,6 +976,38 @@ class E4Studio(unittest.TestCase):
 
         def baseline():
             return w.edits.baseline["position_mm"], w.edits.baseline["id_a"]
+
+        # NOT_READY is the command reply itself. There is no new revision or
+        # later host rejection sample, and the last adopted pair stays at 45.
+        enter(current, ".125")
+        submit(45, 0, .125)
+        until(lambda: w.latest["adopted_revision"] == 45 and "已采用" in w.stage.text())
+        enter(x, "1")
+        enter(tuning.editors["id_ref_a"], ".375")
+        wire.reject_setpoint = True
+        submit(None, 1, .375)
+        self.assertEqual(wire.run, 45)
+        self.assertIn("未采用", w.stage.text())
+        self.assertIn("操作条件未满足", w.stage.text())
+        check(0, .125)
+        self.assertIn("x_ref +1 mm", w.stage.text())
+        self.assertIn("id_ref +0.375 Apeak", w.stage.text())
+        self.assertEqual(baseline(), (0, .125))
+        before = wire.actions()
+        wire.reject_setpoint = wire.pos_ready = False
+        until(lambda: not w.latest["host_ready"] and not update.isEnabled())
+        wire.pos_ready = True
+        until(update.isEnabled)
+        self.assertEqual(w.latest["host_receipt_revision"], 0)
+        check(0, .125)
+        enter(current, ".2")
+        current.undo.trigger()
+        check(0, .125)
+        self.assertEqual(wire.actions(), before)
+        enter(current, "-.25")
+        submit(46, 0, -.25)
+        until(lambda: w.latest["adopted_revision"] == 46 and "已采用" in w.stage.text())
+        self.assertEqual(wire.actions(), before + [Action.SETPOINT])
 
         enter(current, ".125")
         submit(47, 0, .125)

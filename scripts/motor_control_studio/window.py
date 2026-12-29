@@ -1212,6 +1212,15 @@ class Studio(QMainWindow):
         self.pause_draw.setChecked(False)
         self.charts.restore()
 
+    def restore_rejected_position(self, rejected):
+        # Restore once at rejection, leaving newer or incomplete edits intact.
+        if not rejected:
+            return
+        for field, sent in rejected.items():
+            spin = self.refs[field]
+            if field not in self.edits.invalid and spin.draft_value() == sent:
+                spin.restore()
+
     def update_run(self):
         if self.e3.enabled:
             self.e3.refresh()
@@ -1245,12 +1254,7 @@ class Studio(QMainWindow):
         selected = state.get("selected_revision")
         readback = self.e4.fresh_sample() if self.e4.active else sample
         rejected = self.edits.readback(state, readback, self.e4.active)
-        if rejected:
-            # Restore only once, leaving any newer or incomplete edits intact.
-            for field, sent in rejected.items():
-                spin = self.refs[field]
-                if field not in self.edits.invalid and spin.draft_value() == sent:
-                    spin.restore()
+        self.restore_rejected_position(rejected)
         if self.edits.awaiting_hold and self.edits.phase == Phase.APPLIED:
             # START holds the current position. Replace the protocol's zero
             # placeholder exactly once so an id-only change cannot request zero.
@@ -1753,7 +1757,8 @@ class Studio(QMainWindow):
                 self.sent_values.hide()
             # SELECT stages a choice. START dispatches a separate revision
             # even when the values have not changed since that choice.
-            self.edits.reply(action, reply, mode, sent, decision)
+            rejected = self.edits.reply(action, reply, mode, sent, decision)
+            self.restore_rejected_position(rejected)
             self.workspace.tuning.refresh()
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
                                  f"控制器请求 #{reply['firmware_request_id']} · {detail}")

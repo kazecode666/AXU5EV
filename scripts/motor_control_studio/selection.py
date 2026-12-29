@@ -80,15 +80,19 @@ class Edits:
     def reply(self, action, reply, mode, sent, decision):
         if action in (Action.SELECT, Action.SETPOINT):
             self.begin(mode, sent)
+            position_update = "e4" in reply and action == Action.SETPOINT and mode == Mode.POSITION
             if reply["decision"]:
                 self.phase, self.detail = Phase.REJECTED, decision
+                if position_update:
+                    self.detail += f" · {format_values(self.attempt)}"
+                    return self.attempt
                 return
             self.revision = reply["accepted_revision"]
             if not self.revision:
                 self.phase = Phase.UNKNOWN
                 return
             # E4 MOVE can still reject both position and id_ref after acceptance.
-            if not ("e4" in reply and action == Action.SETPOINT and mode == Mode.POSITION):
+            if not position_update:
                 self.baseline.update(sent)
             self.phase = Phase.SELECTED if action == Action.SELECT else Phase.WAITING
         elif action == Action.CONFIRM and self.revision:
