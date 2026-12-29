@@ -23,7 +23,7 @@ if e4:
     # Documentation and Qt commits must not change the identity compiled
     # into either ELF. Check the complete firmware/build inputs at that SHA.
     inputs = ['firmware/a53_ro', 'firmware/r5/motor_control', 'firmware/r5/ethernet',
-              'generated/experiment/e4_01', 'scripts/a53_ro.py', 'scripts/e4_pair.py',
+              'generated/experiment/e4_02', 'scripts/a53_ro.py', 'scripts/e4_pair.py',
               'scripts/e4_params.py', 'scripts/motor_control_build.py', 'simulation/MotorControl/params.py']
     source_id = subprocess.check_output(['git', 'log', '-1', '--format=%H', '--', *inputs],
                                         cwd=root, text=True).strip()
