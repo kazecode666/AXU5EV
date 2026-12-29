@@ -9,16 +9,35 @@ from .telemetry import REFERENCE_FIELDS, SERIES, display_value
 
 
 MODES = {
-    Mode.IDLE: "IDLE · 停止", Mode.CURRENT: "CURRENT · 电流测试", Mode.SPEED: "SPEED · 速度控制",
-    Mode.POSITION: "POSITION · 位置控制", Mode.ALIGNMENT: "ALIGNMENT · 自动对齐",
+    Mode.IDLE: "停止", Mode.CURRENT: "电流闭环", Mode.SPEED: "速度闭环",
+    Mode.POSITION: "位置闭环", Mode.ALIGNMENT: "初始对齐", Mode.VOLTAGE: "电压开环",
 }
 REFERENCES = {
     Mode.IDLE: (), Mode.ALIGNMENT: (), Mode.CURRENT: ("id_a", "iq_a"),
     Mode.SPEED: ("speed_mm_s", "id_a"), Mode.POSITION: ("position_mm", "id_a"),
+    Mode.VOLTAGE: ("ud_v", "uq_v", "fine_phase_rad"),
 }
-FIELDS = {"position_mm": ("位置", "mm"), "speed_mm_s": ("速度", "mm/s"),
-          "id_a": ("Id", "A"), "iq_a": ("Iq", "A"), "fine_phase_rad": ("微调角", "rad")}
+FIELDS = {"position_mm": ("x_ref", "mm"), "speed_mm_s": ("v_ref", "mm/s"),
+          "id_a": ("id_ref", "Apeak"), "iq_a": ("iq_ref", "Apeak"),
+          "ud_v": ("ud_ref", "V"), "uq_v": ("uq_ref", "V"), "fine_phase_rad": ("试验角", "rad")}
 REFERENCE_LABELS = {key: f"{name} ({unit})" for key, (name, unit) in FIELDS.items()}
+E4_EDIT = {"ud_ref_v": "ud_v", "uq_ref_v": "uq_v", "electrical_angle_rad": "fine_phase_rad"}
+ADOPTED = {"position_mm": "adopted_position_mm", "speed_mm_s": "adopted_speed_mm_s",
+           "id_a": "adopted_id_a", "iq_a": "adopted_iq_a", "ud_v": "adopted_ud_v",
+           "uq_v": "adopted_uq_v", "fine_phase_rad": "adopted_angle_rad"}
+
+
+def reference_fields(mode, fixed=False):
+    return (*REFERENCES[mode], "fine_phase_rad") if fixed and mode == Mode.CURRENT else REFERENCES[mode]
+
+
+def adopted(sample, mode):
+    """The current P0 receipt identifies the actual reference, independently of a newer request."""
+    if (not sample.get("adopted_revision") or sample.get("adopted_mode") != mode
+            or not sample.get("groups", 0) & 1):
+        return {}
+    return {field: sample[ADOPTED[field]] for field in reference_fields(mode, sample.get("fixed_angle"))
+            if sample.get(ADOPTED[field]) is not None}
 
 
 class Phase(Enum):
@@ -32,7 +51,7 @@ class Phase(Enum):
     UNKNOWN = "回读待核对"
 
 
-REF_KEYS = {field: key for key, field in REFERENCE_FIELDS.items()}
+REF_KEYS = {field: key for key, field in (REFERENCE_FIELDS | E4_EDIT).items()}
 REF_LINES = {line[1]: line for line in SERIES if line[1] in REFERENCE_FIELDS}
 
 
@@ -41,6 +60,7 @@ class Edits:
 
     def __init__(self):
         self.baseline = dict.fromkeys(REF_KEYS, 0.)
+        self.invalid = set()
         self.reset()
 
     def reset(self):
@@ -78,12 +98,34 @@ class Edits:
             if self.revision and self.revision == reply.get("confirmed_revision"):
                 self.revision = reply["accepted_revision"]
                 self.phase = Phase.WAITING
+                if "e4" in reply and self.mode == Mode.POSITION:
+                    # Zero at SELECT is a protocol placeholder, never a MOVE.
+                    self.attempt.pop("position_mm", None)
         elif action in (Action.PAUSE, Action.REFERENCE, Action.STOP) and not reply["decision"]:
             self.reset()
 
-    def readback(self, state, sample):
+    def readback(self, state, sample, e4=False):
         self.applied.clear()
         if self.phase not in (Phase.WAITING, Phase.APPLIED, Phase.UNKNOWN) or not self.revision:
+            return
+        if e4:
+            # An accepted transaction, the next reference and a measured response
+            # are distinct. The speed ramp need not equal the requested target.
+            values = adopted(sample, self.mode)
+            if (self.mode == Mode.POSITION and sample.get("host_receipt_revision") == self.revision
+                    and sample.get("host_status") in (3, 4, 6, 7)):
+                self.phase = Phase.REJECTED
+                self.detail = "位置控制器未接受目标，原目标仍在使用"
+                return
+            matched = (self.revision == state.get("dispatched_revision") == sample.get("adopted_revision")
+                       and self.mode == state.get("selected_mode") == sample.get("adopted_mode")
+                       and state.get("selection_confirmed") and sample.get("groups", 0) & 1)
+            if matched:
+                self.applied = {k for k, value in self.attempt.items() if k in values and
+                                isclose(value, values[k], rel_tol=1e-6, abs_tol=1e-6)}
+                self.phase = Phase.APPLIED if self.applied == self.attempt.keys() else Phase.UNKNOWN
+            elif self.phase == Phase.APPLIED:
+                self.phase = Phase.UNKNOWN
             return
         matched = (self.revision == state.get("dispatched_revision") == sample.get("command_revision")
                    and self.mode == state.get("selected_mode") == sample.get("mode")
@@ -134,7 +176,8 @@ class Selection:
             if not previous or (previous.mode, previous.revision) != (mode, revision):
                 return None
             sent = previous.values
-        if sent is None or set(sent) != set(REFERENCES[mode]):
+        fixed = mode == Mode.CURRENT and "fine_phase_rad" in (sent or {})
+        if sent is None or set(sent) != set(reference_fields(mode, fixed)):
             return None
         return cls(mode, accepted, dict(sent))
 
@@ -151,7 +194,7 @@ class Selection:
         return cls(Mode(mode), revision, None)
 
     def prompt(self, draft_mode, draft):
-        lines = [f"本次采用  {MODES[self.mode]}  ·  已确认版本 #{self.revision}"]
+        lines = [f"已确认  {MODES[self.mode]}  ·  等待手动启动"]
         if self.values is None:
             lines.append("给定数值未知 · 本次连接没有匹配的提交记录")
         elif self.values:
@@ -169,5 +212,5 @@ class Selection:
             "已确认模式": MODES[self.mode],
             "已确认版本": self.revision,
             "来源": "本机提交且设备已确认" if self.values is not None else "仅版本可核对，给定值未知",
-            "给定": {REFERENCE_LABELS[k]: (self.values or {}).get(k) for k in REFERENCES[self.mode]},
+            "给定": {REFERENCE_LABELS[k]: (self.values or {}).get(k) for k in self.values or REFERENCES[self.mode]},
         }
