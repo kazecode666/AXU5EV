@@ -8,7 +8,7 @@
 #endif
 #include <string.h>
 #ifdef E4_CONTROL
-static uint8_t rx[8192],tx[8192]; /* AN706 sample and controller state in one publication */
+static uint8_t rx[8192],tx[12288]; /* AN706 sample and controller state in one publication */
 #else
 static uint8_t rx[8192],tx[ETH_HEADER+ETH_PAYLOAD];
 #endif
@@ -24,7 +24,7 @@ static int session,sealed;
  * The protocol is single-flight. Discard superseded complete lines before STOP. */
 extern bool e2_stop_line(const uint8_t *bytes, size_t length);
 #ifdef E4_CONTROL
-static uint8_t stop_reply[3072];
+static uint8_t stop_reply[6144];
 #else
 static uint8_t stop_reply[1024];
 #endif

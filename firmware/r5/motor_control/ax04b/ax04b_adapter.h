@@ -53,6 +53,7 @@ typedef struct {
 #ifdef E4_CONTROL
     /* Voltage never enters the ERT current reference ports. */
     double ud_v, uq_v;
+    double motion_limits[5];  /* V_lim, V_pos, V_traj, A_traj, J_traj */
     bool fixed_test_angle;
 #endif
 #endif
@@ -78,7 +79,7 @@ typedef struct {
     uint32_t host_status, host_accept_count, host_reject_count;
     bool host_ready;
 #ifdef E4_CONTROL
-    double target_accepted_mm;
+    double target_accepted_mm, v_plan_mm_s;
 #endif
 #endif
 } Ax04bModelResult;

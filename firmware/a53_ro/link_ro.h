@@ -25,8 +25,8 @@ enum {
 };
 _Static_assert(MC_TRIP_READY == 0, "Use the unchanged E2 release parameters");
 #elif defined(E4_CONTROL)
-#define RO_ABI 0x45340007U
-#define RO_BUILD "mbdl4-e4-unified-3"
+#define RO_ABI 0x45340008U
+#define RO_BUILD "mbdl4-e4-unified-4"
 #define E4_STRINGIFY_INNER(x) #x
 #define E4_STRINGIFY(x) E4_STRINGIFY_INNER(x)
 #define E4_COMMIT E4_STRINGIFY(E4_SOURCE_GIT)
@@ -52,6 +52,9 @@ typedef struct {
 #endif
     };
     double position, speed, id, iq, phase;
+#ifdef E4_CONTROL
+    E4Plan plan;
+#endif
 } Call;
 
 typedef struct {
@@ -109,16 +112,16 @@ typedef struct {
 
 #include <stddef.h>
 #ifdef E2_DUAL
-_Static_assert(sizeof(Call) == 112 && offsetof(Call, position) == 72 &&
-    sizeof(Request) == 128 && offsetof(Mailbox, rx) == 192 &&
+_Static_assert(offsetof(Call, position) == 72 && offsetof(Mailbox, rx) == 192 &&
     offsetof(Snapshot, sample) == 128, "dual ABI mismatch");
 #ifdef E4_CONTROL
-_Static_assert(offsetof(Ax05aPsFrame, sample_bus_valid) == 76 && offsetof(Ax05aPsFrame, position_mm) == 80 &&
-    offsetof(Snapshot, diag) == 696 && offsetof(Snapshot, result) == 1144 &&
-    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1872 && sizeof(E4Status) == 200 &&
-    offsetof(Snapshot, r5_commit) == 2072 && sizeof(Snapshot) == 2120 && sizeof(Mailbox) == 2368, "E4 ABI mismatch");
+_Static_assert(sizeof(E4Plan) == 56 && sizeof(Call) == 168 && sizeof(Request) == 184 &&
+    offsetof(Ax05aPsFrame, sample_bus_valid) == 76 && offsetof(Ax05aPsFrame, position_mm) == 80 &&
+    offsetof(Snapshot, diag) == 744 && offsetof(Snapshot, result) == 1192 &&
+    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1968 && sizeof(E4Status) == 592 &&
+    offsetof(Snapshot, r5_commit) == 2560 && sizeof(Snapshot) == 2608 && sizeof(Mailbox) == 2816, "E4 ABI mismatch");
 #else
-_Static_assert(
+_Static_assert(sizeof(Call) == 112 && sizeof(Request) == 128 &&
     offsetof(Snapshot, diag) == 640 && offsetof(Snapshot, result) == 1088 &&
     offsetof(Result, record) == 136 && sizeof(Snapshot) == 1736 && sizeof(Mailbox) == 1984, "E2 ABI mismatch");
 #endif

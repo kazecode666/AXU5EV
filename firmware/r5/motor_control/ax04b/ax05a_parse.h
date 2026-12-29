@@ -26,6 +26,26 @@ bool motor_control_parse_request(const char *line, Ax05aRequest *request)
         }
         read_from = end;
     }
+#ifdef E4_CONTROL
+    /* Only PTP extends the command. All fields, including the identifier of
+     * the confirmed POSITION selection, cross the mailbox in one transaction. */
+    if (header[0] == AX05A_PTP) {
+        E4Plan *p = &request->plan;
+        double *limits[] = {&p->b_mm, &p->v_pos, &p->v_traj, &p->a_traj, &p->j_traj};
+        for (unsigned i = 0; i < sizeof(limits) / sizeof(*limits); ++i) {
+            *limits[i] = strtod(read_from, &end);
+            if (end == read_from || errno || !isfinite(*limits[i])) return false;
+            read_from = end;
+        }
+        uint32_t *options[] = {&p->repeat, &p->count, &p->dwell_ms};
+        for (unsigned i = 0; i < sizeof(options) / sizeof(*options); ++i) {
+            const intmax_t parsed = strtoimax(read_from, &end, 10);
+            if (end == read_from || errno || parsed < 0 || parsed > UINT32_MAX) return false;
+            *options[i] = (uint32_t)parsed;
+            read_from = end;
+        }
+    }
+#endif
     while (isspace((unsigned char)*read_from)) {
         ++read_from;
     }

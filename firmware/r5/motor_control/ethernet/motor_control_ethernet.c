@@ -18,7 +18,12 @@
 #endif
 #endif
 
-enum { PROTOCOL_VERSION = 1, LINE_SIZE = 192, TRACE_BATCH = 2, TRACE_INTERVAL_MS = 2 };
+enum { PROTOCOL_VERSION = 1, TRACE_BATCH = 2, TRACE_INTERVAL_MS = 2 };
+#ifdef E4_CONTROL
+enum { LINE_SIZE = 384 }; /* PTP includes two endpoints and motion limits */
+#else
+enum { LINE_SIZE = 192 };
+#endif
 
 typedef struct {
     char *buffer;
@@ -167,11 +172,17 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     }
     const Ax05aPsFrame *ps = &sample->ps;
 #ifdef E4_CONTROL
-    if (sample->groups & AX05A_PS)
-        append(response, ",\"speed_trip_enabled\":%u", ps->control_state != E4_ALIGNMENT ? 1u : 0u);
     if (sample->groups & AX05A_PS) {
+        append(response, ",\"speed_trip_enabled\":1,\"v_trip\":%.17g", (double)MC_V_TRIP);
+        REAL_FIELD(ps, v_limit);
+        REAL_FIELD(ps, v_plan_mm_s);
+        UINT_FIELD(ps, ptp_phase);
+        UINT_FIELD(ps, ptp_cycles);
+        UINT_FIELD(ps, ptp_leg);
+        append(response, ",\"ptp_tick\":%" PRIu64, ps->ptp_tick);
         UINT_FIELD(ps, adopted_mode);
         UINT_FIELD(ps, adopted_revision);
+        append(response, ",\"adopted_tick\":%" PRIu64, ps->adopted_tick);
         const bool test = ps->adopted_mode == AX05A_VOLTAGE;
         number(response, "adopted_ud_v", test ? ps->adopted_id_a : NAN);
         number(response, "adopted_uq_v", test ? ps->adopted_iq_a : NAN);
@@ -304,6 +315,7 @@ static void write_trace_info(Response *response, const Ax05aTraceInfo *info)
     BOOL_FIELD(info, triggered);
     BOOL_FIELD(info, ended_early);
     BOOL_FIELD(info, update_trigger);
+    BOOL_FIELD(info, unload_trigger);
     UINT_FIELD(info, trigger_id);
     UINT_FIELD(info, control_missing);
     UINT_FIELD(info, trigger_revision);
@@ -710,9 +722,15 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
 static const char *dispatch_control(Response *response, const char *verb, const char *args)
 {
 #ifdef MBDL4_CONTROL
-    if ((!strcmp(verb, "trace-read") || !strcmp(verb, "timing-read") ||
-         !strcmp(verb, "timing-rate") || !strcmp(verb, "timing-evidence")) &&
-        ax05a_control_status().armed) return "STOP_FIRST";
+    if (ax05a_control_status().armed) {
+        if (!strcmp(verb, "trace-read")
+#ifdef E4_CONTROL
+            && !e4_ready_read(&view.e4, view.drive)
+#endif
+            ) return "STOP_FIRST";
+        if (!strcmp(verb, "timing-read") || !strcmp(verb, "timing-rate") ||
+            !strcmp(verb, "timing-evidence")) return "STOP_FIRST";
+    }
 #endif
 #ifdef AX04B_TIMING
     if (strncmp(verb, "timing-", 7) == 0) {
@@ -774,12 +792,15 @@ static const char *dispatch_control(Response *response, const char *verb, const 
     }
     if (strcmp(verb, "trace-start") == 0) {
         uint32_t groups;
-        if (!uint_arg(&args, &groups) || *args || !ax05a_trace_mask_valid(groups)) {
-            return "BAD_REQUEST";
-        }
-        if (!ax05a_trace_start(groups)) {
-            return "TRACE_BUSY";
-        }
+        if (!uint_arg(&args, &groups) || !ax05a_trace_mask_valid(groups)) return "BAD_REQUEST";
+#ifdef E4_CONTROL
+        uint32_t saved = 0;
+        if (*args && (!uint_arg(&args, &saved) || *args)) return "BAD_REQUEST";
+        if (!e4_start_capture(groups, saved)) return "TRACE_BUSY";
+#else
+        if (*args) return "BAD_REQUEST";
+        if (!ax05a_trace_start(groups)) return "TRACE_BUSY";
+#endif
         const Ax05aTraceInfo info = ax05a_trace_info();
         write_trace_info(response, &info);
         return NULL;
@@ -832,13 +853,14 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E4_CONTROL
         append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
             "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
-        append(response, ",\"e4_schema\":7,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":8,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
         number(response, "i_trip", MC_I_TRIP);
         number(response, "v_trip", MC_V_TRIP);
         number(response, "v_margin", MC_V_MARGIN);
+        number(response, "v_max", MC_V_MAX);
 #endif
 #endif
 #elif defined(T11_PREVIEW)
@@ -1084,6 +1106,44 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, hold_count);
     UINT_FIELD(e, drop_count);
     UINT_FIELD(e, angle_switched);
+    UINT_FIELD(e, exit_mode);
+    UINT_FIELD(e, break_mask);
+    UINT_FIELD(e, break_sample);
+    UINT_FIELD(e, alignment_exit_ok);
+    REAL_FIELD(e, hold_position_mm);
+    REAL_FIELD(e, drop_position_mm);
+    REAL_FIELD(e, v_limit);
+    UINT_FIELD(e, v_transition);
+    const E4Ptp *p = &e->ptp;
+    append(response, ",\"ptp\":{\"tick\":%" PRIu64, p->tick);
+    UINT_FIELD(p, phase);
+    UINT_FIELD(p, cycles);
+    UINT_FIELD(p, leg);
+    UINT_FIELD(p, dwell_left_ms);
+    REAL_FIELD(p, target_mm);
+    REAL_FIELD(p, a_mm);
+    REAL_FIELD(&p->plan, b_mm);
+    REAL_FIELD(&p->plan, v_pos);
+    REAL_FIELD(&p->plan, v_traj);
+    REAL_FIELD(&p->plan, a_traj);
+    REAL_FIELD(&p->plan, j_traj);
+    UINT_FIELD(&p->plan, repeat);
+    UINT_FIELD(&p->plan, count);
+    UINT_FIELD(&p->plan, dwell_ms);
+    append(response, "},\"speed_peaks\":[");
+    const char *sep = "";
+    for (unsigned i = 0; i < sizeof(e->speed_peaks) / sizeof(E4Peak); ++i) {
+        const E4Peak *peak = &e->speed_peaks[i];
+        if (!peak->valid) continue;
+        append(response, "%s{\"speed_um_s\":%" PRId32, sep, peak->speed_um_s);
+        UINT_FIELD(peak, state);
+        UINT_FIELD(peak, step);
+        UINT_FIELD(peak, sample);
+        UINT_FIELD(peak, trip_enabled);
+        append(response, "}");
+        sep = ",";
+    }
+    append(response, "]");
     UINT_FIELD(e, exit_sample);
     UINT_FIELD(e, pwm_off_sample);
     UINT_FIELD(e, en_off_sample);

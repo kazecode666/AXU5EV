@@ -37,7 +37,8 @@ typedef enum {
 #ifdef E4_CONTROL
     , AX05A_PRECHARGE, AX05A_CONTACT, AX05A_END, AX05A_CAUSE_CLEARED, AX05A_ACK_FAULT
     , AX05A_LAMP, AX05A_PREPARE, AX05A_CH5_ENTER, AX05A_CH5_RELAY, AX05A_CH5_EXIT
-#define AX05A_LAST_ACTION AX05A_CH5_EXIT
+    , AX05A_LIMIT, AX05A_PTP, AX05A_CANCEL_PTP
+#define AX05A_LAST_ACTION AX05A_CANCEL_PTP
 #else
 #define AX05A_LAST_ACTION AX05A_PAUSE
 #endif
@@ -59,6 +60,26 @@ bool e4_relay_requested(void);
 /* Published as part of the versioned dual-core snapshot. Never put compiler-
  * sized enums, pointers or bitfields in the shared DDR ABI. */
 typedef struct {
+    double b_mm, v_pos, v_traj, a_traj, j_traj;
+    uint32_t repeat, count, dwell_ms;
+} E4Plan;
+
+enum { PTP_IDLE, PTP_MOVING, PTP_DWELL, PTP_DONE, PTP_CANCELLED, PTP_REJECTED };
+enum { PTP_SINGLE, PTP_TO_START, PTP_TO_B, PTP_TO_A };
+typedef struct {
+    E4Plan plan;
+    double a_mm, target_mm;
+    uint64_t tick; /* first matched P0 for this leg */
+    uint32_t phase, cycles, leg, dwell_left_ms;
+} E4Ptp;
+
+typedef struct {
+    int32_t speed_um_s;
+    uint32_t sample;
+    uint8_t state, step, trip_enabled, valid;
+} E4Peak;
+
+typedef struct {
     uint32_t state, step, target, wait, flags;
     uint32_t healthy, stable, settled, heartbeat, cal_version; /* stable reserved, ABI 6 */
     uint32_t first_reason, first_sample, first_peak_q24, first_i_limit_q24;
@@ -75,6 +96,11 @@ typedef struct {
     int32_t bus_gain_q24; /* PL-active CH5 coefficient, independent of MC_U_Q24 */
     uint32_t first_phase;
     int32_t first_signed_q24;
+    uint32_t exit_mode, break_mask, break_sample, alignment_exit_ok;
+    double hold_position_mm, drop_position_mm, v_limit;
+    E4Ptp ptp;
+    E4Peak speed_peaks[21];
+    uint32_t v_transition;
 } E4Status;
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain);
 void e4_status(E4Status *s);
@@ -91,6 +117,9 @@ typedef struct {
     Ax05aMode mode;
     uint32_t selected_revision;
     double position_mm, speed_mm_s, id_a, iq_a, fine_phase_rad;
+#ifdef E4_CONTROL
+    E4Plan plan;
+#endif
 } Ax05aRequest;
 
 typedef struct {
@@ -115,6 +144,12 @@ enum {
 
 #ifdef E4_CONTROL
 #define E4_ALIGN_TRACE (16u | AX05A_ALL)
+#define E4_UNLOAD_TRACE (32u | AX05A_ALL)
+bool e4_start_capture(uint32_t groups, uint32_t saved);
+static inline bool e4_ready_read(const E4Status *s, uint32_t drive)
+{
+    return s->state == E4_READY && !s->wait && s->target == 1u && (drive & 127u) == 49u;
+}
 bool e4_trace_active(void);
 void e4_fault_poll(void);
 #endif
@@ -122,7 +157,7 @@ void e4_fault_poll(void);
 static inline bool ax05a_trace_mask_valid(uint32_t groups)
 {
 #ifdef E4_CONTROL
-    if (groups == E4_ALIGN_TRACE) return true;
+    if (groups == E4_ALIGN_TRACE || groups == E4_UNLOAD_TRACE) return true;
 #endif
     return groups && !(groups & ~AX05A_ALL);
 }
@@ -168,6 +203,9 @@ typedef struct {
     uint32_t adopted_revision, adopted_mode;
     double adopted_id_a, adopted_iq_a, adopted_angle_rad;
     double adopted_speed_mm_s, adopted_position_mm;
+    double v_limit, v_plan_mm_s;
+    uint64_t adopted_tick, ptp_tick;
+    uint32_t ptp_phase, ptp_cycles, ptp_leg;
 #endif
 } Ax05aPsFrame;
 
@@ -215,7 +253,7 @@ typedef struct {
     double first_id_ref_a, first_iq_ref_a, first_offset_a_counts, first_offset_b_counts;
     bool active, full, discontinuous;
 #ifdef E4_CONTROL
-    bool triggered, ended_early, update_trigger;
+    bool triggered, ended_early, update_trigger, unload_trigger;
     uint32_t trigger_id, control_missing, trigger_revision;
     uint64_t trigger_tick;
 #endif

@@ -214,6 +214,9 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     ExtU_AXU5EV_Motor_Control_Sys_T *const u = &AXU5EV_Motor_Control_System_U;
     const ExtY_AXU5EV_Motor_Control_Sys_T *const y = &AXU5EV_Motor_Control_System_Y;
     memcpy(u->CommandFrame, command->frame, sizeof(u->CommandFrame));
+#ifdef E4_CONTROL
+    memcpy(u->motion_limits, command->motion_limits, sizeof(u->motion_limits));
+#endif
     u->CommandFrame[AX04B_CMD_ALIGN_START] = start ? 1.0 : 0.0;
     u->CommandFrame[AX04B_CMD_ALIGN_RESET] = init_reset ? 1.0 : 0.0;
     u->raw_count = feedback->raw_count;
@@ -267,6 +270,7 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     result->position_ref_mm = y->runtime_frame[12];
 #ifdef E4_CONTROL
     result->target_accepted_mm = y->runtime_frame[23];
+    result->v_plan_mm_s = y->v_plan_mm_s;
 #endif
     result->speed_ref_mm_s = y->runtime_frame[2];
     result->position_loop_speed_ref_mm_s = AXU5EV_Motor_Control_System_DW.obs_v_ref_pos;

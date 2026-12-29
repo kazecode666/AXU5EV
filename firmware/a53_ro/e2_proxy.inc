@@ -24,6 +24,9 @@ static Ax05aReply remote_submit(Ax05aRequest r)
     if (!send_call((Call){
         .op = E2_COMMAND, .arg = r.action, .value = r.mode, .revision = r.selected_revision,
         .position = r.position_mm, .speed = r.speed_mm_s, .id = r.id_a, .iq = r.iq_a,
+#ifdef E4_CONTROL
+        .plan = r.plan,
+#endif
         .phase = r.fine_phase_rad
     })) {
         if (!transport_error) transport_error = "R5_INVALID";
@@ -56,6 +59,9 @@ static bool remote_read(uint32_t id, uint32_t index, Ax05aSample *sample)
 #define ax05a_an706_calibration(operation, version) \
     send_call((Call){.op = E2_CAL, .arg = (operation), .value = (version)})
 #define ax05a_an706_receipt_tick() view.result.tick
+#ifdef E4_CONTROL
+#define e4_start_capture(groups, saved) send_call((Call){.op = E2_TRACE_START, .arg = (groups), .value = (saved)})
+#endif
 #define ax05a_trace_start(groups) send_call((Call){.op = E2_TRACE_START, .arg = (groups)})
 #define ax05a_trace_stop() send_call((Call){.op = E2_TRACE_STOP})
 #define ax05a_trace_info() view.result.capture
