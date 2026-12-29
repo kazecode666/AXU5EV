@@ -733,7 +733,6 @@ static void frame_interrupt(void *unused)
     drive.fault = feedback.fault;
     drive.phase = phase_sample;
     drive.peak = (phase_sample >> 4) & 0x7ffffffu;
-    drive.bus_mv = read_rt(E4_BUS_Q24) * (1000.0 * 0x1p-24);
     drive.sample_flags = read_rt(E4_SAMPLE_FLAGS);
     drive.sum_q24 = (int32_t)read_rt(E4_SUM_Q24);
     e4.bus_gain_q24 = (int32_t)read_rt(E4_ACTIVE_GAIN);
@@ -940,7 +939,7 @@ static void frame_interrupt(void *unused)
             result.speed_valid && an706_qep.qualified;
         const bool foc_ok = ax04b_current_qualified(&feedback);
 #ifdef E4_CONTROL
-        /* Speed is independent of the CH5 window. Only a complete frame
+        /* Speed is independent of CH5 qualification. Only a complete frame
          * can clear the controller or authorize the subsequent ARM. */
         const StopReason trip = measured_trip(phase_sample, speed_ok, result.speed_mm_s);
         feedback_safe = foc_ok && trip == AX04B_STOP_NONE;

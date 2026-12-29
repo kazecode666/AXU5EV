@@ -54,7 +54,7 @@ bool e4_relay_requested(void);
  * sized enums, pointers or bitfields in the shared DDR ABI. */
 typedef struct {
     uint32_t state, step, target, wait, flags;
-    uint32_t healthy, stable, settled, heartbeat, cal_version;
+    uint32_t healthy, stable, settled, heartbeat, cal_version; /* stable reserved, ABI 6 */
     uint32_t first_reason, first_sample, first_peak_q24, first_i_limit_q24;
     uint32_t first_v_limit_um_s, first_fault;
     uint32_t align_frames, hold_count, drop_count, angle_switched;
