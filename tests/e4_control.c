@@ -271,6 +271,57 @@ static void ch5_valid_bus(void)
     pl.status &= ~AX04B_LIVE_INVALID;
 }
 
+/* Before the first qualified CLEAR, PL may still hold the preceding fault.
+ * The overcurrent decision is made against the current R5F IRQ sample. */
+static void unarmed_current(const char *name)
+{
+    const bool old_id = !strcmp(name, "feedback-old-id");
+    const bool old_peak = !strcmp(name, "feedback-old-peak");
+    const bool other_reason = !strcmp(name, "feedback-old-reason");
+    const bool bad_version = !strcmp(name, "feedback-bad-version");
+    const bool matched = !(old_id || old_peak || other_reason || bad_version);
+    const uint32_t id = pl.feedback.id + AX04B_ID_STEP;
+    const uint32_t before = e4.state, target = e4.target, acks = pl.acknowledgments;
+    assert(!safety.armed && !pl.arms && !pl.clears && (e4.flags & E4_CALIBRATED));
+    assert(before == E4_FEEDBACK || before == E4_PRECHARGE);
+    const uint32_t phase = target ? 3u : 2u;
+    test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
+    simulated_e4.sum = target ? MC_TRIP_Q24 : 0u - MC_TRIP_Q24;
+    if (old_id) {
+        assert(simulated_e4.trip == 1u && simulated_e4.trip_id != id && simulated_e4.peak == MC_TRIP_Q24);
+    } else {
+        simulated_e4.trip = other_reason ? 2u : 1u;
+        simulated_e4.trip_id = id;
+        simulated_e4.peak = MC_TRIP_Q24 + old_peak;
+        simulated_e4.trip_phase = 0x700u | phase;
+        simulated_e4.trip_signed = target ? simulated_e4.peak : 0u - simulated_e4.peak;
+        simulated_e4.trip_samples[phase - 1] = simulated_e4.trip_signed;
+    }
+    if (bad_version) ++pl.feedback.calibration_version;
+    advance_frames(1);
+    assert(e4.state == E4_FAULT && e4.first_state == before && !pl.io_enable && !(simulated_drive & 15u));
+    assert(pl.acknowledgments == acks + 1 && e4.first_target == target && e4.first_sample == id);
+    assert(e4.first_reason == (bad_version ? AX04B_STOP_CONFIG : AX04B_STOP_PHASE_CURRENT));
+    assert(e4.first_peak_q24 == MC_TRIP_Q24 && e4.first_i_limit_q24 == MC_TRIP_Q24);
+    assert(e4.first_phase == (matched ? phase : 0u));
+    assert(e4.first_signed_q24 == (matched ? (int32_t)simulated_e4.trip_signed : 0));
+    test_peak = 0x80000000u;
+    simulated_e4.sum = 0;
+    ok(AX05A_STOP);
+    advance_frames(PS_HISTORY + 1u);
+    e4_fault_poll();
+    Ax05aSample fault;
+    assert(e4.first_sample == id && e4.first_phase == (matched ? phase : 0u));
+    assert(e4_fault_read(id, &fault) == matched);
+    if (matched) {
+        assert(fault.tick == UINT64_MAX && fault.groups == AX05A_ADC && fault.current_valid);
+        assert(target ? fault.ic_a == 1.5 : fault.ib_a == -1.5);
+    }
+    printf("Unarmed %s id=%u phase=%u signed=%d peak=%u PL=%u/%u/%u target=%u\n",
+           name, id, e4.first_phase, e4.first_signed_q24, e4.first_peak_q24,
+           simulated_e4.trip, simulated_e4.trip_id, simulated_e4.peak, target);
+}
+
 static void feedback_checks(const char *name)
 {
     for (int i = 0; i < 100; ++i) {
@@ -280,6 +331,17 @@ static void feedback_checks(const char *name)
     }
     adc_snapshot(24, 25);
     assert(e4_snapshot_matches(true));
+    if (!strcmp(name, "feedback-current") || !strncmp(name, "feedback-old-", 13) ||
+        !strcmp(name, "feedback-bad-version")) {
+        if (!strcmp(name, "feedback-old-id")) {
+            unarmed_current("feedback-current");
+            ok(AX05A_ACK_FAULT); /* clears software only */
+            retry = true;
+            calibrate();
+        }
+        unarmed_current(name);
+        return;
+    }
     if (!strcmp(name, "feedback-recal")) {
         /* A new zeroing transaction must evaluate its own result, once. */
         const int32_t neg = -(int32_t)MC_I_Q24;
@@ -382,6 +444,10 @@ static void feedback_checks(const char *name)
     }
     ok(AX05A_CH5_RELAY);
     assert(simulated_e4.permission_read == 5u && read_rt(E4_CH5_CONTROL) == 15u);
+    if (!strcmp(name, "ch5-current")) {
+        unarmed_current(name);
+        return;
+    }
     assert((e4.flags & E4_PRECHARGED) && !(e4.flags & E4_CONTACT));
     assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_NOT_READY);
     assert(simulated_e4.permission_writes == 1u && simulated_e4.relay_writes == 1u);
@@ -1194,6 +1260,11 @@ int main(int argc, char **argv)
     bad_mask = !strcmp(name, "cal-mask");
     if (!strncmp(name, "ch5-", 4) || !strncmp(name, "feedback-", 9)) feedback_case = name;
     calibrate();
+    if (!strcmp(name, "precharge-current")) {
+        unarmed_current(name);
+        puts("PASS precharge-current");
+        return 0;
+    }
     if (!strcmp(name, "five-modes") || !strncmp(name, "current-", 8) || !strncmp(name, "voltage-", 8)) {
         five_modes(name);
         return 0;

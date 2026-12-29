@@ -62,6 +62,8 @@ if __name__ == "__main__":
                     "reset-high-loss", "reset-high-return", "reset-bounce", "feedback-speed+", "feedback-speed-",
                     "reset-erru", "reset-high", "reset-both", "reset-recover", "reset-denied", "reset-stall", "cal-sum", "cal-mask",
                     "feedback-sum", "feedback-gain", "feedback-invalid", "feedback-version", "feedback-torn", "feedback-recal", "formal-sum",
+                    "feedback-current", "feedback-old-id", "feedback-old-peak", "feedback-old-reason",
+                    "feedback-bad-version", "ch5-current", "precharge-current",
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
                     "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
