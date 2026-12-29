@@ -177,6 +177,7 @@ class DraftSpin(QDoubleSpinBox):
     def __init__(self, window, field):
         super().__init__()
         self.w, self.field = window, field
+        self.position_typed = False
         # Both editors represent one draft. A mouse press on Apply must see
         # the last digit even when the focus has not yet moved.
         self.setKeyboardTracking(True)
@@ -186,9 +187,32 @@ class DraftSpin(QDoubleSpinBox):
         self.undo.triggered.connect(self.restore)
         self.valueChanged.connect(self.decorate)
 
+    def draft_value(self):
+        # The five display decimals must not round the controller's double
+        # precision hold into a different MOVE on an id_ref-only update.
+        if self.field == "position_mm" and self.w.e4.active and not self.position_typed:
+            prior = self.w.edits.baseline[self.field]
+            if self.textFromValue(self.value()) == self.textFromValue(prior):
+                return prior
+        return self.value()
+
+    def target_limit(self):
+        if self.field == "position_mm" and self.w.e4.active:
+            return config_for(self.w.identity)["values"]["x_soft"]
+        return self.maximum()
+
     def restore(self):
         self.w.edits.invalid.discard(self.field)
-        self.w.refs[self.field].setValue(self.w.edits.baseline[self.field])
+        origin = self.w.refs[self.field]
+        prior = self.w.edits.baseline[self.field]
+        origin.setValue(prior)
+        if self.w.e4.active and self.field == "position_mm":
+            origin.position_typed = False
+            peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
+            if peer:
+                with QSignalBlocker(peer):
+                    peer.setValue(prior)
+            self.w.e4.refresh()
         self.decorate()
 
     def validate(self, text, pos):
@@ -199,6 +223,9 @@ class DraftSpin(QDoubleSpinBox):
         return state, text, pos
 
     def track_input(self):
+        if self.field == "position_mm":
+            # Qt resets isModified on Ctrl+Z back to the original display.
+            self.w.refs[self.field].position_typed = self.lineEdit().isModified()
         valid = self.hasAcceptableInput()
         if valid:
             self.w.edits.invalid.discard(self.field)
@@ -225,7 +252,7 @@ class DraftSpin(QDoubleSpinBox):
     def decorate(self):
         edits = self.w.edits
         prior = edits.baseline[self.field]
-        changed = self.value() != prior or self.field in edits.invalid
+        changed = self.w.refs[self.field].draft_value() != prior or self.field in edits.invalid
         phase = edits.field_phase(self.field)
         pending = edits.phase in (Phase.WAITING, Phase.SENDING) and self.field in edits.attempt
         state = "edited" if changed else "pending" if pending else "clean"
@@ -235,7 +262,7 @@ class DraftSpin(QDoubleSpinBox):
             self.style().unpolish(self)
             self.style().polish(self)
         key = REF_KEYS[self.field]
-        detail = meaning(key, INPUTS[self.field][0]) + f" · ±{self.maximum():g} {INPUTS[self.field][1]}"
+        detail = meaning(key, INPUTS[self.field][0]) + f" · ±{self.target_limit():g} {INPUTS[self.field][1]}"
         if changed:
             self.undo.setToolTip(f"撤销修改，恢复 {prior:g}")
             detail += f"  ·  已修改，原值 {prior:g}"
@@ -602,8 +629,11 @@ class Tuning(QFrame):
                 with QSignalBlocker(spin):
                     if (spin.minimum(), spin.maximum()) != (origin.minimum(), origin.maximum()):
                         spin.setRange(origin.minimum(), origin.maximum())
-                    if not spin.hasFocus() and spin.value() != origin.value():
-                        spin.setValue(origin.value())
+                    if not spin.hasFocus():
+                        if spin.value() != origin.value():
+                            spin.setValue(origin.value())
+                        if self.e4 and spin.field in self.w.edits.invalid and spin.cleanText() != origin.cleanText():
+                            spin.lineEdit().setText(origin.cleanText())
                 enabled = origin.isEnabled() and (self.e4 or self.w.actions_enabled())
                 spin.setEnabled(enabled)
                 spin.decorate()

@@ -116,7 +116,7 @@ class Setpoints:
                 cell.setText(text)
                 cell.setToolTip(text)
 
-    def refresh(self, status, sample, mode, phase, same, editable):
+    def refresh(self, status, sample, mode, phase, same, editable, outside=False):
         w = self.w
         self.grid.setVisible(w.e4.active)
         if not w.e4.active:
@@ -161,11 +161,16 @@ class Setpoints:
                           else "已选 " + MODES.get(selected, "未知") if chosen else "未启动" if status else "状态未知"))
         w.actual.setToolTip("按控制器选择回执与当前采样判断，PWM 状态见顶栏")
         edits = w.edits
-        dirty = any(w.refs[k].value() != edits.baseline[k] for k in fields)
+        dirty = any(w.refs[k].draft_value() != edits.baseline[k] for k in fields)
         incomplete = edits.invalid.intersection(fields)
         expected = fields if phase == 9 else ()
         if incomplete:
             text = "输入不完整或越界，请重新输入 " + "、".join(FIELDS[k][0] for k in sorted(incomplete))
+        elif outside:
+            spin = w.refs["position_mm"]
+            value = spin.draft_value()
+            name = "保持位置" if value == edits.baseline["position_mm"] else "目标位置"
+            text = f"{name} {value:+} mm 超出目标范围，请输入 ±{spin.target_limit():g} mm 内的返回目标。"
         elif edits.phase == Phase.REJECTED:
             text = f"未采用 · {edits.detail}。核对给定与运行条件后重试。"
         elif edits.phase == Phase.UNKNOWN:
@@ -188,4 +193,4 @@ class Setpoints:
             text = "草稿 · 尚未应用" if mode != Mode.IDLE else ""
         w.stage.setText(text)
         w.stage.setVisible(bool(text))
-        set_alert(w.stage, bool(incomplete) or edits.phase in (Phase.REJECTED, Phase.UNKNOWN))
+        set_alert(w.stage, outside or bool(incomplete) or edits.phase in (Phase.REJECTED, Phase.UNKNOWN))

@@ -1,6 +1,7 @@
 """Qt checks of E4 operator intent. The transport is a test double, never a board."""
 import csv
 import json
+import os
 from pathlib import Path
 from time import monotonic
 import unittest
@@ -9,12 +10,15 @@ import uuid
 
 from test_motor_control_studio import (Action, QApplication, Mode, QFontDatabase, QSettings, ROOT,
                                        Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtTest import QTest
 from scripts.motor_control_studio import parameters
 from scripts.motor_control_studio.an706_panel import AppliedConfig
 from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
+
+E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d5/package"))
 
 
 class Wire:
@@ -28,6 +32,9 @@ class Wire:
         self.step = 0
         self.phase = 0
         self.pos_ready = False
+        self.position = 0.
+        self.target = 0.
+        self.position_id = 0.
         self.fault = 0
         self.lamp = False
         self.reset_pair = (0, 0)
@@ -97,6 +104,7 @@ class Wire:
             self.phase = 7
         elif action == Action.START:
             self.phase, self.run = 9, self.frame
+            self.target = self.position
         elif action in (Action.END, Action.PAUSE):
             self.phase, self.step = 10, 1
             self.hold = action == Action.PAUSE
@@ -123,6 +131,11 @@ class Wire:
         deny = verb == "command" and self.reject_selection and int(args[0]) == Action.SELECT
         if verb == "command" and not deny:
             self.command(*map(int, args[:3]))
+            if self.mode == Mode.POSITION:
+                if int(args[0]) == Action.START:
+                    self.position_id = 0.
+                elif int(args[0]) == Action.SETPOINT:
+                    self.target, self.position_id, self.run = float(args[3]), float(args[5]), self.frame
         elif verb == "qep-feedback":
             assert self.phase == 0 and args == ["enable"] and self.startup_pair is not None
             self.phase, self.reset_pair, self.reset_ack = 1, self.startup_pair, False
@@ -196,11 +209,12 @@ class Wire:
                                      qep_feedback_epoch=self.qep_epoch, status=0, encoder_angle_valid=active, encoder_angle_rad=0,
                                      valid_mask=32 | mask, cal_samples=1024, measurement_fault=(reset_fault or 8) if active else 0,
                                      fault=(reset_fault or 8) if active else 0, current_valid=True, position_valid=active,
-                                     speed_valid=active, position_mm=0, speed_mm_s=0, host_ready=self.pos_ready,
+                                     speed_valid=active, position_mm=self.position, speed_mm_s=0, host_ready=self.pos_ready,
                                      host_receipt_revision=0, p0_valid=False, commit_accepted=False, commit_result=0,
                                      command_revision=self.run, mode=self.mode if live else 0, reference_permitted=live,
                                      adopted_mode=self.mode if live else 0, adopted_revision=self.run if live else 0,
-                                     adopted_position_mm=0 if self.mode == Mode.POSITION else None, adopted_id_a=0,
+                                     adopted_position_mm=self.target if self.mode == Mode.POSITION else None,
+                                     adopted_id_a=self.position_id if self.mode == Mode.POSITION else 0,
                                      alignment_state=0, ia_a=0, ib_a=0, ic_a=0, current_sum_a=0, id_a=0, iq_a=0,
                                      id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
                                      speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
@@ -231,7 +245,7 @@ class Wire:
                          clear_confirmed=self.clear, dispatched_revision=self.run, drive_status=drive,
                          position_flags=3 if flags & 128 else 1 if active else 0)
             if verb == "command":
-                revision = self.run if int(args[0]) == Action.START else self.selected
+                revision = self.run if int(args[0]) in (Action.START, Action.SETPOINT) else self.selected
                 reply.update(decision=4 if deny else 0, accepted_revision=0 if deny else revision, firmware_request_id=int(seq),
                              ipc_request_id=self.frame)
                 if int(args[0]) in (Action.STOP, Action.END) and not reply["decision"]:
@@ -259,8 +273,8 @@ class E4Studio(unittest.TestCase):
         print("Isolated Studio results", cls.root, flush=True)
 
     def setup_ui(self, offline, commit=parameters.ALIGNMENT_FIRMWARE):
-        cfg = parameters.load_config(ROOT / (".runtime/pr115/export/motor.json" if offline else
-                                            "scripts/motor_control_studio/e4_motor.json"))
+        cfg = parameters.load_config(E4_PACKAGE / "motor.json" if offline else
+                                     ROOT / "scripts/motor_control_studio/e4_motor.json")
         self.wire = wire = Wire(cfg)
         wire.commit = commit
         settings = QSettings(str(self.root / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
@@ -324,7 +338,7 @@ class E4Studio(unittest.TestCase):
         cc = native_compiler()
         self.assertTrue(cc)
         c = build_fixture(cc, self.root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                          run=ROOT / ".runtime/pr115/export")
+                          run=E4_PACKAGE)
         settings = QSettings(str(self.root / "c.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(self.root / "c"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(c) as board:
@@ -833,6 +847,89 @@ class E4Studio(unittest.TestCase):
         self.phase(0)
         self.assertEqual(wire.actions().count(Action.CONFIRM), 1)
         self.assertEqual(wire.actions()[-1], Action.STOP)
+
+    def test_position_start_hold(self):
+        w, wire = self.setup_ui(True)
+        wire.phase, wire.charge, wire.contact = 8, True, True
+        self.phase(8)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        t = w.workspace.tuning
+        t.filter.setCurrentText("控制给定")
+        left, update = w.refs["position_mm"], w.actions[Action.SETPOINT]
+
+        def enter(spin, text):
+            until(lambda: spin.isEnabled() and spin.isVisible())
+            spin.setFocus()
+            spin.selectAll()
+            QTest.keyClicks(spin, text)
+            self.assertEqual(spin.cleanText(), text)
+            w.refresh_controls()
+
+        def check_hold():
+            self.assertEqual(w.draft_values(Mode.POSITION)["position_mm"], hold)
+            self.assertEqual(w.edits.baseline["position_mm"], hold)
+            for spin in (left, t.editors["position_ref_mm"]):
+                self.assertAlmostEqual(float(spin.cleanText()), hold, places=5)
+            self.assertFalse(update.isEnabled())
+            self.assertIn("保持", w.stage.text())
+            self.assertIn("±110", w.stage.text())
+            w.send_action(Action.SETPOINT)
+            self.assertIsNone(w.e4.busy)
+            self.assertEqual(wire.actions(), before)
+
+        for hold in (111., -111., 110.000001, -119.999, 110., -110., .25, .123456789012345):
+            wire.position, wire.pos_ready = hold, False
+            w.e4.deck.buttons[Mode.POSITION].click()
+            for action in (Action.SELECT, Action.ENABLE, Action.START):
+                self.action(action)
+            self.phase(9)
+            until(lambda: not w.edits.awaiting_hold and w.edits.baseline["position_mm"] == hold)
+            self.assertFalse(update.isEnabled())
+            self.assertFalse(left.isEnabled())
+            before = wire.actions()
+            wire.pos_ready = True
+            until(left.isEnabled)
+            enter(w.refs["id_a"], ".02")
+            target = hold
+            if abs(hold) > 110:
+                check_hold()
+                w.workspace.restore(w.workspace.snapshot())
+                until(lambda: w.fresh_status() and w.e4.fresh_sample())
+                check_hold()
+                for editor in (left, t.editors["position_ref_mm"]):
+                    enter(editor, "1")
+                    until(update.isEnabled)
+                    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+                    w.refresh_controls()
+                    check_hold()
+                enter(t.editors["position_ref_mm"], "121")
+                self.assertFalse(update.isEnabled())
+                w.refs["id_a"].setFocus()
+                t.rebuild()
+                self.assertEqual(t.editors["position_ref_mm"].cleanText(), "121")
+                self.assertFalse(update.isEnabled())
+                t.editors["position_ref_mm"].undo.trigger()
+                check_hold()
+                for editor in (left, t.editors["position_ref_mm"]):
+                    enter(editor, "0")
+                    until(update.isEnabled)
+                    editor.undo.trigger()
+                    w.refresh_controls()
+                    check_hold()
+                target = 110 if hold > 0 else -110
+                enter(t.editors["position_ref_mm"] if hold > 0 else left, str(target))
+            self.assertEqual(wire.actions(), before)
+            self.action(Action.SETPOINT)
+            args = next(a for v, a, _ in reversed(wire.requests) if v == "command")
+            self.assertEqual((float(args[3]), float(args[5])), (target, .02))
+            until(lambda: w.latest["adopted_position_mm"] == target and w.latest["adopted_id_a"] == .02)
+            print("Position hold, requested x_ref and id_ref", hold, target, args[5], flush=True)
+            self.action(Action.PAUSE)
+            self.phase(10)
+            wire.phase, wire.step = 8, 0
+            self.phase(8)
+            self.assertEqual(left.value(), 0)
 
     def test_hold_and_exit(self):
         w, wire = self.setup_ui(True)

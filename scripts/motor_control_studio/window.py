@@ -1050,6 +1050,10 @@ class Studio(QMainWindow):
             return
         for field, key, legacy in REF_LIMITS:
             limit = cfg["values"].get(key, legacy) if drive else legacy
+            if self.e4.active and field == "position_mm":
+                # A valid encoder hold may be outside the allowed MOVE range.
+                # Show the entire travel. E4 checks x_soft on the actual draft.
+                limit = cfg["values"]["x_hard"]
             spin = self.refs[field]
             if (spin.minimum(), spin.maximum()) != (-limit, limit):
                 spin.setRange(-limit, limit)
@@ -1251,7 +1255,7 @@ class Studio(QMainWindow):
             self.edits.baseline["position_mm"] = self.edits.attempt["position_mm"] = hold
             self.edits.applied.add("position_mm")
             if untouched:
-                spin.setValue(hold)
+                spin.restore()
         phase = self.edits.phase
         chosen = self.confirmed_selection()
         text = ""
@@ -1453,7 +1457,7 @@ class Studio(QMainWindow):
         return reference_fields(mode, fixed)
 
     def draft_values(self, mode):
-        return {key: self.refs[key].value() for key in self.reference_fields(mode)}
+        return {key: self.refs[key].draft_value() for key in self.reference_fields(mode)}
 
     def send_action(self, action, *, approved=False, reset_ticket=None):
         if self.e3.enabled:

@@ -725,7 +725,9 @@ class E4Panel:
         allowed = permissions(s, sample, mode, same, trip)
         if not valid:
             allowed.difference_update((Action.SELECT, Action.SETPOINT))
-        if w.edits.awaiting_hold:
+        position = w.refs["position_mm"]
+        outside = mode == Mode.POSITION and abs(position.draft_value()) > position.target_limit()
+        if w.edits.awaiting_hold or outside:
             allowed.discard(Action.SETPOINT)
         if mode == Mode.POSITION and w.refs["position_mm"].value() != 0:
             allowed.discard(Action.SELECT)
@@ -829,7 +831,7 @@ class E4Panel:
         last_phase = w.control.get("e4", {}).get("state")
         editable = not read_only and not self.pending and not taking and last_phase in (0, 1, 2, 3, 4, 5, 8)
         w.mode.setEnabled(editable)
-        self.deck.refresh(s, sample, mode, phase, same, editable)
+        self.deck.refresh(s, sample, mode, phase, same, editable, outside)
         for field, spin in w.refs.items():
             can_edit = ((editable and field != "position_mm") or last_phase == 9 and
                         (field != "position_mm" or position_ready(s, sample)
