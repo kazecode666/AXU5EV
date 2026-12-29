@@ -2,17 +2,21 @@
 
 ## E4 当前入口与构建范围
 
-[统一交付](../../verification/experiment/e4/review115/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
+[连续实验交付](../../coordination/tasks/e4_continuous_motion.md) · [模型与轨迹验证](../../verification/experiment/e4/review116/MODEL.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
 
-实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
+实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.176 ERT。已有导出不需重跑会保存模型的生成器。
 
 E4 的 CH5 工程名义增益由 `e4.json` 的 `u_gain` 就近取偶生成，保留 PL 身份核对。独立标定经[复核和应用](../../verification/experiment/e4/review111b/README.md)采用本轮正 G24、B16，重新读回，无需重建。只有更改工程参数才重新生成快照，重建 PL、平台、FSBL 与两份 ELF，复核 Studio、清单及独立双核版本。归档提交与固件来源可不同。
 
-d5/app16 复用封存算法，三相负增益和试验电压限值由参数导出。电压旁路采用手写连接，生成的 28 个 T06 子模块及 R5F ERT 未手改。[本版证据](../../verification/experiment/e4/review115/pl/README.md)。在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验一键和手动项。全程离线。
+本版 d6/app17 复用 T06 FOC 源并重建 PL，R5F 使用 [e4_02 生成源](../../generated/experiment/e4_02/generation.json)。位置任务按每段实际采用拍锁存 V/A/J。运行上限启动 20 mm/s，在线工程范围 1–30 mm/s，位置环和规划满足 `1 ≤ v_traj ≤ v_pos ≤ v_limit`。速度给定在斜坡前限幅，位置环输出按本次任务限幅，独立超速保护值 100 mm/s 也覆盖初始对齐。三相负增益、PI、电流限制不变。
+
+**上调前核实两端余量。** 软界 ±110 mm 至硬界 ±120 mm 每端 10 mm。按 100 mm/s² 参考斜坡，30 mm/s 的理想减速距离 4.5 mm，小于一半间距。生成 C 双向 ±30 → 0 各用 3000 拍、0.3000 s，参考积分 ±4.498500 mm。离线注入只验证参考变化。现场须复核跟踪、带载减速、失能滑行与完整退出耗时，留足提前减速距离。详见[核算与用例](../../verification/experiment/e4/review116/MODEL.md)。
+
+[d5/app16](../../verification/experiment/e4/review115/pl/README.md) 保留原 BIT、XSA、双核和旧参数回退。以下在 t11 仓库根核对本版。复建选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验一键和手动项。全程离线。
 
 ```powershell
 $base = 'D:/Project/AXU5EV'
-python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d5" app16
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d6" app17
 
 # 复建示例。输出目录须不存在
 $d = "$base/.runtime/e4/next"
