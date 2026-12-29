@@ -1,17 +1,19 @@
 """E4-4B record integrity, replay and short-window recovery. Local files only."""
 import csv
 import json
+import math
 from pathlib import Path
 import unittest
 from uuid import uuid4
 
 from scripts.motor_control_client import MotorControlClient, RequestError
+from scripts.motor_control_studio.experiments import compare_files
 from scripts.motor_control_studio.archive import reserve, write_manifest
 from scripts.motor_control_studio.fault_capture import fault_snapshot
 from scripts.motor_control_studio.library import recover_trace
 from scripts.motor_control_studio.record_view import applied_text
 from scripts.motor_control_studio.telemetry import (
-    SERIES, Timeline, TrendCsv, display_value, export_csv, first_peak_q24, load_record,
+    SERIES, E4_PANELS, Timeline, TrendCsv, display_value, export_csv, first_peak_q24, load_record,
 )
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 
@@ -39,7 +41,7 @@ class Records(unittest.TestCase):
         for flat in (False, True):
             file = self.root / f"给定{flat}.csv"
             writer = TrendCsv(file, flat_adc=flat, e4=True)
-            writer.append(self.row)
+            writer.append(dict(self.row, e4=dict(step=0, target=7, state=10), r5_frame=50))
             writer.close()
             rows, following = read_page(file, PageStart())
             self.assertIsNone(following)
@@ -47,6 +49,7 @@ class Records(unittest.TestCase):
             for line in SERIES:
                 if line[1] in ("ia_a", "ib_a", "ic_a", "idc_a", "ud_ref_v", "uq_ref_v"):
                     self.assertEqual(display_value(row, line), self.row[line[1]])
+            self.assertEqual([display_value(row, line) for line in E4_PANELS[0][2]], [9, 0, 7, 7, 1])
             self.assertIn("ud_ref -0.25 V", applied_text(row))
             self.assertIn("试验角 -0.125 rad", applied_text(row))
             self.assertNotIn("Apeak", applied_text(row))
@@ -66,6 +69,10 @@ class Records(unittest.TestCase):
             line.append(row)
         self.assertIsNone(line.rows[1][1])
         self.assertEqual(len(line.rows), 3)
+        for _, _, series in compare_files([("A", path), ("B", path)], "ia_a"):
+            self.assertEqual(len(series), 3)
+            self.assertTrue(math.isnan(series[1]))
+            self.assertEqual(series[0], series[2])
         output = self.root / "采集.csv"
         export_csv(output, info, records, flat_adc=True)
         with output.open(encoding="utf-8-sig") as stream:

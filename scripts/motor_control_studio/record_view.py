@@ -22,7 +22,7 @@ def snapshot_groups(entry):
 def parameters(entry):
     device, local, choice = snapshot_groups(entry)
     for name, value in choice.get("给定", {}).items():
-        yield "已确认 · " + name, value, ""
+        yield "启动前确认 · " + name, value, ""
     for key, value in device.items():
         if "_ref_" in key and value is not None:
             name, _, unit = key.partition(" [")
@@ -65,11 +65,16 @@ def overview(entry):
     mode = choice.get("已确认模式") or MODES.get(device.get("mode")) or device.get("模式") or "未知"
     if device.get("trip_ready") is False:
         mode = "监测与校准"
-    refs = "  ".join(f"{k} {v}" for k, v in choice.get("给定", {}).items() if v is not None)
+    refs = "  ".join(f"{k} {v}" for k, v in choice.get("给定", {}).items()
+                     if v is not None and not (mode == "位置闭环" and k.startswith("x_ref")))
+    if mode == "位置闭环" and choice:
+        refs = ("保持当前位置  " + refs).rstrip()
     motor = entry.get("motor") or local.get("电机") or "未知"
     cause = first_cause(fault) if fault.get("first_reason") else "未记录"
     trigger = entry.get("trigger_reference")
-    detail = ("记录开始时确认  " + (refs or "未知")) if refs or not trigger else ""
+    detail = ("启动前确认  " + refs) if refs else ""
+    if device.get("start_adoption") and not trigger:
+        detail = (detail + "\n开始记录时  " + device["start_adoption"]).strip()
     if trigger:
         detail = (detail + "\n触发拍  " + trigger).strip()
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",

@@ -213,7 +213,8 @@ def first_speed_um_s(e):
 def measured(sample, series):
     _, field, group, flag, _ = series
     if field.startswith("e4_"):
-        if sample and "stage_readback" in sample:
+        if (sample and type(sample.get("stage_readback")) is int
+                and field in ("e4_state", "e4_stage", "e4_pwm_en")):
             bits = sample["stage_readback"]
             return {"e4_state": sample.get("control_state"), "e4_stage": bits & 7,
                     "e4_pwm_en": bits >> 3 & 1}.get(field)

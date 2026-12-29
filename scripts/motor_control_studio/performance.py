@@ -56,7 +56,7 @@ def segments(path):
         info, records = load_record(path)
         if info["pl_ticks_hz"] != TICK_HZ:
             raise ValueError("无法核对 Trace 的 PL 时基")
-        timeline = Timeline(gap=.03)
+        timeline = Timeline(gap=.00015 if info.get("channel_mask") == 31 else .03)
         for sample in records:
             if timeline.append(sample):
                 raise ValueError("Trace 时间重启，请选择连续的记录")

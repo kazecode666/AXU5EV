@@ -53,6 +53,8 @@ def snapshot(w):
                                                         "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin")})
         device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
+        if sample.get("p0_valid") and sample.get("adopted_revision"):
+            device["start_adoption"] = record_view.applied_text(sample)
         local.update({k: c[k] for k in ("i_trip", "v_trip", "v_margin", "e4")})
         local["host_ms [ms]"] = c["e4"]["heartbeat_n"] / 10
     match = "标识匹配" if version_matches(w.identity) else "未核对"
