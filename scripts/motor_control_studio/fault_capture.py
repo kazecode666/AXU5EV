@@ -4,7 +4,7 @@ import json
 from PySide6.QtWidgets import QPushButton
 
 from .archive import unused_file
-from .diagnostic_values import first_cause
+from .diagnostic_values import first_cause, EXIT_EVIDENCE
 
 
 def fault_snapshot(reply, identity):
@@ -26,7 +26,8 @@ def fault_snapshot(reply, identity):
                             for lane in row.get("adc_lanes", ())]
     if not groups & 1:
         for key in ("position_mm", "speed_mm_s", "position_ref_mm", "speed_ref_mm_s",
-                    "position_loop_speed_ref_mm_s", "command_revision", "mode", "alignment_state",
+                    "position_loop_speed_ref_mm_s", "v_plan_mm_s", "adopted_tick", "v_limit", "v_pos", "ptp_tick",
+                    "ptp_phase", "ptp_cycles", "ptp_leg", "command_revision", "mode", "alignment_state",
                     "selected_id_a", "selected_iq_a", "selected_speed_mm_s", "selected_position_mm",
                     "fine_phase_rad", "auto_phase_rad", "commit_version", "p0_version", "p0_target",
                     "fixed_angle", "stage_readback", "control_state", "quality", "fault", "stop_reason",
@@ -46,8 +47,11 @@ def fault_snapshot(reply, identity):
     if not row.get("pwm_receipt") or not groups & 8:
         for axis in "uvw":
             row[f"duty_{axis}_q30"] = None
+    if not e.get("first_speed_valid") or not row.get("speed_valid"):
+        row["speed_valid"] = False
+        row["speed_mm_s"] = None
     return dict(boot=reply["boot"], net_boot=reply["net_boot"], firmware_commit=identity["firmware_commit"],
-                params=identity["params"], latch={k: v for k, v in e.items() if k.startswith("first_")},
+                params=identity["params"], latch={k: v for k, v in e.items() if k.startswith("first_") or k in EXIT_EVIDENCE},
                 sample=row)
 
 
@@ -66,7 +70,7 @@ class FaultCapture(QPushButton):
         w = self.w
         if topic == "connected":
             self.reset()
-        if w.identity.get("e4_schema") != 7 or w.identity.get("read_only"):
+        if w.identity.get("e4_schema") != 8 or w.identity.get("read_only"):
             return
         if topic in ("status", "sample"):
             e = data.get("e4", {})

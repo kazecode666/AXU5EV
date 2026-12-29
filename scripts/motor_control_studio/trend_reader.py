@@ -18,6 +18,20 @@ class PageStart:
     epoch: int | None = None
 
 
+def locate_tick(path, tick):
+    """Locate by hardware time, retaining page boundaries and ignoring sample ID wrap."""
+    pages = []
+    start = PageStart()
+    while start:
+        pages.append(start)
+        rows, start = read_page(path, start)
+        if not rows:
+            continue
+        if any(row and ((row["tick"] - tick) & TICK_MASK) <= TICK_MASK // 2 for _, row in rows):
+            return pages, rows, start
+    raise ValueError("事件晚于该趋势的最后一帧")
+
+
 def read_page(path, start, limit=400):
     timeline = Timeline()
     timeline.last_tick = start.tick
@@ -26,7 +40,7 @@ def read_page(path, start, limit=400):
     timeline.last_qep_epoch = start.epoch
     with path.open(encoding="utf-8-sig", newline="") as stream:
         tick_key = "pl_tick [50 MHz ticks]"
-        header = next(csv.reader([stream.readline(8192)]))
+        header = next(csv.reader([stream.readline(16384)]))
         columns = [(line[1], column) for line, column in zip(SERIES, TREND_COLUMNS)
                    if line[1] not in AN706_COLUMNS or column in header or line[1]+"_valid" in header]
         flags = (*TREND_FLAGS, *(key + "_valid" for key, _ in columns))
@@ -39,13 +53,13 @@ def read_page(path, start, limit=400):
             stream.seek(start.offset)
         for index in count():
             offset = stream.tell()
-            line = stream.readline(8192)
+            line = stream.readline(16384)
             if not line:
                 if index == 0 and start.offset == 0:
                     raise ValueError("趋势 CSV 没有样本行")
                 return tuple(timeline.rows), None
             fields = next(csv.reader([line], strict=True))
-            if len(fields) != len(header) or len(line) >= 8192:
+            if len(fields) != len(header) or len(line) >= 16384:
                 raise ValueError("趋势 CSV 行长度或列数无效")
             row = dict(zip(header, fields))
             tick, sid, groups = (int(row[k]) for k in (tick_key, "sample_id", "groups"))
@@ -61,7 +75,9 @@ def read_page(path, start, limit=400):
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
             if row.get("e4_r5_frame"):
                 sample["r5_frame"] = int(row["e4_r5_frame"])
-                sample["e4"] = {key: int(row["e4_" + key]) for key in (*E4_FIELDS[1:], "supply_mv", "capacitor_mv")
+                sample["e4"] = {key: json.loads(row["e4_" + key]) if key in ("speed_peaks", "ptp") else
+                                float(row["e4_" + key]) if key in ("v_limit", "hold_position_mm", "drop_position_mm")
+                                else int(row["e4_" + key]) for key in (*E4_FIELDS[1:], "supply_mv", "capacitor_mv")
                                 if row.get("e4_" + key)}
                 e = sample["e4"]
                 e.setdefault("first_peak_raw_q24", e.get("first_peak_q24"))
@@ -72,7 +88,7 @@ def read_page(path, start, limit=400):
                 v = row.get(key)
                 if v:
                     sample[key] = (v == "True" if v in ("True", "False") else
-                                   float(v) if key.startswith("adopted_") and key.endswith(("_a", "_rad", "_v")) else int(v))
+                                   float(v) if key in ("v_limit", "v_pos") or key.startswith("adopted_") and key.endswith(("_a", "_rad", "_v")) else int(v))
             if row.get("mode"):
                 sample["mode"] = int(row["mode"])
             if row.get("reference_permitted") in ("True", "False"):

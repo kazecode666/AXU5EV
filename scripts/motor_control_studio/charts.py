@@ -45,7 +45,7 @@ def event_marker(text, e):
         warning = next((p for p in parts if any(word in p.replace("清故障", "")
                        for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))), None)
         label = warning or ("STOP" if "STOP" in parts else parts[0])
-        return {"ARM": "运行许可", "CLEAR": "控制器清故障"}.get(label, label), int(bool(warning)), tip
+        return {"ARM": "运行许可", "CLEAR": "控制器清闭锁"}.get(label, label), int(bool(warning)), tip
 
     label = "相电流超限" if code == 13 else stop_reason(code)
     if e.get("first_reason") == code:
@@ -64,6 +64,8 @@ def event_marker(text, e):
         speed = first_speed_um_s(e)
         if speed is not None:
             latch.append(f"速度 {speed/1000:g} mm/s")
+        elif e.get("first_speed_valid") == 0:
+            latch.append("故障拍速度无效")
         if limit := e.get("first_v_limit_um_s"):
             latch.append(f"速度门限 ±{limit/1000:g} mm/s")
         tip += "<br>" + " · ".join(latch)

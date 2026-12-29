@@ -4,8 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
     QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -15,7 +14,7 @@ from .charts import Charts
 from .style import icon_button
 from .prepare import Candidate, tcl_path
 from .trend_reader import PageStart, read_page
-from .telemetry import TICK_HZ, PROFILES, Timeline, export_csv, load_record
+from .telemetry import TICK_HZ, PROFILES, Timeline, export_csv, export_trend, load_record
 
 
 def button(text, clicked, name=""):
@@ -33,8 +32,10 @@ def label(text="", name="muted"):
 
 
 def armed_window(data):
-    if (data.get("active") and data.get("channel_mask") == 31
+    if (data.get("active") and data.get("channel_mask") in (31, 47)
             and not data.get("triggered") and not data.get("count")):
+        if data.get("unload_trigger"):
+            return "已就绪，等待进入卸流"
         return "已就绪，等待新给定生效" if data.get("update_trigger") else "已就绪，等待启动"
     return ""
 
@@ -52,7 +53,9 @@ def window_profile(info, rows):
     complete = sum(bool(r.get("pwm_receipt") and r.get("p0_valid") and r["groups"] == 15
                         and r.get("current_valid") and r.get("speed_valid") and r.get("position_valid")
                         and r.get("valid_mask", 0) & 16) for r in rows)
-    return f"10 kHz · 完整帧 {complete}/{len(rows)} · {window_span(info, rows)}"
+    source = "卸流" if info.get("unload_trigger") else "新给定" if info.get("update_trigger") else "启动"
+    span = f" · PL tick {rows[0]['tick']}–{rows[-1]['tick']}" if rows else ""
+    return f"10 kHz · {source} · 完整帧 {complete}/{len(rows)} · {window_span(info, rows)}{span}"
 
 
 def capture_summary(data):
@@ -63,7 +66,7 @@ def capture_summary(data):
         state += " · 已满"
     if data.get("discontinuous"):
         state += " · 帧身份不连续"
-    if data.get("channel_mask") == 31:
+    if data.get("channel_mask") in (31, 47):
         if armed_window(data):
             state = armed_window(data)
         elif data.get("ended_early"):
@@ -129,14 +132,14 @@ class Records(QWidget):
         self.export = button("导出 CSV", self.choose_export)
         self.export.setEnabled(False)
         self.flat_adc = QCheckBox("展开 ADC 列")
-        self.flat_adc.setToolTip("Trace CSV 追加 CH1–5 原码和名义输入电压")
+        self.flat_adc.setToolTip("按游标查看 CH1–5 原码和 ADC 端名义电压，导出 CSV 时展开 10 列")
         self.flat_adc.hide()
         self.charts = Charts()
         self.charts.hint = lambda _: "暂无有效采样"
         files.addWidget(self.charts.channel_button())
         icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
         files.addWidget(self.charts.mode_button)
-        files.addWidget(button("恢复视图", self.charts.restore))
+        self.charts.save_view.hide()
         self.png = button("导出 PNG", self.choose_png)
         self.png.setEnabled(False)
         files.addStretch()
@@ -212,14 +215,7 @@ class Records(QWidget):
             self.save_png(Path(path), background=True)
 
     def save_png(self, path, *, background=False):
-        image = QImage(self.charts.size() * 2, QImage.Format.Format_RGB32)
-        image.fill(Qt.GlobalColor.white)
-        painter = QPainter(image)
-        painter.scale(2, 2)
-        try:
-            self.charts.render(painter, QPoint())
-        finally:
-            painter.end()
+        image = self.charts.snapshot()
         if background:
             self.png.setEnabled(False)
             self.png_path = path
@@ -245,8 +241,14 @@ class Records(QWidget):
         start = self.csv_pages[index] if index < len(self.csv_pages) else self.csv_next
         self.load_csv(path, index, start)
 
-    def load_csv(self, path, index, start):
-        self.csv_job = FILE_IO.submit(read_page, path, start)
+    def locate_tick(self, path, tick):
+        self.cancel_page()
+        self.load_csv(path, 0, PageStart(), tick)
+
+    def load_csv(self, path, index, start, tick=None):
+        from .trend_reader import locate_tick
+        self.seek_tick = tick
+        self.csv_job = FILE_IO.submit(read_page, path, start) if tick is None else FILE_IO.submit(locate_tick, path, tick)
         self.pending_page = path, index, start
         self.open_file.setEnabled(False)
         self.prev_page.setEnabled(False)
@@ -260,23 +262,34 @@ class Records(QWidget):
         self.open_file.setEnabled(True)
         path, index, start = self.pending_page
         try:
-            rows_in_page, following = self.csv_job.result()
+            if self.seek_tick is None:
+                rows_in_page, following = self.csv_job.result()
+            else:
+                self.csv_pages, rows_in_page, following = self.csv_job.result()
+                index, start = len(self.csv_pages) - 1, self.csv_pages[-1]
+                self.opened.emit(path, None)
         except (OSError, ValueError, csv.Error) as error:
             self.report(f"无法读取趋势 CSV：{error}")
         else:
             self.csv_pages = self.csv_pages[:index] + [start]
             self.csv_path = path
-            if not index:
+            if not index and self.seek_tick is None:
                 self.opened.emit(path, None)
             self.csv_index = index
             self.csv_next = following
             self.loaded = None
             self.export.setEnabled(True)
-            self.flat_adc.hide()
+            self.flat_adc.setVisible(any(sample and sample.get("adc_schema") == 2 for _, sample in rows_in_page))
             self.charts.frequency = TICK_HZ
             self.charts.show_rows(rows_in_page)
             self.charts.restore()
             self.page_ready.emit(path, start.segment)
+            if self.seek_tick is not None:
+                idx = min((i for i, (_, row) in enumerate(rows_in_page) if row),
+                          key=lambda i: abs(rows_in_page[i][1]["tick"] - self.seek_tick))
+                self.charts.clear_cursor()
+                self.charts.place(self.charts.x[idx])
+                self.report(f"事件 tick {self.seek_tick} · 趋势实测 tick {rows_in_page[idx][1]['tick']}")
             self.png.setEnabled(bool(rows_in_page))
             self.file_state.setText(f"{self.csv_path.name}　·　PC 趋势　·　时间段 {start.segment}　·　第 {index+1} 页")
         paged = len(self.csv_pages) > 1 or self.csv_next is not None
@@ -317,7 +330,7 @@ class Records(QWidget):
         self.png.setEnabled(bool(rows))
         self.loaded = info, rows
         self.opened.emit(path, info)
-        alignment = info.get("channel_mask") == 31
+        alignment = info.get("channel_mask") in (31, 47)
         timeline = Timeline(frequency=info["pl_ticks_hz"], gap=0.00015 if alignment else 0.03)
         for row in rows:
             timeline.append(row)
@@ -335,7 +348,6 @@ class Records(QWidget):
 
     def choose_export(self):
         from .archive import unused_file
-        import shutil
         if self.archive_folder:
             path = unused_file(self.archive_folder, "export", ".csv")
         else:
@@ -349,8 +361,7 @@ class Records(QWidget):
             if loaded:
                 export_csv(path, *loaded, flat_adc=flat and loaded[0].get("hardware_profile") == 3)
             else:
-                with source.open("rb") as src, path.open("xb") as dst:
-                    shutil.copyfileobj(src, dst)
+                export_trend(source, path, flat)
             return path
 
         def done(saved):

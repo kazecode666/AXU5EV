@@ -10,7 +10,7 @@ from time import monotonic
 
 from .ch5 import CH5_MODE
 from .e42_stop import RESULTS, observe_stop
-from .diagnostic_values import COUNTERS, counter_deltas, first_cause
+from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, exit_text, MODES
 from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text, foc_bus_valid, measured
 
 
@@ -118,10 +118,11 @@ CHANNELS = [f"adc_ch{i}_raw" for i in range(1, 4)]
 PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a", "current_sum_a")}
 COUNTER_NAMES = [k for k, *_ in COUNTERS]
 HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
-COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "驱动板复位", "CLEAR": "控制器清故障", "ARM_MBDL4": "运行许可",
+COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "驱动板复位", "CLEAR": "控制器清闭锁", "ARM_MBDL4": "运行许可",
             "ENABLE": "驱动使能", "SELECT": "应用模式与给定", "SETPOINT": "更新给定",
-            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "退出模式", "END": "结束实验",
-            "PREPARE": "准备预充", "PRECHARGE": "确认预充", "RELAY": "正式吸合", "CONTACT": "触点确认",
+            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "退出模式", "END": "结束本轮",
+            "PREPARE": "准备预充", "PRECHARGE": "确认预充", "RELAY": "请求继电器吸合", "CONTACT": "触点确认",
+            "LIMIT": "申请运行上限", "PTP": "位置任务", "CANCEL_PTP": "取消后续段",
             "CH5_ENTER": "进入独立标定", "CH5_RELAY": "请求继电器吸合", "CH5_EXIT": "退出独立标定",
             "an706-bus": "CH5 请求", "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
             "an706-clear": "清配置", "an706-abort": "取消"}
@@ -162,6 +163,8 @@ def summary(data):
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
                    f" · 三相代数和 {first_sum_text(fault)} · 单相电流峰值 {first_peak_text(fault)} A")
+        if detail := exit_text(fault):
+            out.append(detail)
     if packet := report.get("fault_sample"):
         row, latch = packet["sample"], packet["latch"]
         tick = row.get("tick")
@@ -264,6 +267,8 @@ class Evidence:
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
         self.pending = []
+        self.motion = None
+        self.report["markers"] = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
         self.frame = self.stop = self.last_stop = None
         self.low_epoch = None
@@ -330,7 +335,7 @@ class Evidence:
         if not zero_feedback(e):
             self.window = None
         if e.get("first_reason") and not self.report["first_fault"]:
-            fault = {k: v for k, v in e.items() if k.startswith("first_")}
+            fault = {k: v for k, v in e.items() if k.startswith("first_") or k in EXIT_EVIDENCE}
             fault["first_sum_q24"] = first_sum_q24(e)
             fault.update(pick(e, "cal_version bus_version"))
             fault["first_peak_raw_q24"] = e.get("first_peak_q24")
@@ -349,7 +354,7 @@ class Evidence:
         if row.get("error") or row.get("decision"):
             label = "拒绝" + (label or "")
         elif operation == "RELAY" and row.get("decision") == 0:
-            label = "正式吸合受理"
+            label = "继电器吸合请求已受理"
         self.event("receipt", label, operation=operation, request=request, **fields)
         self.status(row, operation == "CAUSE_CLEARED" and row.get("decision") == 0 and not row.get("error"))
 
@@ -459,10 +464,44 @@ class Evidence:
         if key != self.feedback:
             self.event("feedback", **point)
             self.feedback = key
+        self.mark_motion(s)
         self.phase(s, applied)
         if self.pending:
             s["e4_events"] = " · ".join(self.pending)
             self.pending.clear()
+
+    def mark_motion(self, s):
+        e = s["e4"]
+        phase = e.get("state")
+        mode = s.get("adopted_mode")
+        revision = s.get("adopted_revision") if phase in (7, 9) and s.get("groups", 0) & 1 else None
+        ready = bool(mode == 3 and s.get("host_ready"))
+        previous, adopted, arrived, last_exit = self.motion or (None, None, False, 0)
+        labels = []
+
+        def mark(text, tick=None, sample=None):
+            labels.append(text)
+            self.report["markers"].append(dict(label=text, tick=tick or s["tick"], observed=s["tick"],
+                                               sample_id=s["sample_id"] if sample is None else sample,
+                                               exact=bool(tick), revision=revision))
+
+        if phase not in (7, 9):
+            adopted, arrived = None, False
+        if revision and mode in range(1, len(MODES)):
+            if revision != adopted:
+                mark(f"{MODES[mode]}{'给定' if adopted else '启动'}已采用 #{revision}", s.get("adopted_tick"))
+                adopted, arrived = revision, False
+            if ready and not arrived:
+                mark("位置到位")
+            arrived = ready
+        if e.get("exit_sample") != last_exit and e.get("exit_sample"):
+            mark("退出模式", sample=e["exit_sample"])
+        if phase != previous and phase in (0, 8, 11):
+            mark({0: "已停止", 8: "READY", 11: "首故障"}[phase], sample=e.get("first_sample") if phase == 11 else None)
+        self.motion = phase, adopted, arrived, e.get("exit_sample")
+        self.pending.extend(labels)
+        if e.get("angle_switched") or e.get("speed_peaks"):
+            self.report["motion"] = {k: e[k] for k in EXIT_EVIDENCE if k in e}
 
     def phase(self, sample, applied):
         # Include the very first matching readback, even if STOP is next.

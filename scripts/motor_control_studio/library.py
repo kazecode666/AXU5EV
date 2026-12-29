@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime
 import json
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -114,6 +115,44 @@ class Library(QWidget):
             path = path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
+    def round_entries(self, entry):
+        group = entry.get("round_id")
+        device = entry.get("device", {})
+        fields = ("boot", "net_boot", "firmware_commit")
+        if not group or not all(device.get(k) for k in fields):
+            return {}
+        entries = dict(self.e.index)
+        for cap in (self.e.pc, self.e.trace):
+            if cap and hasattr(cap, "record"):
+                entries[str(cap.path.absolute())] = cap.record
+        return {key: data for key, data in entries.items() if data.get("round_id") == group
+                and all(data.get("device", {}).get(k) == device[k] for k in fields)}
+
+    def select_round(self):
+        entries = self.round_entries(self.e.index.get(self.e.selected(), {}))
+        if not entries:
+            self.w.report("记录无本轮标识，请按启动身份与 PL 时间核对后手动勾选。")
+            return
+        self.e.query.clear()
+        report = ["本轮文件 · 已勾选落盘项"]
+        for i in range(self.e.list.count()):
+            item = self.e.list.item(i)
+            data = entries.get(item.data(self.e.path_role), {})
+            saved = data.get("state") == "已保存" and data.get("file")
+            item.setCheckState(Qt.CheckState.Checked if saved else Qt.CheckState.Unchecked)
+        for key, data in sorted(entries.items(), key=lambda pair: pair[1]["time"]):
+            label = data["source"]
+            if label == "Trace":
+                label += f" #{data.get('capture_id', '—')}"
+            state = data["state"]
+            report.append(f"{label} · {state} · {Path(key).parent.name}")
+            evidence = data.get("e42") or {}
+            if fault := evidence.get("first_fault"):
+                disposition = "随清单保存" if evidence.get("fault_sample") and state == "已保存" else "未落盘或未读取"
+                report.append(f"首故障拍 #{fault.get('first_sample')} · {disposition}")
+        self.e.overview.setPlainText("\n".join(report))
+        self.e.notes.setCurrentIndex(0)
+
     def bundle_selected(self):
         from .panels import FILE_IO
 
@@ -205,7 +244,8 @@ class Library(QWidget):
         state = w.fresh_status().get("e4", {})
         status = w.fresh_status()
         if (w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and not state.get("wait")
-                and status.get("selection_confirmed") and state.get("state") in (6, 9)):
+                and status.get("selection_confirmed") and (state.get("state") in (6, 9)
+                    or state.get("state") == 7 and w.trace_trigger.currentData() == 47)):
             return state["state"]
         return None
 
@@ -229,19 +269,25 @@ class Library(QWidget):
         n = self.category.currentIndex()
         category = f"{n+1:02}_{self.categories[n]}"
         name = self.name.text().strip() or self.categories[n]
+        pc = self.e.pc if trace else None
+        parent = getattr(pc, "record", {})
+        round_id = parent.get("round_id") or uuid4().hex
+        if parent.get("round_id"):
+            category, name = pc.path.parent.parent.name, parent["name"]
         self.busy = True
         w.trend_status.setText("正在创建实验…")
         flat = w.is_an706() and w.trend_flat_adc.isChecked()
 
         identity = dict(w.identity)
+        mask = w.trace_trigger.currentData() if fast else 15
 
         def prepare():
             record = dict(time=cap.time, snapshot=cap.params, events=[], sampling="", device=identity)
             if trace:
-                record["channel_mask"] = 31 if fast else 15
+                record["channel_mask"] = mask
             if identity.get("build_id") == E4_BUILD:
                 from .e42_recording import studio_revision
-                record["studio_revision"] = studio_revision()
+                record.update(studio_revision=studio_revision(), round_id=round_id)
             path, data = reserve(root, category, name, source, record)
             return path, data, None if trace else TrendWriter(path, flat, e4=identity.get("build_id") == E4_BUILD)
 
@@ -262,7 +308,17 @@ class Library(QWidget):
             if trace:
                 self.pending_trace = cap
                 w.trace_state.setText("等待高速采样回执")
-                w.send("request", "trace-start", cap.record["channel_mask"])
+                info = w.records.info
+                saved = ()
+                if identity.get("e4_schema") == 8 and info.get("count"):
+                    source = self.e.saved_capture(info)
+                    if not source or not Path(source).is_file():
+                        self.pending_trace = None
+                        self.checkpoint(cap, "未开始 · 上一窗未保存")
+                        self.fail("请先保存上一窗")
+                        return
+                    saved = (info["capture_id"],)
+                w.send("request", "trace-start", mask, *saved)
             else:
                 w.begin_trend(cap.path, writer, cap)
                 self.checkpoint(cap, "记录中")
@@ -273,7 +329,7 @@ class Library(QWidget):
         if cap and hasattr(cap, "record"):
             if cap.evidence:
                 cap.record["e42"] = cap.evidence.report
-            if cap.record.get("channel_mask") == 31 or (cap.record.get("capture") or {}).get("channel_mask") == 31:
+            if cap.record.get("channel_mask") in (31, 47) or (cap.record.get("capture") or {}).get("channel_mask") in (31, 47):
                 label = "已就绪" if state == "高速记录中" else state
                 sampling = f"高速采样 · 10 kHz · {label}"
             else:
@@ -293,7 +349,7 @@ class Library(QWidget):
                 cap.path = unused_file(cap.path.parent, "trace", ".ndjson")
                 cap.record["raw"] = cap.path.name
             r.begin_download(cap.path)
-        elif r.info.get("channel_mask") == 31 and self.w.identity.get("e4_schema") == 7:
+        elif r.info.get("channel_mask") in (31, 47) and self.w.identity.get("e4_schema") == 8:
             from .experiments import Capture, stamp
             if self.busy or r.downloading:
                 return
