@@ -89,7 +89,7 @@ class MotionLimit(QWidget):
         elif e.get("ptp", {}).get("phase") in (1, 2):
             note = "任务结束后可调整"
         elif not master.apply.isEnabled():
-            note = "待运行或允许调速时应用"
+            note = "当前不可调限"
         else:
             note = "范围 1～30"
         self.result.setText(reading + " · " + note)

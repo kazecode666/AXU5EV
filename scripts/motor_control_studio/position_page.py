@@ -336,11 +336,16 @@ class PositionPage(QWidget):
         hint = ("离线预览 · 连接 E4 后可运行" if not active else "等待读取状态" if not status
                 else "本段参数已锁定，结束后再执行" if moving
                 else "位置环就绪 · 执行后按目标运动" if self.move.isEnabled()
+                else "本段到位后再提交新任务" if mode and e.get("state") == 9 and not sample.get("host_ready")
+                else "请核对给定与运行许可" if mode and e.get("state") == 9
                 else "启动后先保持当前位置，等就绪再执行" if mode
                 else "已对齐 · 可应用位置模式" if self.apply.isEnabled()
                 else "请先完成对齐并应用位置模式")
-        self.message.setText(error or hint)
-        set_alert(self.message, bool(error))
+        # Surface the same interruption/fault warning as the live control page,
+        # even while a local preview contains an unfinished edit.
+        alert = active and w.reason.property("alert")
+        self.message.setText(w.reason.text() if alert else error or hint)
+        set_alert(self.message, bool(alert or error))
         ready = sample.get("host_ready") if sample.get("mode") == Mode.POSITION else None
         speed = display_value(sample, PLANNED_SPEED)
         direction = "正向" if speed and speed > 0 else "反向" if speed else "零速" if speed == 0 else "—"

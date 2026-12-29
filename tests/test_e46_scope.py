@@ -306,32 +306,9 @@ class Scope(unittest.TestCase):
         """Display a real generated-model output; feedback is an ideal speed-tracking injection."""
         w, wire = self.w, self.wire
         p = w.position_page
-        w.e4.deck.pick(Mode.POSITION)
-        wire.phase, wire.aligned, wire.contact, wire.charge = 9, True, True, True
-        wire.mode = Mode.POSITION
-        wire.selected = wire.confirmed = wire.run = 5
-        wire.target, wire.position, wire.pos_ready = 40., 39.98, True
-        wire.position_sample.update(qep_count=39980)
-        t0 = wire.frame*5000
-        task = dict(position_mm=40., b_mm=0., v_traj=26., v_pos=28., a_traj=200., j_traj=1000.,
-                    repeat=0, cycles=0, dwell_ms=0)
-        wire.limit, wire.actual_pos_limit = 30, 28
-        wire.ptp.update(task, phase=3, tick=t0, leg=0, cycles=1)
-        wire.ptp["count"] = 0
-        self.ui.phase(9)
-        w.e4.gate.open(False)
-        w.an706_panel.applied = fixtures.AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
-        w.nav[3].click()
-        until(lambda: p.limit.source.effective == 30)
-        p.limit.request.setText("30")
-        for key in ("position_mm", "v_traj", "v_pos", "a_traj", "j_traj"):
-            p.edits[key].setText(f"{task[key]:g}")
-        p.accepted = preview(0., task)
-        p.view.setCurrentIndex(1)
-        p.options["speed_ref_mm_s"].setChecked(True)
-        p.options["position_loop_speed_ref_mm_s"].setChecked(True)
-        p.options["adopted_position_mm"].setChecked(True)
-        timeline = Timeline()
+        # Load the CSV before moving the isolated transport into its active
+        # state. Synchronous disk I/O must never occupy a live poll interval.
+        source = []
         with Path(os.environ["E4_ERT_MOTION"]).open(encoding="utf-8-sig") as stream:
             for i, row in enumerate(csv.DictReader(stream)):
                 if row["segment"] != "1":
@@ -339,7 +316,34 @@ class Scope(unittest.TestCase):
                 if i % 50:
                     continue
                 values = {k: float(val) for k, val in row.items() if k.endswith(("_mm", "_mm_s"))}
-                timeline.append(dict(w.latest, sample_id=i*500, tick=t0+round(float(row["elapsed_s"])*TICK_HZ), **values))
+                source.append((i*500, round(float(row["elapsed_s"])*TICK_HZ), values))
+        task = dict(position_mm=40., b_mm=0., v_traj=26., v_pos=28., a_traj=200., j_traj=1000.,
+                    repeat=0, cycles=0, dwell_ms=0)
+        w.e4.deck.pick(Mode.POSITION)
+        w.nav[3].click()
+        p.limit.request.setText("30")
+        for key in ("position_mm", "v_traj", "v_pos", "a_traj", "j_traj"):
+            p.edits[key].setText(f"{task[key]:g}")
+        p.accepted = preview(0., task)
+        p.view.setCurrentIndex(1)
+        for box in p.options.values():
+            box.setChecked(True)
+        QTest.qWait(200)
+        t0 = wire.frame*5000
+        wire.mode = Mode.POSITION
+        wire.selected = wire.confirmed = wire.run = 5
+        wire.target, wire.position, wire.pos_ready = 40., 39.98, True
+        wire.position_sample.update(qep_count=39980)
+        wire.limit, wire.actual_pos_limit = 30, 28
+        wire.ptp.update(task, phase=3, tick=t0, leg=0, count=0)
+        wire.phase, wire.aligned, wire.contact, wire.charge = 9, True, True, True
+        self.ui.phase(9)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = fixtures.AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        until(lambda: p.limit.source.effective == 30 and p.move.isEnabled())
+        timeline = Timeline()
+        for sid, offset, values in source:
+            timeline.append(dict(w.latest, sample_id=sid, tick=t0+offset, **values))
         with patch.object(w, "timeline", timeline):
             p.draw()
             p.pause.click()
@@ -397,6 +401,10 @@ class Scope(unittest.TestCase):
         c.choose((1,))
         self.assertEqual(len(c.legends[1].items), 4)
         check_styles(self, c)
+        colors = c.colors.copy()
+        c.channels["iq_ref_a"].setChecked(False)
+        c.channels["iq_ref_a"].setChecked(True)
+        self.assertEqual(c.colors, colors)
         w.stop_trend_button.click()
         until(lambda: w.trend_file is None)
         until(lambda: path.exists() and len(csv_rows(path)) > 1)
@@ -412,7 +420,10 @@ class Scope(unittest.TestCase):
         colors = c.colors.copy()
         before = np.array(v.viewRange())
         c.drag_buttons["仅横轴"].click()
+        focus = chart.mapToScene(point(chart, .42, .55))
+        anchor = v.mapSceneToView(focus).x()
         wheel(chart)
+        self.assertAlmostEqual(v.mapSceneToView(focus).x(), anchor, delta=np.ptp(before[0])/chart.width())
         zoomed = np.array(v.viewRange())
         self.assertGreater(zoomed[0, 0], before[0, 0])
         self.assertLess(zoomed[0, 1], before[0, 1])
@@ -437,7 +448,18 @@ class Scope(unittest.TestCase):
         c.unpin.click()
         QTest.qWait(100)
         viewport = chart.viewport()
-        at = point(chart, .32, .55)
+        # On a 400-row trend page the valid loop may occupy only the last
+        # few seconds. Pick two distinct real points within that active span.
+        key = c.selection.currentData()
+        valid = np.flatnonzero(np.isfinite(c.curves[key].yData))
+        self.assertGreater(len(valid), 4)
+
+        def sample_point(fraction):
+            timestamp = c.x[valid[int(fraction*len(valid))]]
+            lo, hi = v.viewRange()[0]
+            return point(chart, (timestamp-lo)/(hi-lo), .56)
+
+        at = sample_point(.32)
         QTest.mouseMove(viewport, at)
         QTest.qWait(100)
         cross, horizontal, tip = c.hairs[c.indices[0]]
@@ -450,11 +472,12 @@ class Scope(unittest.TestCase):
         QTest.mouseClick(viewport, LEFT, NONE, at)
         frozen = (cross.value(), horizontal.value(), tip.toPlainText())
         self.assertTrue(c.pinned)
-        at = point(chart, .72, .61)
+        at = sample_point(.72)
         QTest.mouseMove(viewport, at)
         self.assertEqual((cross.value(), horizontal.value(), tip.toPlainText()), frozen)
         QTest.mouseClick(viewport, LEFT, NONE, at)
         self.assertEqual(len(c.positions), 2)
+        self.assertGreater(c.x[c.positions[1]], c.x[c.positions[0]])
         self.assertIn("Δt", c.cursor.text())
         self.assertIn("Δy", c.cursor.text())
         self.assertIn("峰峰", c.stats.text())
@@ -462,11 +485,12 @@ class Scope(unittest.TestCase):
         self.ui.capture(name)
         path = self.ui.root/(name+"-export.png")
         bounds = np.array(v.viewRange())
+        size = c.size()  # The save notification can resize the chart afterwards.
         if c is self.w.records.charts:
             self.w.records.save_png(path)
         else:
             self.assertTrue(c.snapshot().save(str(path)))
-        self.assertEqual(QImage(str(path)).size(), c.size()*2)
+        self.assertEqual(QImage(str(path)).size(), size*2)
         np.testing.assert_array_equal(np.array(v.viewRange()), bounds)
         check_styles(self, c)
         c.mode_button.click()
