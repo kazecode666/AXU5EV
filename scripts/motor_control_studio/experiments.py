@@ -442,6 +442,12 @@ class Experiments(QSplitter):
         self.title(item, self.index[path])
         return item
 
+    def remove_item(self, key):
+        for i in range(self.list.count()):
+            if self.list.item(i).data(self.path_role) == key:
+                self.list.takeItem(i)
+                break
+
     def title(self, item, data):
         item.setText(f"{data.get('category', '本机')}   /   {data['name']}\n{data['time'][:19]}   ·   {data['source']}")
         item.setToolTip(item.data(Qt.ItemDataRole.UserRole) + "\n" + data["note"])
@@ -630,7 +636,7 @@ class Experiments(QSplitter):
         if info and info.get("channel_mask") in (31, 47):
             sampling = self.trace_summaries[key]
         if cap:
-            if not info or info.get("channel_mask") not in (31, 47):
+            if not info or (info.get("channel_mask") not in (31, 47) and cap.duration != 0):
                 sampling += f" · PC 计时 {cap.elapsed():.2f} s"
             if not info:
                 sampling += f" · {cap.count} 新帧"
@@ -648,10 +654,7 @@ class Experiments(QSplitter):
         else:
             self.persist()
         self.query.clear()
-        for i in range(self.list.count()):
-            if self.list.item(i).data(Qt.ItemDataRole.UserRole) == key:
-                self.list.takeItem(i)
-                break
+        self.remove_item(key)
         self.list.setCurrentItem(self.insert(key))
 
     def exported(self, source, saved):
@@ -824,7 +827,7 @@ class Experiments(QSplitter):
         data = r.info
         saved = bool(self.trace and getattr(self.trace, "record", {}).get("state") == "已保存")
         prior = None
-        if not self.trace and data.get("channel_mask") in (31, 47):
+        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") == 8:
             prior = self.saved_capture(data)
             saved = bool(prior)
         waiting = self.awaiting_download()

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QLineEdit, QMenu, QPushButton, QWidget)
 
 from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD
-from .archive import (CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, bundle_sources, discover,
+from .archive import (CATEGORIES, DEFAULT_ROOT, META, Jobs, TrendWriter, bundle_sources, discover,
                       reserve, safe, unused_file, write_bundle, write_manifest)
 
 
@@ -249,6 +249,26 @@ class Library(QWidget):
             return state["state"]
         return None
 
+    def verified_trace(self, info):
+        """Only on explicit start/download. A cached index must not unlock the controller."""
+        key = self.e.saved_capture(info)
+        if not key:
+            return None
+        path, data = Path(key), self.e.index[key]
+        try:
+            stat = path.stat()
+            manifest = json.loads((path.parent / META).read_text(encoding="utf8"))
+            if (not path.is_symlink() and path.is_file() and manifest.get("raw") == path.name
+                    and manifest.get("file") == data["file"] == [stat.st_size, stat.st_mtime_ns]
+                    and all(manifest.get(k) == data.get(k)
+                            for k in ("state", "device", "capture_id", "trigger_tick"))):
+                return path
+        except (OSError, ValueError, AttributeError):
+            pass
+        data["state"] = "原始数据或清单已变化 · 待重新下载"
+        data.pop("file", None)
+        return None
+
     def begin(self, source, *, require_fast=False):
         w = self.w
         trace = source == "Trace"
@@ -311,11 +331,10 @@ class Library(QWidget):
                 info = w.records.info
                 saved = ()
                 if identity.get("e4_schema") == 8 and info.get("count"):
-                    source = self.e.saved_capture(info)
-                    if not source or not Path(source).is_file():
+                    if not self.verified_trace(info):
                         self.pending_trace = None
                         self.checkpoint(cap, "未开始 · 上一窗未保存")
-                        self.fail("请先保存上一窗")
+                        self.fail("上一窗的原始文件或清单缺失或已变化，请重新下载")
                         return
                     saved = (info["capture_id"],)
                 w.send("request", "trace-start", mask, *saved)
@@ -341,26 +360,32 @@ class Library(QWidget):
     def download(self):
         cap = self.e.trace
         r = self.w.records
+        recover = self.w.identity.get("e4_schema") == 8 and r.info.get("count")
+        if recover and (prior := self.verified_trace(r.info)):
+            self.w.report(f"已下载 · {prior}")
+            return
         if cap and hasattr(cap, "record") and cap.capture_id == r.info.get("capture_id"):
             if cap.record["state"] == "已保存" and cap.path.is_file():
                 self.w.report(f"已下载 · {cap.path}")
                 return
             if cap.path.exists() or cap.path.with_name(cap.path.name + ".partial").exists():
+                # A replacement shares the experiment manifest. Retire only the stale index key.
+                key = str(cap.path.absolute())
+                if self.e.index.get(key) is cap.record:
+                    self.e.index.pop(key)
+                    self.e.remove_item(key)
                 cap.path = unused_file(cap.path.parent, "trace", ".ndjson")
                 cap.record["raw"] = cap.path.name
             r.begin_download(cap.path)
-        elif r.info.get("channel_mask") in (31, 47) and self.w.identity.get("e4_schema") == 8:
+        elif recover:
             from .experiments import Capture, stamp
             if self.busy or r.downloading:
-                return
-            if (prior := self.e.saved_capture(r.info)) and Path(prior).is_file():
-                self.w.report(f"已下载 · {prior}")
                 return
             info, identity, root = dict(r.info), dict(self.w.identity), self.root
             worker, now = self.w.worker, stamp()
             n = self.category.currentIndex()
             category = f"{n+1:02}_{self.categories[n]}"
-            name = self.name.text().strip() or f"恢复高速采样_{info['capture_id']}"
+            name = self.name.text().strip() or f"恢复采样_{info['capture_id']}"
             self.busy = True
 
             def ready(result):
