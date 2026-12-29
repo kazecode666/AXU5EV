@@ -139,8 +139,8 @@ module e4_control_tb;
         d.stage=$sformatf("fault_%0d",mode);
         to_run(RUN);
         case(mode)
-            1,2: begin
-                d.stimulus[47:32]=mode==1 ? -16'sd433 : 16'h7fff;
+            1,2,8: begin
+                d.stimulus[47:32]=mode==1 ? -16'sd433 : mode==8 ? 16'sd433 : 16'h7fff;
                 d.at_phase(275);
                 @(posedge d.clk); #0.001;
                 d.check(d.pwm_enable && !d.adc.current_trip,"pre-trip P275");
@@ -150,17 +150,32 @@ module e4_control_tb;
                 d.check(d.adc.current_trip && power_pins===0 && d.pwm_stop,"P276 fast veto");
                 d.receive_frame();
                 d.read_rt('h70,data);
-                d.check(data==mode,"first trip cause");
+                d.check(data==(mode==8 ? 1 : mode),"first trip cause");
                 d.read_rt('h74,data);
                 d.check(data==fault_id,"first trip frame");
                 d.read_rt('h78,data);
-                d.check(data==(mode==1 ? 433*d.GAIN_I : 0),"first trip magnitude");
+                d.check(data==(mode==2 ? 0 : 433*d.GAIN_I),"first trip magnitude");
+                d.read_rt('hdc,data);
+                if (mode==2) d.check(data[1:0]==0,"no phase invented for invalid sample");
+                else begin
+                    d.check(data==32'h1f03,"valid trip phase C, raw, Udc and phases");
+                    d.read_rt('he0,data);
+                    d.check($signed(data)==(mode==1 ? 433 : -433)*d.GAIN_I,"first signed trip");
+                    $display("E4_TRIP sample=%0d phase=C iq24=%0d limit=%0d",fault_id,$signed(data),`E4_I_TRIP_Q24);
+                    d.read_rt('hf4,data);
+                    d.check($signed(data[15:0])==(mode==1 ? -433 : 433),"first raw C");
+                    d.read_rt('hfc,data); d.check(data==15729*51202,"first trip CH5");
+                end
                 ack();
                 d.stimulus[47:32]=16'hffff;
                 d.put(1,'h84,1);
                 d.receive_frame();
                 d.read_rt('h70,data);
-                d.check(data==mode,"STOP and loss of ARM preserve cause");
+                d.check(data==(mode==8 ? 1 : mode),"STOP and loss of ARM preserve cause");
+                if (mode!=2) begin
+                    d.read_rt('hec,data);
+                    d.check($signed(data)==(mode==1 ? 433 : -433)*d.GAIN_I,"latched first C after STOP");
+                end
                 ack();
             end
             3: begin
@@ -270,6 +285,244 @@ module e4_control_tb;
         $display("CH5_RELAY PASS manual=1 no_bus=1 release=1 permit_loss=1 STOP=1 ERRI=1 overrun=1");
     endtask
 
+    // Exercise the signed fractional product of each sealed T10 lane.
+    // Equal inputs here check rounding, separate ADC words in test_modes
+    // check the board routing and phase identity.
+    logic signed [15:0] raw;
+    logic signed [31:0] bias;
+    wire signed [63:0] rounded [0:2];
+    wire [2:0] valid;
+    AX03C_AN706_CH1_Ia lane_a(d.clk,!d.rst_n,1'b1,raw,bias,-32'sd58182,
+        1'b1,1'b1,1'b1,1'b1,1'b1,rounded[0],valid[0]);
+    AX03C_AN706_CH2_Ib lane_b(d.clk,!d.rst_n,1'b1,raw,bias,-32'sd58182,
+        1'b1,1'b1,1'b1,1'b1,1'b1,rounded[1],valid[1]);
+    AX03C_AN706_CH3_Ic lane_c(d.clk,!d.rst_n,1'b1,raw,bias,-32'sd58182,
+        1'b1,1'b1,1'b1,1'b1,1'b1,rounded[2],valid[2]);
+    task automatic round_check(input integer code, offset, expected);
+        raw=code; bias=offset;
+        repeat (3) @(negedge d.clk);
+        for (int k=0;k<3;k++)
+            d.check(valid[k] && rounded[k]==expected,"signed T10 nearest/even");
+    endtask
+    initial begin
+        wait(d.rst_n);
+        @(negedge d.clk);
+        for (int sign=-1;sign<=1;sign+=2) begin
+            round_check(sign*12, sign*12*65536, 0);
+            round_check(sign*12, sign*(12*65536+16384), sign*14546);
+            round_check(sign*12, sign*(12*65536+49152), sign*43636);
+            round_check(-sign*120, sign*65536, sign*121*58182);
+        end
+        $display("E4_ROUND PASS channels=3 signed_gain=-58182 q16_bias=1 ties_even=1");
+    end
+
+    wire history_pass;
+    e4_history_tb history_check(.passed(history_pass));
+    localparam [31:0] VOLTAGE=32'h63f, CURRENT_FIXED=32'h43b;
+    localparam [63:0] QUARTER=64'd6746518852;
+    localparam signed [31:0] HALF=32'sd8388608;
+    // Independent elaboration of the sealed DUT with the same frozen inputs.
+    // Check the wiring and all port conversions against its exact outputs.
+    wire [31:0] ref_u, ref_v, ref_w;
+    wire [63:0] ref_id, ref_iq, ref_ud, ref_uq, ref_raw_d, ref_raw_q;
+    AX04_FOC_FOC_DUT original(
+        .clk(d.clk), .reset(d.adc.controller.core_reset), .reset_FOC_DUT_tc(1'b0),
+        .clk_enable(1'b1), .ia(d.adc.controller.foc.ia_h), .ib(d.adc.controller.foc.ib_h),
+        .ic(d.adc.controller.foc.ic_h), .theta_e(d.adc.controller.foc.theta_h),
+        .omega_e(d.adc.controller.foc.omega_h), .iq_ref(d.adc.controller.foc.iq_h),
+        .id_ref(d.adc.controller.foc.id_h), .PI_Reset_EN(d.adc.controller.foc.pi_h),
+        .Vdc(d.adc.controller.foc.vdc_h), .ce_out(),
+        .duty_u_cmd(ref_u), .duty_v_cmd(ref_v), .duty_w_cmd(ref_w),
+        .obs_id(ref_id), .obs_iq(ref_iq), .obs_ud(ref_ud), .obs_uq(ref_uq),
+        .obs_ud_raw(ref_raw_d), .obs_uq_raw(ref_raw_q));
+    integer matched=0;
+    always @(posedge d.clk) if (d.adc.controller.foc.phase==314 &&
+            d.adc.controller.capture_valid && !d.adc.controller.foc.voltage_h) begin
+        d.check({ref_u,ref_v,ref_w,ref_id,ref_iq,ref_ud,ref_uq,ref_raw_d,ref_raw_q} ===
+            {d.adc.controller.foc.du,d.adc.controller.foc.dv,d.adc.controller.foc.dw,
+             d.adc.controller.foc.obs_id,d.adc.controller.foc.obs_iq,
+             d.adc.controller.foc.obs_ud,d.adc.controller.foc.obs_uq,
+             d.adc.controller.foc.obs_ud_raw,d.adc.controller.foc.obs_uq_raw},
+             "closed-loop T06 exact duty and all dq ports");
+        matched++;
+    end
+
+    // At P300, submit the requested k+1 reference and retire the IRQ.
+    task automatic issue(input logic [31:0] flags, input integer rd, rq,
+                         input logic [63:0] theta, input int result=1);
+        d.version++;
+        d.put(1,'h88,d.sample_id+500);
+        d.put(1,'ha0,rd); d.put(1,'ha4,rq);
+        d.put(1,'ha8,0); d.put(1,'hac,0);
+        d.put(1,'hb0,theta[31:0]); d.put(1,'hb4,theta[63:32]);
+        d.put(1,'hb8,flags); d.put(1,'hbc,d.version);
+        d.put(1,'h8c,32'h434f4d4d);
+        d.read_rt('h28,data);
+        d.check(data==result,"test reference receipt");
+        ack();
+    endtask
+
+    task automatic check_history(input logic [31:0] id, input logic [63:0] tick,
+                      input logic [31:0] expected_seq);
+        d.read_diag(12'h800 | (id & 12'h7fc),data);
+        d.check(data==expected_seq,"requested history sequence");
+        d.read_diag('h08,data); d.check(data[0],"history valid");
+        d.read_diag('h18,data); d.check(data==id,"requested sample");
+        d.read_diag('h1c,data); d.check(data==tick[31:0],"requested tick low");
+        d.read_diag('h20,data); d.check(data==tick[63:32],"requested tick high");
+    endtask
+
+    function automatic real magnitude(input real x);
+        return x<0 ? -x : x;
+    endfunction
+
+    task automatic check_open(input integer rd, rq, input logic [63:0] theta,
+                              input integer expected_vdc);
+        real alpha, beta, uv, vw;
+        logic [31:0] du,dv,dw;
+        d.at_phase(3030);
+        d.check(d.pwm_enable && d.applied_seq==d.sample_id &&
+            d.adc.controller.foc_pi && d.adc.controller.foc_voltage,"open-loop adoption with PI clear");
+        d.check(d.adc.controller.foc_vdc==expected_vdc,"measured same-slot bus");
+        d.check(d.adc.raw_dq=={32'(rq>>>4),32'(rd>>>4)} &&
+                d.adc.dq_observation[127:64]==d.adc.raw_dq,"ud/uq raw and limited at Q20");
+        d.check(d.adc.controller.foc_theta==theta,"test angle reaches the transforms");
+        du=d.adc.controller.duty_u; dv=d.adc.controller.duty_v; dw=d.adc.controller.duty_w;
+        alpha=(theta==0 ? rd : -rq)/16777216.0;
+        beta=(theta==0 ? rq : rd)/16777216.0;
+        // Line differences cancel the SVPWM common mode. Use the ADC-derived
+        // Udc at this sample, not the nominal value or an estimated voltage.
+        uv=($itor(du)-$itor(dv))*(expected_vdc/16777216.0)/1073741824.0;
+        vw=($itor(dv)-$itor(dw))*(expected_vdc/16777216.0)/1073741824.0;
+        $display("E4_VOLTAGE sample=%0d theta_q32=%0d ud=%0d uq=%0d bus=%0d duty=%0d,%0d,%0d uv=%f vw=%f",
+            d.sample_id,theta,rd,rq,expected_vdc,du,dv,dw,uv,vw);
+        d.check(magnitude(uv-(1.5*alpha-0.86602540378*beta))<0.0001 &&
+                magnitude(vw-1.73205080757*beta)<0.0001,"inverse Park + SVPWM line voltage");
+    endtask
+
+    task automatic test_modes;
+        logic [31:0] id, seq_id;
+        logic [63:0] tick;
+        logic [95:0] duties;
+        logic [31:0] last_version;
+        d.stage="polarity";
+        d.put(1,'h90,1);
+        d.stimulus[47:0]=0;
+        d.receive_good(); ack();
+        for (int lane=0;lane<3;lane++) begin
+            for (int sign=-1;sign<=1;sign++) begin
+                d.stimulus[47:0]=0;
+                d.stimulus[16*lane+:16]=sign*64;
+                d.receive_frame();
+                d.read_rt('hc0,data);
+                d.check($signed(data)==-sign*64*d.GAIN_I,"negative gain at IRQ, i_sum observation");
+                ack();
+                d.at_phase(2511);
+                d.read_diag(0,data);
+                for (int k=0;k<3;k++) begin
+                    d.read_diag('h34+4*k,data);
+                    d.check($signed(data)==(k==lane ? -sign*64*d.GAIN_I : 0),
+                        "signed Q24 amplitude, order and unexcited lanes");
+                end
+                d.read_diag('h150,data);
+            end
+        end
+        $display("E4_POLARITY PASS CH1/A CH2/B CH3/C G24=-58182 zero_and_plus_minus_64");
+        d.stimulus[47:0]=0;
+        d.stage="fixed_current";
+        start_session();
+        step('h30,REL);
+        step('h31,EN);
+        d.receive_frame(); issue(CURRENT_FIXED,HALF,-20132659,0);
+        d.receive_frame(); issue(CURRENT_FIXED,-HALF,20132659,0);
+        d.at_phase(3030);
+        d.check(d.pwm_enable && !d.adc.controller.foc_pi &&
+            $signed(d.adc.raw_dq[31:0])>0 && $signed(d.adc.raw_dq[63:32])<0 &&
+            d.adc.raw_dq!=d.adc.dq_observation[127:64],"fixed current PI and limiter");
+        $display("E4_CURRENT raw=%0d,%0d limited=%0d,%0d",
+            $signed(d.adc.raw_dq[31:0]),$signed(d.adc.raw_dq[63:32]),
+            $signed(d.adc.dq_observation[95:64]),$signed(d.adc.dq_observation[127:96]));
+        d.receive_frame(); issue(CURRENT_FIXED,0,0,QUARTER);
+        d.at_phase(3030);
+        d.check($signed(d.adc.raw_dq[31:0])<0 && $signed(d.adc.raw_dq[63:32])>0,"reversed PI response");
+        d.receive_frame(); issue(PWM_OFF,0,0,0);
+        d.at_phase(3030);
+        d.check(d.pwm_enable && d.adc.controller.foc_id==0 && d.adc.controller.foc_iq==0 &&
+            d.adc.controller.foc_theta==QUARTER,"zero current references at nonzero fixed angle");
+        step('h33,READY);
+        step('h31,RELEASE);
+        d.receive_frame(); ack(); stop();
+
+        // Apply only the existing P3 values. Explicitly check the conversion,
+        // active bias and still valid three-phase calibration.
+        d.put(1,'h90,1);
+        d.receive_good(); ack();
+        d.put(0,'h124,57638); d.put(0,'h110,16013616);
+        d.put(0,'h12c,25); d.put(0,'h130,16);
+        d.stimulus[79:64]=14512;
+        d.receive_good(); d.read_rt('hd4,data);
+        d.check(data==57638 && d.adc.bus_bias==16013616,"P3 coefficients retained");
+        d.read_rt('h7c,data);
+        d.check(data==822358904 && d.adc.cal_count==1024,"P3 effective Q24 and calibration");
+        for (int i=0;i<3;i++)
+            d.check(d.adc.active_version[i]==19 && d.adc.active_bias[i]==0,"P3 leaves phase bias intact");
+        $display("E4_CH5 PASS G24=57638 B16=16013616 raw=14512 Udc_Q24=%0d",data);
+        ack();
+        d.stage="voltage";
+        start_session();
+        d.receive_frame(); issue(REL,0,0,0);
+        d.receive_frame(); issue(EN,0,0,0);
+        d.receive_frame(); issue(VOLTAGE,HALF,0,0);
+        d.receive_frame();
+        id=d.sample_id; tick=d.sample_tick; last_version=d.version;
+        issue(VOLTAGE,HALF,0,0);
+        check_open(HALF,0,0,822358904);
+        duties={d.adc.controller.duty_u,d.adc.controller.duty_v,d.adc.controller.duty_w};
+        d.read_diag(0,seq_id);
+        d.stimulus[47:0]={16'hffec,16'hffc4,16'd200};
+        d.receive_frame(); issue(VOLTAGE,-HALF,0,0);
+        d.read_rt('h58,data);
+        d.check(data[3:0]==15,"i_sum > 100 mA does not gate PWM");
+        check_open(HALF,0,0,822358904);
+        d.check(duties=={d.adc.controller.duty_u,d.adc.controller.duty_v,d.adc.controller.duty_w} &&
+            d.adc.dq_observation[63:0]!=0,"changing currents do not modulate voltage");
+        d.receive_frame(); issue(VOLTAGE,0,HALF,0);
+        check_open(-HALF,0,0,822358904);
+        d.receive_frame(); issue(VOLTAGE,0,-HALF,0);
+        check_open(0,HALF,0,822358904);
+        d.receive_frame(); issue(VOLTAGE,HALF,0,QUARTER);
+        check_open(0,-HALF,0,822358904);
+        d.stimulus[79:64]=10898;
+        d.receive_frame(); issue(VOLTAGE,0,0,QUARTER);
+        check_open(HALF,0,QUARTER,614055172);
+        d.receive_frame(); issue(PWM_OFF,0,0,0);
+        check_open(0,0,QUARTER,614055172);
+        d.receive_frame(); issue(READY,0,0,0);
+        d.receive_frame(); issue(RELEASE,0,0,0);
+        d.receive_frame(); ack(); stop();
+        check_history(id,tick,seq_id);
+        d.read_diag('hb0,data);
+        d.check(data[8] && data[1] && !data[4],"history has valid voltage reference");
+        d.read_diag('hc0,data); d.check(data==last_version,"history adopted version");
+        d.read_diag('hd0,data); d.check(data==HALF,"history ud_ref");
+        d.read_diag('h10c,data); d.check(data==id,"history PWM receipt");
+        d.read_diag('h150,data);
+        $display("E4_VOLTAGE PASS signed_axes=4 fixed_angle=2 feedback_independent=1 history_after_stop=1");
+        d.stimulus[47:0]=0;
+        for (int invalid=0;invalid<4;invalid++) begin
+            start_session();
+            d.receive_frame();
+            case (invalid)
+                0: issue(VOLTAGE,HALF+1,0,0,4);
+                1: issue(VOLTAGE,0,-HALF-1,0,4);
+                2: issue(VOLTAGE & ~32'd4,0,0,0,4);
+                3: issue(VOLTAGE & ~32'd1024,0,0,0,4);
+            endcase
+            d.check(!d.armed && d.inhibit && power_pins===0,"invalid voltage packet revokes");
+        end
+        $display("E4_REJECT PASS voltage_positive=1 voltage_negative=1 no_reset=1 no_test_angle=1");
+    endtask
+
     initial begin
         d.stream=$fopen("timing.csv","w");
         wave=$fopen("e4_wave.csv","w");
@@ -281,7 +534,7 @@ module e4_control_tb;
         d.stimulus[47:0]=0;
         d.erri_n=0;
         logging=1;
-        d.read_rt(0,data); d.check(data==32'h45345004,"PL ID");
+        d.read_rt(0,data); d.check(data==32'h45345005,"PL ID");
         d.read_rt('hcc,data); d.check(data==d.GAIN_V,"PL CH5 gain");
         d.read_rt('hc8,data); d.check(data[2]==0,"initial config tag");
         d.read_rt('h6c,data); d.check(data==`E4_I_TRIP_Q24,"PL trip");
@@ -306,7 +559,7 @@ module e4_control_tb;
         d.put(1,'h90,1);
         for (int k=0;k<4;k++) begin
             d.put(0,12'(12'h100+4*k),32'd65536);
-            d.put(0,12'(12'h114+4*k),d.GAIN_I);
+            d.put(0,12'(12'h114+4*k),k<3 ? -d.GAIN_I : d.GAIN_I);
         end
         d.put(0,'h128,15); d.put(0,'h12c,7); d.put(0,'h130,1);
         d.put(1,'h5c,7500);
@@ -349,7 +602,7 @@ module e4_control_tb;
             d.read_diag('h00,data); d.read_diag('h14,data);
             d.check(data[13] && !data[16:14],"diagnostic reports only new rejection");
             d.read_diag('h148,data);
-            d.put(0,'h114,d.GAIN_I); d.put(0,'h12c,12); d.put(0,'h130,1);
+            d.put(0,'h114,-d.GAIN_I); d.put(0,'h12c,12); d.put(0,'h130,1);
             d.receive_frame(); d.read_rt('hc4,data); ack();
             d.check(!data[9] && !data[8],"new valid APPLY retires rejection");
             $display("E4_CAL_RECOVERY PASS denied->clear timeout(P0@2047)->apply frozen_tag=0 live_tag=1 rejected_gain=0 diag=bit13");
@@ -502,8 +755,12 @@ module e4_control_tb;
             stop();
             d.check(d.starts_seen==3 && {d.seen_h,d.seen_l,d.checked_h,d.checked_l}==12'hfff,
                 "six pins, first valley and dead time, three starts");
-            for(int mode=1;mode<=7;mode++) failure(mode);
+            for(int mode=1;mode<=8;mode++) failure(mode);
+            test_modes();
+            d.check(matched>=10,"T06 sampled comparison executed");
+            $display("E4_CLOSED_EQUIVALENCE PASS full_width_dq_duties=%0d",matched);
         end
+        d.check(history_pass,"full history stress complete");
         $display("AN706_E4 PASS trip_q24=%0d hash=%0d checks=%0d starts=%0d held_drops=%0d",
             `E4_I_TRIP_Q24,`MC_HASH,d.checks,d.starts_seen,relay_drops);
         $fclose(wave); $fclose(d.stream);
