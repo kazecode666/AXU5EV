@@ -183,7 +183,7 @@ class Workspace(QWidget):
 
         if compact != self.compact:
             self.compact = compact
-            self.w.fit.setText("缩放" if compact else "自动缩放")
+            self.w.fit.setText("跟随" if compact else "继续跟随")
             self.w.trend_window.setFixedWidth(92 if compact else 108)
             for item in (self.w.fit, self.w.charts.mode_button, self.w.pause_draw, self.w.plot_config,
                          self.w.record_button, self.w.trend_window, self.w.channel_menu):

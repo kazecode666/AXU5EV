@@ -2,7 +2,7 @@
 import json
 from unittest.mock import patch
 from zipfile import ZipFile
-from math import isclose
+from math import isclose, isnan
 from time import monotonic
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -257,9 +257,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         graph.selection.setCurrentIndex(graph.selection.findData("ib_a"))
         test.assertAlmostEqual(graph.curves["ib_a"].yData[-1], row["ib_a"])
         if graph.rows[-2][1] is None:
-            marker = graph.isolated["ib_a"]
-            test.assertTrue(marker.isVisible())
-            test.assertAlmostEqual(marker.getData()[1][-1], row["ib_a"])
+            test.assertIsNone(graph.curves["ib_a"].opts["symbol"])
+            test.assertTrue(isnan(graph.curves["ib_a"].yData[-2]))
+            graph.place(graph.x[-1])
+            test.assertIn("ib · A", graph.cursor.text())
         test.assertIn(f"ib 有效 {len(rows)} 点", graph.stats.text())
         capture(w, root / "fault-history.png", "提前结束 · 采集漏帧为零，保护拍缺控制回读", stage="E4-4B")
         exp = w.experiments

@@ -10,9 +10,9 @@ from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from .diagnostic_values import stop_reason
-from .scope import ScopeTools
+from .scope import DEFAULT_COLORS, REFERENCES, ScopeTools, signal_pen
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
-from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
+from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, display_value, meaning
 from .telemetry import first_peak_q24, first_speed_um_s
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
@@ -174,7 +174,6 @@ class Charts(ScopeTools, QWidget):
         self.colors = {}
         self.zoom_buttons = []
         self.plots, self.curves = [], {}
-        self.isolated = {}
         self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
         self.event_lines = {}
@@ -223,10 +222,9 @@ class Charts(ScopeTools, QWidget):
             chart.showGrid(x=True, y=True, alpha=0.16)
             chart.hideButtons()
             for name, key, _, _, color in series:
-                reference = key in REFERENCE_FIELDS or key in ("ud_ref_v", "uq_ref_v")
-                pen_style = Qt.PenStyle.DashLine if reference else Qt.PenStyle.SolidLine
-                self.colors[key] = color
-                self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
+                self.colors[key] = DEFAULT_COLORS.get(color, color)
+                self.curves[key] = chart.plot(pen=signal_pen(key, self.colors[key]), connect="finite")
+                self.curves[key].setZValue(1 if key in REFERENCES else 0)
                 self.selection.addItem(f"{name}  /  {unit}", key)
                 self.selection.setItemData(self.selection.count()-1, meaning(key, name), Qt.ItemDataRole.ToolTipRole)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
@@ -271,9 +269,10 @@ class Charts(ScopeTools, QWidget):
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
         # Axis drags in pyqtgraph may report both mouse-enabled axes.
+        self.follow = False
+        self.locked.emit()
         if not axes[0] or (left, right) == self.synced_x:
             return
-        self.follow = False
         self.synced_x = left, right
         for index in self.indices:
             if index != source:
@@ -306,14 +305,16 @@ class Charts(ScopeTools, QWidget):
             self.resize_plots(self.full_sizes)
         self.show_events()
 
-    def set_color(self, key, color):
+    def set_color(self, key, color, *, resolve=True):
         if not QColor(color).isValid():
             return
         self.colors[key] = color
         pen = self.curves[key].opts["pen"]
         pen.setColor(QColor(color))
         self.curves[key].setPen(pen)
-        self.update_titles()
+        if resolve:
+            self.resolve_colors()
+            self.update_titles()
 
     def add_signal(self, key):
         index = next(i for i, lines in enumerate(self.series) if any(x[1] == key for x in lines))
@@ -327,6 +328,7 @@ class Charts(ScopeTools, QWidget):
             title = next(line[0] for line in self.series[index] if line[1] == key)
             legend.addItem(self.curves[key], title)
             legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
+            self.fit_legend(index)
 
     def choose(self, indices):
         indices = tuple(indices)
@@ -350,6 +352,7 @@ class Charts(ScopeTools, QWidget):
         for key, default in desired.items():
             self.move_signal(key, routes.get(key, default))
         self.targets = routes
+        self.resolve_colors()
         indices = tuple(i for i in indices if self.series[i]) or (next(i for i, x in enumerate(self.series) if x),)
         self.indices = indices
         for i, legend in enumerate(self.legends):
@@ -359,6 +362,7 @@ class Charts(ScopeTools, QWidget):
                     if preset_visible(indices, key) or self.curves[key].isVisible():
                         legend.addItem(self.curves[key], title)
                         legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
+                self.fit_legend(i)
         for frame in self.frames:
             frame.hide()
         for pos, index in enumerate(indices):
@@ -574,6 +578,8 @@ class Charts(ScopeTools, QWidget):
         self.show_rows(self.rows, self.window)
 
     def clear_cursor(self):
+        self.pinned = False
+        self.hide_tip()
         self.positions.clear()
         if self.scope_range.currentIndex() == 1:
             self.stats.set_groups(("—",))
@@ -594,7 +600,7 @@ class Charts(ScopeTools, QWidget):
         if target < self.x.min() or target > self.x.max():
             self.clear_cursor()
             return
-        self.place(target)
+        self.probe(index, event.scenePos(), pin=True)
 
     def show_events(self):
         # Associate a receipt with the next PC sample only. Keep the full
@@ -667,25 +673,9 @@ class Charts(ScopeTools, QWidget):
         for line in (line for i in self.indices for line in self.series[i]):
             data = np.array([display_value(sample, line) for _, sample in self.rows], dtype=float)
             curve = self.curves[line[1]]
-            valid = np.isfinite(data)
-            single = np.count_nonzero(valid) == 1
-            curve.setData(self.x, data, connect="finite", symbol="o" if single else None,
-                          symbolSize=5, symbolBrush=self.colors[line[1]], symbolPen=None)
-            # An independent final ADC frame can follow a feedback epoch
-            # boundary. The line must break there, yet the sample itself
-            # must remain visible, even with earlier valid points.
-            lone = valid.copy()
-            lone[1:] &= ~valid[:-1]
-            lone[:-1] &= ~valid[1:]
-            key = line[1]
-            if not single and lone.any():
-                if key not in self.isolated:
-                    marker = self.isolated[key] = pg.ScatterPlotItem(size=7, pen=None)
-                    marker.setParentItem(curve)
-                self.isolated[key].setData(x=self.x[lone], y=data[lone], brush=self.colors[key])
-                self.isolated[key].show()
-            elif key in self.isolated:
-                self.isolated[key].hide()
+            # Keep lone valid samples in the source and cursor/statistics.
+            # No symbols or interpolation across gaps, even in short windows.
+            curve.setData(self.x, data, connect="finite", symbol=None)
         self.update_hints()
         if self.dq_empty != dq_empty:
             self.dq_empty = dq_empty
