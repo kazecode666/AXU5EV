@@ -74,7 +74,7 @@ class Wire:
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
                     e4_schema=8, e4_abi=0x45340008, u_q24=c["u_q24"],
                     firmware_commit=self.commit, a53_commit=self.commit, r5_commit=self.commit,
-                    i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
+                    i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], v_max=c["v_max"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
         if self.commit == "2e5613c80e7d9da27fe2144b660ad296213fbffb":
             info.update(build_id=parameters.E4_PREVIOUS, application_id=0x45344106, pl_interface_id=0x45345004, e4_schema=6, e4_abi=0x45340006,
@@ -675,7 +675,7 @@ class E4Studio(unittest.TestCase):
 
     def test_default_denied_and_stop(self):
         w, wire = self.setup_ui(False)
-        for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
+        for mismatch in (dict(pl_hash=0), dict(v_max=31), dict(trip_q24=1), dict(protection_source="bench-v1"),
                          dict(r5_commit=None), dict(r5_commit="b"*40), dict(a53_commit=None),
                          dict(u_q24=51201), dict(e4_abi=0x45340003), dict(params="foreign"), dict(e4_schema=1), dict(application_id=0x45344101),
                          dict(build_id="mbdl4-e4-1"), dict(application_id=0x4158520d),

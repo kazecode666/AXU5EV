@@ -23,7 +23,7 @@ EDIT = REFERENCE_FIELDS | E4_EDIT
 PARAMS = {
     "kp_acr": ("电流环 Kp", "V/A"), "ki_acr": ("电流环 Ki", "V/(A·s)"),
     "kp_asr": ("速度环 Kp", "A·s/mm"), "ki_asr": ("速度环 Ki", "A/mm"),
-    "kp_pos": ("位置环 Kp", "1/s"), "v_limit": ("速度给定限幅", "mm/s"),
+    "kp_pos": ("位置环 Kp", "1/s"), "v_limit": ("默认速度上限", "mm/s"),
     "iq_limit": ("iq 给定限幅", "A"), "x_soft": ("软限位", "mm"),
 }
 EXTRA = {
@@ -45,11 +45,12 @@ E4_FIELDS = {
     "foc": "FOC 电压资格", "charge": "预充确认", "contact": "触点确认",
     "step": "退出步骤", "source": "保护来源",
     "i_trip": "相电流保护", "v_trip": "速度保护", "v_margin": "构建余量",
+    "v_limit": "当前运行上限", "v_pos": "当段位置环限速",
     "heartbeat": "心跳剩余", "first": "首故障采样号",
     "first_current": "首故障单相电流峰值", "first_speed": "首故障速度", "record": "保护记录",
 }
 E4_NAMES = {"e4." + key: title for key, title in E4_FIELDS.items()}
-E4_UNITS = {"e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧",
+E4_UNITS = {"e4.v_limit": "mm/s", "e4.v_pos": "mm/s", "e4.i_trip": "A峰值", "e4.v_trip": "mm/s", "e4.v_margin": "mm/s", "e4.heartbeat": "帧",
             "e4.first_current": "A", "e4.first_speed": "mm/s", "e4.raw": "count", "e4.adc": "V", "e4.ch5": "V"}
 NAMES = COMMON | INTERLOCKS | {"udc": PARAMS["udc"][0]}
 E3_NAMES = {k: MEANINGS.get(k, name) for k, name in NAMES.items() if k not in EDIT and not k.startswith("diag.")}
@@ -92,6 +93,10 @@ def e4_values(w):
     if e["state"] == 7 and w.identity.get("firmware_commit") == D5_FIRMWARE:
         values["e4.v_trip"] = "对齐期间未启用"
     f = e["flags"]
+    current = w.e4.fresh_sample()
+    for key in ("v_limit", "v_pos"):
+        if current.get(key) is not None and (key != "v_pos" or current.get("mode") == Mode.POSITION):
+            values["e4." + key] = f"{current[key]:g}"
     values.update({"e4.state": "CH5 独立标定" if f & CH5_MODE else state_name(DISPLAY_STATES, e["state"]),
                    "e4.step": state_name(STEPS, e["step"]) if e["state"] == 10 else "—",
                    "e4.reset": "低 · 有效" if bits & 64 else "高",
