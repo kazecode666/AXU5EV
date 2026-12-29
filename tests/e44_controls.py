@@ -1,5 +1,7 @@
 """E4-4B commissioning sequence shared with Flow's localhost-only C fixture."""
 import json
+from unittest.mock import patch
+from zipfile import ZipFile
 from math import isclose
 from time import monotonic
 from PySide6.QtCore import Qt
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from test_motor_control_studio import Action, Mode, csv_rows, until
 from scripts.motor_control_studio.selection import Phase, REF_KEYS, adopted
+from scripts.motor_control_studio.charts import VOLTAGE_PHASES
 from scripts.motor_control_studio.telemetry import load_record, export_csv
 
 
@@ -170,10 +173,14 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(w.control["drive_status"] & 15, 3)
         test.assertIn("驱动已使能，PWM 未输出", w.reason.text())
         if mode == Mode.VOLTAGE:
+            until(lambda: "尚未开启" in w.trace_state.text())
+            test.assertIn("短窗尚未开启", w.reason.text())
             shot("enable", "驱动已使能 · 仍须手动启动才会输出 PWM")
         if fault:
             touch(w.fast_capture)
-            until(lambda: w.records.info.get("active"))
+            until(lambda: w.records.info.get("active") and "已就绪，等待启动" in w.trace_state.text())
+            test.assertNotIn("尚未开启", w.trace_state.toolTip())
+            shot("armed", "短窗已就绪 · 等待启动首拍")
             act(Action.START)
             return
         if mode == Mode.POSITION:
@@ -206,6 +213,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertIn("B 相", w.reason.text())
         test.assertIn("1.5 Apeak", w.reason.text())
         shot("fault", "模拟 B 相过流 · 控制器保护停机，短窗提前结束")
+        marker, = [line for line in w.charts.event_lines.values() if "B 相电流超限" in line.label.toPlainText()]
+        test.assertTrue(marker.label.isVisible())
+        test.assertIn("事件标在下一次 PC 采样处", marker.toolTip())
+        test.assertIn("1.5 Apeak", marker.toolTip())
         act(Action.STOP)
         until(lambda: w.an706_panel.stop_check and w.an706_panel.stop_check.closed)
         test.assertEqual(w.an706_panel.stop_check.result, "passed")
@@ -237,6 +248,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         w.nav[2].click()
         w.records.open_record(path)
         until(lambda: w.records.raw_path == path and w.records.loaded)
+        span = f"{(rows[-1]['tick'] - rows[0]['tick']) * 1000 / info['pl_ticks_hz']:g} ms"
+        test.assertIn(span, w.experiments.heading.text())
+        test.assertIn(span, w.experiments.overview.toPlainText())
+        test.assertIn(f"完整帧 {len(rows)-1}/{len(rows)}", w.records.file_state.text())
         graph = w.records.charts
         graph.choose((0,))
         graph.selection.setCurrentIndex(graph.selection.findData("ib_a"))
@@ -245,7 +260,28 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             marker = graph.isolated["ib_a"]
             test.assertTrue(marker.isVisible())
             test.assertAlmostEqual(marker.getData()[1][-1], row["ib_a"])
+        test.assertIn(f"ib 有效 {len(rows)} 点", graph.stats.text())
         capture(w, root / "fault-history.png", "提前结束 · 采集漏帧为零，保护拍缺控制回读", stage="E4-4B")
+        exp = w.experiments
+        for i in range(exp.list.count()):
+            item = exp.list.item(i)
+            if item.data(exp.path_role) in (str(path), str(trend)):
+                item.setCheckState(Qt.CheckState.Checked)
+        graph.presets[VOLTAGE_PHASES].trigger()
+        test.assertEqual(graph.indices, VOLTAGE_PHASES)
+        QTest.qWait(150)
+        capture(w, root / "bundle.png", "勾选长趋势与短窗 · 打包所选记录保留原件与故障拍", stage="E4-4B")
+        bundle = root / "pair.zip"
+        with patch("scripts.motor_control_studio.library.QFileDialog.getSaveFileName",
+                   return_value=(str(bundle), "")):
+            QTest.mouseClick(w.library.bundle_button, Qt.MouseButton.LeftButton)
+        until(lambda: not w.library.jobs.pending, 20)
+        test.assertTrue(bundle.is_file(), w.notice.text())
+        with ZipFile(bundle) as z:
+            test.assertEqual(len(z.namelist()), 5)
+            for f in (trend, path, w.fault_capture.saved, trend.parent / "experiment.json", path.parent / "experiment.json"):
+                member, = [x for x in z.namelist() if x.endswith(f"_{f.parent.name}/{f.name}")]
+                test.assertEqual(z.read(member), f.read_bytes())
         print("PASS first fault, STOP, saved", len(rows), info["trigger_id"], stop["first_sample"], path, flush=True)
         return
     pick(Mode.SPEED)
@@ -260,6 +296,11 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     test.assertAlmostEqual(w.latest["uq_v"], -.25, places=4)
     update(dict(ud_v=-.5, uq_v=.25, fine_phase_rad=-.3), fixed=True)
     shot("voltage", "电压开环 · 独立 d/q 指令与模拟负载响应")
+    w.charts.presets[VOLTAGE_PHASES].trigger()
+    test.assertEqual(w.charts.indices, VOLTAGE_PHASES)
+    samples(2)
+    capture(w, root / "polarity.png", "电压指令与三相电流 · 共用时间轴查看三相与 i_sum", stage="E4-4B")
+    touch(e.deck.wave)
     update(dict(ud_v=0, uq_v=0, fine_phase_rad=0), fixed=True)
     ready()
     test.assertFalse(w.control["e4"]["flags"] & 128)
@@ -347,7 +388,8 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     ready()
     start(Mode.CURRENT, dict(id_a=0, iq_a=.03))
     touch(w.fast_capture)
-    until(lambda: w.records.info.get("active"))
+    until(lambda: w.records.info.get("active") and "已就绪，等待新给定生效" in w.trace_state.text())
+    shot("update-ready", "短窗已就绪 · 等待新给定实际生效")
     update(dict(iq_a=-.08))
     until(lambda: w.records.info.get("full"), 12)
     shot("capture", "在线更新触发 10 kHz 短窗 · PC 趋势同时采集")
@@ -376,6 +418,8 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     w.nav[2].click()
     w.records.open_record(path)
     until(lambda: w.records.raw_path == path and w.records.loaded)
+    test.assertIn("25.5 ms", w.experiments.heading.text())
+    test.assertIn("完整帧 256/256", w.experiments.overview.toPlainText())
     capture(w, root / "history.png", "高速采样回看 · 已保存 256 点", stage="E4-4B")
     (root / "adoption.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf8")
     print("PASS 5 modes, 256/256, END, saved and reopened", path, flush=True)

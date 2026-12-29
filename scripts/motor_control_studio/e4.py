@@ -858,7 +858,7 @@ class E4Panel:
         elif phase in (3, 4, 5, 8) and Action.SELECT in allowed and not same:
             reason = "请应用模式与给定。此步不会启动 PWM。"
         elif phase == 4 and Action.RELAY in allowed:
-            reason = "请结合电源侧实测判断预充。确认完成后单击「请求继电器吸合」，存疑勿点。"
+            reason = "确认电源侧预充完成后点「请求继电器吸合」"
         remind = phase in (3, 4) and bool(e["flags"] & PRECHARGE_REMINDER)
         if remind:
             reason += "\n进入预充准备已超过 10 秒，预充是否完成请现场确认"
