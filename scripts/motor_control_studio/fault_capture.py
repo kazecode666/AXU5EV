@@ -29,7 +29,12 @@ def fault_snapshot(reply, identity):
                     "position_loop_speed_ref_mm_s", "command_revision", "mode", "alignment_state",
                     "selected_id_a", "selected_iq_a", "selected_speed_mm_s", "selected_position_mm",
                     "fine_phase_rad", "auto_phase_rad", "commit_version", "p0_version", "p0_target",
-                    "adopted_revision", "adopted_mode", "fixed_angle", "stage_readback", "control_state"):
+                    "fixed_angle", "stage_readback", "control_state", "quality", "fault", "stop_reason",
+                    "host_status", "host_receipt_revision", "commit_target", "commit_result", "commit_accepted",
+                    "accepted_version", "accepted_target", "reference_permitted", "host_ready", "alignment_done",
+                    "speed_trip_enabled", "p0_valid", "pwm_receipt", "qep_feedback_epoch", "qep_feedback_qualified",
+                    "adopted_revision", "adopted_mode", "adopted_angle_rad", "adopted_speed_mm_s",
+                    "adopted_position_mm", "adopted_id_a", "adopted_iq_a", "adopted_ud_v", "adopted_uq_v"):
             row[key] = None
     if not groups & 4:
         for key in ("id_ref_a", "iq_ref_a", "ud_ref_v", "uq_ref_v", "electrical_angle_rad",

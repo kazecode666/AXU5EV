@@ -234,7 +234,7 @@ class Library(QWidget):
         cap = self.e.trace
         r = self.w.records
         if cap and hasattr(cap, "record") and cap.capture_id == r.info.get("capture_id"):
-            if cap.record["state"] == "已保存":
+            if cap.record["state"] == "已保存" and cap.path.is_file():
                 self.w.report(f"已下载 · {cap.path}")
                 return
             if cap.path.exists() or cap.path.with_name(cap.path.name + ".partial").exists():
@@ -245,7 +245,7 @@ class Library(QWidget):
             from .experiments import Capture, stamp
             if self.busy or r.downloading:
                 return
-            if prior := self.e.saved_capture(r.info):
+            if (prior := self.e.saved_capture(r.info)) and Path(prior).is_file():
                 self.w.report(f"已下载 · {prior}")
                 return
             info, identity, root = dict(r.info), dict(self.w.identity), self.root

@@ -76,6 +76,9 @@ def discover(root):
                         raise ValueError("原始数据长度已更改")
                     data["file"] = [stat.st_size, stat.st_mtime_ns]
                 else:
+                    data.pop("file", None)
+                    if data.get("state") == "已保存":
+                        data["state"] = "缺少原始数据"
                     data["sampling"] = data.get("state", "缺少原始数据")
                 result[str(path.absolute())] = data
             except (AttributeError, KeyError, IndexError, TypeError, ValueError, OSError) as error:

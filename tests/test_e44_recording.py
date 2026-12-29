@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from scripts.motor_control_client import MotorControlClient, RequestError
 from scripts.motor_control_studio.experiments import compare_files
-from scripts.motor_control_studio.archive import reserve, write_manifest
+from scripts.motor_control_studio.archive import discover, reserve, write_manifest
 from scripts.motor_control_studio.fault_capture import fault_snapshot
 from scripts.motor_control_studio.library import recover_trace
 from scripts.motor_control_studio.record_view import applied_text
@@ -91,7 +91,8 @@ class Records(unittest.TestCase):
         packet = fault_snapshot(reply, self.identity)
         self.assertEqual(first_peak_q24(packet["latch"]), 150000000)
         self.assertEqual(packet["sample"]["adc_lanes"][1], dict(raw=1017))
-        for key in ("duty_u_q30", "ud_ref_v", "ud_raw_v", "adopted_revision", "tick", "encoder_angle_rad"):
+        for key in ("duty_u_q30", "ud_ref_v", "ud_raw_v", "adopted_revision", "tick", "encoder_angle_rad",
+                    "adopted_ud_v", "adopted_angle_rad", "pwm_receipt", "p0_valid", "reference_permitted"):
             self.assertIsNone(packet["sample"][key])
         for mismatch in (dict(net_boot=13), dict(e4=dict(latch, first_sample=1000))):
             with self.assertRaises(ValueError):
@@ -113,6 +114,12 @@ class Records(unittest.TestCase):
             return recover_trace(self.root, identity, self.info, "01_电流", "续传", "2026-12-29")[0]
         self.assertEqual(recover(self.identity), path)
         self.assertNotEqual(recover(dict(self.identity, boot=13)), path)
+        data.update(state="已保存", file=[111, 222])
+        write_manifest(path.parent, data)
+        restored = discover(self.root)[0][str(path)]
+        self.assertNotIn("file", restored)
+        self.assertEqual(restored["state"], "缺少原始数据")
+        self.assertEqual(recover(self.identity), path)
 
 
 if __name__ == "__main__":
