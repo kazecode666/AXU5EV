@@ -171,6 +171,51 @@ class Modes(E4):
         self.command(Action.START, accept=False)
         self.reopen = False
 
+    def position_ready_race(self, run):
+        self.start_test(run, mode=Mode.ALIGNMENT, d=0)
+        self.run_frames(43100)
+        self.select(Mode.POSITION, d=0.125)
+        self.command(Action.ENABLE)
+        previous = self.command(Action.START)
+        assert self.received(previous, 600)["host_ready"]
+        self.c.fixture_e2_stream(0)
+        try:
+            # Synchronize to one ERT 10 ms in-position check. Drift just
+            # beyond the 20 um tolerance, then return and settle 599 frames.
+            self.c.fixture_move(21, 1)
+            for _ in range(100):
+                if not self.request("sample")["sample"]["host_ready"]:
+                    break
+                self.c.fixture_advance(1, 0)
+            else:
+                raise AssertionError("No ERT readiness check")
+            self.c.fixture_move(-21, 1)
+            self.c.fixture_advance(598, 0)
+            assert self.request("sample")["sample"]["host_ready"]
+            self.request("trace-start", 31)
+            rejected = self.command(Action.SETPOINT, d=0.375, position=1)
+            self.c.fixture_move(21, 1)  # next ERT check withdraws Ready
+            for frames in (1, 110):
+                self.c.fixture_advance(frames, 0)
+                s = self.request("sample")["sample"]
+                assert s["host_receipt_revision"] == rejected and s["host_status"] == 3
+                assert s["adopted_revision"] == previous and s["adopted_position_mm"] == 0
+                assert s["adopted_id_a"] == s["id_ref_a"] == 0.125, s
+            assert not self.request("trace-status")["triggered"]
+            self.c.fixture_move(-21, 1)
+            self.c.fixture_advance(600, 0)
+            same = self.command(Action.SETPOINT, d=-0.25)  # same position, id only
+            s = self.received(same)
+            assert s["host_status"] == 5 and s["adopted_position_mm"] == 0 and s["id_ref_a"] == -0.25
+            assert self.request("trace-status")["trigger_revision"] == same
+            sent = self.command(Action.SETPOINT, d=-0.125, position=1)
+            s = self.received(sent)
+            assert s["host_status"] == 2 and s["adopted_position_mm"] == 1 and s["id_ref_a"] == -0.125
+            self.command(Action.STOP)
+            print("PASS position Ready race, retained 0 mm and 0.125 A, revisions", previous, rejected, same, sent)
+        finally:
+            self.c.fixture_e2_stream(1)
+
     def trace_fault(self, run, *, update):
         previous = self.start_test(run, start=update)
         if update:
@@ -257,5 +302,6 @@ if __name__ == "__main__":
         session.delayed_fault(run)
         session.trace_fault(run, update=False)
         session.trace_fault(run, update=True)
+        session.position_ready_race(run)
     finally:
         (args.output / "mode-wire.json").write_text(json.dumps(session.wire, indent=1))
