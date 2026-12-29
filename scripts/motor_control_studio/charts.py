@@ -529,7 +529,7 @@ class Charts(ScopeTools, QWidget):
             self.plots[key[0]].removeItem(self.event_lines.pop(key))
         for key in sorted(events - self.event_lines.keys()):
             _, x, text = key
-            alert = any(word in text for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))
+            alert = any(word in text.replace("清故障", "") for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))
             color = "#B03427" if alert else "#256981"
             # InfLineLabel expects a format string. Historical CSV is data.
             caption = text.split(" · ")[-1][:8].replace("{", "{{").replace("}", "}}")
@@ -611,7 +611,9 @@ class Charts(ScopeTools, QWidget):
                 self.plots[i].getAxis("left").setStyle(showValues=not dq_empty)
             self.update_titles()
         if self.follow:
-            self.apply_range()
+            # Hidden panels receive fresh data and ranges on set_preset.
+            # Scrolling every hidden axis on every poll can starve the UI.
+            self.apply_range(visible_only=True)
         self.update_stats()
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
@@ -634,7 +636,7 @@ class Charts(ScopeTools, QWidget):
         self.clear_cursor()
         self.update_stats()
 
-    def apply_range(self):
+    def apply_range(self, *, visible_only=False):
         if self.window is not None:
             right = max(self.window, self.last_drawn_time)
             left = right - self.window
@@ -647,7 +649,7 @@ class Charts(ScopeTools, QWidget):
         else:
             left, right = 0., 1.
         self.synced_x = left, right
-        for plot in self.plots:
+        for plot in ([self.plots[i] for i in self.indices] if visible_only else self.plots):
             plot.setXRange(left, right, padding=0)
 
     def set_window(self, seconds):
@@ -660,6 +662,8 @@ class Charts(ScopeTools, QWidget):
         if self.stats_bar.isHidden():
             return
         left, right = self.plots[self.indices[0]].getViewBox().viewRange()[0]
+        if self.window is None and self.follow and self.x.size:
+            left, right = self.x.min(), self.x.max()
         if self.scope_range.currentIndex():
             if len(self.positions) != 2:
                 self.stats.set_groups(("—",))
