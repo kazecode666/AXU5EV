@@ -470,11 +470,18 @@ EXPORT int fixture_check_trip(uint32_t sample, int valid, double speed)
 EXPORT unsigned fixture_trip(void) { return trip_latch; }
 EXPORT unsigned fixture_running_frames(void) { return running_frames; }
 EXPORT void fixture_drop(void) { mbdl4_disconnected(); }
+#ifdef E4_CONTROL
+EXPORT void fixture_advance(unsigned frames, uint32_t now_ms);
+#endif
 EXPORT void fixture_move(int step, unsigned frames)
 {
     for (unsigned i = 0; i < frames; ++i) {
         pl.feedback.raw_count += (uint32_t)step;
+#ifdef E4_CONTROL
+        fixture_advance(1, 0);
+#else
         frame(true);
+#endif
     }
 }
 #endif
@@ -502,9 +509,9 @@ EXPORT uint32_t fixture_writes(void) { return e3_writes; }
 #endif
 #ifdef E4_CONTROL
 /* Offline P2509 test double only. The production ERT, supervisor and command
- * words run above. A stationary, balanced RL load exercises changing ADC and
+ * words run above. A balanced RL test load exercises changing ADC and
  * dq diagnostics in the GUI. The actual FPGA datapath is tested separately
- * in RTL. No QEP motion or controller acceptance is manufactured here. */
+ * in RTL. QEP is stationary unless explicitly stimulated by fixture_move. */
 static void e4_observe_foc(const uint32_t *ref)
 {
     const double bus = simulated_e4.bus * 0x1p-24;

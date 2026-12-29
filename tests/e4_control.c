@@ -513,19 +513,21 @@ static void startup(void)
     assert(e4.state == E4_ALIGNMENT);
 }
 
-static void alignment_trace(bool gap)
+static void alignment_trace(const char *name)
 {
+    const bool gap = !strcmp(name, "trace-gap");
+    const bool delayed = !strcmp(name, "trace-delay");
     assert(!ax05a_trace_start(E4_ALIGN_TRACE));
     enable_alignment();
     assert(!(simulated_drive & 8u) && ax05a_trace_start(E4_ALIGN_TRACE));
     assert(!ax05a_trace_poll() && !ax05a_trace_start(AX05A_ALL));
     ok(AX05A_ALIGN_START);
-    const unsigned count = gap ? 8u : AX05A_TRACE_CAPACITY;
-    for (unsigned n = 0; online_trace.count < count && n < count + 5; ++n) {
+    const unsigned count = gap ? 8u : delayed ? 9u : AX05A_TRACE_CAPACITY;
+    for (unsigned n = 0; online_trace.count < count && n < count + (delayed ? 1u : 5u); ++n) {
         advance_frames(1);
         if (gap && n == 5) assert(!ax05a_trace_poll()); /* skip absent slot */
         pl.phase = 2509;
-        if (online_trace.count == 0 && n < 2) assert(!ax05a_trace_poll());
+        if (!delayed && online_trace.count == 0 && n < 2) assert(!ax05a_trace_poll());
         pl.phase = 2510;
         if (drive.adopted != 7) {
             assert(!ax05a_trace_poll());
@@ -545,16 +547,36 @@ static void alignment_trace(bool gap)
         observation[73] = 1u << 17;
         if (gap && n == 6) observation[64]--;
         host_history_publish();
+        if (delayed) {
+            if (n == 5) ++ps_history[ps_index(pl.feedback.id)].tick;
+            continue;
+        }
         if (!gap && n % 9u != 0 && n + 6u < count) continue; /* occupied foreground */
         while (ax05a_trace_poll()) {}
     }
     if (gap) {
         ok(AX05A_STOP);
         assert(!ax05a_trace_poll());
+    } else if (delayed) {
+        /* Keep recording the PL after STOP, without polling in foreground.
+         * A repeated STOP must not extend this already closed window. */
+        assert(!online_trace.count && drive.adopted == 7);
+        const uint32_t last = pl.feedback.id;
+        ok(AX05A_STOP);
+        assert(!safety.armed && !pl.io_enable && !(simulated_drive & 15u));
+        for (unsigned i = 0; i < 30; ++i) {
+            advance_frames(1);
+            adc_snapshot(drive.config, e4.cal_version);
+            host_history_publish();
+            if (i == 15) ok(AX05A_STOP);
+        }
+        for (unsigned i = 0; i < 40 && online_trace.active; ++i) ax05a_trace_poll();
+        assert(!online_trace.active && online_trace.count == count && online_records[count-1].sample_id == last);
     }
     Ax05aTraceInfo info = ax05a_trace_info();
-    assert(info.triggered && !info.update_trigger && info.ended_early == gap && !info.control_missing);
-    assert(!info.active && info.full == !gap && info.discontinuous == gap &&
+    assert(info.triggered && !info.update_trigger && info.ended_early == (gap || delayed));
+    assert(info.control_missing == (unsigned)delayed);
+    assert(!info.active && info.full == !(gap || delayed) && info.discontinuous == gap &&
            info.missed == (gap ? 1u : 0u) && info.count == count);
     Ax05aSample row;
     uint64_t start = 0;
@@ -562,6 +584,11 @@ static void alignment_trace(bool gap)
     for (unsigned i = 0; i < count; i++) {
         assert(ax05a_trace_read(info.capture_id, i, &row));
         if (!i) start = row.tick;
+        if (delayed && i == 4) {
+            assert(row.sample_id == info.trigger_id + i * AX04B_ID_STEP && row.tick == start + i * AX04B_TICK_STEP);
+            assert(row.groups == AX05A_ADC && row.current_valid && !row.ps.p0_valid && !row.ps.pwm_receipt);
+            continue;
+        }
         assert(row.ps.p0_valid && row.ps.p0_target == row.sample_id && row.ps.tick == row.tick);
         assert((row.ps.stage_readback & 7u) == 7u && (row.ps.stage_readback & 8u || !i));
         if (!gap) assert(row.sample_id == drive.alignment_start_id + i * AX04B_ID_STEP &&
@@ -573,7 +600,7 @@ static void alignment_trace(bool gap)
             valid++;
         }
     }
-    assert(valid == count - (gap ? 2u : 0u));
+    assert(valid == count - (gap ? 2u : (unsigned)delayed));
     printf("PASS Trace count=%u valid=%u missed=%u span=%llu ticks\n", count, valid,
            info.missed, (unsigned long long)(row.tick - start));
 }
@@ -1029,13 +1056,29 @@ static void five_modes(const char *name)
         simulated_e4.peak = MC_TRIP_Q24;
         simulated_e4.trip_phase = 0x1f02u;
         simulated_e4.trip_signed = -MC_TRIP_Q24;
+        simulated_e4.trip_samples[0] = 1u << 22;
+        simulated_e4.trip_samples[1] = -MC_TRIP_Q24;
+        simulated_e4.trip_samples[2] = 1u << 23;
+        simulated_e4.trip_samples[3] = 10813u | (11312u << 16);
+        simulated_e4.trip_samples[4] = 10814u;
+        simulated_e4.trip_samples[5] = 17777u;
+        simulated_e4.trip_samples[6] = 48u << 24;
         pl.status = AX04B_INHIBIT_LATCHED;
         advance_frames(1);
         assert(e4.first_phase == 2 && e4.first_signed_q24 == -(int32_t)MC_TRIP_Q24 &&
                e4.first_reason == AX04B_STOP_PHASE_CURRENT);
         ok(AX05A_STOP);
-        advance_frames(3);
+        advance_frames(PS_HISTORY + 1u);
         assert(e4.first_phase == 2 && e4.first_signed_q24 == -(int32_t)MC_TRIP_Q24);
+        /* The foreground missed the P2509 slot entirely. The hardware trip
+         * latch must still be useful, without inventing the tick or P0. */
+        e4_fault_poll();
+        Ax05aSample fault;
+        assert(e4_fault_read(e4.first_sample, &fault) && !e4_fault_read(e4.first_sample + AX04B_ID_STEP, &fault));
+        assert(fault.tick == UINT64_MAX && fault.groups == AX05A_ADC && !fault.ps.p0_valid);
+        assert(fault.an706.raw_valid && fault.an706.raw[1] == 11312 && fault.an706.raw[4] == 17777);
+        assert(fault.current_valid && fault.ib_a == -1.5 && fault.an706.current_sum_a == -0.75);
+        assert(fault.an706.vdc_v == 48 && (fault.an706.valid_mask & 55u) == 55u);
     } else if (strstr(name, "-reject")) {
         pl.reject_next = AX04B_COMMIT_SAFETY;
         Ax05aReply update = dq(AX05A_SETPOINT, 0.03, 0, 0);
@@ -1301,8 +1344,8 @@ int main(int argc, char **argv)
         printf("PASS %s trip=%d um/s (before ARM)\n", name, e4.first_speed_um_s);
         return 0;
     }
-    if (!strcmp(name, "trace") || !strcmp(name, "trace-gap")) {
-        alignment_trace(!strcmp(name, "trace-gap"));
+    if (!strcmp(name, "trace") || !strcmp(name, "trace-gap") || !strcmp(name, "trace-delay")) {
+        alignment_trace(name);
         return 0;
     }
     if (exit_case(name)) return 0;
