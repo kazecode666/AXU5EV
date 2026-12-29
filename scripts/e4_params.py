@@ -40,25 +40,28 @@ def validate(c):
     if (c["phase_sign"] != [-1, -1, -1] or c["i_q24"] <= 0 or c["dc_q24"] <= 0
             or c["u_test_limit"] != 0.5 or c["u_test_q24"] != 8388608
             or math.sqrt(2)*c["u_test_limit"] > c["rs"]*c["id_limit"]):
-        raise ValueError("E4 d5 needs signed ABC, positive magnitudes and the reviewed voltage bound")
+        raise ValueError("E4 d6 needs signed ABC, positive magnitudes and the reviewed voltage bound")
     if c["zero_n"] != 1024:
         raise ValueError("E4 requires 1024 zero samples")
     if not all(type(c[k]) in (int, float) and math.isfinite(c[k])
-               for k in ("i_trip", "v_trip", "v_margin")):
+               for k in ("i_trip", "v_trip", "v_margin", "v_max")):
         raise ValueError("Non-numeric E4 protection")
     q = 1 << 24
     vector = math.floor(math.hypot(c["id_limit"], c["iq_limit"]) * q + .5)
     if not (c["trip_ready"] is True and 0 < c["i_trip"] <= 2 and
             vector < c["trip_q24"] == math.floor(c["i_trip"] * q) and
-            c["v_margin"] > 0 and c["v_limit"] < c["v_trip"] <= 100*c["tau"]/(2*math.pi) and
-            c["v_trip"] >= c["v_limit"] + c["v_margin"]):
+            1 <= c["v_traj"] <= c["v_pos"] <= c["v_limit"] <= c["v_max"] <= 30 and
+            1 <= c["a_traj"] <= 200 and 1 <= c["j_traj"] <= 1000 and
+            c["v_max"]**2/(2*c["acc_dn"]) < (c["x_hard"] - c["x_soft"])/2 and
+            c["v_margin"] >= 10 and c["v_trip"] == 100 <= 100*c["tau"]/(2*math.pi) and
+            c["v_trip"] >= c["v_max"] + c["v_margin"]):
         raise ValueError("Invalid E4 thresholds or margin")
 
 
 def design():
     spec = json.loads(SPEC.read_bytes())
     p = spec.pop("policy")
-    if set(spec) != {"i_trip", "v_trip", "v_margin", "u_gain", "u_test_limit"}:
+    if set(spec) != {"i_trip", "v_trip", "v_margin", "v_max", "u_gain", "u_test_limit"}:
         raise ValueError("Incomplete E4 design")
     src = (SPEC_SOURCE / "init_params.m").read_text(encoding="utf8")
     signs, = re.findall(r"^c\.phase_sign = \[([^\]]+)\];", src, re.M)

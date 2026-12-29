@@ -11,6 +11,7 @@ if unified
     assert(~any(present) && isequaln(c,init_params()),'E4 requires current daily parameters');
     spec=jsondecode(fileread(fullfile(fileparts(mfilename('fullpath')),'e4.json')));
     c.u_gain=spec.u_gain;
+    c.v_max=spec.v_max;
     c.u_test_limit=spec.u_test_limit;
     c.u_test_q24=round(c.u_test_limit*2^24);
     for name=guard
@@ -37,7 +38,15 @@ assert(c.rs>0 && c.ld>0 && c.lq>0 && c.kf>0 && c.xi>0);
 assert(c.kp_acr>0 && c.ki_acr>0 && c.kaw_acr>0 && c.kaw_acr<=1);
 assert(c.iq_limit>0 && c.iq_limit<=1.2 && c.id_limit>0 && c.id_limit<=0.5);
 assert(c.id_align>0 && c.id_align<=c.id_limit && c.iq_int_limit>0 && c.iq_int_limit<=min(c.iq_limit,0.2));
-assert(c.v_limit>0 && c.v_limit<=20 && c.v_pos>0 && c.v_pos<=c.v_limit && c.v_traj>0 && c.v_traj<=c.v_pos);
+if unified
+    assert(1<=c.v_traj && c.v_traj<=c.v_pos && c.v_pos<=c.v_limit && c.v_limit<=c.v_max && c.v_max<=30);
+    assert(c.a_traj>=1 && c.j_traj>=1);
+    % Only a reference-ramp budget. Real stopping distance requires measurement.
+    assert(c.v_max^2/(2*c.acc_dn)<(c.x_hard-c.x_soft)/2);
+    assert(c.v_trip==100 && c.v_margin>=10 && c.v_max+c.v_margin<=c.v_trip);
+else
+    assert(c.v_limit>0 && c.v_limit<=20 && c.v_pos>0 && c.v_pos<=c.v_limit && c.v_traj>0 && c.v_traj<=c.v_pos);
+end
 assert(c.acc_up>0 && c.acc_up<=100 && c.acc_dn>0 && c.acc_dn<=100);
 assert(c.a_traj>0 && c.a_traj<=200 && c.j_traj>0 && c.j_traj<=1000);
 assert(c.x_soft>=0.001 && c.x_soft>c.x_dead && c.x_dead>=0 && c.x_soft<=110 && c.x_hard>c.x_soft && c.x_hard<=120);

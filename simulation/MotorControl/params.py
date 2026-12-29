@@ -40,7 +40,7 @@ def export(run, *, release=False, verify=False, e4=None):
             raise ValueError("Unclassified E4 generation")
         # Bind the register/comparator image to the entire E4 policy, not only the dq clamps.
         c["e4"] = e4
-        pl.update(b"AXU5EV-E4-D5:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
+        pl.update(b"AXU5EV-E4-D6:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
     sig = int(pl.hexdigest()[:8], 16) & 0x7fffffff
     ert = sha256(json.dumps({name: digest for name, digest in sources(run).items()
                              if name.startswith("r5/")}, sort_keys=True).encode())
@@ -55,6 +55,7 @@ def export(run, *, release=False, verify=False, e4=None):
                    f"#define MC_V_TRIP {float(c['v_trip'])!r}"])
     header.append("#define MC_PHASE_SIGN {" + ",".join(map(str, c["phase_sign"])) + "}")
     if e4 is not None:
+        header += [f"#define MC_V_MAX {c['v_max']}"]
         header += [f"#define MC_U_TEST_LIMIT {c['u_test_limit']}", f"#define MC_U_TEST_Q24 {c['u_test_q24']}u"]
         header += [f"#define MC_I_TRIP {float(c['i_trip'])!r}", f"#define MC_V_MARGIN {float(c['v_margin'])!r}"]
         header.extend(f"#define MC_{key.upper()} {value}u" for key, value in e4.items())
