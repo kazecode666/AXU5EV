@@ -14,6 +14,9 @@ module motor_foc_control #(
  input wire signed [31:0] ref_id,ref_iq,input wire signed [39:0] ref_omega,
  input wire [31:0] ref_vdc,input wire ref_pi_reset,input wire [31:0] ref_version,
  input wire ref_arm,invalidate,
+`ifdef E4_CONTROL
+ input wire ref_voltage,
+`endif
  input wire auto_ready,auto_online,input wire [31:0] auto_applied_seq,
  output reg auto_valid,output reg [38:0] auto_compare,output reg [31:0] auto_seq,
  output wire auto_inhibit,output reg status_strobe,output reg [1023:0] debug_o
@@ -39,6 +42,9 @@ module motor_foc_control #(
  reg signed [39:0] foc_theta,foc_omega;
  reg [31:0] foc_vdc;
  reg foc_pi;
+`ifdef E4_CONTROL
+ reg foc_voltage;
+`endif
  wire [31:0] core_du,core_dv,core_dw,core_frame_id;
  wire [12:0] core_capture_edge;
  wire core_result_valid,hold_violation;
@@ -48,6 +54,9 @@ module motor_foc_control #(
  // 保护分母仅供无资格计算，回读为零且任何占空比都不得报价。
  wire [31:0] core_vdc=(SAME_FRAME_VDC && !capture_valid) ? IDLE_DENOMINATOR_Q24 : foc_vdc;
  axu5ev_foc_frame_top foc(.clk(clk),.global_reset(core_reset),.timing_restart(1'b0),
+`ifdef E4_CONTROL
+  .voltage_mode(foc_voltage),
+`endif
   .ia(foc_ia),.ib(foc_ib),.ic(foc_ic),.iq_ref(foc_iq),.id_ref(foc_id),
   .theta_e(foc_theta),.omega_e(foc_omega),.integrator_clear(foc_pi),.vdc(core_vdc),
   .duty_u(core_du),.duty_v(core_dv),.duty_w(core_dw),.frame_id(core_frame_id),
@@ -88,6 +97,9 @@ module motor_foc_control #(
  assign auto_inhibit=!run_permitted || !ref_arm || invalidate || lock_blocked || !auto_online;
  always @(posedge clk) begin
   if(rst) begin
+`ifdef E4_CONTROL
+   foc_voltage<=0;
+`endif
    tracking<=0;core_started<=0;sample_age<=0;frame_sample_id<=0;frame_sample_tick<=0;
    feedback_seen<=0;feedback_good<=0;frame_cancelled<=0;
    feedback_ia<=0;feedback_ib<=0;feedback_ic<=0;feedback_theta<=0;frame_vdc<=0;
@@ -121,6 +133,9 @@ module motor_foc_control #(
     foc_theta<=usable ? feedback_theta : 0;foc_omega<=usable ? ref_omega : 0;
     foc_vdc<=usable ? selected_vdc : (SAME_FRAME_VDC ? 32'd0 : 32'd805306368);
     foc_pi<=!usable || ref_pi_reset;
+`ifdef E4_CONTROL
+    foc_voltage<=usable && ref_voltage;
+`endif
     if(!usable) begin
      invalid_count<=invalid_count+1'b1;run_permitted<=0;auto_valid<=0;waiting_applied<=0;
     end
@@ -181,6 +196,9 @@ module motor_foc_control #(
  always @* begin
   debug_o=0;
   debug_o[0*32+:32]={24'd0,foc_pi,frame_late,lock_blocked,auto_inhibit,auto_valid,hold_violation,capture_valid,core_started};
+`ifdef E4_CONTROL
+  debug_o[8]=foc_voltage;
+`endif
   debug_o[1*32+:32]=capture_id;debug_o[2*32+:64]=capture_tick;
   debug_o[4*32+:32]=capture_ref_version;
   debug_o[5*32+:32]=foc_ia;debug_o[6*32+:32]=foc_ib;debug_o[7*32+:32]=foc_ic;

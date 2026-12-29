@@ -46,7 +46,7 @@ module ax04b_realtime_axi #(
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi RREADY" *) input wire s_axi_rready,
     input wire frame_publish_i,
     input wire [287:0] frame_data_i,
-    input wire [129:0] e4_frame_i,
+    input wire [322:0] e4_frame_i,
     output wire ch5_relay_o,
     input wire p0_i,
     input wire [31:0] p0_sample_id_i,
@@ -149,11 +149,22 @@ module ax04b_realtime_axi #(
     wire signed [31:0] ref_id_q24 = shadow_ref[31:0], ref_iq_q24 = shadow_ref[63:32];
     wire [31:0] version_delta = ref_version - accepted_version;
     wire recent_version = !accepted_seen || (version_delta != 0 && !version_delta[31]);
-    wire reference_shape_ok = ref_flags[31:9] == 0 && (E4_ENABLED || !ref_flags[8]) &&
+    // The transport stays eight words wide. Only E4 voltage references
+    // repurpose the d/q words as signed Q24 V. They require a deliberate
+    // test angle, PI reset and an active PWM request, never a silent bypass.
+    localparam signed [31:0] TEST_V_Q24 = 32'sd8388608; // 0.5 V per axis
+    wire voltage_cmd = E4_ENABLED && ref_flags[9];
+    wire fixed_test = E4_ENABLED && ref_flags[10];
+    wire voltage_ok = fixed_test && ref_flags[2] &&
+        ref_id_q24 >= -TEST_V_Q24 && ref_id_q24 <= TEST_V_Q24 &&
+        ref_iq_q24 >= -TEST_V_Q24 && ref_iq_q24 <= TEST_V_Q24;
+    wire current_ok = ref_id_q24 >= -ID_LIMIT_Q24 && ref_id_q24 <= ID_LIMIT_Q24 &&
+        ref_iq_q24 >= -IQ_LIMIT_Q24 && ref_iq_q24 <= IQ_LIMIT_Q24;
+    wire reference_shape_ok = ref_flags[31:11] == 0 && (E4_ENABLED || ref_flags[10:8]==0) &&
+        (!fixed_test || (ref_flags[0] && ref_flags[1])) &&
         shadow_ref[127:104] == {24{shadow_ref[103]}} &&
         shadow_ref[191:128] < ELECTRICAL_TURN_Q32 &&
-        ref_id_q24 >= -ID_LIMIT_Q24 && ref_id_q24 <= ID_LIMIT_Q24 &&
-        ref_iq_q24 >= -IQ_LIMIT_Q24 && ref_iq_q24 <= IQ_LIMIT_Q24 &&
+        (voltage_cmd ? voltage_ok : current_ok) &&
         !(hazardous(ref_flags) && (ref_flags[6] || !ref_flags[3])) &&
         (!AN706_PROFILE || !ref_flags[6]);
     wire target_ok = p0_seen && !p0_i && p0_age < COMMIT_LIMIT && pending &&
@@ -246,18 +257,45 @@ module ax04b_realtime_axi #(
     reg [1:0] trip_reason;
     reg [31:0] trip_sample;
     reg [26:0] trip_peak;
+    // Diagnostic sideband only. Capture once, independently of the PS,
+    // trace trigger, STOP, and any subsequent conversion. Decode the phase
+    // from the full-width latched samples (the legacy peak saturates at 27 bits).
+    reg [95:0] trip_i, trip_raw;
+    reg [31:0] trip_vdc;
+    reg [4:0] trip_valid;
+    reg [1:0] trip_phase;
+    function automatic [31:0] magnitude(input [31:0] i);
+        magnitude = i[31] ? ~i + 32'd1 : i;
+    endfunction
+    wire [31:0] mag_a = magnitude(trip_i[31:0]);
+    wire [31:0] mag_b = magnitude(trip_i[63:32]);
+    wire [31:0] mag_c = magnitude(trip_i[95:64]);
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn || trip_reason != 1) trip_phase <= 0;
+        else if (mag_a >= mag_b && mag_a >= mag_c) trip_phase <= 1;
+        else if (mag_b >= mag_c) trip_phase <= 2;
+        else trip_phase <= 3;
+    end
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn || (word_write && awaddr == CONTROL && wdata == CLEAR && may_clear)) begin
             trip_reason <= 0;
             trip_sample <= 0;
             trip_peak <= 0;
+            trip_i <= 0;
+            trip_raw <= 0;
+            trip_vdc <= 0;
+            trip_valid <= 0;
         end else if (E4_ENABLED && e4_frame_i[79] && ctrl_enable_o && trip_reason == 0) begin
             trip_reason <= frame_data_i[287] ? 1 : 2;
             trip_sample <= frame_data_i[31:0];
             trip_peak <= frame_data_i[286:260];
+            trip_i <= e4_frame_i[225:130];
+            trip_raw <= e4_frame_i[321:226];
+            trip_vdc <= e4_frame_i[31:0];
+            trip_valid <= {e4_frame_i[322],e4_frame_i[67:64]};
         end
         if (!s_axi_aresetn) e4_pending <= 0;
-        else if (new_event && (!pending || exact_ack)) e4_pending <= e4_frame_i;
+        else if (new_event && (!pending || exact_ack)) e4_pending <= e4_frame_i[129:0];
     end
     wire [7:0] e3_status;
     wire [3:0] e3_reason;
@@ -450,7 +488,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345004 :
+                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345005 :
                         E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= E4_ENABLED ? E4_HASH : `MC_HASH;
@@ -466,6 +504,16 @@ module ax04b_realtime_axi #(
                     'hcc: s_axi_rdata <= E4_BUS_GAIN;
                     'hd0: s_axi_rdata <= {28'd0, drive_status_i[0], ch5_permit, ch5_request, ch5_mode};
                     'hd4: s_axi_rdata <= pending ? e4_pending[129:98] : 0;
+                    'hdc: s_axi_rdata <= {19'd0, trip_valid, 6'd0, trip_reason==1 ? trip_phase : 2'd0};
+                    'he0: s_axi_rdata <= trip_phase==1 ? trip_i[31:0] :
+                        trip_phase==2 ? trip_i[63:32] : trip_phase==3 ? trip_i[95:64] : 0;
+                    'he4: s_axi_rdata <= trip_i[31:0];
+                    'he8: s_axi_rdata <= trip_i[63:32];
+                    'hec: s_axi_rdata <= trip_i[95:64];
+                    'hf0: s_axi_rdata <= trip_raw[31:0];
+                    'hf4: s_axi_rdata <= trip_raw[63:32];
+                    'hf8: s_axi_rdata <= trip_raw[95:64];
+                    'hfc: s_axi_rdata <= trip_vdc;
 `endif
                     'h64: s_axi_rdata <= IQ_LIMIT_Q24;
                     'h68: s_axi_rdata <= ID_LIMIT_Q24;

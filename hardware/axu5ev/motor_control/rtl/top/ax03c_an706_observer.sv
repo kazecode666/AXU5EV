@@ -49,7 +49,7 @@ module ax03c_an706_observer #(
     output wire ax04b_p0_o, ax04b_frame_o, ax04b_fault_o, ax04b_invalidate_o,
     output wire [31:0] ax04b_p0_id_o,
     output wire [287:0] ax04b_frame_data_o,
-    output wire [129:0] e4_frame_o,
+    output wire [322:0] e4_frame_o,
     input wire ch5_relay_i,
     output wire ax04b_pwm_stop_o, ax04b_pwm_enable_o, ax04b_ctrl_enable_o,
     output wire [7:0] drive_status_o,
@@ -620,12 +620,15 @@ module ax03c_an706_observer #(
         measured_sum[31:0] : (measured_sum[63] ? 32'h80000000 : 32'h7fffffff);
     wire near_zero = measurement_current && !slot_revoked && !revoke_now &&
         !slot_phase_cal && !phase_cal && slot_adc_error == 0 && measured_negative;
-    assign e4_frame_o = E4_ENABLED ? {bus_gain, config_tag, near_zero, cal_count, current_trip, active_enable,
+    assign e4_frame_o = E4_ENABLED ? {raw_seen && raw_good,
+        (raw_seen ? measured_raw[95:0] : 96'd0),
+        (result_seen ? {measured_ic, measured_ib, measured_ia} : 96'd0),
+        bus_gain, config_tag, near_zero, cal_count, current_trip, active_enable,
         config_rejected_seen, cal_start_denied || cal_timed_out || cal_failed_seen,
         ax04b_f_reset_n_o, ax04b_ctrl_enable_o, cal_done_seen, cal_busy || cal_permit,
         measurement_current && measured_vdc_valid, observed_phase_valid,
         (&observed_phase_valid ? clipped_sum : 32'd0),
-        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 130'd0;
+        (measurement_current && measured_vdc_valid ? measured_vdc : 32'd0)} : 323'd0;
     wire [31:0] frame_fault = {current_sample, fault_diag_valid, ax04b_fault_o,
         fault_diag_valid && !erru_diag_sync[1], fault_diag_valid && !erri_diag_sync[1]};
     assign ax04b_frame_data_o = {frame_fault,
@@ -683,7 +686,8 @@ module ax03c_an706_observer #(
     AX04B_Angle_Control_Angle select_angle (
         .encoder_theta_q32(encoder_theta),
         .phase_bias_q32({{24{ax04b_reference_i[167]}},ax04b_reference_i[167:128]}),
-        .fixed_theta_q32(64'sd0), .fixed_angle(ref_flags[0]),
+        .fixed_theta_q32((E4_ENABLED && ax04b_reference_i[202]) ?
+            ax04b_reference_i[191:128] : 64'd0), .fixed_angle(ref_flags[0]),
         .measured_omega_q24({{24{ax04b_reference_i[103]}},ax04b_reference_i[103:64]}),
         .theta_q32(theta), .omega_q24(omega));
 
@@ -701,6 +705,9 @@ module ax03c_an706_observer #(
         .feedback_tick(slot_tick), .ia(measured_ia), .ib(measured_ib), .ic(measured_ic),
         .theta_e(theta[39:0]), .feedback_vdc_q24(measured_foc_vdc),
         .ref_id(ax04b_reference_i[31:0]), .ref_iq(ax04b_reference_i[63:32]),
+`ifdef E4_CONTROL
+        .ref_voltage(ax04b_reference_i[201]),
+`endif
         .ref_omega(omega[39:0]), .ref_vdc(32'd0), .ref_pi_reset(ref_flags[2]),
         .ref_version(ax04b_reference_i[255:224]),
         .ref_arm(ax04b_ref_valid_i && ref_flags[3] && ref_flags[1] && (!(T11_PREVIEW || MBDL4) || drive_intent[2]) && !ax04b_pwm_stop_o),
@@ -839,7 +846,11 @@ module ax03c_an706_observer #(
         snapshot_payload[80*32+:64] = raw_dq;
 `endif
     end
+`ifdef E4_CONTROL
+    e4_history_axi #(.SNAP_WORDS(DIAG_WORDS)) snapshot (
+`else
     ax03b1_snapshot_axi #(.SNAP_WORDS(DIAG_WORDS)) snapshot (
+`endif
         .clk(s_axi_aclk),.rst_n(s_axi_aresetn),.publish_i(control_status),
         .payload_i(snapshot_payload),.epoch_i(32'h41374301),
         .s_axi_araddr(s_axi_araddr),.s_axi_arvalid(s_axi_arvalid),.s_axi_arready(s_axi_arready),

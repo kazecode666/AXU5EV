@@ -121,6 +121,8 @@ an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN70
 an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Scale_Channels.sv
 an706|generated/experiment/ax03c_t3_01/pl/AXU5EV_Experiment_AN706_HDL/AX03C_AN706_Three_Phase_Currents.sv
 an706|hardware/axu5ev/an706/rtl/an706_capture.sv
+an706|hardware/axu5ev/motor_control/rtl/axi/e4_history_axi.sv
+an706|hardware/axu5ev/motor_control/rtl/control/e4_foc_connections.sv
 an706|hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv
 constraints_an706|hardware/axu5ev/an706/an706_j15.xdc
 constraints_an706_impl|hardware/axu5ev/motor_control/constraints/an706_chain.xdc
