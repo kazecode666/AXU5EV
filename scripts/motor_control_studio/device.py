@@ -184,8 +184,6 @@ class Device(QSplitter):
         power = ("禁止驱动 · trip_ready = false" if info.get("trip_ready") is False else
                  "保护已配置 · trip_ready = true" if info.get("trip_ready") else
                  "只读" if info.get("read_only") else "—")
-        if w.e4.active and matched(info):
-            power += " · " + (w.e4.review or "现场未放行")
         fields = (info.get("build_id", "—"), *[f"0x{info[k]:08X}" if k in info else "—"
                   for k in ("application_id", "pl_interface_id")], revision, power,
                   "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),

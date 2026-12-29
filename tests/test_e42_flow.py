@@ -112,8 +112,7 @@ class Flow(unittest.TestCase):
             self.assertFalse(a.operation or form.draft or form.apply.isEnabled())
             self.assertEqual(form.revoke.isEnabled(), bool(mask & 16))
             self.assertTrue(w.stop_trend_button.isEnabled() and w.actions[Action.STOP].isEnabled())
-            self.assertFalse(point["foc_vdc_valid"] or w.actions[Action.PREPARE].isEnabled()
-                             or w.actions[Action.PRECHARGE].isEnabled())
+            self.assertFalse(point["foc_vdc_valid"] or w.actions[Action.PREPARE].isEnabled())
 
         for version, recover in ((3, False), (5, True)):
             w.recover = False
@@ -231,7 +230,7 @@ class Flow(unittest.TestCase):
         self.run_unified(False, bus=True, normal_end=True)
 
     @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
-    def test_app13_delivery(self):
+    def test_app14_delivery(self):
         # Keep the exact compiled pair identity when only Studio/docs changed.
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
                         "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
@@ -644,7 +643,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app13 rejected G24+1, unsaved", flush=True)
+            print("PASS app14 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -662,20 +661,22 @@ class Flow(unittest.TestCase):
         if case != "reference":
             confirm(w.quick_prep["确认行程零点"])
             until(lambda: w.control["e4"]["flags"] & 4)
-        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app13", case, "mask=23 version=3 G24=57638 B16=16013616 bench blocked", flush=True)
+        until(w.actions[Action.PREPARE].isEnabled)
+        print("PASS app14", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
         if case != "correct":
             return
-        with patch("scripts.motor_control_studio.e4.bench_review", return_value="offline only"), \
-                patch("scripts.motor_control_studio.parameters.bench_review", return_value="offline only"):
-            e.review_identity = None
-            e.refresh()
-            confirm(w.actions[Action.PREPARE])
-            until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
-            self.power_sequence(w, board, traffic, replies, phase_offset, samples, window=True)
-            self.assertEqual(w.control["drive_status"] & 15, 1)
-            w.actions[Action.END].click()
-            until(lambda: a.stop_check and a.stop_check.closed)
+        confirm(w.actions[Action.PREPARE])
+        until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+        self.power_sequence(w, board, traffic, replies, phase_offset, samples, window=True)
+        self.assertEqual(w.control["drive_status"] & 15, 1)
+        w.actions[Action.END].click()
+        until(lambda: a.stop_check and a.stop_check.closed)
+        events = w.experiments.pc.evidence.report["events"]
+        self.assertEqual(sum(ev["kind"] == "relay_request" for ev in events), 1)
+        self.assertEqual([(ev["operation"], ev["decision"]) for ev in events
+                          if ev.get("operation") in ("RELAY", "PRECHARGE", "CONTACT", "CH5_RELAY")
+                          and ev["kind"] == "receipt"], [("RELAY", 0), ("CONTACT", 0)])
+        self.assertFalse(any("supply_mv" in ev or "capacitor_mv" in ev for ev in events))
         self.assertEqual(a.stop_check.result, "passed")
         self.assertFalse(a.applied or a.bus.draft or e.pending)
         until(w.records.download.isEnabled)
@@ -710,10 +711,9 @@ class Flow(unittest.TestCase):
             self.assertTrue(button.isVisible(), action)
             start = len(traffic)
             button.click()
+            if action == Action.RELAY:
+                self.assertFalse(e.pending or e.confirmation.isVisible())
             if e.pending:
-                if action == Action.PRECHARGE:
-                    for meter in e.meters:
-                        meter.setValue(48)
                 self.assertTrue(e.confirm.isEnabled(), e.prompt.text())
                 e.confirm.click()
             until(lambda: e.busy is None and any(x["verb"] == "command" for x in traffic[start:]))
@@ -748,11 +748,22 @@ class Flow(unittest.TestCase):
             else:
                 board.c.fixture_e4_bus(48000)
         exercise(3)
-        for action in (Action.PRECHARGE, Action.CLEAR, Action.ARM):
-            act(action)
+        act(Action.CLEAR)
+        act(Action.ARM)
         exercise(4)
+        self.assertEqual(w.control["drive_status"] & 15, 0)
+        self.assertFalse(w.control["e4"]["target"] or w.control["e4"]["flags"] & 32)
+        self.assertFalse(any(r.get("action") in (Action.RELAY, Action.PRECHARGE, Action.CH5_RELAY)
+                             for r in traffic))
+        self.assertTrue(e.bus_voltage.isVisible())
+        self.assertIn(f"{w.latest['vdc_v']:.3f} V · 有效", e.bus_voltage.text())
+        self.assertIn("电源侧", w.reason.text())
         act(Action.RELAY)
         exercise(5)
+        self.assertEqual(w.control["drive_status"] & 15, 1)
+        self.assertTrue(w.control["e4"]["flags"] & 32)
+        self.assertFalse(w.actions[Action.ENABLE].isEnabled())
+        self.assertEqual(sum(r.get("action") == Action.RELAY for r in traffic), 1)
         act(Action.CONTACT)
         act(Action.ENABLE)
         exercise(6)
@@ -968,7 +979,7 @@ class Flow(unittest.TestCase):
                 self.assertEqual(w.identity["pl_interface_id"], 0x45345004)
                 self.assertEqual(w.identity["e4_schema"], 6)
                 self.assertTrue(w.identity["trip_ready"])
-                self.assertFalse(e.review)
+                self.assertNotIn(Action.PRECHARGE, w.actions)
                 w.library.name.setText("E4-3A 离线模拟 · 无实板" if direct else "E4-2 离线模拟 · 无实板")
                 w.trend_flat_adc.setChecked(True)
                 w.trend_window.setCurrentIndex(w.trend_window.findData(10))
@@ -1202,22 +1213,13 @@ class Flow(unittest.TestCase):
                         w.nav[0].click()
                         confirm(w.quick_prep["确认行程零点"])
                         until(lambda: w.fresh_status() and w.control["e4"]["flags"] & 4)
-                        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                        until(w.actions[Action.PREPARE].isEnabled)
                         self.assertTrue(w.actions[Action.END].isHidden())
                         if normal_end:
-                            # Local test doubles only for the two field-review readers.
-                            # The real dispatcher, R5F state and readbacks are never patched.
-                            with patch("scripts.motor_control_studio.e4.bench_review", return_value="test double only"), \
-                                    patch("scripts.motor_control_studio.parameters.bench_review", return_value="test double only"):
-                                e.review_identity = None
-                                e.refresh()
-                                confirm(w.actions[Action.PREPARE])
-                                until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
-                                if power:
-                                    self.power_sequence(w, board, traffic, replies, phase_offset, samples)
-                            e.review_identity = None
-                            e.refresh()
-                            self.assertFalse(e.review)
+                            confirm(w.actions[Action.PREPARE])
+                            until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+                            if power:
+                                self.power_sequence(w, board, traffic, replies, phase_offset, samples)
                             self.assertTrue(w.actions[Action.STOP].isEnabled())
                             until(w.actions[Action.END].isEnabled)
                             w.actions[Action.END].click()

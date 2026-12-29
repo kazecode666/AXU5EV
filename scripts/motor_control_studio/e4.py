@@ -5,14 +5,14 @@ transitions, protection and the communication timeout belong to R5F and PL.
 """
 from time import monotonic
 
-from PySide6.QtWidgets import QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from scripts.motor_control_client import Action, Mode
 from .an706_panel import CAL_BUSY, ch5_ps_missing
 from .ch5 import CH5_MODE
 from .diagnostic_values import DISPLAY_STATES, first_cause
 from .panels import button, label
-from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, bench_review, config_for, matched
+from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, config_for, power_ready
 from .style import set_alert
 from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_valid
 
@@ -23,13 +23,12 @@ LATCHED, LAMP, REOPEN = 1024, 8192, 16384
 STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
           "DRIVE_ENABLED", "ALIGNMENT", "READY", "RUN", "STOPPING", "FAULT")
 STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤驱动并核对电流", "释放继电器")
-ACTIONS = {Action.PREPARE: "准备预充", Action.PRECHARGE: "确认预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
+ACTIONS = {Action.PREPARE: "准备预充", Action.CONTACT: "确认触点", Action.END: "正常停止",
            Action.CAUSE_CLEARED: "F_Reset", Action.ACK_FAULT: "清锁存"}
 CHECKS = {
-    Action.PREPARE: "确认现场已放行并进入正式预充等待？RELCON 仍关。",
+    Action.PREPARE: "进入正式预充等待？继电器、驱动和 PWM 仍关。",
     Action.ACK_FAULT: "已核对首故障记录并排除原因？此操作只清软件锁存。",
     Action.CAUSE_CLEARED: "故障原因已排除、动力已隔离？\n允许单次 F_Reset 低脉冲？\n之后须复查双高反馈。",
-    Action.PRECHARGE: "已独立核实电源侧和电容侧电压、采样点、压差和稳定窗口，允许确认预充？",
     Action.CONTACT: "已独立确认触点实际吸合和母线正常？PL 回读和指示灯均不足以确认。",
     Action.ARM: "确认允许 ARM 并开始心跳保护？此步不请求继电器或 PWM。",
     Action.ENABLE: "确认允许 ENCON？PWM 保持关闭，等待手动启动。",
@@ -151,19 +150,17 @@ def permissions(s, sample, mode, same_selection, trip):
         allowed.add(Action.SELECT)
         if same_selection and not s["selection_confirmed"]:
             allowed.add(Action.CONFIRM)
-    if not trip:
-        return allowed
-    if phase == 3 and off and flags & 28 == 28 and not flags & 32:
-        allowed.add(Action.PRECHARGE)
-    if flags & 38 != 38:
+    if not trip or flags & 6 != 6:
         return allowed
     confirmed = same_selection and s["selection_confirmed"]
-    if phase == 3 and confirmed and mode == Mode.ALIGNMENT and off:
+    if phase == 3 and flags & 16 and confirmed and mode == Mode.ALIGNMENT and off:
         allowed.add(Action.ARM if s["clear_confirmed"] else Action.CLEAR)
     if not s["armed"]:
         return allowed
-    if phase == 4 and bits & 31 == 16 and confirmed:
+    if phase == 4 and flags & 16 and bits & 31 == 16 and confirmed:
         allowed.add(Action.RELAY)
+    if not flags & 32:
+        return allowed
     if phase == 5 and bits & 31 == 17 and not flags & 64:
         allowed.add(Action.CONTACT)
     if flags & 64 and confirmed:
@@ -243,23 +240,26 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not flags & 4:
             return "请核实方向与余量，确认行程零点。"
         return ("CH5 已回读 · 人工准备预充。" if trip else
-                "保护已配置 · CH5 已回读 · 缺本配套现场审核，禁止预充。")
+                "CH5 已回读 · 配套或保护配置不匹配，禁止预充。")
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
     if phase == 0:
         return "已停止 · 本轮未校准。核实隔离后申请 CTRL_EN。\n清软件锁存不会对驱动板执行 F_Reset。"
     if not trip:
-        return ("保护已配置 · 现场未放行。"
-                + ("确认隔离后申请 CTRL_EN。" if phase == 0 else "核对禁止态后 STOP。"))
+        return "配套或保护配置不匹配 · 请 STOP 核查。"
     if e["wait"]:
         return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
     if phase == 8:
         return "READY · PWM、ENCON 关，继电器保持，无位置保持。首次观察完成请正常停止。"
-    if phase == 3:
-        if not flags & 32:
-            return f"CH5 稳定 {e['stable']} 拍 · " + ("请确认预充两侧实测电压" if flags & 16 else "等待电压稳定")
+    if phase in (3, 4):
+        if not bus_for_power(sample):
+            return "CH5 无效或反馈过期 · 禁止吸合。"
+        if not flags & 16:
+            return f"等待 CH5 进入工作范围并稳定 · {e['stable']} 拍"
+        if phase == 4:
+            return "输出仍关 · 结合电源侧实测判断预充，无法确认时勿请求吸合。"
         if not s.get("selection_confirmed"):
-            return "预充已确认 · 请提交并确认对齐模式。"
+            return "CH5 稳定 · 请提交并确认对齐模式。"
         return "CLEAR 已回读 · 可以 ARM。" if s.get("clear_confirmed") else "模式已确认 · 请求控制器 CLEAR。"
     if phase == 6:
         return "驱动已使能 · PWM 仍关，等待启动条件。"
@@ -372,7 +372,6 @@ class E4Panel:
         self.w = w
         self.pending = self.busy = self.last = self.approval = None
         self.gate = FeedbackGate()
-        self.review = self.review_identity = None
         w.an706_panel.confirm_e4 = self.confirm_feedback
         form = w.an706_panel.bus
         self.ch5_buttons = {Action.CH5_ENTER: form.enter_mode, Action.CH5_RELAY: form.request_relay,
@@ -391,8 +390,10 @@ class E4Panel:
         grid.addWidget(self.apply_bus, 2, 1)
         self.apply_bus.hide()
         self.bus_link.hide()
-        grid.addWidget(self.new[Action.PRECHARGE], 4, 0)
-        grid.addWidget(self.new[Action.CONTACT], 4, 1)
+        grid.addWidget(self.new[Action.CONTACT], 4, 0, 1, 2)
+        self.bus_voltage = label("", "detail")
+        layout.insertWidget(1, self.bus_voltage)
+        self.bus_voltage.hide()
         self.lamp = button("确认灯灭", self.ask_lamp, "primary")
         grid.addWidget(self.lamp, 0, 0, 1, 2)
         calibration = QHBoxLayout()
@@ -406,20 +407,6 @@ class E4Panel:
         form.setContentsMargins(0, 0, 0, 0)
         self.prompt = label("", "warning")
         form.addWidget(self.prompt)
-        self.voltages = QWidget()
-        inputs = QFormLayout(self.voltages)
-        inputs.setContentsMargins(0, 0, 0, 0)
-        self.meters = []
-        for text in ("电源侧实测", "电容侧实测"):
-            meter = QDoubleSpinBox()
-            meter.setRange(0, 60)
-            meter.setDecimals(3)
-            meter.setSpecialValueText("待实测")
-            meter.setSuffix(" V")
-            meter.valueChanged.connect(self.check_meters)
-            inputs.addRow(text, meter)
-            self.meters.append(meter)
-        form.addWidget(self.voltages)
         box = QHBoxLayout()
         self.confirm = button("确认一次", self.execute, "primary")
         box.addWidget(self.confirm)
@@ -608,9 +595,6 @@ class E4Panel:
             text = f"{pins} · 本次故障 #{epoch}\n{text}"
         self.pending = action, self.token(), ticket
         self.prompt.setText(text)
-        self.voltages.setVisible(action == Action.PRECHARGE)
-        for meter in self.meters:
-            meter.setValue(0)
         self.confirmation.show()
         self.refresh()
         w.workspace.drive.refresh("未知")
@@ -632,20 +616,6 @@ class E4Panel:
                 s.get("confirmed_revision"), w.mode.currentData(), w.draft_values(w.mode.currentData()),
                 w.latest.get("measurement_fault"), w.latest.get("qep_feedback_epoch"),
                 self.gate.reopen, self.lamp_checked, w.an706_panel.applied, w.an706_panel.bus.draft)
-
-    def meters_match(self):
-        sample = self.fresh_sample()
-        if not bus_for_power(sample):
-            return False
-        policy = config_for(self.w.identity)["values"]["e4"]
-        supply, capacitor = (round(m.value() * 1000) for m in self.meters)
-        return (all(policy["vdc_lo_mv"] <= mv <= policy["vdc_hi_mv"] for mv in (supply, capacitor))
-                and abs(supply - capacitor) <= policy["vdc_diff_mv"]
-                and abs(capacitor - sample["vdc_v"] * 1000) <= policy["vdc_diff_mv"])
-
-    def check_meters(self):
-        if self.pending and self.pending[0] == Action.PRECHARGE:
-            self.refresh()
 
     def execute(self):
         if not self.pending:
@@ -708,6 +678,7 @@ class E4Panel:
             w.run_title.setVisible(bool(w.identity and not w.identity.get("read_only")))
             self.lamp.hide()
             self.bus_link.hide()
+            self.bus_voltage.hide()
             self.apply_bus.hide()
             w.quick_prep["应用采样参数"].setText("应用采样参数")
             for title in ("应用采样参数", "三相零点校准"):
@@ -722,13 +693,9 @@ class E4Panel:
         selection = w.accepted_selection
         same = bool(selection and mode == selection.mode and selection.revision == s.get("selected_revision")
                     and selection.values == w.draft_values(mode))
-        if w.identity is not self.review_identity:
-            self.review_identity = w.identity
-            self.review = bench_review(w.identity)
-        trip = bool(self.review and matched(w.identity))
+        trip = power_ready(w.identity)
         in_ch5 = bool(e.get("flags", 0) & CH5_MODE)
         self.new[Action.PREPARE].setVisible(phase == 1 and not in_ch5 and e["flags"] & 14 == 14)
-        self.new[Action.PRECHARGE].setVisible(phase == 3 and not e["flags"] & 32)
         self.new[Action.CONTACT].setVisible(phase == 5 and not e["flags"] & 64)
         self.lamp.setVisible(not self.lamp_checked and phase == 1 and self.gate.can_confirm(s, sample))
         allowed = permissions(s, sample, mode, same, trip)
@@ -791,12 +758,6 @@ class E4Panel:
         if taking:
             allowed.intersection_update({Action.END} if self.busy is None else set())
         can_confirm = bool(self.pending and self.pending[0] in allowed)
-        if can_confirm and self.pending[0] == Action.PRECHARGE:
-            can_confirm = self.meters_match()
-            p = config_for(w.identity)["values"]["e4"]
-            self.prompt.setText(CHECKS[Action.PRECHARGE] if can_confirm else
-                                f"请独立实测两侧电压 · {p['vdc_lo_mv']/1000:g}–{p['vdc_hi_mv']/1000:g} V\n"
-                                f"两侧压差、电容侧与 CH5 偏差均须 ≤ {p['vdc_diff_mv']/1000:g} V")
         self.confirm.setEnabled(can_confirm)
         if self.pending:
             allowed.intersection_update({Action.END})
@@ -816,7 +777,7 @@ class E4Panel:
         w.quick_prep["应用采样参数"].setText(panel.apply.text())
         w.quick_prep["应用采样参数"].setVisible(self.lamp_checked and phase in (1, 2) and not done)
         w.quick_prep["三相零点校准"].hide()
-        w.prep_summary.parentWidget().setVisible(phase in (3, 5) or not self.lamp.isHidden()
+        w.prep_summary.parentWidget().setVisible(phase == 5 or not self.lamp.isHidden()
                                                 or self.lamp_checked and phase in (1, 2))
         if w.prep_summary.text() != "实验准备":
             w.prep_summary.setText("实验准备")
@@ -846,11 +807,10 @@ class E4Panel:
                 reason = "三相已校准 · 已带出 CH5 实测结果，请确认仅应用 CH5。"
             elif not w.trend_file:
                 reason = "三相已校准 · 请开启 PC 长时趋势，记录 CH5 下发与回读。"
-        if phase == 3 and trip and e["flags"] & 32 and not e["wait"]:
-            if not same:
-                reason = "预充已确认 · 选择对齐并提交模式。"
-            elif not s.get("selection_confirmed"):
-                reason = "已提交对齐模式 · 请确认模式。"
+        if phase == 3 and Action.SELECT in allowed and e["flags"] & 16 and not same:
+            reason = "选择对齐并提交模式。"
+        elif phase == 4 and Action.RELAY in allowed:
+            reason = "请结合电源侧实测判断预充。确认完成后单击「请求继电器吸合」，存疑勿点。"
         if phase == 6 and w.actions[Action.ALIGN_START].isEnabled():
             reason = "PWM 仍关 · 手动开始对齐。"
             if w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
@@ -894,8 +854,12 @@ class E4Panel:
         for action in (Action.START, Action.ARM):
             w.actions[action].setToolTip(w.reason.text())
         w.reason.setVisible(not self.pending or phase == 11)
+        self.bus_voltage.setVisible(phase in range(3, 11) or phase == 1 and bool(e.get("bus_version")))
+        voltage = f"{sample['vdc_v']:.3f} V · 有效" if bus_for_power(sample) else "无效或反馈过期"
+        self.bus_voltage.setText("CH5 母线 · " + voltage)
+        contact = "触点已人工确认" if e.get("flags", 0) & 64 else "触点待现场确认"
         w.drive_line.setText(f"请求阶段 {e.get('target','—')} · PL 阶段 {s['drive_status'] & 7}\n"
-                             f"PWM_EN {s['drive_status'] >> 3 & 1} · 触点及引脚待现场确认" if s else "回读未知")
+                             f"PWM_EN {s['drive_status'] >> 3 & 1} · {contact}" if s else "回读未知")
         w.checklist.setText("核对 J16 整口、动力隔离、独立急停和真实零流。母线可能带电。")
         w.sample_line.setToolTip("控制 10 kHz · R5F 发布约 1 kHz · PC 趋势轮询约 10 Hz，短时序见控制帧")
         set_alert(w.reason, phase == 11 or self.gate.blocked)

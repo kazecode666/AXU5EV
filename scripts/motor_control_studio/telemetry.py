@@ -80,7 +80,7 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_reason", "first_sample", "first_peak_q24", "first_i_limit_q24", "first_speed_um_s",
              "first_v_limit_um_s", "first_fault", "align_frames", "hold_count", "drop_count", "drop_delta_um",
              "hold_speed_um_s", "drop_speed_um_s", "angle_switched", "exit_sample", "pwm_off_sample",
-             "en_off_sample", "relay_off_sample", "supply_mv", "capacitor_mv",
+             "en_off_sample", "relay_off_sample",
              "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
              "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
              "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",

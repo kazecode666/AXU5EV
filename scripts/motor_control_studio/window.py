@@ -1278,7 +1278,7 @@ class Studio(QMainWindow):
             if calibrated:
                 calibration = "三相及 CH5 已回读" if self.an706_panel.applied.mask & 16 else "三相已回读"
             if not trip and alarm == 8:
-                protection = "已配置 · " + ("现场已审核" if self.e4.review else "缺现场审核")
+                protection = "已配置" if matched(self.identity) else "配套不匹配"
         checks = (("电流校准", calibration),
                   ("编码器反馈", "有效" if enc else "等待反馈" if sample.get("qep_buffer_requested") else "未开启" if sample else "未知"),
                   ("保护条件", protection), ("行程与对齐", alignment))
@@ -1378,14 +1378,15 @@ class Studio(QMainWindow):
                 action, mode, revision, values, *_ = args
                 if action == Action.CAUSE_CLEARED:
                     detail = f"故障码 {values['position_mm']} · 本次故障 #{revision}"
+                elif action == Action.RELAY and self.e4.active:
+                    detail = f"人工判断预充完成 · 正式 RELCON 请求 · 模式版本 #{revision}"
+                    self.experiments.ch5_event("relay_request", label="手动请求吸合", revision=revision)
                 elif action == Action.CH5_RELAY:
                     detail = f"人工确认预充 · 三相校准 #{revision}"
                     self.experiments.ch5_event("ch5_manual_request", cal_version=revision)
                 else:
                     detail = f"{MODES.get(mode)} · 请求所用版本 #{revision}"
-                    if action == Action.PRECHARGE:
-                        detail += f" · 电源侧 {values['position_mm']:g} V · 电容侧 {values['speed_mm_s']:g} V"
-                    elif values:
+                    if values:
                         detail += " · " + format_values(values)
                 self.experiments.log(f"本机提交 · {self.action_name(action)} · {detail}")
             elif kind == "an706-operation":
@@ -1439,7 +1440,7 @@ class Studio(QMainWindow):
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
         if self.e4.active:
             prompt = E4_CHECKS.get(action, DRIVE_CHECKS.get(action))
-            if prompt and not approved:
+            if action != Action.RELAY and prompt and not approved:
                 if action in (Action.START, Action.ALIGN_START):
                     choice = self.confirmed_selection()
                     if not choice or choice.values is None:
@@ -1451,18 +1452,7 @@ class Studio(QMainWindow):
             if action in E4_ACTIONS:
                 mode, revision = Mode.IDLE, 0
             if action == Action.PREPARE:
-                from .parameters import bench_review
-                if not bench_review(self.identity) or not self.e4.calibrated(self.fresh_status(), self.e4.fresh_sample()):
-                    self.report("预充资格或现场审核已失效")
-                    return
                 revision = self.an706_panel.applied.bus_version
-            elif action == Action.PRECHARGE:
-                if not self.e4.meters_match():
-                    self.report("电压或压差未通过本帧核对")
-                    return
-                # E4 command ABI reuses two scalar slots for the independent meter readings.
-                supply, capacitor = (meter.value() for meter in self.e4.meters)
-                values = dict(position_mm=supply, speed_mm_s=capacitor)
             elif action == Action.CAUSE_CLEARED:
                 if (not reset_ticket
                         or reset_ticket != self.e4.current_reset_ticket()):

@@ -81,10 +81,9 @@ class Wire:
             self.phase = 4
         elif action == Action.RELAY:
             self.phase = 5
+            self.charge = True
         elif action == Action.ENABLE:
             self.phase = 6
-        elif action == Action.PRECHARGE:
-            self.charge = True
         elif action == Action.CONTACT:
             self.contact = True
         elif action == Action.ALIGN_START:
@@ -168,8 +167,7 @@ class Wire:
                  exit_sample=self.frame if phase == 10 else 0, pwm_off_sample=0, en_off_sample=0, relay_off_sample=0,
                  align_frames=42000 if self.aligned else 0, hold_count=2**32-2 if self.aligned else 0,
                  drop_count=3 if self.aligned else 0, hold_speed_um_s=0, drop_speed_um_s=0,
-                 angle_switched=int(self.aligned), supply_mv=48000 if self.charge else 0,
-                 capacitor_mv=48000 if self.charge else 0)
+                 angle_switched=int(self.aligned))
         if phase == 1:
             e["cal_version"] = self.cal_version
         reply = dict(id=int(seq), boot=101, net_boot=202, r5_frame=self.frame, e4=e)
@@ -288,7 +286,7 @@ class E4Studio(unittest.TestCase):
             until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
                   monotonic() - w.monitor.received < .2)
         except AssertionError:
-            print("Blocked", action.name, w.notice.text(), w.reason.text(), w.e4.busy, w.e4.review,
+            print("Blocked", action.name, w.notice.text(), w.reason.text(), w.e4.busy,
                   w.an706_panel.applied, w.accepted_selection, vars(w.e4.gate), w.an706_panel.summary.text(), flush=True)
             raise
         self.assertTrue(btn.isVisible(), action)
@@ -297,17 +295,9 @@ class E4Studio(unittest.TestCase):
         btn.click()
         if w.e4.pending:
             self.assertEqual(wire.actions(), before)
-            if action == Action.PRECHARGE:
-                self.assertFalse(w.e4.confirm.isEnabled())
-                w.e4.meters[0].setValue(46)
-                w.e4.meters[1].setValue(48)
-                self.assertFalse(w.e4.confirm.isEnabled())
-                w.e4.meters[0].setValue(48)
-                screenshot = w.grab()
+            self.assertNotEqual(action, Action.RELAY)
             self.assertTrue(w.e4.confirm.isEnabled())
             w.e4.confirm.click()
-            if action == Action.PRECHARGE:
-                self.assertTrue(screenshot.save(str(self.root / "precharge.png")))
         try:
             until(lambda: w.e4.busy is None and len(wire.actions()) > len(before))
         except AssertionError:
@@ -614,10 +604,10 @@ class E4Studio(unittest.TestCase):
             with self.assertRaises(RequestError):
                 candidate(dict(w.identity, **mismatch))
         from scripts.motor_control_client import MotorControlClient
-        self.assertIsNone(parameters.bench_review(w.identity))
+        self.assertTrue(parameters.power_ready(w.identity))
         client = MotorControlClient.__new__(MotorControlClient)
-        client._e4_identity = dict(w.identity)
-        with self.assertRaisesRegex(RequestError, "放行依据"):
+        client._e4_identity = dict(w.identity, trip_q24=1)
+        with self.assertRaisesRegex(RequestError, "保护配置不匹配"):
             client.request("command", Action.PREPARE)
         # Only ERRI low is the known startup latch on this inhibited setup.
         self.open_feedback((13, 38))
@@ -656,7 +646,7 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for a in (Action.SELECT, Action.CONFIRM, Action.PREPARE, Action.CLEAR, Action.PRECHARGE, Action.ARM, Action.ENABLE):
+        for a in (Action.SELECT, Action.CONFIRM, Action.PREPARE, Action.CLEAR, Action.ARM, Action.ENABLE):
             self.assertFalse(w.actions[a].isEnabled(), a)
             w.actions[a].click()
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP])
@@ -762,8 +752,7 @@ class E4Studio(unittest.TestCase):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
 
-    @patch("scripts.motor_control_studio.e4.bench_review", return_value="test double only")
-    def test_hold_and_exit(self, _review):
+    def test_hold_and_exit(self):
         w, wire = self.setup_ui(True)
         w.trend_window.setCurrentIndex(w.trend_window.findData(10))
         w.library.category.setCurrentIndex(2)
@@ -778,7 +767,7 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for action in (Action.SELECT, Action.CONFIRM, Action.PRECHARGE, Action.CLEAR, Action.ARM,
+        for action in (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
                        Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
             self.action(action)
         self.phase(7)
@@ -790,7 +779,7 @@ class E4Studio(unittest.TestCase):
         t.filter.setCurrentText("控制与联锁")
         # Rebuilding the table can outlive a status refresh on the offscreen backend.
         until(lambda: w.fresh_status() and t.table.item(t.rows["e4.relay"], 1).text() == "1 / 1")
-        self.assertIn("带电待机", w.reason.text())
+        self.assertIn("继电器保持，无位置保持", w.reason.text())
         self.assertFalse(w.an706_panel.zero.isEnabled())
         self.assertFalse(w.actions[Action.RELAY].isEnabled())
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
@@ -854,7 +843,9 @@ class E4Studio(unittest.TestCase):
         self.assertNotIn("CH5 更新", detail)
         self.assertFalse(any(item["kind"] == "diagnostic_error" for item in record["e42"]["events"]))
         self.assertIn("触点确认 · 受理", detail)
-        self.assertIn("电源侧 48", detail)
+        self.assertIn("人工判断预充完成 · 单击请求继电器吸合", detail)
+        self.assertIn("正式吸合 · 受理", detail)
+        self.assertNotIn("电容侧", detail)
         self.assertEqual(wire.actions().count(Action.RELAY), 1)
         self.assertEqual(wire.actions()[-1], Action.END)
         self.assertEqual(read_page(path, PageStart())[0][-1][1]["e4"]["state"], 0)

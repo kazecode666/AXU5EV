@@ -304,7 +304,7 @@ class Interface(unittest.TestCase):
         self.assertEqual([s.text() for s in w.device.system[:4]],
                          ["mbdl4-e4-unified-3", "0x45344106", "0x45345004", "版本匹配"])
         self.assertIn("保护已配置", w.device.system[4].text())
-        self.assertIn("现场未放行", w.device.system[4].text())
+        self.assertNotIn("现场审核", w.device.system[4].text())
         self.assertIn("e4_schema   6", w.device.ids.text())
         w.device.select(0)
         w.device.show_ids.setChecked(True)

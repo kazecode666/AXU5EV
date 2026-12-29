@@ -53,7 +53,6 @@ def snapshot(w):
                                                         "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin")})
         device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
-        device["bench_review"] = w.e4.review
         local.update({k: c[k] for k in ("i_trip", "v_trip", "v_margin", "e4")})
         local["host_ms [ms]"] = c["e4"]["heartbeat_n"] / 10
     match = "标识匹配" if matched(w.identity) else "未核对"
