@@ -2,21 +2,21 @@
 
 ## E4 当前入口与构建范围
 
-[统一交付](../../verification/experiment/e4/review111c/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
+[统一交付](../../verification/experiment/e4/review115/README.md) · [白盒](../../docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md) · [工作区](../../docs/WORKSPACE_GUIDE_ZH.md) · [无母线操作卡](../../verification/experiment/e4/E4_2_ZH.md)。实机 `NOT_RUN`。
 
 实机模型入口为 [START_EXPERIMENT](../START_EXPERIMENT.m)。纯仿真独立，保留其 Host 和布局。日常 `init_params.m`、[e4.json](e4.json) 和 `motor_config(folder,init_params(),'e4')` 生成参数，E1–E3 保持原入口。用 [e4_params.py](../../scripts/e4_params.py) 核对冻结 T06 输入、FOC 和 E4 1.175 ERT。已有导出不需重跑会保存模型的生成器。
 
 E4 的 CH5 工程名义增益由 `e4.json` 的 `u_gain` 就近取偶生成，保留 PL 身份核对。独立标定经[复核和应用](../../verification/experiment/e4/review111b/README.md)采用本轮正 G24、B16，重新读回，无需重建。只有更改工程参数才重新生成快照，重建 PL、平台、FSBL 与两份 ELF，复核 Studio、清单及独立双核版本。归档提交与固件来源可不同。
 
-第三轮 app11 仅用 d4 现成 XSA 及已导出的平台构建两份应用，见[软件交付](../../verification/experiment/e4/review111c/README.md)。在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验一键和手动项。全程离线。
+d5/app16 复用封存算法，三相负增益和试验电压限值由参数导出。电压旁路采用手写连接，生成的 28 个 T06 子模块及 R5F ERT 未手改。[本版证据](../../verification/experiment/e4/review115/pl/README.md)。在 t11 仓库根核对已交付版本。下半段只用于显式复建，选全新目录和应用名，事先提交配套固件与构建脚本。应用脚本先从同一 XSA 建平台、FSBL，再编译两核及校验一键和手动项。全程离线。
 
 ```powershell
 $base = 'D:/Project/AXU5EV'
-python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d4" app11
+python scripts/check_a53_ro.py --e4 "$base/.runtime/e4/d5" app16
 
 # 复建示例。输出目录须不存在
 $d = "$base/.runtime/e4/next"
-python scripts/e4_hw.py $d --frozen "$base/.runtime/t06_96/run3/formal"
+python scripts/e4_hw.py $d --base $base --vivado E:/AMDDesignTools/2026.1/Vivado/bin/vivado.bat --frozen "$base/.runtime/t06_96/run3/formal"
 if ($LASTEXITCODE -ne 0) { throw 'E4 hardware failed' }
 ./verification/experiment/e4/firmware.ps1 -Base $base -Candidate $d -Run next1 -Vitis 'E:/AMDDesignTools/2026.1/Vitis/bin/vitis.bat'
 ```
@@ -77,7 +77,7 @@ PL 0x41584205 的 AX04B_FB_FAULT 低 4 位仍为驱动故障。位 31 表示三�
 |v_traj / a_traj / j_traj / ready_n / ramp_s|≤位置环速度、≤200 mm/s²、≤1000 mm/s³、5 拍、0.2 s|R5 轨迹|
 |x_soft / x_hard / nm_count|±110 mm 软限位、±120 mm 故障边界，硬限必须在软限外。1000 nm/count，软限换算为 110000 count|R5、Studio，编码器比例固定|
 |id_align / rise_n / hold_n / fall_n / trim|0.5 A，10000 + 30000 + 2000 = 42000 拍，4.2 s。各段 1–65535 整数，微调固定 0 rad|R5 对齐和完成判据|
-|i_gain / dc_gain / u_gain / phase_sign|CH1–3、CH4、CH5 名义增益分别为 Q24 的 58182、58182、51200，三相方向 +/+/+，每相仅 ±1|R5 核对与 Studio 配置，通道实际校准单独核对|
+|i_gain / dc_gain / u_gain / phase_sign|CH1–3、CH4、CH5 名义增益分别为 Q24 的 58182、58182、51200，d5 的三相方向 −/−/−，有效 G24 各 −58182。d4 为 +/+/+|R5 核对与 Studio 配置，通道实际校准单独核对|
 |zero_n / host_ms|1024 点零偏，旧单核心跳 2500 ms。E4 改用独立 heartbeat_n|PL、R5|
 
 ## 可修改范围和 PI 单独修改
