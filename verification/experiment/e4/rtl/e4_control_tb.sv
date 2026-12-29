@@ -534,7 +534,7 @@ module e4_control_tb;
         d.stimulus[47:0]=0;
         d.erri_n=0;
         logging=1;
-        d.read_rt(0,data); d.check(data==32'h45345005,"PL ID");
+        d.read_rt(0,data); d.check(data==32'h45345006,"PL ID");
         d.read_rt('hcc,data); d.check(data==d.GAIN_V,"PL CH5 gain");
         d.read_rt('hc8,data); d.check(data[2]==0,"initial config tag");
         d.read_rt('h6c,data); d.check(data==`E4_I_TRIP_Q24,"PL trip");

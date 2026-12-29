@@ -488,7 +488,7 @@ module ax04b_realtime_axi #(
                 s_axi_rvalid <= 1;
                 s_axi_rresp <= OKAY;
                 case (s_axi_araddr)
-                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345005 :
+                    'h00: s_axi_rdata <= E4_ENABLED ? 32'h45345006 :
                         E3_PROFILE != 0 ? 32'h45335000 + E3_PROFILE : MBDL4 ? 32'h41584205 : IDENTITY;
 `ifdef MC_IQ
                     'h60: s_axi_rdata <= E4_ENABLED ? E4_HASH : `MC_HASH;
