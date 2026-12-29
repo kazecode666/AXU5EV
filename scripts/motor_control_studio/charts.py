@@ -623,8 +623,19 @@ class Charts(ScopeTools, QWidget):
                   if row and row.get("e4_events")
                   and (self.event_session is None or row.get("e4_session") == self.event_session)}
         for key, line in tuple(self.event_lines.items()):
-            if key not in events or line.toolTip() != events[key][2]:
-                self.plots[key[0]].removeItem(self.event_lines.pop(key))
+            target = (index, *key[1:])
+            keep = target in events and line.toolTip() == events[target][2]
+            if keep and target == key:
+                continue
+            self.plots[key[0]].removeItem(self.event_lines.pop(key))
+            if keep:
+                # Switching chart groups moves the same event to the new
+                # top plot. Keep the label instead of typesetting it again.
+                self.plots[index].addItem(line, ignoreBounds=True)
+                self.event_lines[target] = line
+            else:
+                # The label is connected to the scene's paint signal.
+                line.deleteLater()
         for key in sorted(events.keys() - self.event_lines.keys()):
             caption, priority, tooltip = events[key]
             color = "#B03427" if priority else "#256981"
