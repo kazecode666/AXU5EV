@@ -138,7 +138,7 @@ for index=1:numel(models)
     model=models{index};
     names=fieldnames(parameters);
     if strcmp(model,'AXU5EV_Motor_Control_System')
-        names=[names;alignment_signal_names()];
+        names=[names;{'E4_Speed_Max_mmps'};alignment_signal_names()];
     end
     workspace=get_param(model,'ModelWorkspace');
     present=cellfun(@(name)workspace.hasVariable(name),names);
@@ -151,6 +151,8 @@ for index=1:numel(models)
             name=missing{parameter_index};
             if isfield(parameters,name)
                 value=parameters.(name);
+            elseif strcmp(name,'E4_Speed_Max_mmps')
+                value=e4_speed_max();
             else
                 value=Simulink.Signal;
                 value.DataType='double';
@@ -207,6 +209,8 @@ for index=1:numel(models)
             models{index},name);
     end
     if strcmp(models{index},'AXU5EV_Motor_Control_System')
+        assert(isequal(workspace.getVariable('E4_Speed_Max_mmps'),e4_speed_max()), ...
+            'AX04:Parameters','Review and save E4_Speed_Max_mmps before generation.');
         signals=alignment_signal_names();
         for signal_index=1:numel(signals)
             name=signals{signal_index};
@@ -219,6 +223,12 @@ for index=1:numel(models)
         end
     end
 end
+end
+
+function limit=e4_speed_max()
+source=fileparts(fileparts(fileparts(mfilename('fullpath'))));
+e4=jsondecode(fileread(fullfile(source,'MotorControl','e4.json')));
+limit=e4.v_max;
 end
 
 function names=alignment_signal_names()
