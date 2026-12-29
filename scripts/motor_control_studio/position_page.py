@@ -1,6 +1,6 @@
 """E4 position work area. The board owns motion, arrival and dwell timing."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -102,6 +102,8 @@ class PositionPage(QWidget):
         left.addWidget(label("绝对目标相对本轮行程零点，范围 ±110 mm。独立超速保护 100 mm/s。", "detail"))
         self.end = button("结束本轮 · 释放继电器", w.actions[Action.END].click)
         left.addWidget(self.end)
+        self.end_trend = button("结束趋势", w.stop_trend_button.click)
+        left.addWidget(self.end_trend)
         left.addStretch()
         charts = QScrollArea()
         charts.setWidgetResizable(True)
@@ -170,6 +172,7 @@ class PositionPage(QWidget):
 
     def reset(self):
         self.last_drawn = self.last_segment = self.origin = self.pending = None
+        self.plot_tick = None
         self.plan = self.accepted = None
         self.error = ""
         self.receipt.clear()
@@ -269,11 +272,8 @@ class PositionPage(QWidget):
                 master.requested = None
             return
         failed = bool(reply["decision"])
-        if action == Action.PTP:
-            if failed:
-                self.pending = None
-            else:
-                self.accepted = self.pending
+        if action == Action.PTP and failed:
+            self.pending = None
         title = "取消后续段" if action == Action.CANCEL_PTP else "位置任务"
         self.receipt.setText(title + " · " + decision)
         set_alert(self.receipt, failed)
@@ -291,6 +291,11 @@ class PositionPage(QWidget):
         moving = phase in (1, 2)
         mode = w.mode.currentData() == Mode.POSITION
         self.record.setEnabled(active and not w.e3.enabled)
+        recording = w.trend_file is not None
+        self.record.setText("趋势记录中" if recording else "记录")
+        self.record.setToolTip("\n".join(filter(None, (w.trend_status.text(), w.trace_state.text()))))
+        self.end_trend.setVisible(recording)
+        self.end_trend.setEnabled(w.stop_trend_button.isEnabled())
         self.limit.refresh(status, sample)
         self.apply.setEnabled(active and w.mode.isEnabled() and e.get("state") in (5, 8) and bool(e.get("flags", 0) & 128))
         self.end.setEnabled(active and w.actions[Action.END].isEnabled())
@@ -312,11 +317,18 @@ class PositionPage(QWidget):
         self.apply.setToolTip(w.reason.text() if active else "先连接 E4，完成供电准备及初始对齐")
         self.title.setText("下次任务 · 仅预览" if moving else "运动设置")
         self.receipt.setVisible(bool(self.receipt.text()))
-        self.applied.setVisible(bool(phase in (1, 2, 3, 4) and task.get("v_pos")))
+        self.applied.setVisible(sample.get("mode") == Mode.POSITION and sample.get("reference_permitted") is True)
         if not self.applied.isHidden():
-            self.applied.setText(f"控制器任务　V {task['v_traj']:g} mm/s · 位置环上限 {task['v_pos']:g} mm/s"
-                                 f" · A {task['a_traj']:g} mm/s² · J {task['j_traj']:g} mm/s³")
-        if phase == 5:
+            # Same-point id updates and rejected moves retain the Host limit.
+            # Never present ptp.v_pos (the request) as the adopted value.
+            actual = sample.get("v_pos")
+            text = "生效位置环限速 v_pos " + ("待回读" if actual is None else f"{actual:g} mm/s")
+            if phase in (1, 2, 3, 4) and task.get("tick") and task.get("v_traj"):
+                text += (f" · 任务 V {task['v_traj']:g} mm/s · A {task['a_traj']:g} mm/s²"
+                         f" · J {task['j_traj']:g} mm/s³")
+            self.applied.setText(text)
+        if phase == 5 and w.e4.busy != Action.PTP:
+            self.pending = self.accepted = None
             self.receipt.setText("控制器拒绝位置给定 · 请核对当前目标")
             set_alert(self.receipt, True)
         limiting = self.task and self.task["v_pos"] > sample.get("v_limit", 30)
@@ -334,9 +346,10 @@ class PositionPage(QWidget):
         direction = "正向" if speed and speed > 0 else "反向" if speed else "零速" if speed == 0 else "—"
         if moving:
             direction = LEGS[task["leg"]] + " · " + direction
+        completed = task.get("cycles", 0) if task.get("repeat") else int(phase == 3)
         values = (PHASES[phase] if task else "—", mm(target),
                   mm(ref-position if ref is not None and position is not None else None), direction,
-                  str(task.get("cycles", 0)) if task else "—",
+                  str(completed) if task else "—",
                   "是" if ready else "否" if ready is False else "—",
                   f'{task["dwell_left_ms"]} ms' if phase == 2 else "—")
         for item, value in zip(self.values.values(), values):
@@ -354,18 +367,20 @@ class PositionPage(QWidget):
         adopted = sample.get("ptp_tick")
         if adopted and adopted != self.last_segment:
             self.last_segment = adopted
-            if sample.get("ptp_phase") in (1, 2, 3) and not self.view.currentIndex() and self.pending is not None:
+            if sample.get("ptp_phase") in (1, 2, 3) and self.pending is not None:
+                self.accepted, self.pending = self.pending, None
                 self.view.setCurrentIndex(1)
-            self.pending = None
         live = self.view.currentIndex()
         if live:
-            self.description.setText(("已暂停显示" if self.pause.isChecked() else "运行实测")
-                                     + (" · 本段实际采用为 0 s" if adopted else " · 趋势时间"))
+            caption = ("断开前历史" if not active and self.charts.rows else "未连接" if not active
+                       else "已暂停显示 · 底栏仍为当前读数" if self.pause.isChecked()
+                       else "运行实测" if sample else "等待有效采样")
+            self.description.setText(caption + (" · 所示段实际采用为 0 s" if self.plot_tick else " · 趋势时间"))
         elif self.plan:
             self.description.setText(("预览 · 假定起点 0 mm · " if self.offline else "预览 · ") + self.plan[3])
         else:
             self.description.setText("请核对运动设置")
-        plan = self.accepted if live else self.plan
+        plan = (self.accepted if self.plot_tick else None) if live else self.plan
         if plan:
             self.summary.setText(f"理论时长 {plan[2]} · 可达峰速 {plan[1]:.3f} mm/s · 未计到位等待"
                                  " · 速度参考另受 100 mm/s² 斜坡限制")
@@ -384,13 +399,15 @@ class PositionPage(QWidget):
                 keys.add(key)
         for index in (2, 3):
             for _, key, *_ in PANELS[index][2]:
-                c.channels[key].setChecked(key in keys)
+                with QSignalBlocker(c.channels[key]):
+                    c.curves[key].setVisible(key in keys)
         c.set_preset((2, 3))
 
     def change_view(self):
         self.pause.setChecked(False)
         live = self.view.currentIndex()
         self.pause.setVisible(bool(live))
+        self.charts.mode_button.setChecked(False)
         self.charts.planning = not live
         self.charts.show_rows([])
         self.traces()
@@ -411,6 +428,7 @@ class PositionPage(QWidget):
 
     def pause_draw(self, paused):
         if not paused:
+            self.charts.mode_button.setChecked(False)
             self.charts.restore()
             self.draw()
 
@@ -422,7 +440,12 @@ class PositionPage(QWidget):
             return
         self.last_drawn = line.last_tick
         # No estimated start and no differentiated PC samples. Keep genuine gaps.
-        adopted = self.w.e4.fresh_sample().get("ptp_tick") if self.w.e4.active else None
+        # Use the actual last plotted row, including while viewing a disconnected history.
+        last = next((s for _, s in reversed(line.rows) if s), {})
+        adopted = last.get("ptp_tick")
+        if not adopted and last.get("adopted_mode") == Mode.POSITION:
+            adopted = last.get("adopted_tick")
+        self.plot_tick = adopted
         if adopted:
             rows = []
             for _, sample in line.rows:

@@ -28,7 +28,7 @@ class MotionWire(fixtures.Wire):
 
     def __init__(self, cfg):
         super().__init__(cfg)
-        self.limit = 20
+        self.limit = self.actual_pos_limit = 20
         self.ptp = dict(phase=0, tick=0, cycles=0, leg=0)
         self.reject = False
 
@@ -41,7 +41,9 @@ class MotionWire(fixtures.Wire):
             if not self.reject:
                 self.run, self.pos_ready = self.frame, False
                 self.target = float(args[3])
+                self.actual_pos_limit = float(args[9])
                 self.ptp.update(phase=1, tick=self.frame*5000, leg=int(args[13]),
+                                v_pos=float(args[9]), v_traj=float(args[10]), a_traj=float(args[11]), j_traj=float(args[12]),
                                 repeat=int(args[13]), count=int(args[14]), dwell_ms=int(args[15]))
         elif action == Action.CANCEL_PTP:
             self.ptp.update(phase=4)
@@ -57,7 +59,8 @@ class MotionWire(fixtures.Wire):
         if "e4" in packet:
             packet["e4"].update(ptp=self.ptp, v_limit=self.limit)
         if verb == "sample":
-            packet["sample"].update(v_limit=self.limit, ptp_phase=self.ptp["phase"], ptp_tick=self.ptp["tick"],
+            packet["sample"].update(v_limit=self.limit, v_pos=self.actual_pos_limit,
+                                    ptp_phase=self.ptp["phase"], ptp_tick=self.ptp["tick"],
                                     ptp_leg=self.ptp["leg"], ptp_cycles=self.ptp["cycles"],
                                     v_plan_mm_s=0. if self.pos_ready else 2.,
                                     position_loop_speed_ref_mm_s=0. if self.pos_ready else 1.5,
@@ -81,17 +84,25 @@ class Position(unittest.TestCase):
         wire.phase = 8
         wire.clear = wire.charge = wire.contact = wire.aligned = True
         wire.position = 1.25
+        wire.position_sample.update(qep_count=1250)
         self.ui.phase(8)
         w.e4.gate.open(False)
         w.an706_panel.applied = fixtures.AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
         w.nav[3].click()
         p = w.position_page
+
+        def click(control):
+            until(lambda: control.isEnabled() and w.fresh_status() and w.e4.fresh_sample())
+            control.click()
+
         until(p.apply.isEnabled)
         self.assertTrue(p.record.isVisible())
         p.record.click()
         self.assertTrue(w.record_panel.isVisible())
-        p.record.click()
+        w.start_trend_button.click()
+        until(lambda: w.trend_file and p.record.text() == "趋势记录中")
         self.assertFalse(w.record_panel.isVisible())
+        self.assertIn("PC 记录中", p.record.toolTip())
         p.kind.setCurrentIndex(1)
         x = p.edits["position_mm"]
         x.selectAll()
@@ -123,27 +134,27 @@ class Position(unittest.TestCase):
         QTest.qWait(220)
         self.ui.capture("preview")
         p.limit.request.setText("30.1")
-        p.limit.apply.click()
+        click(p.limit.apply)
         self.assertFalse(wire.actions())
         self.assertIn("30", p.limit.result.text())
         p.limit.request.setText("25")
         self.assertEqual(w.e4.deck.limit.request.text(), "25")
         wire.reject = True
-        p.limit.apply.click()
+        click(p.limit.apply)
         until(lambda: "未采用" in p.limit.result.text())
         self.assertIn("20", p.limit.result.text())
         wire.reject = False
-        p.limit.apply.click()
+        click(p.limit.apply)
         until(lambda: "生效 25" in p.limit.result.text())
         self.assertEqual(wire.actions(), [Action.LIMIT]*2)
-        p.apply.click()
+        click(p.apply)
         until(p.proxies[Action.ENABLE].isEnabled)
-        p.proxies[Action.ENABLE].click()
+        click(p.proxies[Action.ENABLE])
         until(p.proxies[Action.START].isEnabled)
-        p.proxies[Action.START].click()
+        click(p.proxies[Action.START])
         until(p.confirm.isVisible)
         self.assertIs(w.tabs.currentWidget(), p)
-        p.confirm.click()
+        click(p.confirm)
         self.ui.phase(9)
         self.assertFalse(p.move.isEnabled())
         wire.pos_ready = True
@@ -159,14 +170,19 @@ class Position(unittest.TestCase):
         self.assertNotIn(Action.PTP, wire.actions())
         p.edits["v_pos"].setText("24")
         wire.reject = True
-        p.move.click()
+        click(p.move)
         until(lambda: wire.actions()[-1] == Action.PTP and p.move.isEnabled() and w.edits.phase.name == "REJECTED")
         self.assertEqual(w.refs["position_mm"].draft_value(), 1.25)
         self.assertEqual(x.text(), "-7")
+        wire.ptp.update(phase=5, v_pos=7)
+        until(lambda: "给定被拒" in p.values["任务"].text())
+        self.assertIn("v_pos 20 mm/s", p.applied.text())
+        self.assertNotIn("7 mm/s", p.applied.text())
         wire.reject = False
-        p.move.click()
+        click(p.move)
         until(lambda: p.cancel.isEnabled() and p.view.currentIndex() == 1 and len(c.rows) >= 3)
         self.assertEqual(w.refs["position_mm"].draft_value(), -7)
+        self.assertIn("v_pos 24 mm/s", p.applied.text())
         self.assertFalse(p.move.isEnabled() or p.limit.apply.isEnabled())
         self.assertEqual(wire.ptp["count"], 2)
         self.assertEqual(wire.ptp["dwell_ms"], 200)
@@ -177,7 +193,7 @@ class Position(unittest.TestCase):
         self.assertEqual(len(c.legends[3].items), 4)
         p.edits["v_traj"].setText("7")
         p.view.setCurrentIndex(0)
-        self.assertIn("下次任务", p.title.text())
+        until(lambda: "下次任务" in p.title.text())
         self.assertAlmostEqual(p.plan[1], 7)
         self.assertAlmostEqual(p.accepted[1], 22)
         w.nav[0].click()
@@ -186,25 +202,29 @@ class Position(unittest.TestCase):
         until(lambda: "60 ms" in p.values["停留剩余"].text())
         QTest.qWait(250)
         self.assertEqual(wire.actions().count(Action.PTP), 2)
-        p.cancel.click()
+        click(p.cancel)
         until(lambda: wire.actions()[-1] == Action.CANCEL_PTP)
         wire.pos_ready = True
         until(p.move.isEnabled)
         p.kind.setCurrentIndex(0)
         x.setText("-6.9")
         self.assertLess(p.plan[1], 7)
-        p.move.click()
+        click(p.move)
         until(lambda: wire.actions().count(Action.PTP) == 3 and not p.move.isEnabled())
         self.assertFalse(wire.ptp["count"] or wire.ptp["repeat"] or wire.ptp["dwell_ms"])
-        wire.ptp.update(phase=3, cycles=1)
+        wire.ptp.update(phase=3, cycles=0)
         wire.pos_ready = True
         until(lambda: p.move.isEnabled() and "完成" in p.values["任务"].text())
         self.assertEqual(wire.actions().count(Action.PTP), 3)
-        p.proxies[Action.PAUSE].click()
+        self.assertEqual(p.values["已执行"].text(), "1")
+        click(p.proxies[Action.PAUSE])
         self.ui.phase(10)
         wire.phase = 8
         self.ui.phase(8)
         self.assertFalse(p.move.isEnabled())
+        self.assertTrue(p.end_trend.isVisible())
+        p.end_trend.click()
+        until(lambda: w.trend_file is None and p.record.text() == "记录")
 
     def test_ramps(self):
         for distance in (0., .0001, -.12, 1.8, -20., 70.):
@@ -295,7 +315,7 @@ class Scope(unittest.TestCase):
         t0 = wire.frame*5000
         task = dict(position_mm=40., b_mm=0., v_traj=26., v_pos=28., a_traj=200., j_traj=1000.,
                     repeat=0, cycles=0, dwell_ms=0)
-        wire.limit = 30
+        wire.limit, wire.actual_pos_limit = 30, 28
         wire.ptp.update(task, phase=3, tick=t0, leg=0, cycles=1)
         wire.ptp["count"] = 0
         self.ui.phase(9)

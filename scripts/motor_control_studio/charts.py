@@ -407,6 +407,8 @@ class Charts(ScopeTools, QWidget):
             title = matched.text() if matched and not custom else "自定义"
             self.signal_button.setText("信号" if self.signal_button.property("compact") else "信号 · " + title)
         for i, chart in enumerate(self.plots):
+            if self.position_view and i not in self.indices:
+                continue
             title = PLOT_PANELS[i][0]
             if self.planning:
                 title = "规划" + title + " · 预览"
