@@ -118,6 +118,7 @@ class Position(unittest.TestCase):
         c = p.charts
         self.assertEqual(c.indices, (2, 3))
         self.assertTrue(c.planning)
+        until(lambda: not p.preview_draw.isActive())
         self.assertTrue(np.isfinite(c.curves["v_plan_mm_s"].yData).all())
         check_styles(self, c)
         w.nav[0].click()

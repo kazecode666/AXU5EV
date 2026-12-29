@@ -82,7 +82,10 @@ class Setpoints:
                 w.edits.baseline[field] = 0.
                 spin.setValue(0)
             w.mode.setCurrentIndex(w.mode.findData(mode))
-            self.plot()
+            # The position page has its own preview. Rebuilding the hidden
+            # scope here can age the feedback before SELECT and lose its view.
+            if w.tabs.currentWidget() is w.live:
+                self.plot()
         self.buttons[mode].setChecked(True)
 
     def plot(self):

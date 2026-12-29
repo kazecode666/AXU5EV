@@ -338,7 +338,12 @@ class Charts(ScopeTools, QWidget):
         self.targets.clear()
         for i in indices:
             for _, key, *_ in PLOT_PANELS[i][2]:
-                self.channels[key].setChecked(preset_visible(indices, key))
+                # set_preset refreshes titles, channel toggles and statistics
+                # once. Avoid re-laying out the plots for every single signal.
+                visible = preset_visible(indices, key)
+                with QSignalBlocker(self.channels[key]):
+                    self.channels[key].setChecked(visible)
+                self.curves[key].setVisible(visible)
         self.set_preset(indices)
 
     def set_preset(self, indices):
@@ -406,9 +411,8 @@ class Charts(ScopeTools, QWidget):
             matched = self.presets.get(self.indices)
             title = matched.text() if matched and not custom else "自定义"
             self.signal_button.setText("信号" if self.signal_button.property("compact") else "信号 · " + title)
-        for i, chart in enumerate(self.plots):
-            if self.position_view and i not in self.indices:
-                continue
+        for i in self.indices:
+            chart = self.plots[i]
             title = PLOT_PANELS[i][0]
             if self.planning:
                 title = "规划" + title + " · 预览"
@@ -713,9 +717,9 @@ class Charts(ScopeTools, QWidget):
 
     def restore(self):
         self.follow = True
-        for plot in self.plots:
-            plot.enableAutoRange(axis=pg.ViewBox.YAxis)
-        self.apply_range()
+        for i in self.indices:
+            self.plots[i].enableAutoRange(axis=pg.ViewBox.YAxis)
+        self.apply_range(visible_only=True)
         self.clear_cursor()
         self.update_stats()
 

@@ -1,6 +1,6 @@
 """E4 position work area. The board owns motion, arrival and dwell timing."""
 
-from PySide6.QtCore import Qt, QSignalBlocker
+from PySide6.QtCore import Qt, QSignalBlocker, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -167,6 +167,10 @@ class PositionPage(QWidget):
         self.pause.toggled.connect(self.pause_label)
         self.bar.insertWidget(self.bar.indexOf(self.pause), c.mode_button)
         self.area.insertWidget(self.area.indexOf(self.feedback), c, 1)
+        # Validate every edit immediately, draw just the last preview in
+        # the event batch so typing cannot starve incoming feedback.
+        self.preview_draw = QTimer(self, singleShot=True)
+        self.preview_draw.timeout.connect(self.plot_preview)
         self.reset()
         self.change_view()
 
@@ -366,9 +370,9 @@ class PositionPage(QWidget):
             self.plan = preview(start or 0., self.task)
             self.offline = start is None
             if not self.view.currentIndex():
-                self.plot_preview()
+                self.preview_draw.start(0)
         elif not self.task and not self.view.currentIndex() and self.charts.rows:
-            self.plot_preview()
+            self.preview_draw.start(0)
         adopted = sample.get("ptp_tick")
         if adopted and adopted != self.last_segment:
             self.last_segment = adopted
@@ -409,6 +413,7 @@ class PositionPage(QWidget):
         c.set_preset((2, 3))
 
     def change_view(self):
+        self.preview_draw.stop()
         self.pause.setChecked(False)
         live = self.view.currentIndex()
         self.pause.setVisible(bool(live))
