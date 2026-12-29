@@ -16,7 +16,7 @@
 
 ## 从桌面进入
 
-1. 现场另获授权后按 [Debug 核对表](../../../../README.md#e4-vitis-debug)使用 `D:/Project/AXU5EV/.runtime/e4/d5/app16`。FLOW 选择 **network**，主项 `MBDL4_E4_Unified_Auto`。备用 `MBDL4_E4_Unified_Manual` 要求同版 PL 已配置。R5F_0 先运行，A53_0 后运行。两核配套完整 SHA 为 `de97f17601f5295a11c6954be5d05b8e0777b0de`。
+1. 现场另获授权后按 [Debug 核对表](../../../../README.md#e4-vitis-debug)使用 `D:/Project/AXU5EV/.runtime/e4/d5/app16`。FLOW 选择 **network**，主项 `MBDL4_E4_Unified_Auto`。备用 `MBDL4_E4_Unified_Manual` 要求同版 PL 已配置。R5F_0 先运行，A53_0 后运行。两核配套完整 SHA 为 `2503e940db4b74a96966135b581ac57afabb230a`。
 2. 桌面「Motor Control Studio」→ 连接。高级诊断核对 PL `0x45345005`、应用 `0x45344107`、schema 7 及参数指纹 `160c997c…9f999`。发现旧配套只读、无有效帧或任一版本不符时先核对工作区。仅打开软件、恢复布局或重开记录不会启动控制。
 3. 「记录」→ 选择分类、输入中文实验名，可勾「展开 ADC 列」→「长时趋势（PC）」。按[仅反馈卡](../E4_2_ZH.md)核实隔离、反馈、灯态和控制板条件。开启反馈后核对 ERRI / ERRU、QEP 及硬件急停。驱动板复位只用于已查清原因的相应板级锁存，不能代替控制器清故障。
 4. 在确认零流时点「应用增益并校准零偏」。核对同版本的 1024 点验收。CH1/2/3 = A/B/C，桥臂流向电机为正，`i = (bias − raw) × 58182 / 2²⁴` A。三相只在 PL 换算一次，CH4、接线、QEP 方向、偏置和整定保留。`|i_sum|` 的 100 mA 只用于本次零偏验收，此后只观察和记录。

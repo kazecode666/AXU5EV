@@ -2,7 +2,7 @@
 
 [kazecode666/AXU5EV #115 任务书](https://github.com/kazecode666/AXU5EV/pull/115) · [首次对齐基线 #114](https://github.com/kazecode666/AXU5EV/pull/114) · [交接](../HANDOFF.md) · [Studio](../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [实时接口](../../integration/ps_pl/AX04B_INTERFACE.md)
 
-**Draft 待人工审查**　`codex/e4-polarity-control-modes`，t11 工作树。基线 `4601fd70a9f70904b407c3364c9e6c8f7092fe2d`。本机配套根 `D:/Project/AXU5EV/.runtime/e4/d5`，Vitis 2026.1 工作区 `app16`。双核代码 `de97f17601f5295a11c6954be5d05b8e0777b0de`，桌面入口使用 t11 的代码和同版参数。见[目录及 d4/app15 整套回退](../../docs/WORKSPACE_GUIDE_ZH.md)。
+**Draft 待人工审查**　`codex/e4-polarity-control-modes`，t11 工作树。基线 `4601fd70a9f70904b407c3364c9e6c8f7092fe2d`。本机配套根 `D:/Project/AXU5EV/.runtime/e4/d5`，Vitis 2026.1 工作区 `app16`。双核代码 `2503e940db4b74a96966135b581ac57afabb230a`，桌面入口使用 t11 的代码和同版参数。见[目录及 d4/app15 整套回退](../../docs/WORKSPACE_GUIDE_ZH.md)。
 
 | 复核项 | 直接入口 |
 |---|---|

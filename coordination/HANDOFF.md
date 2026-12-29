@@ -6,7 +6,7 @@
 
 ## 交给下一轮
 
-1. 新工作区 `D:/Project/AXU5EV/.runtime/e4/d5/app16`。`network` 中一键 `MBDL4_E4_Unified_Auto` 和手动 `MBDL4_E4_Unified_Manual` 均绑定 d5。双核均核对 `de97f17601f5295a11c6954be5d05b8e0777b0de`。不能混用 d4 和 d5 的 PL、平台、ELF、Studio 及 CH5 提案。
+1. 新工作区 `D:/Project/AXU5EV/.runtime/e4/d5/app16`。`network` 中一键 `MBDL4_E4_Unified_Auto` 和手动 `MBDL4_E4_Unified_Manual` 均绑定 d5。双核均核对 `2503e940db4b74a96966135b581ac57afabb230a`。不能混用 d4 和 d5 的 PL、平台、ELF、Studio 及 CH5 提案。
 2. E4-4A 首次对齐升流时有单相过流及方向异常。保持 A/B/C、原码、QEP 和 PI，CH1～3 统一负增益。先离线审查，再由现场独立确认量程、极性、行程和保护。固定试验角能独立验证电压与电流，不能证明已定位磁极。速度和位置仍须有效对齐。新配套不沿用旧版“只做对齐”的功能限制。
 3. [原 CH5 三点](../verification/studio/ch5_recovery.md)仍源自 app11。使用同一套实物时，长时趋势、三相零偏验收后点「仅应用 CH5」并核对来源。G24 57638，B16 16013616，须核实 CH5 回读和三相零偏未变。现场下发与实测待做。
 4. 正式预充由人判断。运行许可不能代替吸合请求、触点确认、使能或手动启动。10 秒只提醒，44～50 V 只在使能前提示。单相 1.5 Apeak、行程及反馈保护全程有效，仅实际对齐时暂停 ±30 mm/s 超速幅值判停。100 mA 三相和只用于 1024 点零偏验收。

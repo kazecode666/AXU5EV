@@ -870,7 +870,7 @@ class Flow(unittest.TestCase):
                         "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=ROOT / ".runtime/pr115/export")
+                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d5/package")))
         if delivery:
             target = root / "records/CH5标定/待下发/P3.json"
             target.parent.mkdir(parents=True)
