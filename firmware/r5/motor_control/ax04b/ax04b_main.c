@@ -2818,7 +2818,7 @@ uint32_t motor_control_timing_clock(uint32_t *divisor)
 /* Cooperative consumer for P2509 history. One slot per pass, with mailbox
  * service between passes. A failed read never holds an IRQ or delays STOP. */
 static Ax05aSample first_frame;
-static bool first_valid;
+static bool first_valid, first_expired;
 
 static bool published(uint32_t id, uint32_t now)
 {
@@ -2829,14 +2829,16 @@ void e4_fault_poll(void)
 {
     /* Unlatched is the common path. No interrupt masking or diagnostic IO. */
     if (!e4.first_reason) {
-        first_valid = false;
+        first_valid = first_expired = false;
         return;
     }
     const uint32_t id = e4.first_sample;
-    if (first_valid && first_frame.sample_id == id) return;
+    if ((first_valid || first_expired) && first_frame.sample_id == id) return;
     const uint32_t now = last_feedback.id;
     if (!published(id, now)) return;
     const bool expired = now - id >= PS_HISTORY * AX04B_ID_STEP;
+    first_expired = expired;
+    if (expired) first_frame.sample_id = id; /* never retry after ID wrap */
     first_valid = !expired && read_snapshot(&first_frame, true, id);
     if (read_rt(E4_TRIP_REASON) && read_rt(E4_TRIP_ID) == id) {
         if (!first_valid) {

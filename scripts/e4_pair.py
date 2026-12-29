@@ -32,7 +32,13 @@ def check_pl_sources(candidate, cfg):
     inputs = (hw / "reports/synthesis_sources.txt").read_text(encoding="utf8").splitlines()
     paths = [Path(x.strip()) for x in inputs if "AXU5EV_Experiment_FOC/" in x]
     sealed = candidate / "package/hdl/AXU5EV_Experiment_FOC"
-    assert len(paths) == 29 and {p.name for p in paths} == {f.name for f in sealed.glob("*.sv")}
+    # Only the top-level wiring is replaced. The original generated DUT
+    # stays sealed in the package and is the XSim comparison oracle.
+    generated = {f.name for f in sealed.glob("*.sv")}
+    generated.remove("AX04_FOC_FOC_DUT.sv")
+    assert len(paths) == 28 and {p.name for p in paths} == generated
+    connections = ROOT / "hardware/axu5ev/motor_control/rtl/control/e4_foc_connections.sv"
+    assert inputs.count(connections.as_posix()) == 1
     for p in paths:
         assert p.read_bytes() == (sealed / p.name).read_bytes(), p
     roots = {p.parents[2] for p in paths}
@@ -49,9 +55,10 @@ def check_pl_sources(candidate, cfg):
         macros = re.findall(r"set_property verilog_define \{([^}]+)\}", script)
         assert len(macros) == 1 and expected <= set(macros[0].split()), ip
         if ip == "adc_observer":
+            assert connections.as_posix() in script
             assert set(paths) == {Path(l.strip()) for l in script.splitlines()
                                   if "AXU5EV_Experiment_FOC/" in l}
-    print("E4 FOC inputs 29/29 and both IP synthesis defines match", *sorted(expected))
+    print("E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match", *sorted(expected))
 
 
 def timing(reports):
@@ -100,14 +107,14 @@ def hardware(candidate):
     out = modules["adc_observer_0"].find("./PORTS/PORT[@NAME='e4_frame_o']")
     inp = modules["ax04b_realtime_0"].find("./PORTS/PORT[@NAME='e4_frame_i']")
     assert out.get("SIGNAME") and inp.get("SIGNAME") == out.get("SIGNAME")
-    assert out.get("LEFT") == inp.get("LEFT") == "129"
+    assert out.get("LEFT") == inp.get("LEFT") == "322"
     def signal(instance, port):
         return modules[instance].find(f"./PORTS/PORT[@NAME='{port}']").attrib["SIGNAME"]
     assert signal("ax04b_realtime_0", "ch5_relay_o") == signal("adc_observer_0", "ch5_relay_i")
     assert modules["ax04b_realtime_0"].find("./PORTS/PORT[@NAME='ch5_precharged_i']") is None
     constant = modules["zero"].find("./PARAMETERS/PARAMETER[@NAME='CONST_VAL']")
     assert int(constant.attrib["VALUE"], 0) == 0
-    print("E4 CH5 130-bit frame, relay path, manual PS permit (no external precharge input)")
+    print("E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)")
     ports = io_check(reports)
     print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
     assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()

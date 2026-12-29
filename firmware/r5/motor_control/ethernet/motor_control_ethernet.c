@@ -217,6 +217,13 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     BOOL_FIELD(ps, p0_valid);
     number(response, "position_mm", !adc->present || ps->position_valid ? ps->position_mm : NAN);
     number(response, "speed_mm_s", !adc->present || ps->speed_valid ? ps->speed_mm_s : NAN);
+#ifdef E4_CONTROL
+    if (!(sample->groups & AX05A_PS)) {
+        append(response, ",\"position_ref_mm\":null,\"speed_ref_mm_s\":null,"
+               "\"position_loop_speed_ref_mm_s\":null,\"fine_phase_rad\":null,\"auto_phase_rad\":null}");
+        return;
+    }
+#endif
     REAL_FIELD(ps, position_ref_mm);
     REAL_FIELD(ps, speed_ref_mm_s);
     REAL_FIELD(ps, position_loop_speed_ref_mm_s);
