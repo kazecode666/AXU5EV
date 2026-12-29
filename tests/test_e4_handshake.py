@@ -1,6 +1,7 @@
 """E4 Qt handshake against a local C mailbox and TCP dispatcher only."""
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 from zipfile import ZipFile
@@ -76,12 +77,59 @@ class Handshake(unittest.TestCase):
                 w.close()
                 until(lambda: w.worker is None and not w.library.jobs.pending)
 
+    def test_app15_rollback(self):
+        """Compile the last complete d4 A53/R5 pair with its original package."""
+        from scripts.motor_control_studio.parameters import config_for
+        root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
+        root.mkdir(parents=True)
+        frozen = root / "app15"
+        archive = root / "app15.zip"
+        commit = "2e5613c80e7d9da27fe2144b660ad296213fbffb"
+        subprocess.run(["git", "archive", "-o", str(archive), "4601fd7", "firmware/a53_ro", "firmware/r5",
+                        "integration/r5_ethernet", "tests/test_motor_control_ethernet.py", "tests/e2_fixture.c",
+                        "tests/motor_control_ethernet_fixture.c", "verification/experiment/ax04b/test_r5_runtime.c",
+                        "verification/experiment/ax05a/test_online.c"], cwd=ROOT, check=True)
+        with ZipFile(archive) as files:
+            files.extractall(frozen)
+        spec = importlib.util.spec_from_file_location("app15", frozen / "tests/test_motor_control_ethernet.py")
+        protocol = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(protocol)
+        with patch.object(protocol, "fixture_commit", return_value=commit):
+            lib = protocol.build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                         run=Path(os.environ.get("E4_D4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d4/package")))
+        settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(root / "records"))
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
+            lib.fixture_e2_stream(1)
+            replies = []
+            board.reply_hook = lambda packet: replies.append(json.loads(packet))
+            w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            w.show()
+            try:
+                w.connect_button.click()
+                until(lambda: w.worker is None or w.identity and w.control and w.latest)
+                self.assertTrue(w.identity.get("read_only"), w.notice.text())
+                self.assertEqual(w.identity["firmware_commit"], commit)
+                self.assertEqual(config_for(w.identity)["values"]["phase_sign"], [1, 1, 1])
+                self.assertFalse(w.actions[Action.ARM].isEnabled())
+                self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                self.assertTrue(w.actions[Action.STOP].isEnabled())
+                w.actions[Action.STOP].click()
+                until(lambda: any("decision" in p for p in replies))
+                self.assertEqual([p["decision"] for p in replies if "decision" in p], [0])
+                print("PASS app15 read-only and STOP", commit, root)
+                w.disconnect_button.click()
+                until(lambda: w.worker is None)
+            finally:
+                w.close()
+                until(lambda: w.worker is None and not w.library.jobs.pending)
+
     def test_prior_abi_timeout_and_reconnect(self):
         root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
         lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=ROOT / ".runtime/e4/r13/profiles/formal")
+                            run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d5/package")))
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         replies = []
@@ -92,7 +140,7 @@ class Handshake(unittest.TestCase):
             try:
                 def waiting(packet):
                     replies.append(json.loads(packet))
-                for header in (lib.fixture_app4_header, lib.fixture_app7_header, lib.fixture_app9_header):
+                for header in (lib.fixture_app4_header, lib.fixture_app7_header, lib.fixture_app9_header, lib.fixture_app15_header):
                     def old(packet, publish=header):
                         waiting(packet)
                         publish()

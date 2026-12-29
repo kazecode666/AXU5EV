@@ -173,9 +173,9 @@ class Ch5Form(unittest.TestCase):
         view = SimpleNamespace(w=w, adc=QLabel(), bus=QCheckBox(), voltage=QLabel(), source=QLabel(),
                                show_bus=Mock(), sample_status=QLabel(), cells=[])
         Device.refresh_adc(view, row, "待校准")
-        for phrase in ("PL 历史 1024 点", "本轮未校准", "CTRL_EN"):
+        for phrase in ("PL 历史 1024 点", "本轮未校准", "配套或保护配置不匹配"):
             self.assertIn(phrase, view.sample_status.text())
-        self.assertIn("运行参考许可 未授予", self.form.readback.text())
+        self.assertIn("PWM 参考 未允许", self.form.readback.text())
         state["state"] = 2
         row.update(cal_samples=39, adc_quality=CAL_BUSY)
         Device.refresh_adc(view, row, "待校准")

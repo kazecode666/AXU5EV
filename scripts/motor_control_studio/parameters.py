@@ -6,9 +6,9 @@ from pathlib import Path
 from scripts.motor_control_client import e4_firmware_matches
 
 E4_BUILD = "mbdl4-e4-unified-3"
-E4_APP = 0x45344106
-E4_PL = 0x45345004
-ALIGNMENT_FIRMWARE = "2e5613c80e7d9da27fe2144b660ad296213fbffb"
+E4_APP = 0x45344107
+E4_PL = 0x45345005
+ALIGNMENT_FIRMWARE = "de97f17601f5295a11c6954be5d05b8e0777b0de"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -24,12 +24,15 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+D4_CONFIG = load_config(Path(__file__).with_name("e4_motor_d4.json"))
 
 
 def config_for(info):
     global E4_CONFIG
     if info.get("build_id") != E4_BUILD:
         return CONFIG
+    if info.get("e4_schema") == 6:
+        return D4_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG

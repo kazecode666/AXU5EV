@@ -6,10 +6,10 @@ from time import monotonic
 
 from PySide6.QtCore import QThread, Signal
 
-from scripts.motor_control_client import Action, Mode, MotorControlClient, RequestError
+from scripts.motor_control_client import e4_firmware_matches, Action, Mode, MotorControlClient, RequestError
 from .ch5 import CH5_MODE
 from .e3_session import BUILD, E3Session, validate_identity
-from .parameters import E4_APP, E4_BUILD, E4_PL, matched
+from .parameters import D4_CONFIG, E4_APP, E4_BUILD, E4_PL, matched
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
@@ -19,6 +19,14 @@ E4_HEARTBEAT = .080
 E4_HANDSHAKE_SECONDS = 5.0
 E4_WAIT_ERROR = "R5F 握手超时，请核对 R5F 启动及双核版本后重新连接"
 _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
+
+
+def previous_e4(info):
+    return (info.get("build_id") == E4_BUILD and e4_firmware_matches(info, legacy=True)
+            and info.get("application_id") == 0x45344106 and info.get("pl_interface_id") == 0x45345004
+            and info.get("hardware_profile") == 3 and info.get("adc_schema") == 2
+            and info.get("pl_hash") == D4_CONFIG["pl_hash"]
+            and info.get("params") == D4_CONFIG["fingerprint"])
 
 
 def candidate(info):
@@ -34,13 +42,13 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and (info.get("e4_schema") != 6 or info.get("application_id") != E4_APP
+    if e4 and not previous_e4(info) and (info.get("e4_schema") != 7 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
     if (info.get("data_valid") is not True or info.get("external_outputs") is not outputs
             or info.get("mbdl4_control") is not True or info.get("dq_extension_id") != 0x41583501
-            or not matched(info) or not info.get("boot") or not info.get("net_boot")
+            or not (matched(info) or previous_e4(info)) or not info.get("boot") or not info.get("net_boot")
             or type(info.get("r5_frame")) is not int):
         raise RequestError("A53 控制器身份或参数无效")
     return True
@@ -78,7 +86,7 @@ class ObservedClient(MotorControlClient):
         finally:
             self.publish("traffic", dict(
                 id=self._request_id, verb=verb, action=args[0] if verb == "command" else None,
-                command_args=list(args) if verb == "command" and args[0] in (Action.STOP, Action.END) else None,
+                command_args=list(args) if verb == "command" else None,
                 bus_args=list(args) if verb == "an706-bus" else None, bus_ticket=self.bus_ticket,
                 queued=queued if queued is not None else started, started=started,
                 sent=self.sent_at, received=self.received_at, finished=monotonic(),
@@ -155,6 +163,9 @@ class Connection(QThread):
                 e4 = identity.get("build_id") == E4_BUILD
                 if e4 and identity["protection_source"] == "offline-only" and self.host != "127.0.0.1":
                     raise RequestError("离线夹具仅允许本机回环")
+                if previous_e4(identity):
+                    self.observe(client, dict(identity, read_only=True))
+                    return
                 readonly = dual and identity["read_only"]
                 nominal = (identity.get("hardware_profile") == 3 and
                            identity.get("an706_nominal") is True)
@@ -256,7 +267,12 @@ class Connection(QThread):
                             if action == Action.ARM_MBDL4 and transfer is not None:
                                 raise RequestError("请等待历史数据下载完成再准备驱动")
                             try:
-                                reply = client.command(action, mode, revision, **values)
+                                payload = values
+                                if mode == Mode.VOLTAGE and action in (Action.SELECT, Action.SETPOINT):
+                                    # AX05A reuses both d/q slots in volts only in voltage mode.
+                                    payload = dict(id_a=values["ud_v"], iq_a=values["uq_v"],
+                                                   fine_phase_rad=values["fine_phase_rad"])
+                                reply = client.command(action, mode, revision, **payload)
                             except RequestError:
                                 if action == Action.STOP and identity.get("mbdl4_control"):
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
@@ -383,6 +399,9 @@ class Connection(QThread):
                                 self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:
+                        if kind == "request" and args == ("fault-sample",):
+                            self.event.emit("fault-sample", {"error": error.code})
+                            continue
                         if kind == "request" and args == ("diagnostics",):
                             self.event.emit("diagnostic_error", error.code)
                             continue
@@ -447,6 +466,10 @@ class Connection(QThread):
                 self.event.emit("connected", identity)
                 first = False
             self.event.emit("status", status)
-            self.event.emit("sample", sample["sample"])
+            packet = sample["sample"]
+            if previous_e4(identity):
+                packet = dict(packet, e4=sample["e4"], boot=sample["boot"], net_boot=sample["net_boot"],
+                              r5_frame=sample["r5_frame"])
+            self.event.emit("sample", packet)
             self.event.emit("frame", frame)
             deadline = monotonic() + 0.1

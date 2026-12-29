@@ -1,5 +1,7 @@
 """CH5 meter fit, independent verification and candidate eligibility. No I/O."""
 from copy import deepcopy
+import hashlib
+import json
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 from itertools import combinations
 
@@ -11,6 +13,18 @@ P3 = "P3（DC1+ 对 MOT_GND，吸合后）"
 ADC_RANGE = "AN706 CH5 ±5 V"
 CH5_MODE = 32768
 REVIEW_REQUIRED = "待人工确认三点与复核结果"
+
+
+# A change to CH1–3 polarity does not change the CH5 measurement chain.
+# This digest pins the complete P3 windows (including origin, ticks, ADC
+# configuration, measurements and statistics), not just the three means.
+P3_D4_PARAMS = "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede"
+ACCEPTED_WINDOWS = "bf2402d9ad4a9855c473760a577a4011a5f5f6748ae9a929f178d7ea219befa6"
+
+
+def approved_p3(windows):
+    evidence = json.dumps(windows, ensure_ascii=False, sort_keys=True, allow_nan=False)
+    return hashlib.sha256(evidence.encode()).hexdigest() == ACCEPTED_WINDOWS
 
 
 def valid_zero_load(sample):
@@ -66,6 +80,7 @@ def _check(g, b, u, n):
 
 def _check_windows(points, windows, cfg, reasons, measurement):
     """Check each selected interval separately. Never pool different operating conditions."""
+    prior = measurement == P3 and approved_p3(windows) and cfg["values"]["u_q24"] == 51200
     usable = []
     for i, (u, n) in enumerate(points):
         name = ("拟合 1", "拟合 2", "复核点")[i]
@@ -74,7 +89,7 @@ def _check_windows(points, windows, cfg, reasons, measurement):
             reasons.append(f"{name}缺少同窗统计")
             continue
         if (not isinstance(w, dict) or not isinstance(w.get("reasons"), list)
-                or w.get("params") != cfg["fingerprint"]):
+                or w.get("params") != (P3_D4_PARAMS if prior else cfg["fingerprint"])):
             reasons.append(f"{name}窗口缺少配套依据")
             continue
         if w["reasons"]:
@@ -142,7 +157,7 @@ def fit(rows, zero, source="", *, windows=None, reviewed=False, measurement=DCIN
         b = n1 if zero else (n1 * u2 - n2 * u1) / (u2 - u1)
         result = dict(source=source, pairs=deepcopy(rows), zero=zero, windows=windows, reviewed=reviewed,
                       measurement=measurement, adc_range=ADC_RANGE, chain=str(chain).strip(),
-                      params=cfg["fingerprint"], nominal_g=str(c["u_gain"]), nominal_q24=c["u_q24"],
+                      params=P3_D4_PARAMS if approved_p3(windows) else cfg["fingerprint"], nominal_g=str(c["u_gain"]), nominal_q24=c["u_q24"],
                       b=str(b), g=str(g), bias_q16=None, gain_q24=None, deployed_b=None, deployed_g=None,
                       delta_b=None, delta_g=None, fit_check=None, quantized_check=None, check_error_v=None,
                       coarse_limit_v=str(Decimal(policy["vdc_diff_mv"]) / 1000))

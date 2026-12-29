@@ -21,7 +21,7 @@ def device():
     cfg = config_for({"build_id": E4_BUILD})
     c = cfg["values"]
     return dict(boot=1, net_boot=2, build_id=E4_BUILD, application_id=E4_APP, pl_interface_id=E4_PL,
-                e4_schema=6, e4_abi=0x45340006, a53_commit="a"*40, r5_commit="a"*40, firmware_commit="a"*40,
+                e4_schema=7, e4_abi=0x45340007, a53_commit="a"*40, r5_commit="a"*40, firmware_commit="a"*40,
                 params=cfg["fingerprint"], pl_hash=cfg["pl_hash"], protection_record="",
                 **{k: c[k] for k in ("u_q24", "i_trip", "v_trip", "v_margin", "trip_ready",
                                      "trip_q24", "protection_source")})
