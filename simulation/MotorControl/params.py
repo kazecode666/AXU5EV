@@ -55,7 +55,8 @@ def export(run, *, release=False, verify=False, e4=None):
                    f"#define MC_V_TRIP {float(c['v_trip'])!r}"])
     header.append("#define MC_PHASE_SIGN {" + ",".join(map(str, c["phase_sign"])) + "}")
     if e4 is not None:
-        header += [f"#define MC_V_MAX {c['v_max']}"]
+        header.extend(f"#define MC_{name.upper()} {float(c[name])!r}"
+                      for name in ("v_max", "v_pos", "v_traj", "a_traj", "j_traj"))
         header += [f"#define MC_U_TEST_LIMIT {c['u_test_limit']}", f"#define MC_U_TEST_Q24 {c['u_test_q24']}u"]
         header += [f"#define MC_I_TRIP {float(c['i_trip'])!r}", f"#define MC_V_MARGIN {float(c['v_margin'])!r}"]
         header.extend(f"#define MC_{key.upper()} {value}u" for key, value in e4.items())

@@ -77,23 +77,39 @@ def design():
     return c, validate_timing(p)
 
 
-ERT = ROOT / "generated/experiment/e4_01/r5"
+ERT = ROOT / "generated/experiment/e4_02/r5"
+MODEL = ROOT / "simulation/experiment/AXU5EV_Motor_Control_System.slx"
+INPUTS = (MODEL, SPEC_SOURCE / "init_params.m", SPEC_SOURCE / "motor_config.m", SPEC,
+          MODEL.parent / "parameters/axu5ev_experiment_parameters.m",
+          MODEL.parent / "scripts/axu5ev_experiment_initialize_model.m",
+          MODEL.parent / "scripts/axu5ev_experiment_generate_control.m")
+
+
+def ert_seal(run):
+    files = [*INPUTS, *sorted((run / "r5").glob("*.[ch]"))]
+    return {f.relative_to(ROOT).as_posix() if f in INPUTS
+            else (ERT / f.name).relative_to(ROOT).as_posix():
+            sha256(f.read_bytes()).hexdigest() for f in files}
+
+
+def import_ert(run):
+    """Import a fresh axu5ev_experiment_generate_control export into a new version only."""
+    report = json.loads((run / "ert_work/control_generation.json").read_bytes())
+    if not (report["status"] == report["host_mex"] == "PASS" and
+            report["production"] == "ARM Compatible->ARM Cortex-R" and
+            Path(report["source"]).samefile(MODEL) and Path(report["build_info"]).is_file() and
+            Path(report["generated_directory"]).samefile(run / "r5") and
+            sorted(report["exported_files"]) == sorted(f.name for f in (run / "r5").glob("*.[ch]"))):
+        raise ValueError("Expected the new E4 Cortex-R generation and host MEX")
+    ERT.parent.mkdir(parents=True)
+    shutil.copytree(run / "r5", ERT)
+    (ERT.parent / "generation.json").write_bytes(json.dumps(ert_seal(ERT.parent), indent=2).encode())
 
 
 def check_ert(run):
     seal = json.loads((ERT.parent / "generation.json").read_bytes())
-    for key, digest in seal.items():
-        data = (ROOT / key).read_bytes()
-        if key == "simulation/MotorControl/init_params.m":
-            # Only the ADC configuration changed. Verify every other byte
-            # against the original, immutable ERT input seal.
-            data = data.replace("c.phase_sign = [-1 -1 -1]; % CH1/2/3 = A/B/C，桥臂流向电机为正".encode(),
-                                "c.phase_sign = [1 1 1]; % Ia Ib Ic，现场确认".encode())
-        if sha256(data).hexdigest() != digest:
-            raise ValueError("Changed E4 model, daily inputs or ERT: " + key)
-    if {p.name: p.read_bytes() for p in ERT.glob("*.[ch]")} != {
-            p.name: p.read_bytes() for p in (run / "r5").glob("*.[ch]")}:
-        raise ValueError("Not the reviewed E4 ERT")
+    if ert_seal(ERT.parent) != seal or ert_seal(run) != seal:
+        raise ValueError("Changed E4 model, parameters or ERT")
 
 
 def configure(run, *, verify, host=False):
@@ -134,12 +150,14 @@ def stage(frozen, run):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("kind", choices=["stage", "verify"])
+    parser.add_argument("kind", choices=["stage", "verify", "import-ert"])
     parser.add_argument("run", type=Path)
     parser.add_argument("--frozen", type=Path)
     args = parser.parse_args()
     if args.kind == "verify":
         print(configure(args.run, verify=True)["fingerprint"])
+    elif args.kind == "import-ert":
+        import_ert(args.run)
     elif args.frozen:
         stage(args.frozen, args.run)
     else:
