@@ -1,16 +1,18 @@
 """Category choices and fixed recording destinations for the live and history pages."""
 
 from copy import deepcopy
+from datetime import datetime
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLineEdit, QMenu, QPushButton, QWidget)
 
 from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD
-from .archive import CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, discover, reserve, safe, unused_file, write_manifest
+from .archive import (CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, bundle_sources, discover,
+                      reserve, safe, unused_file, write_bundle, write_manifest)
 
 
 def recover_trace(root, identity, info, category, name, now):
@@ -49,6 +51,9 @@ class Library(QWidget):
         self.name.setMaxLength(50)
         self.busy = False
         self.pending_trace = None
+        self.bundle_button = QPushButton("打包所选记录")
+        self.bundle_button.setToolTip("将当前列表勾选的已保存记录打包为 ZIP，可同时勾选 PC 趋势和高速采样。")
+        self.bundle_button.clicked.connect(self.bundle_selected)
         self.category.setToolTip(str(self.root))
         manage = QPushButton("管理")
         menu = QMenu(manage)
@@ -108,6 +113,46 @@ class Library(QWidget):
         if key in self.e.index:
             path = path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def bundle_selected(self):
+        from .panels import FILE_IO
+
+        selected = []
+        for row in range(self.e.list.count()):
+            item = self.e.list.item(row)
+            if item.isHidden() or item.checkState() != Qt.CheckState.Checked:
+                continue
+            key = item.data(self.e.path_role)
+            entry = self.e.index.get(key, {})
+            if entry.get("state") != "已保存" or entry.get("raw") != Path(key).name or not entry.get("file"):
+                self.w.report(f"请仅勾选已保存且有实验清单的记录 · {entry.get('name', key)}")
+                return
+            selected.append((Path(key), entry["source"], tuple(entry["file"])))
+        if not selected:
+            self.w.report("请先在列表中勾选需要打包的记录，可同时选择 PC 趋势和高速采样。")
+            return
+        home = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        default = Path(home) / datetime.now().strftime("实验记录_%Y%m%d_%H%M%S.zip")
+        name, _ = QFileDialog.getSaveFileName(self.e, "打包所选记录", str(default), "ZIP 压缩包 (*.zip)",
+                                             options=QFileDialog.Option.DontConfirmOverwrite)
+        if not name:
+            return
+        target = Path(name if name.lower().endswith(".zip") else name + ".zip")
+        self.bundle_button.setEnabled(False)
+        self.bundle_button.setText(f"正在打包 {len(selected)} 份记录…")
+
+        def finish(message):
+            self.bundle_button.setText("打包所选记录")
+            self.bundle_button.setEnabled(True)
+            self.w.report(message)
+
+        def ready(sources):
+            # Compression must not delay the live trend writer.
+            self.jobs.submit(lambda: write_bundle(target, sources),
+                             lambda _: finish(f"已打包 {len(selected)} 份记录 · {target}"), finish, FILE_IO)
+
+        # Queue behind any outstanding manifest or independent snapshot saves.
+        self.jobs.submit(lambda: bundle_sources(selected), ready, finish)
 
     def edit(self, rename):
         text, ok = QInputDialog.getText(self, "重命名分类" if rename else "新增分类", "新记录使用此名称，已有目录保持原位",
@@ -192,6 +237,8 @@ class Library(QWidget):
 
         def prepare():
             record = dict(time=cap.time, snapshot=cap.params, events=[], sampling="", device=identity)
+            if trace:
+                record["channel_mask"] = 31 if fast else 15
             if identity.get("build_id") == E4_BUILD:
                 from .e42_recording import studio_revision
                 record["studio_revision"] = studio_revision()
@@ -215,7 +262,7 @@ class Library(QWidget):
             if trace:
                 self.pending_trace = cap
                 w.trace_state.setText("等待高速采样回执")
-                w.send("request", "trace-start", 31 if fast else 15)
+                w.send("request", "trace-start", cap.record["channel_mask"])
             else:
                 w.begin_trend(cap.path, writer, cap)
                 self.checkpoint(cap, "记录中")
@@ -226,8 +273,13 @@ class Library(QWidget):
         if cap and hasattr(cap, "record"):
             if cap.evidence:
                 cap.record["e42"] = cap.evidence.report
+            if cap.record.get("channel_mask") == 31 or (cap.record.get("capture") or {}).get("channel_mask") == 31:
+                label = "已就绪" if state == "高速记录中" else state
+                sampling = f"高速采样 · 10 kHz · {label}"
+            else:
+                sampling = f"{state} · {cap.elapsed():.2f} s"
             cap.record.update(state=state, events=cap.events, snapshot=cap.params,
-                              sampling=f"{state} · {cap.elapsed():.2f} s", capture_id=cap.capture_id)
+                              sampling=sampling, capture_id=cap.capture_id)
             self.save(cap.path, cap.record, cap)
 
     def download(self):
@@ -263,6 +315,7 @@ class Library(QWidget):
                     return
                 cap = self.e.trace = Capture(self.w)
                 cap.path, cap.record = result
+                cap.record["channel_mask"] = info["channel_mask"]
                 cap.params, cap.time = cap.record.get("snapshot"), cap.record["time"]
                 cap.events = cap.record["events"]
                 cap.duration, cap.evidence, cap.capture_id = 0, None, info["capture_id"]
