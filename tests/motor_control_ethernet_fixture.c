@@ -33,18 +33,29 @@ static unsigned zero_frames;
 static uint32_t config_version, zero_version, bus_version;
 static uint32_t e4_fault_code = 8u;
 static int32_t phase_delta;
+static const int32_t zero_codes[3] = {10813, 10812, 10814};
+static int32_t sample_codes[3] = {10813, 10812, 10814};
+static double stator_alpha, stator_beta, integrator_d, integrator_q;
+static int injected_phase, injected_count;
 
-/* Common offset in ADC counts, applied to all three already calibrated
- * phases. Both the IRQ's frozen sum/peak and the PC diagnostic sample
- * must describe the same stimulus. */
+/* Common signed current in counts. A positive current now requires a
+ * negative raw-code offset. This stimulus replaces the electrical load. */
 EXPORT void fixture_e4_phase_delta(int counts)
 {
     assert(!counts || zero_version);
     assert(counts >= -19 && counts <= 19);
-    phase_delta = counts;
+    phase_delta = -counts;
     int32_t current = counts * (int32_t)MC_I_Q24;
     simulated_e4.sum = (uint32_t)(3 * current);
     test_peak = 0x80000000u | ((uint32_t)(current < 0 ? -current : current) << 4);
+}
+
+/* One ADC outlier on the next sample, specified as signed raw minus bias. */
+EXPORT void fixture_e4_trip(int phase, int counts)
+{
+    assert(phase >= 1 && phase <= 3 && abs(counts) >= 433 && abs(counts) <= 2000);
+    injected_phase = phase;
+    injected_count = counts;
 }
 
 EXPORT void fixture_e4_fault(uint32_t code) { e4_fault_code = code; }
@@ -88,6 +99,46 @@ static bool convert_ch5(void)
     return true;
 }
 
+/* Quantize the previous interval's stator current before the next IRQ.
+ * Use the configured gains, with no sign correction after conversion. */
+static void phase_sample_step(void)
+{
+    const double phases[] = {stator_alpha, -0.5 * stator_alpha + 0.866025403784 * stator_beta,
+                           -0.5 * stator_alpha - 0.866025403784 * stator_beta};
+    int32_t currents[3] = {0};
+    uint32_t peak = 0, phase = 0;
+    simulated_e4.sum = 0;
+    for (int i = 0; i < 3; ++i) {
+        const int32_t gain = (int32_t)an706_shadow[5 + i];
+        int32_t delta = phase_delta;
+        if (zero_version && !phase_delta) delta = (int32_t)lround(phases[i] * 0x1p24 / gain);
+        if (injected_phase == i + 1) delta = injected_count;
+        sample_codes[i] = zero_codes[i] + delta;
+        if (!zero_version) continue;
+        currents[i] = delta * gain;
+        simulated_e4.sum += (uint32_t)currents[i];
+        const uint32_t magnitude = (uint32_t)abs(currents[i]);
+        if (magnitude > peak) { peak = magnitude; phase = i + 1; }
+    }
+    injected_phase = 0;
+    test_peak = 0x80000000u | (peak << 4);
+    if (safety.armed && !simulated_e4.trip && peak >= MC_TRIP_Q24) {
+        simulated_e4.trip = 1;
+        simulated_e4.trip_id = pl.feedback.id + AX04B_ID_STEP;
+        simulated_e4.peak = peak;
+        simulated_e4.trip_phase = 0x1f00u | phase;
+        simulated_e4.trip_signed = (uint32_t)currents[phase - 1];
+        memcpy(simulated_e4.trip_samples, currents, sizeof(currents));
+        simulated_e4.trip_samples[3] = (uint32_t)sample_codes[0] | ((uint32_t)sample_codes[1] << 16);
+        simulated_e4.trip_samples[4] = (uint32_t)sample_codes[2];
+        simulated_e4.trip_samples[5] = (uint16_t)ch5_raw;
+        simulated_e4.trip_samples[6] = simulated_e4.bus;
+        pl.status |= AX04B_INHIBIT_LATCHED;
+        pl.status &= ~(uint32_t)AX04B_ARMED;
+        simulated_drive &= ~31u;
+    }
+}
+
 static void adc_step(void)
 {
     if (an706_shadow[12] == 1u) {
@@ -119,6 +170,7 @@ static void adc_step(void)
     if (zero_version) simulated_drive |= 32u;
     else simulated_drive &= ~32u;
     if (zero_frames && !--zero_frames) zero_version = an706_shadow[11];
+    phase_sample_step();
 }
 
 /* The P300 IRQ can precede the P2509 diagnostic latch in the same slot.
@@ -167,20 +219,19 @@ static void observe(void)
     observation[24] = (uint32_t)-125;
     observation[26] = (pl.feedback.fault << 20) | (active_enable << 15) | 3u;
 #ifdef E4_CONTROL
-    /* Repeatable synthetic zero currents and a signed CH5 raw sample.
+    /* Repeatable synthetic phase currents and a signed CH5 raw sample.
      * The fixture supplies the PL accumulator's receipt, not a board result. */
     observation[2] = 0xc0u | (zero_frames ? (1u << 12) : 0u) |
         (zero_version ? 1u << 17 : 0u) | (active_enable & 8u) |
         ((simulated_e4.flags & 8u) << 1) |
         (config_version && !zero_frames ? 39u : 0u);
-    observation[6] = ((uint32_t)(10812 + phase_delta) << 16) | (uint32_t)(10813 + phase_delta);
-    observation[7] = (uint32_t)(10814 + phase_delta);
+    observation[6] = ((uint32_t)sample_codes[1] << 16) | (uint32_t)sample_codes[0];
+    observation[7] = (uint32_t)sample_codes[2];
     observation[8] = (uint16_t)ch5_raw;
     observation[15] = 0;
     for (unsigned i = 0; i < 3; ++i) {
-        const int32_t zero = i == 0 ? 10813 : i == 1 ? 10812 : 10814;
-        const int32_t raw = zero + phase_delta;
-        if (zero_version) active_bias[i] = (uint32_t)zero << 16;
+        const int32_t raw = sample_codes[i];
+        if (zero_version) active_bias[i] = (uint32_t)zero_codes[i] << 16;
         observation[10 + i] = (uint32_t)((((int64_t)raw << 16) - (int32_t)active_bias[i]) *
                                          (int32_t)an706_shadow[5 + i] / 65536);
         observation[15] += observation[10 + i];
@@ -419,11 +470,18 @@ EXPORT int fixture_check_trip(uint32_t sample, int valid, double speed)
 EXPORT unsigned fixture_trip(void) { return trip_latch; }
 EXPORT unsigned fixture_running_frames(void) { return running_frames; }
 EXPORT void fixture_drop(void) { mbdl4_disconnected(); }
+#ifdef E4_CONTROL
+EXPORT void fixture_advance(unsigned frames, uint32_t now_ms);
+#endif
 EXPORT void fixture_move(int step, unsigned frames)
 {
     for (unsigned i = 0; i < frames; ++i) {
         pl.feedback.raw_count += (uint32_t)step;
+#ifdef E4_CONTROL
+        fixture_advance(1, 0);
+#else
         frame(true);
+#endif
     }
 }
 #endif
@@ -449,6 +507,71 @@ EXPORT int fixture_bad_pl(uint32_t id) {
 EXPORT void fixture_fault(uint32_t value) { pl.feedback.fault = value; }
 EXPORT uint32_t fixture_writes(void) { return e3_writes; }
 #endif
+#ifdef E4_CONTROL
+/* Offline P2509 test double only. The production ERT, supervisor and command
+ * words run above. A balanced RL test load exercises changing ADC and
+ * dq diagnostics in the GUI. The actual FPGA datapath is tested separately
+ * in RTL. QEP is stationary unless explicitly stimulated by fixture_move. */
+static void e4_observe_foc(const uint32_t *ref)
+{
+    const double bus = simulated_e4.bus * 0x1p-24;
+    if (!safety.armed || !(ref[6] & AX04B_PWM_ENABLE) || !(pl.status & AX04B_ACTIVE_VALID) ||
+        pl.applied_version != ref[7] || bus < 12 || bus > 60) {
+        stator_alpha = stator_beta = integrator_d = integrator_q = 0;
+        return;
+    }
+    const bool voltage = (ref[6] & E4_OPEN_VOLTAGE) != 0;
+    const double d = (int32_t)ref[0] * 0x1p-24, q = (int32_t)ref[1] * 0x1p-24;
+    const double turn = 0x1.921fb54442d18p+2;
+    double theta = ax04b_join_words(ref[4], ref[5]) * 0x1p-32;
+    if (!(ref[6] & AX04B_FIXED_ANGLE))
+        theta += (int32_t)(pl.feedback.raw_count - simulated_zero) * turn / 30000;
+    else if (!(ref[6] & E4_TEST_ANGLE)) theta = 0;
+    theta = fmod(theta + turn * 5, turn);
+    const double cosine = cos(theta), sine = sin(theta);
+    const double ia = (int32_t)observation[10] * 0x1p-24;
+    const double ib = (int32_t)observation[11] * 0x1p-24;
+    const double ic = (int32_t)observation[12] * 0x1p-24;
+    const double alpha = (2 * ia - ib - ic) / 3, beta = (ib - ic) / sqrt(3);
+    const double id = alpha * cosine + beta * sine, iq = beta * cosine - alpha * sine;
+    const bool reset = (ref[6] & AX04B_PI_RESET) != 0 || phase_delta;
+    if (reset) integrator_d = integrator_q = 0;
+    const double raw_d = voltage ? d : reset ? 0 : 59 * (d - id) + integrator_d;
+    const double raw_q = voltage ? q : reset ? 0 : 59 * (q - iq) + integrator_q;
+    const double limit = 0.9 * bus / sqrt(3), magnitude = hypot(raw_d, raw_q);
+    const double scale = magnitude > limit ? limit / magnitude : 1;
+    const double ud = raw_d * scale, uq = raw_q * scale;
+    if (!reset) {
+        integrator_d += 0.725 * (d - id) + 0.01228813559 * (ud - raw_d);
+        integrator_q += 0.725 * (q - iq) + 0.01228813559 * (uq - raw_q);
+    }
+    const double a = ud * cosine - uq * sine, b = uq * cosine + ud * sine;
+    const double phase[] = {a, -0.5 * a + 0.866025403784 * b, -0.5 * a - 0.866025403784 * b};
+    const double center = 0.5 * (fmax(a, fmax(phase[1], phase[2])) + fmin(a, fmin(phase[1], phase[2])));
+    observation[41] = 3u | ((uint32_t)voltage << 8);
+    observation[42] = observation[63] = observation[64] = pl.feedback.id;
+    observation[43] = observation[4];
+    observation[44] = observation[5];
+    observation[45] = pl.applied_version;
+    observation[49] = ref[0];
+    observation[50] = ref[1];
+    const uint64_t angle = (uint64_t)llround(theta * 0x1p32);
+    observation[51] = (uint32_t)angle;
+    observation[52] = (uint32_t)(angle >> 32);
+    observation[55] = simulated_e4.bus;
+    for (int i = 0; i < 3; ++i)
+        observation[57 + i] = (uint32_t)lround((0.5 + (phase[i] - center) / bus) * 0x1p30);
+    observation[73] = (uint32_t)lround(id * 0x1p20);
+    observation[74] = (uint32_t)lround(iq * 0x1p20);
+    observation[75] = (uint32_t)lround(ud * 0x1p20);
+    observation[76] = (uint32_t)lround(uq * 0x1p20);
+    observation[80] = (uint32_t)lround(raw_d * 0x1p20);
+    observation[81] = (uint32_t)lround(raw_q * 0x1p20);
+    stator_alpha += (a - 1.45 * stator_alpha) * 0.0001 / 0.0118;
+    stator_beta += (b - 1.45 * stator_beta) * 0.0001 / 0.0118;
+}
+#endif
+
 EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 {
     for (unsigned i = 0; i < frames; ++i) {
@@ -465,26 +588,17 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 #endif
 #ifdef E4_CONTROL
         adc_step();
-        const uint32_t p0_id_ref = pl.offered_id;
+        uint32_t p0[AX04B_REF_WORDS];
+        memcpy(p0, pl.shadow, sizeof(p0));  /* the IRQ writes the next packet */
 #endif
         frame(true);
 #ifdef E4_CONTROL
-        if (e4_trace_active()) {
-            /* One synthetic P2509 publication per IRQ, with independent
-             * P0 identity and a deterministic injected FOC response. */
-            observe();
-            pl.phase = 2510;
-            observation[41] = 3;
-            observation[42] = observation[63] = observation[64] = pl.feedback.id;
-            observation[43] = observation[4];
-            observation[44] = observation[5];
-            observation[45] = pl.applied_version;
-            observation[49] = p0_id_ref;
-            observation[55] = simulated_e4.bus;
-            observation[57] = observation[58] = observation[59] = 1u << 29;
-            observation[73] = p0_id_ref >> 4;
-            ax05a_trace_poll();
-        }
+        observe();
+        pl.phase = 2510;
+        e4_observe_foc(p0);
+        host_history_publish();
+        e4_fault_poll();
+        if (e4_trace_active()) ax05a_trace_poll();
         if (irq_log) {
             fprintf(irq_log, "%u,%u,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
                 counters.frames, drive.id, (unsigned long long)pl.feedback.tick, e4.state, e4.step,
@@ -494,7 +608,14 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
         }
 #endif
     }
+#ifdef E4_CONTROL
+    if (!frames && observation_seq != pl.feedback.sequence) {
+        observe();
+        host_history_publish();
+    }
+#else
     observe();
+#endif
     motor_control_record_poll(now_ms);
 }
 

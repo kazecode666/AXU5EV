@@ -3,7 +3,7 @@
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause
 from .parameters import ALIGNMENT_FIRMWARE
-from .selection import MODES
+from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
 
@@ -22,7 +22,7 @@ def snapshot_groups(entry):
 def parameters(entry):
     device, local, choice = snapshot_groups(entry)
     for name, value in choice.get("给定", {}).items():
-        yield "已确认 · " + name, value, ""
+        yield "启动前确认 · " + name, value, ""
     for key, value in device.items():
         if "_ref_" in key and value is not None:
             name, _, unit = key.partition(" [")
@@ -42,6 +42,14 @@ def parameters(entry):
                 yield f"CH{i} 零偏", value, "count"
 
 
+def applied_text(sample):
+    mode = sample.get("adopted_mode")
+    if mode not in MODES or not mode or not sample.get("adopted_revision") or not sample.get("p0_valid"):
+        return "采用值未知"
+    readings = "  ".join(f"{FIELDS[k][0]} {v:+.7g} {FIELDS[k][1]}" for k, v in adopted(sample, mode).items())
+    return f"{MODES[mode]} · 采用 #{sample['adopted_revision']}  {readings}".rstrip()
+
+
 def overview(entry):
     device, local, choice = snapshot_groups(entry)
     evidence = entry.get("e42") or {}
@@ -57,12 +65,21 @@ def overview(entry):
     mode = choice.get("已确认模式") or MODES.get(device.get("mode")) or device.get("模式") or "未知"
     if device.get("trip_ready") is False:
         mode = "监测与校准"
-    refs = "  ".join(f"{k} {v}" for k, v in choice.get("给定", {}).items() if v is not None)
+    refs = "  ".join(f"{k} {v}" for k, v in choice.get("给定", {}).items()
+                     if v is not None and not (mode == "位置闭环" and k.startswith("x_ref")))
+    if mode == "位置闭环" and choice:
+        refs = ("保持当前位置  " + refs).rstrip()
     motor = entry.get("motor") or local.get("电机") or "未知"
-    cause = first_cause(fault) if fault.get("first_reason") else "未知"
+    cause = first_cause(fault) if fault.get("first_reason") else "未记录"
+    trigger = entry.get("trigger_reference")
+    detail = ("启动前确认  " + refs) if refs else ""
+    if device.get("start_adoption") and not trigger:
+        detail = (detail + "\n开始记录时  " + device["start_adoption"]).strip()
+    if trigger:
+        detail = (detail + "\n触发拍  " + trigger).strip()
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",
                       entry.get("sampling") or "采样信息未知", f"电机  {motor}    ·    模式  {mode.split(' · ')[-1]}",
-                      "已确认给定  " + (refs or "未知"), f"零偏  {zero}",
+                      detail, f"零偏  {zero}",
                       f"首故障  {cause}    ·    {operation} 逻辑核对  {stop}", "备注  " + (entry.get("note") or "—")))
 
 

@@ -25,7 +25,7 @@ def build(folder, run, cc):
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_SCENARIO",
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
-                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344106u",
+                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344107u",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
                     str(ROOT / "tests/e4_control.c"), str(firmware / "ax04b_adapter.c"),
                     *map(str, sorted(generated.glob("*.c"))), "-lm", "-o", str(binary)], check=True)
@@ -49,20 +49,24 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--params", type=Path, default=ROOT / ".runtime/e4/r13/profiles")
+    parser.add_argument("--params", type=Path, required=True, help="E4 d5 package with motor_params.h and r5/")
     parser.add_argument("--cases", nargs="+", help="Run selected directed scenarios only")
     options = parser.parse_args()
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",
+        ("formal", ["five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
+                    "voltage-stop", "current-stop", "current-negative", "voltage-reject",
+                    "retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",
                     "zero-invalid", "zero-version", "reset-timeout", "reset-stop", "reset-return", "reset-loss",
                     "reset-high-loss", "reset-high-return", "reset-bounce", "feedback-speed+", "feedback-speed-",
                     "reset-erru", "reset-high", "reset-both", "reset-recover", "reset-denied", "reset-stall", "cal-sum", "cal-mask",
                     "feedback-sum", "feedback-gain", "feedback-invalid", "feedback-version", "feedback-torn", "feedback-recal", "formal-sum",
+                    "feedback-current", "feedback-old-id", "feedback-old-peak", "feedback-old-reason",
+                    "feedback-bad-version", "ch5-current", "precharge-current",
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
-                    "trace", "trace-gap", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
+                    "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "precharge-before", "precharge-after", "precharge-stop",
                          "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
                          "run-fault-under", "run-fault-over", "run-fault-invalid",
@@ -80,9 +84,9 @@ if __name__ == "__main__":
             if not scenarios:
                 continue
         folder = options.output / profile
-        run = options.params / profile
+        run = options.params
         if profile == "short":
-            run = short_exit(options.params / "formal", options.output / "short_params")
+            run = short_exit(options.params, options.output / "short_params")
         binary = build(folder, run, options.cc)
         for name in scenarios:
             result = subprocess.run([binary, name], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

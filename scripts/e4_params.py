@@ -4,6 +4,7 @@ from pathlib import Path
 import argparse
 import json
 import math
+import re
 import shutil
 import sys
 
@@ -11,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "simulation/MotorControl"))
 from params import export, sources
 
-SPEC = ROOT / "simulation/MotorControl/e4.json"
+SPEC_SOURCE = ROOT / "simulation/MotorControl"
+SPEC = SPEC_SOURCE / "e4.json"
 KEYS = set("zero_ma zero_um_s settle_n exit_n vdc_lo_mv vdc_hi_mv precharge_n "
            "precharge_timeout heartbeat_n sum_ma vdc_diff_mv".split())
 STUDIO = ROOT / "scripts/motor_control_studio/e4_motor.json"
@@ -35,6 +37,10 @@ def bus_gain_q24(value):
 def validate(c):
     if c["u_q24"] != bus_gain_q24(c["u_gain"]):
         raise ValueError("Inconsistent CH5 gain")
+    if (c["phase_sign"] != [-1, -1, -1] or c["i_q24"] <= 0 or c["dc_q24"] <= 0
+            or c["u_test_limit"] != 0.5 or c["u_test_q24"] != 8388608
+            or math.sqrt(2)*c["u_test_limit"] > c["rs"]*c["id_limit"]):
+        raise ValueError("E4 d5 needs signed ABC, positive magnitudes and the reviewed voltage bound")
     if c["zero_n"] != 1024:
         raise ValueError("E4 requires 1024 zero samples")
     if not all(type(c[k]) in (int, float) and math.isfinite(c[k])
@@ -52,9 +58,12 @@ def validate(c):
 def design():
     spec = json.loads(SPEC.read_bytes())
     p = spec.pop("policy")
-    if set(spec) != {"i_trip", "v_trip", "v_margin", "u_gain"}:
+    if set(spec) != {"i_trip", "v_trip", "v_margin", "u_gain", "u_test_limit"}:
         raise ValueError("Incomplete E4 design")
-    c = dict(spec, u_q24=bus_gain_q24(spec["u_gain"]), trip_ready=True, trip_q24=math.floor(spec["i_trip"] * 2**24),
+    src = (SPEC_SOURCE / "init_params.m").read_text(encoding="utf8")
+    signs, = re.findall(r"^c\.phase_sign = \[([^\]]+)\];", src, re.M)
+    c = dict(spec, phase_sign=[int(v) for v in signs.split()], u_test_q24=round(spec["u_test_limit"] * 2**24),
+             u_q24=bus_gain_q24(spec["u_gain"]), trip_ready=True, trip_q24=math.floor(spec["i_trip"] * 2**24),
              protection_source="e4-design-v1")
     if not (set(p) == KEYS and all(type(v) is int and 0 < v < 2**31 for v in p.values()) and
             12000 <= p["vdc_lo_mv"] < p["vdc_hi_mv"] <= 60000 and
@@ -71,7 +80,13 @@ ERT = ROOT / "generated/experiment/e4_01/r5"
 def check_ert(run):
     seal = json.loads((ERT.parent / "generation.json").read_bytes())
     for key, digest in seal.items():
-        if sha256((ROOT / key).read_bytes()).hexdigest() != digest:
+        data = (ROOT / key).read_bytes()
+        if key == "simulation/MotorControl/init_params.m":
+            # Only the ADC configuration changed. Verify every other byte
+            # against the original, immutable ERT input seal.
+            data = data.replace("c.phase_sign = [-1 -1 -1]; % CH1/2/3 = A/B/C，桥臂流向电机为正".encode(),
+                                "c.phase_sign = [1 1 1]; % Ia Ib Ic，现场确认".encode())
+        if sha256(data).hexdigest() != digest:
             raise ValueError("Changed E4 model, daily inputs or ERT: " + key)
     if {p.name: p.read_bytes() for p in ERT.glob("*.[ch]")} != {
             p.name: p.read_bytes() for p in (run / "r5").glob("*.[ch]")}:

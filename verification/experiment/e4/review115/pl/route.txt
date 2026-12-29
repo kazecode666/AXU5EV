@@ -1,0 +1,89 @@
+D:/Project/AXU5EV/.runtime/e4/d5
+Vivado 2026.1
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=1120944208 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.612, 'adc_input_min': 18.56, 'adc_output_max': 1.122, 'adc_output_min': 3.362, 'bus_skew': 9.202}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.093, 'WHS': 0.01, 'WPWS': 4.0} {'bit': 'dd9f498e055a6a9a3e3e776e1413a6a6478c980c75264c764edd88e700505b51', 'xsa': '99f6e4752288c10e18d57215a90380f79cdf42fd9a1ff6ec79630e8c44a44c27', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+d5 parameter fingerprint 160c997c53cd8f60104f814f7cdc65dc1dc892d6533516b89693e9e629d9f999
+synth_1 DCP sha256 90aae4a9d11c55e339c3f0447e581776728462ed40839bc2c6edf69aa63b9dfc
+resume2.tcl sha256 1df64ba09100d9ad69aca7acd35cbc849a92e6667cb93798ff1881429dc75fe6
+impl_2 DCP sha256 975ed397c4d3052f1333acad1bef1d2b5ec2c8c2193c95d7c7409b7d136463ad
+D5_RESUME run=impl_2 parent=synth_1 incremental=off
+AN706_TIMING_BINDINGS clock=clk_pl_0 bus=17 capture=17 outputs=4 busy=1 qep=3 fault_diag=2
+AN706_R1_ROUTED_VETO_AUDIT_PASS
+AN706_ROUTE_COMPLETE setup_slack_ns=0.093 hold_slack_ns=0.010
+AN706_COMPLETE_CANDIDATE_PASS D:/Project/AXU5EV/.runtime/e4/d5/hardware/ax04b_an706.xsa
+Vivado synth_design Complete! refresh=0 for top and 8 OOC checkpoints
+LTX design_1_i/realtime_ila 7AE3A892EF9156C397CEF9A000C42F3C widths [6, 32, 32, 128]
+project/ax02a_ps.xpr True
+# of routable nets..................... :      155892 :
+# of fully routed nets............. :      155892 :
+# of nets with routing errors.......... :           0 :
+
+[timing_summary.rpt]
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints
+    -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------     --------     --------  ----------------------  --------------------
+      0.093        0.000                      0               211799        0.010        0.000                      0               211783        4.000        0.000                       0                 99462
+{'WNS': 0.093, 'WHS': 0.01, 'WPWS': 4.0} {'adc_input_max': 9.612, 'adc_input_min': 18.56, 'adc_output_max': 1.122, 'adc_output_min': 3.362, 'bus_skew': 9.202}
+adc_input_max paths 17 min_slack_ns 9.612
+adc_input_min paths 17 min_slack_ns 18.56
+adc_output_max paths 4 min_slack_ns 1.122
+adc_output_min paths 4 min_slack_ns 3.362
+preprocess_max paths 20 min_slack_ns 14.919
+preprocess_min paths 20 min_slack_ns 0.019
+preprocess_product_setup paths 10 min_slack_ns 14.555
+ps_revoke_recovery paths 2 min_slack_ns 3.378
+
+[drc.rpt]
+Checks found: 797
+| DPIP-2    | Warning  | Input pipelining        | 271    |
+| DPOP-3    | Warning  | PREG Output pipelining  | 210    |
+| DPOP-4    | Warning  | MREG Output pipelining  | 312    |
+| PDCN-1569 | Warning  | LUT equation term check | 3      |
+| RTSTAT-10 | Warning  | No routable loads       | 1      |
+
+[cdc.rpt]
+CDC-3   Info         15  1-bit synchronized with ASYNC_REG property
+CDC-9   Info          2  Asynchronous reset synchronized with ASYNC_REG property
+CDC-15  Warning       4  Clock enable controlled CDC structure detected
+
+[methodology.rpt]
+Checks found: 26
+| LUTAR-1   | Warning  | LUT drives async reset alert                | 11     |
+| TIMING-18 | Warning  | Missing input or output delay               | 11     |
+| XDCB-5    | Warning  | Runtime inefficient way to find pin objects | 2      |
+| CLKC-40   | Advisory | Substitute PLLE4 for MMCME4 check           | 1      |
+| CLKC-56   | Advisory | MMCME4 with global clock driver has no LOC  | 1      |
+
+[utilization.rpt]
+| CLB LUTs                   | 81317 |     0 |          0 |    117120 | 69.43 |
+| CLB Registers              | 93008 |     0 |          0 |    234240 | 39.71 |
+| Block RAM Tile    |   82 |     0 |          0 |       144 | 56.94 |
+| DSPs           |  453 |     0 |          0 |      1248 | 36.30 |
+
+[Cross-check io.rpt against active XDC]
+J15/J16 locations and I/O standards matched, J16 output DRIVE 8 SLEW SLOW
+
+[mbdl4_drivers.txt]
+j16_pwm_h_o[2] C12 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[2]_INST_0
+j16_pwm_h_o[1] F10 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[1]_INST_0
+j16_pwm_h_o[0] B10 LUT2 design_1_i/pwm_control_0/inst/j16_high_o[0]_INST_0
+j16_pwm_l_o[2] D12 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[2]_INST_0
+j16_pwm_l_o[1] G11 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[1]_INST_0
+j16_pwm_l_o[0] C11 LUT2 design_1_i/pwm_control_0/inst/j16_low_o[0]_INST_0
+j16_pwm_enable_o A14 LUT3 design_1_i/adc_observer_0/inst/controller/drive_status_o[3]_INST_0
+j16_relcon_o A11 LUT6 design_1_i/adc_observer_0/inst/ax04b_relcon_o_INST_0
+j16_encon_o A12 LUT2 design_1_i/adc_observer_0/inst/ax04b_encon_o_INST_0
+j16_f_reset_n_o F11 LUT5 design_1_i/adc_observer_0/inst/ax04b_f_reset_n_o_INST_0
+j16_ctrl_enable_o B14 LUT3 design_1_i/adc_observer_0/ax04b_ctrl_enable_o_INST_0
+
+[SHA256]
+dd9f498e055a6a9a3e3e776e1413a6a6478c980c75264c764edd88e700505b51 ax04b_an706.bit
+e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051 ax04b_an706.ltx
+99f6e4752288c10e18d57215a90380f79cdf42fd9a1ff6ec79630e8c44a44c27 ax04b_an706.xsa
+XSA member CRCs matched
+embedded ax04b_an706.bit identical to external BIT
+design_1.hwh E4_HASH 1120944208
+design_1.hwh E4_THRESHOLD 25165824
+design_1.hwh e4_frame_o adc_observer_0_e4_frame_o [322:0]
+design_1.hwh e4_frame_i adc_observer_0_e4_frame_o [322:0]

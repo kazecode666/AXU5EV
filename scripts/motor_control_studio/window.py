@@ -3,6 +3,7 @@
 from collections import deque
 from datetime import datetime
 from time import monotonic
+from .fault_capture import FaultCapture
 from .parameters import E4_APP, E4_BUILD, config_for, version_matches, describe
 from .ch5 import CH5_MODE
 from .e4 import E4Panel, ACTIONS as E4_ACTIONS, CHECKS as E4_CHECKS
@@ -35,7 +36,8 @@ from .worker import Connection
 from .tuning import DraftSpin
 from .workspace import Columns, Workspace
 from .experiments import Capture, Experiments
-from .selection import Edits, Phase, MODES, REFERENCES, REFERENCE_LABELS, REF_KEYS, Selection, format_values
+from .selection import (Edits, Phase, MODES, REFERENCES, REFERENCE_LABELS, REF_KEYS, Selection,
+                        FIELDS, format_values, reference_fields)
 from .telemetry import meaning
 
 DECISIONS = ("已接受", "请求格式有误", "给定超出允许范围", "请先停机", "操作条件未满足",
@@ -65,10 +67,12 @@ DRIVE_CHECKS = {
     Action.ALIGN_START: "确认对齐参数及运动范围，允许实际通电对齐？",
     Action.DRIVER_RESET: "确认已停机且故障原因已排除，允许发出 F_Reset 低脉冲？",
 }
-TREND_WINDOWS = (10, 20, 60)
+TREND_WINDOWS = (2, 5, 10, 20, 60)
 # Legacy no-power profiles keep their original command ranges.
 REF_LIMITS = (("position_mm", "x_soft", 110), ("speed_mm_s", "v_limit", 20),
-              ("id_a", "id_limit", .5), ("iq_a", "iq_limit", .3))
+              ("id_a", "id_limit", .5), ("iq_a", "iq_limit", .3),
+              ("ud_v", "u_test_limit", .5), ("uq_v", "u_test_limit", .5),
+              ("fine_phase_rad", None, 3.14159))
 
 
 def studio_settings():
@@ -553,7 +557,7 @@ class Studio(QMainWindow):
             spin.setAlignment(Qt.AlignmentFlag.AlignRight)
             spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             key = REF_KEYS[field]
-            name, unit, _ = LIVE[key]
+            name, unit = FIELDS[field]
             spin.setAccessibleName(name)
             spin.setDecimals(5)
             spin.setRange(-limit, limit)
@@ -605,7 +609,11 @@ class Studio(QMainWindow):
             item = self.action_button(action)
             if action != Action.PAUSE:
                 item.setObjectName("primary")
-            if n < 2:
+            if action == Action.SETPOINT:
+                # Keep one-click updates beside the editors, above status text
+                # that may wrap or change when a new sample arrives.
+                mode_layout.insertWidget(2, item)
+            elif n < 2:
                 act_grid.addWidget(item, 0, n)
             else:
                 act_grid.addWidget(item, n-1, 0, 1, 2)
@@ -735,7 +743,7 @@ class Studio(QMainWindow):
         self.trend_window.setCurrentIndex(self.trend_window.findData(20))
         self.pause_draw = QToolButton()
         self.pause_draw.setCheckable(True)
-        self.pause_draw.setText("暂停刷新")
+        self.pause_draw.setText("暂停显示")
         icon_button(self.pause_draw, "pause", "暂停或继续显示，采集保持运行")
         self.pause_draw.toggled.connect(self.resume_drawing)
         self.charts = Charts()
@@ -772,6 +780,7 @@ class Studio(QMainWindow):
         options = QVBoxLayout(self.record_panel)
         options.setSpacing(7)
         self.start_trend_button = button("长时趋势（PC）", self.choose_trend_file, "primary")
+        self.start_trend_button.setToolTip("PC 约 10 Hz 轮询，按 PL tick 保存实际时间。直到手动结束或断开，写入实验目录 trend.csv。")
         self.start_trend_button.clicked.connect(self.record_panel.hide)
         self.trend_flat_adc = QCheckBox("展开 ADC 列")
         self.trend_flat_adc.setToolTip("追加 CH1–5 原码与名义输入电压列")
@@ -827,11 +836,16 @@ class Studio(QMainWindow):
         recording_bar.addWidget(self.history_tag)
         recording_bar.addWidget(self.trend_status, 1)
         recording_bar.addWidget(self.stop_trend_button)
-        recording_bar.addWidget(self.trace_state, 1)
+        self.fast_capture = button("10 kHz 短窗", lambda: self.library.begin("Trace", require_fast=True))
+        self.fast_capture.hide()
+        recording_bar.addWidget(self.fast_capture)
+        recording_bar.addWidget(self.trace_state, 2)
         recording_bar.addWidget(self.trace_buttons["结束"])
         self.download_now = button("下载", self.records.download.click)
         self.shortcuts.append((self.download_now, self.records.download))
         recording_bar.addWidget(self.download_now)
+        self.fault_capture = FaultCapture(self)
+        recording_bar.addWidget(self.fault_capture)
         self.sample_line.setParent(trend)
         self.sample_line.hide()
         trend_layout.addLayout(recording_bar)
@@ -987,6 +1001,7 @@ class Studio(QMainWindow):
         self.receipt.setToolTip("")
         self.requested.setText("暂无请求")
         self.drive_line.clear()
+        self.fault_capture.reset()
         self.records.set_connected(False)
         self.update_shared()
         if self.diagnostics.failure:
@@ -1027,13 +1042,21 @@ class Studio(QMainWindow):
             self.params.setProperty("source", cfg["fingerprint"])
             self.params.setProperty("confirmed", confirmed)
             self.params.setPlainText(describe(confirmed, cfg))
-        self.mode.view().setRowHidden(self.mode.findData(Mode.CURRENT), drive)
-        if drive and self.mode.currentData() == Mode.CURRENT:
+        self.mode.view().setRowHidden(self.mode.findData(Mode.VOLTAGE), not self.e4.active)
+        self.mode.view().setRowHidden(self.mode.findData(Mode.CURRENT), drive and not self.e4.active)
+        if not self.e4.active and (self.mode.currentData() == Mode.VOLTAGE
+                                   or drive and self.mode.currentData() == Mode.CURRENT):
             self.mode.setCurrentIndex(self.mode.findData(Mode.SPEED))
             return
         for field, key, legacy in REF_LIMITS:
-            limit = cfg["values"][key] if drive else legacy
-            self.refs[field].setRange(-limit, limit)
+            limit = cfg["values"].get(key, legacy) if drive else legacy
+            if self.e4.active and field == "position_mm":
+                # A valid encoder hold may be outside the allowed MOVE range.
+                # Show the entire travel. E4 checks x_soft on the actual draft.
+                limit = cfg["values"]["x_hard"]
+            spin = self.refs[field]
+            if (spin.minimum(), spin.maximum()) != (-limit, limit):
+                spin.setRange(-limit, limit)
         self.drive_line.setVisible(drive and self.device.raw_logic.isChecked())
         self.actions[Action.REFERENCE].setVisible(drive)
         # In E4 the stage owns these rows. Even a show/hide within a single
@@ -1189,6 +1212,15 @@ class Studio(QMainWindow):
         self.pause_draw.setChecked(False)
         self.charts.restore()
 
+    def restore_rejected_position(self, rejected):
+        # Restore once at rejection, leaving newer or incomplete edits intact.
+        if not rejected:
+            return
+        for field, sent in rejected.items():
+            spin = self.refs[field]
+            if field not in self.edits.invalid and spin.draft_value() == sent:
+                spin.restore()
+
     def update_run(self):
         if self.e3.enabled:
             self.e3.refresh()
@@ -1199,8 +1231,7 @@ class Studio(QMainWindow):
         self.welcome.setVisible(not self.identity)
         self.check_group.setVisible(bool(self.identity))
         self.legacy_commands.setVisible(bool(self.identity and not readonly and
-                                               (not self.is_an706() or drive or self.identity.get("t11_preview"))
-                                               and (not self.e4.active or state.get("e4", {}).get("state") in range(3, 11))))
+                                               (not self.is_an706() or drive or self.identity.get("t11_preview"))))
         if not self.e4.active:
             self.actions[Action.ALIGN_START].setVisible(self.mode.currentData() == Mode.ALIGNMENT and not readonly)
         self.sections[2].setVisible(not self.legacy_commands.isHidden())
@@ -1210,9 +1241,10 @@ class Studio(QMainWindow):
         running = state.get("armed") and (not drive or bits is not None and bits & 127 == 63)
         actual = sample.get("mode") if sample.get("groups", 0) & 1 else None
         actual_name = "空闲" if actual == Mode.IDLE else MODES.get(actual, "模式未知").split(" · ")[-1]
-        self.actual.setText("当前  " + actual_name)
+        if not self.e4.active:
+            self.actual.setText("当前  " + actual_name)
+            self.actual.setToolTip("最新有效帧中的运行模式")
         self.actual.setVisible(bool(self.identity))
-        self.actual.setToolTip("最新有效帧中的运行模式")
         permission = "未知" if not state else "已授予" if state["armed"] else "未授予"
         if not self.e4.active:
             self.global_state.setText(f"{actual_name} · 许可{permission}")
@@ -1220,7 +1252,20 @@ class Studio(QMainWindow):
         target = state.get("selected_mode")
         confirmed = state.get("selection_confirmed")
         selected = state.get("selected_revision")
-        self.edits.readback(state, sample)
+        readback = self.e4.fresh_sample() if self.e4.active else sample
+        rejected = self.edits.readback(state, readback, self.e4.active)
+        self.restore_rejected_position(rejected)
+        if self.edits.awaiting_hold and self.edits.phase == Phase.APPLIED:
+            # START holds the current position. Replace the protocol's zero
+            # placeholder exactly once so an id-only change cannot request zero.
+            hold = readback["adopted_position_mm"]
+            spin = self.refs["position_mm"]
+            untouched = spin.value() == self.edits.baseline["position_mm"] and "position_mm" not in self.edits.invalid
+            self.edits.awaiting_hold = False
+            self.edits.baseline["position_mm"] = self.edits.attempt["position_mm"] = hold
+            self.edits.applied.add("position_mm")
+            if untouched:
+                spin.restore()
         phase = self.edits.phase
         chosen = self.confirmed_selection()
         text = ""
@@ -1232,17 +1277,23 @@ class Studio(QMainWindow):
             text = " · ".join(filter(None, (phase.value, self.edits.detail)))
         elif phase == Phase.APPLIED:
             text = "" if self.edits.applied else "已生效  " + MODES[target].split(" · ")[-1]
-        self.stage.setText(text)
-        set_alert(self.stage, phase == Phase.REJECTED)
+        if not self.e4.active:
+            self.stage.setText(text)
+            set_alert(self.stage, phase == Phase.REJECTED)
+            self.stage.setVisible(bool(self.identity and text) and not readonly)
         for spin in self.refs.values():
             spin.decorate()
-        self.stage.setVisible(bool(self.identity and text) and not readonly)
         if not state:
             self.sent_values.hide()
-        self.mode.setVisible(not readonly)
+        self.mode.setVisible(not readonly and not self.e4.active)
+        fields = self.reference_fields(mode)
         for field, widget in self.refs.items():
-            self.form.setRowVisible(widget, not readonly and (not self.identity or field in REFERENCES[mode]))
+            visible = not readonly and field in fields
+            if self.form.isRowVisible(widget) != visible:
+                self.form.setRowVisible(widget, visible)
         field = {Mode.SPEED: "speed_mm_s", Mode.POSITION: "position_mm", Mode.CURRENT: "iq_a"}.get(actual)
+        if self.e4.active:
+            field = None
         self.readings.setVisible(bool(self.identity and field))
         if field:
             for (title, number), key in zip(self.live_pair, (REF_KEYS[field], field)):
@@ -1402,8 +1453,8 @@ class Studio(QMainWindow):
             return "人工确认灯灭"
         if action in (Action.CH5_ENTER, Action.CH5_RELAY, Action.CH5_EXIT):
             return self.e4.ch5_buttons[action].text()
-        if self.e4.active and action in (Action.CLEAR, Action.PAUSE):
-            return "控制器 CLEAR" if action == Action.CLEAR else "暂停至带电待机"
+        if self.e4.active and action in self.actions:
+            return self.actions[action].text()
         if self.identity.get("mbdl4_control") and action in DRIVE_ACTIONS:
             return DRIVE_ACTIONS[action]
         return ACTION_NAMES[action]
@@ -1411,8 +1462,12 @@ class Studio(QMainWindow):
     def confirmed_selection(self):
         return Selection.confirmed(self.fresh_status(), self.accepted_selection)
 
+    def reference_fields(self, mode):
+        fixed = self.e4.active and not self.control.get("e4", {}).get("flags", 0) & 128
+        return reference_fields(mode, fixed)
+
     def draft_values(self, mode):
-        return {key: self.refs[key].value() for key in REFERENCES[mode]}
+        return {key: self.refs[key].draft_value() for key in self.reference_fields(mode)}
 
     def send_action(self, action, *, approved=False, reset_ticket=None):
         if self.e3.enabled:
@@ -1444,7 +1499,7 @@ class Studio(QMainWindow):
                 if action in (Action.START, Action.ALIGN_START):
                     choice = self.confirmed_selection()
                     if not choice or choice.values is None:
-                        self.report("未核对给定，请重新提交并确认模式。")
+                        self.report("未核对给定，请重新应用模式与给定。")
                         return
                     prompt = choice.prompt(mode, self.draft_values(mode)) + "\n" + prompt
                 self.e4.ask(action, prompt)
@@ -1550,6 +1605,7 @@ class Studio(QMainWindow):
         if self.e4.active:
             self.e4.on_packet(topic, data)
         self.experiments.observe_packet(topic, data)
+        self.fault_capture.observe(topic, data)
         if topic == "traffic":
             data.update(visible=self.isVisible() and not self.isMinimized(),
                         timer_lag=self.timer_lag, ui_lag=round(monotonic() - data["finished"], 4))
@@ -1655,6 +1711,8 @@ class Studio(QMainWindow):
             else:
                 self.identity_line.setText("R5F_0 · " + self.identity_line.text())
             self.records.set_connected(not data.get("read_only"))
+            if data.get("e4_schema") == 7 and not data.get("read_only"):
+                self.send("request", "trace-status")
             self.refresh_controls()
         elif topic == "status":
             self.update_status(data)
@@ -1662,6 +1720,8 @@ class Studio(QMainWindow):
                 self.an706_panel.update_status(data)
         elif topic == "reply":
             action, reply, mode, revision, sent = data
+            apply_selection = (self.e4.active and action == self.e4.busy == Action.SELECT
+                               and self.edits.phase == Phase.SENDING and self.edits.attempt == sent)
             if self.e4.active and self.e4.busy == action:
                 self.e4.busy = None
             self.diagnostics.set_reply(action, reply)
@@ -1697,7 +1757,8 @@ class Studio(QMainWindow):
                 self.sent_values.hide()
             # SELECT stages a choice. START dispatches a separate revision
             # even when the values have not changed since that choice.
-            self.edits.reply(action, reply, mode, sent, decision)
+            rejected = self.edits.reply(action, reply, mode, sent, decision)
+            self.restore_rejected_position(rejected)
             self.workspace.tuning.refresh()
             self.receipt.setText(f"{self.action_name(action)} · {decision}\n"
                                  f"控制器请求 #{reply['firmware_request_id']} · {detail}")
@@ -1712,6 +1773,26 @@ class Studio(QMainWindow):
             if action == Action.STOP:
                 self.events.append(f"{datetime.now():%H:%M:%S}  {self.receipt.text()}")
             self.update_status(reply)
+            if apply_selection and not index:
+                # Complete only this click, only for its exact controller revision.
+                # Never retry from a poll, reconnect, restored layout or stale reply.
+                # The selection receipt identifies this non-actuating operation.
+                # A previous poll can age out while Qt redraws the mode plots.
+                # ARM, ENABLE and START still require a fresh separate sample.
+                self.expire_live_feedback()
+                choice = self.accepted_selection
+                if (choice and choice.mode == self.mode.currentData()
+                        and choice.values == self.draft_values(choice.mode)
+                        and not self.edits.invalid.intersection(choice.values)
+                        and not self.disconnecting and not self.e4.gate.blocked and self.e4.busy is None
+                        and not reply.get("stop_pending") and reply["e4"]["state"] in (3, 4, 5, 8)):
+                    self.e4.busy = Action.CONFIRM
+                    self.send("command", Action.CONFIRM, choice.mode, choice.revision, {})
+                    self.e4.refresh()
+                else:
+                    self.edits.phase = Phase.UNKNOWN
+                    self.edits.detail = "未确认，请检查条件后重新应用"
+                    self.e4.refresh()
             if action == Action.STOP:
                 self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
         elif topic == "sample":
@@ -1782,6 +1863,11 @@ class Studio(QMainWindow):
                 self.cal_snapshot.setText(result)
         elif topic == "diagnostic_error":
             self.diagnostics.complete(str(data))
+        elif topic == "trace-cancelled":
+            self.library.checkpoint(self.library.pending_trace, "STOP 已取消采集请求")
+            self.library.pending_trace = None
+            self.experiments.trace_pending = False
+            self.send("request", "trace-status")
         elif topic == "trace-started":
             if not self.trend_file:
                 self.trend_status.clear()
@@ -1826,7 +1912,7 @@ class Studio(QMainWindow):
             if self.library.pending_trace:
                 self.library.checkpoint(self.library.pending_trace, "启动失败")
                 self.library.pending_trace = None
-            if self.edits.phase == Phase.SENDING:
+            if self.edits.phase in (Phase.SENDING, Phase.SELECTED):
                 self.edits.phase = Phase.UNKNOWN
                 self.edits.detail = str(data)
             self.experiments.trace_pending = False
@@ -1943,10 +2029,12 @@ class Studio(QMainWindow):
         self.frame_receipt.setToolTip("PL 接收依据 COMMIT 应答。当前使用依据 P0 生效记录。")
 
     def resume_drawing(self, paused):
-        self.pause_draw.setText("继续刷新" if paused else "暂停刷新")
+        self.pause_draw.setText("恢复跟随" if paused else "暂停显示")
+        self.pause_draw.setToolTip("已暂停显示，采集与控制继续。点击跟到最新数据。" if paused else "实时跟随 · 暂停只冻结显示")
         if not paused:
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()
+            self.charts.follow = True
             self.redraw = True
 
     def draw_trend(self):

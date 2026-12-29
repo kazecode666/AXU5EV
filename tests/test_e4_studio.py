@@ -1,6 +1,7 @@
 """Qt checks of E4 operator intent. The transport is a test double, never a board."""
 import csv
 import json
+import os
 from pathlib import Path
 from time import monotonic
 import unittest
@@ -9,12 +10,15 @@ import uuid
 
 from test_motor_control_studio import (Action, QApplication, Mode, QFontDatabase, QSettings, ROOT,
                                        Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtTest import QTest
 from scripts.motor_control_studio import parameters
 from scripts.motor_control_studio.an706_panel import AppliedConfig
 from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
+
+E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d5/package"))
 
 
 class Wire:
@@ -28,6 +32,11 @@ class Wire:
         self.step = 0
         self.phase = 0
         self.pos_ready = False
+        self.position = 0.
+        self.target = 0.
+        self.position_id = 0.
+        self.position_revisions = iter(())
+        self.position_sample = {}
         self.fault = 0
         self.lamp = False
         self.reset_pair = (0, 0)
@@ -44,6 +53,8 @@ class Wire:
         self.run = 0
         self.aligned = self.hold = False
         self.reply = None
+        self.reject_selection = False
+        self.reject_setpoint = False
 
     def connect(self, address, **kwargs):
         assert address == ("127.0.0.1", 5002)
@@ -57,14 +68,18 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        return dict(application_id=0x45344106, pl_interface_id=0x45345004, transport_core="A53_0", control_core="R5F_0",
+        info = dict(application_id=0x45344107, pl_interface_id=0x45345005, transport_core="A53_0", control_core="R5F_0",
                     build_id="mbdl4-e4-unified-3", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=6, e4_abi=0x45340006, u_q24=c["u_q24"],
+                    e4_schema=7, e4_abi=0x45340007, u_q24=c["u_q24"],
                     firmware_commit=self.commit, a53_commit=self.commit, r5_commit=self.commit,
                     i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
+        if self.commit == "2e5613c80e7d9da27fe2144b660ad296213fbffb":
+            info.update(application_id=0x45344106, pl_interface_id=0x45345004, e4_schema=6, e4_abi=0x45340006,
+                        pl_hash=803490539, params="ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede")
+        return info
 
     def select(self, mode, revision):
         self.mode, self.selected, self.confirmed = mode, revision, 0
@@ -92,6 +107,7 @@ class Wire:
             self.phase = 7
         elif action == Action.START:
             self.phase, self.run = 9, self.frame
+            self.target = self.position
         elif action in (Action.END, Action.PAUSE):
             self.phase, self.step = 10, 1
             self.hold = action == Action.PAUSE
@@ -115,8 +131,16 @@ class Wire:
         seq, verb, *args = data.decode().split()
         self.requests.append((verb, args, monotonic()))
         self.frame += 200
-        if verb == "command":
+        deny = verb == "command" and ((self.reject_selection and int(args[0]) == Action.SELECT)
+                                      or (self.reject_setpoint and int(args[0]) == Action.SETPOINT))
+        if verb == "command" and not deny:
             self.command(*map(int, args[:3]))
+            if self.mode == Mode.POSITION:
+                if int(args[0]) == Action.START:
+                    self.position_id = 0.
+                elif int(args[0]) == Action.SETPOINT:
+                    self.target, self.position_id = float(args[3]), float(args[5])
+                    self.run = next(self.position_revisions, self.frame)
         elif verb == "qep-feedback":
             assert self.phase == 0 and args == ["enable"] and self.startup_pair is not None
             self.phase, self.reset_pair, self.reset_ack = 1, self.startup_pair, False
@@ -173,6 +197,10 @@ class Wire:
         reply = dict(id=int(seq), boot=101, net_boot=202, r5_frame=self.frame, e4=e)
         if verb == "version":
             reply.update(self.version())
+        elif verb == "trace-status":
+            reply.update(schema=0, active=False, full=False, count=0)
+        elif verb == "fault-sample":
+            reply.update(error="FAULT_UNAVAILABLE")
         elif verb == "sample":
             vdc = 48.0 if 3 <= phase <= 10 else 0.0
             e["sample_bus_valid"] = bool(vdc)
@@ -186,12 +214,16 @@ class Wire:
                                      qep_feedback_epoch=self.qep_epoch, status=0, encoder_angle_valid=active, encoder_angle_rad=0,
                                      valid_mask=32 | mask, cal_samples=1024, measurement_fault=(reset_fault or 8) if active else 0,
                                      fault=(reset_fault or 8) if active else 0, current_valid=True, position_valid=active,
-                                     speed_valid=active, position_mm=0, speed_mm_s=0, host_ready=self.pos_ready,
+                                     speed_valid=active, position_mm=self.position, speed_mm_s=0, host_ready=self.pos_ready,
                                      host_receipt_revision=0, p0_valid=False, commit_accepted=False, commit_result=0,
                                      command_revision=self.run, mode=self.mode if live else 0, reference_permitted=live,
+                                     adopted_mode=self.mode if live else 0, adopted_revision=self.run if live else 0,
+                                     adopted_position_mm=self.target if self.mode == Mode.POSITION else None,
+                                     adopted_id_a=self.position_id if self.mode == Mode.POSITION else 0,
                                      alignment_state=0, ia_a=0, ib_a=0, ic_a=0, current_sum_a=0, id_a=0, iq_a=0,
                                      id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
                                      speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
+            reply["sample"].update(self.position_sample)
             if self.config and phase == 1:
                 if not self.cal_version:
                     reply["sample"].update(cal_samples=0, adc_quality=0)
@@ -219,7 +251,8 @@ class Wire:
                          clear_confirmed=self.clear, dispatched_revision=self.run, drive_status=drive,
                          position_flags=3 if flags & 128 else 1 if active else 0)
             if verb == "command":
-                reply.update(decision=0, accepted_revision=self.selected, firmware_request_id=int(seq),
+                revision = self.run if int(args[0]) in (Action.START, Action.SETPOINT) else self.selected
+                reply.update(decision=4 if deny else 0, accepted_revision=0 if deny else revision, firmware_request_id=int(seq),
                              ipc_request_id=self.frame)
                 if int(args[0]) in (Action.STOP, Action.END) and not reply["decision"]:
                     reply["receipt_tick"] = self.frame * 5000
@@ -246,8 +279,8 @@ class E4Studio(unittest.TestCase):
         print("Isolated Studio results", cls.root, flush=True)
 
     def setup_ui(self, offline, commit=parameters.ALIGNMENT_FIRMWARE):
-        cfg = parameters.load_config(ROOT / (".runtime/e4/r13/profiles/formal/motor.json" if offline else
-                                            "scripts/motor_control_studio/e4_motor.json"))
+        cfg = parameters.load_config(E4_PACKAGE / "motor.json" if offline else
+                                     ROOT / "scripts/motor_control_studio/e4_motor.json")
         self.wire = wire = Wire(cfg)
         wire.commit = commit
         settings = QSettings(str(self.root / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
@@ -305,13 +338,13 @@ class E4Studio(unittest.TestCase):
             print(action, wire.actions(), w.notice.text(), w.reason.text(), w.e4.busy, flush=True)
             raise
         sent = Action.ARM_MBDL4 if action == Action.ARM else action
-        self.assertEqual(wire.actions(), before + [sent])
+        self.assertEqual(wire.actions(), before + ([sent, Action.CONFIRM] if action == Action.SELECT else [sent]))
 
     def test_default_c_studio(self):
         cc = native_compiler()
         self.assertTrue(cc)
         c = build_fixture(cc, self.root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                          run=ROOT / ".runtime/e4/r13/profiles/formal")
+                          run=E4_PACKAGE)
         settings = QSettings(str(self.root / "c.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(self.root / "c"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(c) as board:
@@ -324,7 +357,7 @@ class E4Studio(unittest.TestCase):
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
                 self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-3", w.notice.text())
-                self.assertEqual(w.identity["e4_schema"], 6)
+                self.assertEqual(w.identity["e4_schema"], 7)
                 self.assertTrue(w.identity["trip_ready"])
                 for report in (w.control, w.latest):
                     for key in ("first_speed_valid", "reset_fault", "reset_epoch"):
@@ -538,8 +571,8 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.e4.gate.blocked or w.e4.gate.reopen or w.e4.lamp_checked or w.an706_panel.applied)
         self.assertEqual(w.latest["cal_samples"], 1024)
         self.assertIn("本轮未校准", w.reason.text())
-        self.assertIn("CTRL_EN", w.reason.text())
-        self.assertIn("F_Reset", w.reason.text())
+        self.assertIn("开启反馈", w.reason.text())
+        self.assertIn("不会复位驱动板", w.reason.text())
         self.assert_preparation_blocked()
         self.assertEqual(sum(verb == "qep-feedback" for verb, *_ in wire.requests), 1)
         wire.high_frames = 99
@@ -594,6 +627,16 @@ class E4Studio(unittest.TestCase):
         w.e4.confirm.click()
         self.assert_startup_stop()
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP])
+
+    def test_app15_readonly_stop(self):
+        w, wire = self.setup_ui(False, "2e5613c80e7d9da27fe2144b660ad296213fbffb")
+        self.assertTrue(w.identity["read_only"])
+        self.assertFalse(parameters.power_ready(w.identity))
+        self.assertTrue(w.latest and w.control)
+        self.assertFalse(any(item.isEnabled() for item in w.e4.deck.buttons.values()))
+        self.assertFalse(any(item.isEnabled() for action, item in w.actions.items() if action != Action.STOP))
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
 
     def test_old_pair_status_and_stop(self):
         from scripts.motor_control_client import MotorControlClient
@@ -774,6 +817,245 @@ class E4Studio(unittest.TestCase):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
 
+    def test_rejected_selection(self):
+        w, wire = self.setup_ui(True)
+        wire.phase = 3
+        self.phase(3)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        w.refresh_controls()
+        wire.reject_selection = True
+        w.e4.deck.buttons[Mode.CURRENT].click()
+        w.refs["iq_a"].setValue(-.125)
+        until(w.actions[Action.SELECT].isEnabled)
+        w.actions[Action.SELECT].click()
+        until(lambda: "未采用" in w.stage.text())
+        self.assertIn("操作条件未满足", w.stage.text())
+        self.assertEqual(wire.actions(), [Action.SELECT])
+        self.assertFalse(w.actions[Action.ARM].isEnabled())
+        self.assertFalse(w.actions[Action.CLEAR].isEnabled())
+        self.assertIsNone(w.accepted_selection)
+        self.capture("rejected")
+        wire.reject_selection = False
+        n = len(wire.requests)
+        until(lambda: any(v == "status" for v, *_ in wire.requests[n:]))
+        self.assertEqual(wire.actions(), [Action.SELECT])
+        self.action(Action.SELECT)
+        self.assertEqual(wire.actions(), [Action.SELECT, Action.SELECT, Action.CONFIRM])
+        self.assertNotIn("已采用", w.stage.text())
+        # No event processing in between. A queued or already in-flight
+        # selection may arrive, but STOP must retire its confirmation.
+        w.refs["iq_a"].setValue(.125)
+        until(w.actions[Action.SELECT].isEnabled)
+        w.actions[Action.SELECT].click()
+        w.actions[Action.STOP].click()
+        until(lambda: Action.STOP in wire.actions() and w.e4.busy is None)
+        self.phase(0)
+        self.assertEqual(wire.actions().count(Action.CONFIRM), 1)
+        self.assertEqual(wire.actions()[-1], Action.STOP)
+
+    def test_position_start_hold(self):
+        w, wire = self.setup_ui(True)
+        wire.phase, wire.charge, wire.contact = 8, True, True
+        self.phase(8)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        t = w.workspace.tuning
+        t.filter.setCurrentText("控制给定")
+        left, update = w.refs["position_mm"], w.actions[Action.SETPOINT]
+
+        def enter(spin, text):
+            until(lambda: spin.isEnabled() and spin.isVisible())
+            spin.setFocus()
+            spin.selectAll()
+            QTest.keyClicks(spin, text)
+            self.assertEqual(spin.cleanText(), text)
+            w.refresh_controls()
+
+        def check_hold():
+            self.assertEqual(w.draft_values(Mode.POSITION)["position_mm"], hold)
+            self.assertEqual(w.edits.baseline["position_mm"], hold)
+            for spin in (left, t.editors["position_ref_mm"]):
+                self.assertAlmostEqual(float(spin.cleanText()), hold, places=5)
+            self.assertFalse(update.isEnabled())
+            self.assertIn("保持", w.stage.text())
+            self.assertIn("±110", w.stage.text())
+            w.send_action(Action.SETPOINT)
+            self.assertIsNone(w.e4.busy)
+            self.assertEqual(wire.actions(), before)
+
+        for hold in (111., -111., 110.000001, -119.999, 110., -110., .25, .123456789012345):
+            wire.position, wire.pos_ready = hold, False
+            w.e4.deck.buttons[Mode.POSITION].click()
+            for action in (Action.SELECT, Action.ENABLE, Action.START):
+                self.action(action)
+            self.phase(9)
+            until(lambda: not w.edits.awaiting_hold and w.edits.baseline["position_mm"] == hold)
+            self.assertFalse(update.isEnabled())
+            self.assertFalse(left.isEnabled())
+            before = wire.actions()
+            wire.pos_ready = True
+            until(left.isEnabled)
+            enter(w.refs["id_a"], ".02")
+            target = hold
+            if abs(hold) > 110:
+                check_hold()
+                w.workspace.restore(w.workspace.snapshot())
+                until(lambda: w.fresh_status() and w.e4.fresh_sample())
+                check_hold()
+                for editor in (left, t.editors["position_ref_mm"]):
+                    enter(editor, "1")
+                    until(update.isEnabled)
+                    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+                    w.refresh_controls()
+                    check_hold()
+                enter(t.editors["position_ref_mm"], "121")
+                self.assertFalse(update.isEnabled())
+                w.refs["id_a"].setFocus()
+                t.rebuild()
+                self.assertEqual(t.editors["position_ref_mm"].cleanText(), "121")
+                self.assertFalse(update.isEnabled())
+                t.editors["position_ref_mm"].undo.trigger()
+                check_hold()
+                for editor in (left, t.editors["position_ref_mm"]):
+                    enter(editor, "0")
+                    until(update.isEnabled)
+                    editor.undo.trigger()
+                    w.refresh_controls()
+                    check_hold()
+                target = 110 if hold > 0 else -110
+                enter(t.editors["position_ref_mm"] if hold > 0 else left, str(target))
+            self.assertEqual(wire.actions(), before)
+            self.action(Action.SETPOINT)
+            args = next(a for v, a, _ in reversed(wire.requests) if v == "command")
+            self.assertEqual((float(args[3]), float(args[5])), (target, .02))
+            until(lambda: w.latest["adopted_position_mm"] == target and w.latest["adopted_id_a"] == .02)
+            print("Position hold, requested x_ref and id_ref", hold, target, args[5], flush=True)
+            self.action(Action.PAUSE)
+            self.phase(10)
+            wire.phase, wire.step = 8, 0
+            self.phase(8)
+            self.assertEqual(left.value(), 0)
+
+    def test_position_rejected_update(self):
+        w, wire = self.setup_ui(True)
+        wire.phase, wire.charge, wire.contact = 8, True, True
+        self.phase(8)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        tuning = w.workspace.tuning
+        tuning.filter.setCurrentText("控制给定")
+        w.e4.deck.buttons[Mode.POSITION].click()
+        for action in (Action.SELECT, Action.ENABLE, Action.START):
+            self.action(action)
+        self.phase(9)
+        wire.pos_ready = True
+        wire.position_revisions = iter((45, 46, 47, 48, 49, 50))
+        x, current = w.refs["position_mm"], w.refs["id_a"]
+        update = w.actions[Action.SETPOINT]
+        until(update.isEnabled)
+
+        def enter(spin, text):
+            self.assertTrue(spin.isEnabled() and spin.isVisible())
+            spin.setFocus()
+            spin.selectAll()
+            QTest.keyClicks(spin, text)
+            self.assertEqual(spin.cleanText(), text)
+
+        def submit(revision, target, amps):
+            self.action(Action.SETPOINT)
+            args = next(a for v, a, _ in reversed(wire.requests) if v == "command")
+            self.assertEqual(w.edits.revision, revision)
+            self.assertEqual((float(args[3]), float(args[5])), (target, amps))
+            print("Qt SETPOINT", revision, "position_mm", args[3], "id_a", args[5], flush=True)
+
+        def check(target, amps):
+            self.assertEqual((x.value(), current.value()), (target, amps))
+            self.assertEqual((tuning.editors["position_ref_mm"].value(), tuning.editors["id_ref_a"].value()),
+                             (target, amps))
+
+        def baseline():
+            return w.edits.baseline["position_mm"], w.edits.baseline["id_a"]
+
+        # NOT_READY is the command reply itself. There is no new revision or
+        # later host rejection sample, and the last adopted pair stays at 45.
+        enter(current, ".125")
+        submit(45, 0, .125)
+        until(lambda: w.latest["adopted_revision"] == 45 and "已采用" in w.stage.text())
+        enter(x, "1")
+        enter(tuning.editors["id_ref_a"], ".375")
+        wire.reject_setpoint = True
+        submit(None, 1, .375)
+        self.assertEqual(wire.run, 45)
+        self.assertIn("未采用", w.stage.text())
+        self.assertIn("操作条件未满足", w.stage.text())
+        check(0, .125)
+        self.assertIn("x_ref +1 mm", w.stage.text())
+        self.assertIn("id_ref +0.375 Apeak", w.stage.text())
+        self.assertEqual(baseline(), (0, .125))
+        before = wire.actions()
+        wire.reject_setpoint = wire.pos_ready = False
+        until(lambda: not w.latest["host_ready"] and not update.isEnabled())
+        wire.pos_ready = True
+        until(update.isEnabled)
+        self.assertEqual(w.latest["host_receipt_revision"], 0)
+        check(0, .125)
+        enter(current, ".2")
+        current.undo.trigger()
+        check(0, .125)
+        self.assertEqual(wire.actions(), before)
+        enter(current, "-.25")
+        submit(46, 0, -.25)
+        until(lambda: w.latest["adopted_revision"] == 46 and "已采用" in w.stage.text())
+        self.assertEqual(wire.actions(), before + [Action.SETPOINT])
+
+        enter(current, ".125")
+        submit(47, 0, .125)
+        until(lambda: w.latest["adopted_revision"] == 47 and "已采用" in w.stage.text())
+        # Hold the sampled P0 at 47 while the command reply accepts 48.
+        wire.position_sample = {key: w.latest[key] for key in
+                                ("adopted_revision", "adopted_position_mm", "adopted_id_a")}
+        enter(x, "1")
+        enter(tuning.editors["id_ref_a"], ".375")
+        submit(48, 1, .375)
+        self.assertEqual(baseline(), (0, .125))
+        self.assertIn("等待采样", w.stage.text())
+        before = wire.actions()
+        wire.pos_ready = False
+        wire.position_sample.update(host_receipt_revision=48, host_status=3)
+        until(lambda: "未采用" in w.stage.text() and not update.isEnabled())
+        self.assertIn("x_ref +1 mm", w.stage.text())
+        self.assertIn("id_ref +0.375 Apeak", w.stage.text())
+        check(0, .125)
+        wire.pos_ready = True
+        until(update.isEnabled)
+        check(0, .125)
+        enter(tuning.editors["position_ref_mm"], "2")
+        enter(current, ".2")
+        tick = w.latest["tick"]
+        until(lambda: w.latest["tick"] > tick)
+        check(2, .2)
+        tuning.editors["position_ref_mm"].undo.trigger()
+        current.undo.trigger()
+        check(0, .125)
+        self.assertEqual(wire.actions(), before)
+
+        enter(current, "-.25")
+        submit(49, 0, -.25)
+        wire.position_sample.clear()
+        until(lambda: baseline() == (0, -.25) and "已采用" in w.stage.text())
+        wire.position_sample = {key: w.latest[key] for key in
+                                ("adopted_revision", "adopted_position_mm", "adopted_id_a")}
+        enter(tuning.editors["position_ref_mm"], "1")
+        submit(50, 1, -.25)
+        self.assertEqual(baseline(), (0, -.25))
+        wire.position_sample.clear()
+        until(lambda: baseline() == (1, -.25) and "已采用" in w.stage.text())
+        enter(x, "3")
+        x.undo.trigger()
+        check(1, -.25)
+        self.assertEqual(wire.actions(), before + [Action.SETPOINT, Action.SETPOINT])
+
     def test_hold_and_exit(self):
         w, wire = self.setup_ui(True)
         w.trend_window.setCurrentIndex(w.trend_window.findData(10))
@@ -789,7 +1071,8 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for action in (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
+        w.e4.deck.buttons[Mode.ALIGNMENT].click()
+        for action in (Action.SELECT, Action.CLEAR, Action.ARM,
                        Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
             self.action(action)
         self.phase(7)
@@ -807,7 +1090,6 @@ class E4Studio(unittest.TestCase):
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
         w.refs["speed_mm_s"].setValue(5)
         self.action(Action.SELECT)
-        self.action(Action.CONFIRM)
         self.capture("ready")
         self.action(Action.ENABLE)
         self.action(Action.START)
@@ -825,7 +1107,7 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.actions[Action.START].isEnabled())
         w.mode.setCurrentIndex(w.mode.findData(Mode.POSITION))
         self.assertFalse(w.refs["position_mm"].isEnabled())
-        for action in (Action.SELECT, Action.CONFIRM, Action.ENABLE, Action.START):
+        for action in (Action.SELECT, Action.ENABLE, Action.START):
             self.action(action)
         self.phase(9)
         self.assertFalse(w.actions[Action.SETPOINT].isEnabled())

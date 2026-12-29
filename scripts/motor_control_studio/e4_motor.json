@@ -18,9 +18,9 @@
     "dc_gain": 0.00346790660511364,
     "u_gain": 0.0030517578125,
     "phase_sign": [
-      1,
-      1,
-      1
+      -1,
+      -1,
+      -1
     ],
     "qep_sign": 1,
     "id_limit": 0.5,
@@ -81,6 +81,8 @@
     "kp_q40": 64871186038784.0,
     "ki_ts_q40": 797145930138.0,
     "kaw_q40": 13510947968.0,
+    "u_test_limit": 0.5,
+    "u_test_q24": 8388608,
     "protection_source": "e4-design-v1",
     "e4": {
       "zero_ma": 100,
@@ -96,8 +98,8 @@
       "vdc_diff_mv": 1000
     }
   },
-  "fingerprint": "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede",
-  "pl_hash": 803490539,
-  "pl_sha256": "2fe44aebf75a82c1875a664d765dd1ee22f125c427c2666bc5ca94d21e517080",
+  "fingerprint": "160c997c53cd8f60104f814f7cdc65dc1dc892d6533516b89693e9e629d9f999",
+  "pl_hash": 1120944208,
+  "pl_sha256": "c2d040507e6b6ea23d5a01537fff79c07c6c385801bf5fe52b86c24ce0bf5bc5",
   "r5_sha256": "b69818d6b0cdaf2b5278885dee3f823bbe5fda6e137e95284b23e0fe6e8dff1e"
 }

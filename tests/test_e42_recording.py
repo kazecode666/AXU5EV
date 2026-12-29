@@ -457,7 +457,7 @@ class Recording(unittest.TestCase):
                  first_current_valid=1, first_i_limit_q24=25165824, first_v_limit_um_s=30000)
         old = first_fault(e)
         self.assertIn("码 20 · 原因未确定", old)
-        self.assertIn("三相代数和 未知", old)
+        self.assertIn("i_sum 未知", old)
         self.assertNotIn("校准失败", old)
         e.update(first_state=2, first_detail=11, first_sum_valid=1, first_sum_q24=-2516582)
         self.assertIn("三相零偏校准失败", first_fault(e))
@@ -482,7 +482,7 @@ class Recording(unittest.TestCase):
         e.update(first_flags=0, first_reason=25, first_detail=9, first_sum_valid=0)
         self.assertIn("三相采样异常", first_fault(e))
         self.assertNotIn("校准失败", first_fault(e))
-        self.assertIn("三相代数和 未知", first_fault(e))
+        self.assertIn("i_sum 未知", first_fault(e))
 
     def test_first_current_in_legacy_records(self):
         from scripts.motor_control_studio.e4 import first_fault

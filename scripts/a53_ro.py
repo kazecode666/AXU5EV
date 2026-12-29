@@ -20,12 +20,15 @@ if e4:
     candidate = Path(os.environ['E4_CANDIDATE']).resolve()
     profile = hardware(candidate)
     import subprocess
-    source_id = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    # Documentation and Qt commits must not change the identity compiled
+    # into either ELF. Check the complete firmware/build inputs at that SHA.
+    inputs = ['firmware/a53_ro', 'firmware/r5/motor_control', 'firmware/r5/ethernet',
+              'generated/experiment/e4_01', 'scripts/a53_ro.py', 'scripts/e4_pair.py',
+              'scripts/e4_params.py', 'scripts/motor_control_build.py', 'simulation/MotorControl/params.py']
+    source_id = subprocess.check_output(['git', 'log', '-1', '--format=%H', '--', *inputs],
+                                        cwd=root, text=True).strip()
     assert re.fullmatch('[0-9a-f]{40}', source_id)
-    subprocess.run(['git', 'diff', '--quiet', source_id, '--', 'firmware/a53_ro',
-                    'firmware/r5/motor_control', 'generated/experiment/e4_01',
-                    'scripts/a53_ro.py', 'scripts/e4_pair.py', 'scripts/e4_params.py'],
-                   cwd=root, check=True)
+    subprocess.run(['git', 'diff', '--quiet', source_id, '--', *inputs], cwd=root, check=True)
 elif e3:
     from e3_pair import NAMES, hardware, make_bsp, hashes, binaries
     candidate = Path(os.environ['E3_CANDIDATE']).resolve()

@@ -134,7 +134,15 @@ static void calibrate(void)
     assert(!ax05a_an706_configure(24, channels, biases, gains));
     ok(AX05A_LAMP);
     const uint32_t cfg = retry ? 34 : 24;
+    /* Wrong polarity on even one phase must not reach the PL. */
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(!ax05a_an706_configure(cfg, channels, biases, gains));
+        gains[i] = -(int32_t)MC_I_Q24;
+    }
     assert(ax05a_an706_configure(cfg, channels, biases, gains));
+    for (unsigned i = 0; i < 3; ++i)
+        assert((int32_t)an706_shadow[5 + i] == -(int32_t)MC_I_Q24);
+    assert(an706_shadow[8] == (uint32_t)gains[3] && !an706_shadow[9]);
     if (retry) {
         simulated_e4.aux ^= 2;  /* unacknowledged IRQ from previous transaction */
         simulated_e4.flags = 0x100u;
@@ -263,6 +271,57 @@ static void ch5_valid_bus(void)
     pl.status &= ~AX04B_LIVE_INVALID;
 }
 
+/* Before the first qualified CLEAR, PL may still hold the preceding fault.
+ * The overcurrent decision is made against the current R5F IRQ sample. */
+static void unarmed_current(const char *name)
+{
+    const bool old_id = !strcmp(name, "feedback-old-id");
+    const bool old_peak = !strcmp(name, "feedback-old-peak");
+    const bool other_reason = !strcmp(name, "feedback-old-reason");
+    const bool bad_version = !strcmp(name, "feedback-bad-version");
+    const bool matched = !(old_id || old_peak || other_reason || bad_version);
+    const uint32_t id = pl.feedback.id + AX04B_ID_STEP;
+    const uint32_t before = e4.state, target = e4.target, acks = pl.acknowledgments;
+    assert(!safety.armed && !pl.arms && !pl.clears && (e4.flags & E4_CALIBRATED));
+    assert(before == E4_FEEDBACK || before == E4_PRECHARGE);
+    const uint32_t phase = target ? 3u : 2u;
+    test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
+    simulated_e4.sum = target ? MC_TRIP_Q24 : 0u - MC_TRIP_Q24;
+    if (old_id) {
+        assert(simulated_e4.trip == 1u && simulated_e4.trip_id != id && simulated_e4.peak == MC_TRIP_Q24);
+    } else {
+        simulated_e4.trip = other_reason ? 2u : 1u;
+        simulated_e4.trip_id = id;
+        simulated_e4.peak = MC_TRIP_Q24 + old_peak;
+        simulated_e4.trip_phase = 0x700u | phase;
+        simulated_e4.trip_signed = target ? simulated_e4.peak : 0u - simulated_e4.peak;
+        simulated_e4.trip_samples[phase - 1] = simulated_e4.trip_signed;
+    }
+    if (bad_version) ++pl.feedback.calibration_version;
+    advance_frames(1);
+    assert(e4.state == E4_FAULT && e4.first_state == before && !pl.io_enable && !(simulated_drive & 15u));
+    assert(pl.acknowledgments == acks + 1 && e4.first_target == target && e4.first_sample == id);
+    assert(e4.first_reason == (bad_version ? AX04B_STOP_CONFIG : AX04B_STOP_PHASE_CURRENT));
+    assert(e4.first_peak_q24 == MC_TRIP_Q24 && e4.first_i_limit_q24 == MC_TRIP_Q24);
+    assert(e4.first_phase == (matched ? phase : 0u));
+    assert(e4.first_signed_q24 == (matched ? (int32_t)simulated_e4.trip_signed : 0));
+    test_peak = 0x80000000u;
+    simulated_e4.sum = 0;
+    ok(AX05A_STOP);
+    advance_frames(PS_HISTORY + 1u);
+    e4_fault_poll();
+    Ax05aSample fault;
+    assert(e4.first_sample == id && e4.first_phase == (matched ? phase : 0u));
+    assert(e4_fault_read(id, &fault) == matched);
+    if (matched) {
+        assert(fault.tick == UINT64_MAX && fault.groups == AX05A_ADC && fault.current_valid);
+        assert(target ? fault.ic_a == 1.5 : fault.ib_a == -1.5);
+    }
+    printf("Unarmed %s id=%u phase=%u signed=%d peak=%u PL=%u/%u/%u target=%u\n",
+           name, id, e4.first_phase, e4.first_signed_q24, e4.first_peak_q24,
+           simulated_e4.trip, simulated_e4.trip_id, simulated_e4.peak, target);
+}
+
 static void feedback_checks(const char *name)
 {
     for (int i = 0; i < 100; ++i) {
@@ -272,9 +331,21 @@ static void feedback_checks(const char *name)
     }
     adc_snapshot(24, 25);
     assert(e4_snapshot_matches(true));
+    if (!strcmp(name, "feedback-current") || !strncmp(name, "feedback-old-", 13) ||
+        !strcmp(name, "feedback-bad-version")) {
+        if (!strcmp(name, "feedback-old-id")) {
+            unarmed_current("feedback-current");
+            ok(AX05A_ACK_FAULT); /* clears software only */
+            retry = true;
+            calibrate();
+        }
+        unarmed_current(name);
+        return;
+    }
     if (!strcmp(name, "feedback-recal")) {
         /* A new zeroing transaction must evaluate its own result, once. */
-        const int32_t biases[5] = {0}, gains[5] = {MC_I_Q24, MC_I_Q24, MC_I_Q24, MC_DC_Q24, 0};
+        const int32_t neg = -(int32_t)MC_I_Q24;
+        const int32_t biases[5] = {0}, gains[5] = {neg, neg, neg, MC_DC_Q24, 0};
         assert(ax05a_an706_configure(34, 15, biases, gains));
         simulated_e4.flags = (15u << 10) | 7u;
         pl.feedback.calibration_version = 34;
@@ -373,6 +444,10 @@ static void feedback_checks(const char *name)
     }
     ok(AX05A_CH5_RELAY);
     assert(simulated_e4.permission_read == 5u && read_rt(E4_CH5_CONTROL) == 15u);
+    if (!strcmp(name, "ch5-current")) {
+        unarmed_current(name);
+        return;
+    }
     assert((e4.flags & E4_PRECHARGED) && !(e4.flags & E4_CONTACT));
     assert(act(AX05A_CH5_RELAY, 0, 0).decision == AX05A_NOT_READY);
     assert(simulated_e4.permission_writes == 1u && simulated_e4.relay_writes == 1u);
@@ -504,19 +579,21 @@ static void startup(void)
     assert(e4.state == E4_ALIGNMENT);
 }
 
-static void alignment_trace(bool gap)
+static void alignment_trace(const char *name)
 {
+    const bool gap = !strcmp(name, "trace-gap");
+    const bool delayed = !strcmp(name, "trace-delay");
     assert(!ax05a_trace_start(E4_ALIGN_TRACE));
     enable_alignment();
     assert(!(simulated_drive & 8u) && ax05a_trace_start(E4_ALIGN_TRACE));
     assert(!ax05a_trace_poll() && !ax05a_trace_start(AX05A_ALL));
     ok(AX05A_ALIGN_START);
-    const unsigned count = gap ? 8u : AX05A_TRACE_CAPACITY;
-    for (unsigned n = 0; online_trace.count < count && n < count + 5; ++n) {
+    const unsigned count = gap ? 8u : delayed ? 9u : AX05A_TRACE_CAPACITY;
+    for (unsigned n = 0; online_trace.count < count && n < count + (delayed ? 1u : 5u); ++n) {
         advance_frames(1);
-        assert(!ax05a_trace_poll());  /* P300 is too early. */
+        if (gap && n == 5) assert(!ax05a_trace_poll()); /* skip absent slot */
         pl.phase = 2509;
-        assert(!ax05a_trace_poll());  /* BEGIN would still see the prior bank. */
+        if (!delayed && online_trace.count == 0 && n < 2) assert(!ax05a_trace_poll());
         pl.phase = 2510;
         if (drive.adopted != 7) {
             assert(!ax05a_trace_poll());
@@ -535,14 +612,37 @@ static void alignment_trace(bool gap)
         observation[57] = 1u << 29;
         observation[73] = 1u << 17;
         if (gap && n == 6) observation[64]--;
-        assert(ax05a_trace_poll());
+        host_history_publish();
+        if (delayed) {
+            if (n == 5) ++ps_history[ps_index(pl.feedback.id)].tick;
+            continue;
+        }
+        if (!gap && n % 9u != 0 && n + 6u < count) continue; /* occupied foreground */
+        while (ax05a_trace_poll()) {}
     }
     if (gap) {
         ok(AX05A_STOP);
         assert(!ax05a_trace_poll());
+    } else if (delayed) {
+        /* Keep recording the PL after STOP, without polling in foreground.
+         * A repeated STOP must not extend this already closed window. */
+        assert(!online_trace.count && drive.adopted == 7);
+        const uint32_t last = pl.feedback.id;
+        ok(AX05A_STOP);
+        assert(!safety.armed && !pl.io_enable && !(simulated_drive & 15u));
+        for (unsigned i = 0; i < 30; ++i) {
+            advance_frames(1);
+            adc_snapshot(drive.config, e4.cal_version);
+            host_history_publish();
+            if (i == 15) ok(AX05A_STOP);
+        }
+        for (unsigned i = 0; i < 40 && online_trace.active; ++i) ax05a_trace_poll();
+        assert(!online_trace.active && online_trace.count == count && online_records[count-1].sample_id == last);
     }
     Ax05aTraceInfo info = ax05a_trace_info();
-    assert(!info.active && info.full == !gap && info.discontinuous == gap &&
+    assert(info.triggered && !info.update_trigger && info.ended_early == (gap || delayed));
+    assert(info.control_missing == (unsigned)delayed);
+    assert(!info.active && info.full == !(gap || delayed) && info.discontinuous == gap &&
            info.missed == (gap ? 1u : 0u) && info.count == count);
     Ax05aSample row;
     uint64_t start = 0;
@@ -550,6 +650,11 @@ static void alignment_trace(bool gap)
     for (unsigned i = 0; i < count; i++) {
         assert(ax05a_trace_read(info.capture_id, i, &row));
         if (!i) start = row.tick;
+        if (delayed && i == 4) {
+            assert(row.sample_id == info.trigger_id + i * AX04B_ID_STEP && row.tick == start + i * AX04B_TICK_STEP);
+            assert(row.groups == AX05A_ADC && row.current_valid && !row.ps.p0_valid && !row.ps.pwm_receipt);
+            continue;
+        }
         assert(row.ps.p0_valid && row.ps.p0_target == row.sample_id && row.ps.tick == row.tick);
         assert((row.ps.stage_readback & 7u) == 7u && (row.ps.stage_readback & 8u || !i));
         if (!gap) assert(row.sample_id == drive.alignment_start_id + i * AX04B_ID_STEP &&
@@ -561,7 +666,7 @@ static void alignment_trace(bool gap)
             valid++;
         }
     }
-    assert(valid == count - (gap ? 2u : 0u));
+    assert(valid == count - (gap ? 2u : (unsigned)delayed));
     printf("PASS Trace count=%u valid=%u missed=%u span=%llu ticks\n", count, valid,
            info.missed, (unsigned long long)(row.tick - start));
 }
@@ -880,6 +985,253 @@ static void zero_crossing(const char *name)
     printf("PASS %s\n", name);
 }
 
+static const Ax05aPsFrame *last_ps(void)
+{
+    assert(ps_count);
+    return &ps_history[(ps_next + PS_HISTORY - 1u) % PS_HISTORY];
+}
+
+static Ax05aReply dq(Ax05aAction action, double d, double q, double angle)
+{
+    return motor_control_submit((Ax05aRequest){
+        .schema = AX05A_SCHEMA, .action = action, .mode = mode, .selected_revision = revision,
+        .id_a = d, .iq_a = q, .fine_phase_rad = angle
+    });
+}
+
+static void direct_select(Ax05aMode next, double d, double q, double angle)
+{
+    mode = next;
+    const Ax05aReply r = dq(AX05A_SELECT, d, q, angle);
+    assert(r.decision == AX05A_ACCEPTED && r.accepted_revision != revision);
+    assert(!selection_confirmed && !(simulated_drive & 8u));
+    assert(act(AX05A_CONFIRM, 0, 0).decision != AX05A_ACCEPTED); /* old revision */
+    revision = r.accepted_revision;
+    ok(AX05A_CONFIRM);
+    assert(!(simulated_drive & 8u));
+}
+
+static void direct_output(Ax05aReply r, double d, double q, double angle)
+{
+    const bool voltage = mode == AX05A_VOLTAGE;
+    const bool fixed = voltage || !aligned;
+    const uint32_t prior = last_ps()->adopted_revision;
+    assert(r.decision == AX05A_ACCEPTED && r.accepted_revision && prior != r.accepted_revision);
+    advance_frames(1);
+    const uint32_t version = pl.version;
+    assert(last_ps()->adopted_revision == prior && last_ps()->command_revision == r.accepted_revision);
+    assert((pl.offered_flags & AX04B_PWM_ENABLE) &&
+           !!(pl.offered_flags & AX04B_FIXED_ANGLE) == fixed &&
+           !!(pl.offered_flags & E4_TEST_ANGLE) == fixed &&
+           !!(pl.offered_flags & E4_OPEN_VOLTAGE) == voltage &&
+           !!(pl.offered_flags & AX04B_PI_RESET) == voltage);
+    if (fixed) {
+        assert(!pl.shadow[2] && !pl.shadow[3]);
+        const double expect = angle < 0 ? angle + 0x1.921fb54442d18p+2 : angle;
+        assert(fabs(ax04b_join_words(pl.shadow[4], pl.shadow[5]) * 0x1p-32 - expect) <= 0x1p-33);
+    }
+    assert(fabs((int32_t)pl.offered_id * 0x1p-24 - d) <= 0x1p-25);
+    assert(fabs((int32_t)pl.offered_iq * 0x1p-24 - q) <= 0x1p-25);
+    if (voltage)
+        assert(!AXU5EV_Motor_Control_System_Y.reference_commit[0] &&
+               !AXU5EV_Motor_Control_System_Y.reference_commit[1]); /* no current proxy */
+    advance_frames(1);
+    const Ax05aPsFrame *p = last_ps();
+    assert(p->adopted_revision == r.accepted_revision && p->adopted_mode == mode &&
+           p->p0_valid && p->p0_version == version && p->p0_target == pl.feedback.id);
+    assert(p->fixed_angle == fixed && p->adopted_angle_rad == angle);
+    assert(p->adopted_id_a == d && p->adopted_iq_a == q);
+    advance_frames(10);
+    assert(e4.state == E4_RUN && !e4.wait && (simulated_drive & 15u) == 15u &&
+           !AXU5EV_Motor_Control_System_DW.Close_Loop_EN && !AXU5EV_Motor_Control_System_DW.Position_Loop_EN &&
+           !AXU5EV_Motor_Control_System_DW.x_s_z_DSTATE && !last_ps()->speed_ref_mm_s);
+    printf("P0=%u rev=%u mode=%u d=%g q=%g angle=%g fixed=%u PI_reset=%u aligned=%u\n",
+           version, r.accepted_revision, mode, d, q, angle, fixed, voltage, aligned);
+}
+
+static void back_to_ready(bool expected_alignment)
+{
+    ok(AX05A_PAUSE);
+    if (mode == AX05A_VOLTAGE || mode == AX05A_CURRENT) {
+        assert(e4.step == E4_UNLOAD);
+        advance_frames(1);
+        assert(!AXU5EV_Motor_Control_System_DW.Close_Loop_EN && !pl.offered_id && !pl.offered_iq);
+        assert(!!(pl.offered_flags & E4_OPEN_VOLTAGE) == (mode == AX05A_VOLTAGE));
+        assert(!!(pl.offered_flags & E4_TEST_ANGLE) == (!aligned || mode == AX05A_VOLTAGE));
+    }
+    advance_frames(2800);
+    assert(e4.state == E4_READY && !selection_confirmed && !selected.online_revision && !e4.wait);
+    assert(aligned == expected_alignment && referenced && (simulated_drive & 15u) == 1);
+    assert(!last_ps()->adopted_revision && !AXU5EV_Motor_Control_System_DW.x_s_z_DSTATE);
+    assert(!pl.offered_id && !pl.offered_iq && (pl.offered_flags & AX04B_PI_RESET) &&
+           !(pl.offered_flags & (E4_OPEN_VOLTAGE | E4_TEST_ANGLE)));
+    assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
+}
+
+static void enable_selected(void)
+{
+    ok(AX05A_ENABLE);
+    advance_frames(3);
+    assert(e4.state == E4_DRIVE_ENABLED && (simulated_drive & 15u) == 3u);
+}
+
+static void five_modes(const char *name)
+{
+    const bool voltage = strncmp(name, "current-", 8) != 0;
+    mode = AX05A_SPEED;
+    assert(act(AX05A_SELECT, 0, 2).decision != AX05A_ACCEPTED);
+    mode = AX05A_POSITION;
+    assert(act(AX05A_SELECT, 0, 0).decision != AX05A_ACCEPTED);
+    const double d = -0.5, q = voltage ? 0.5 : 1.2, theta = -1.25;
+    direct_select(voltage ? AX05A_VOLTAGE : AX05A_CURRENT, d, q, theta);
+    bus_frame(48);
+    arm_idle();
+    direct_select(mode, d, q, theta);
+    ok(AX05A_RELAY);
+    advance_frames(3);
+    direct_select(mode, d, q, theta);
+    assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
+    ok(AX05A_CONTACT);
+    enable_selected();
+    assert(act(AX05A_ALIGN_START, 0, 0).decision != AX05A_ACCEPTED);
+    direct_output(act(AX05A_START, 0, 0), d, q, theta);
+    assert(!aligned && speed_trip_limit() == MC_V_TRIP);
+    assert(dq(AX05A_SELECT, 0, 0, 0).decision != AX05A_ACCEPTED);
+    assert(dq(AX05A_SETPOINT, 0, q + 0.0001, 0).decision == AX05A_OUT_OF_RANGE);
+    assert(dq(AX05A_SETPOINT, 0.5001, 0, 0).decision == AX05A_OUT_OF_RANGE);
+    assert(dq(AX05A_SETPOINT, 0, 0, -3.142).decision == AX05A_OUT_OF_RANGE);
+    assert(dq(AX05A_SETPOINT, 0, 0, NAN).decision == AX05A_BAD_REQUEST);
+    const uint32_t old_rev = last_ps()->adopted_revision;
+    test_peak = 0x80000000u | ((MC_TRIP_Q24 - 1u) << 4);
+    simulated_e4.sum = (uint32_t)-3355443;  /* -200 mA is telemetry after zeroing */
+    advance_frames(3);
+    assert(last_ps()->adopted_revision == old_rev && last_ps()->adopted_id_a == d &&
+           last_ps()->adopted_iq_a == q && !e4.first_reason);
+    if (strstr(name, "-speed")) {
+        pl.feedback.raw_count += voltage ? 150 : -150;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_SPEED && e4.first_v_limit_um_s == 30000 &&
+               e4.first_speed_um_s == (voltage ? 30000 : -30000));
+    } else if (strstr(name, "-travel")) {
+        pl.feedback.raw_count += voltage ? MC_X_COUNT : -MC_X_COUNT;
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_TRAVEL);
+    } else if (strstr(name, "-negative")) {
+        simulated_e4.trip = 1;
+        simulated_e4.trip_id = pl.feedback.id + AX04B_ID_STEP;
+        simulated_e4.peak = MC_TRIP_Q24;
+        simulated_e4.trip_phase = 0x1f02u;
+        simulated_e4.trip_signed = -MC_TRIP_Q24;
+        simulated_e4.trip_samples[0] = 1u << 22;
+        simulated_e4.trip_samples[1] = -MC_TRIP_Q24;
+        simulated_e4.trip_samples[2] = 1u << 23;
+        simulated_e4.trip_samples[3] = 10813u | (11312u << 16);
+        simulated_e4.trip_samples[4] = 10814u;
+        simulated_e4.trip_samples[5] = 17777u;
+        simulated_e4.trip_samples[6] = 48u << 24;
+        pl.status = AX04B_INHIBIT_LATCHED;
+        advance_frames(1);
+        assert(e4.first_phase == 2 && e4.first_signed_q24 == -(int32_t)MC_TRIP_Q24 &&
+               e4.first_reason == AX04B_STOP_PHASE_CURRENT);
+        ok(AX05A_STOP);
+        advance_frames(PS_HISTORY + 1u);
+        assert(e4.first_phase == 2 && e4.first_signed_q24 == -(int32_t)MC_TRIP_Q24);
+        /* The foreground missed the P2509 slot entirely. The hardware trip
+         * latch must still be useful, without inventing the tick or P0. */
+        e4_fault_poll();
+        Ax05aSample fault;
+        assert(e4_fault_read(e4.first_sample, &fault) && !e4_fault_read(e4.first_sample + AX04B_ID_STEP, &fault));
+        assert(fault.tick == UINT64_MAX && fault.groups == AX05A_ADC && !fault.ps.p0_valid);
+        assert(fault.an706.raw_valid && fault.an706.raw[1] == 11312 && fault.an706.raw[4] == 17777);
+        assert(fault.current_valid && fault.ib_a == -1.5 && fault.an706.current_sum_a == -0.75);
+        assert(fault.an706.vdc_v == 48 && (fault.an706.valid_mask & 55u) == 55u);
+    } else if (strstr(name, "-reject")) {
+        pl.reject_next = AX04B_COMMIT_SAFETY;
+        Ax05aReply update = dq(AX05A_SETPOINT, 0.03, 0, 0);
+        assert(update.decision == AX05A_ACCEPTED);
+        advance_frames(1);
+        assert(e4.first_reason == AX04B_STOP_COMMIT && last_ps()->adopted_revision != update.accepted_revision);
+    } else if (strstr(name, "-stop")) {
+        assert(dq(AX05A_SETPOINT, 0, 0, 0).decision == AX05A_ACCEPTED);
+        ok(AX05A_STOP);
+        assert(e4.state == E4_STOP);
+    } else {
+        test_peak = 0x80000000u;
+        direct_output(dq(AX05A_SETPOINT, 0.375, 0, 1), 0.375, 0, 1);
+        direct_output(dq(AX05A_SETPOINT, 0, -0.5, 0), 0, -0.5, 0);
+        direct_output(dq(AX05A_SETPOINT, 0, 0, 0), 0, 0, 0);
+        direct_output(dq(AX05A_SETPOINT, -0.25, 0.125, -1), -0.25, 0.125, -1);
+        back_to_ready(false);
+        direct_select(AX05A_CURRENT, 0.5, -1.2, -0.5);
+        enable_selected();
+        direct_output(act(AX05A_START, 0, 0), 0.5, -1.2, -0.5);
+        direct_output(dq(AX05A_SETPOINT, 0, 0, 0), 0, 0, 0);
+        direct_output(dq(AX05A_SETPOINT, -0.4, 1.2, 0.25), -0.4, 1.2, 0.25);
+        back_to_ready(false);
+        selection(AX05A_ALIGNMENT, 0);
+        enable_selected();
+        ok(AX05A_ALIGN_START);
+        advance_frames(MC_ALIGN_N + 500);
+        assert(aligned && e4.state == E4_READY && (simulated_drive & 15u) == 1);
+        assert(e4.align_frames == MC_ALIGN_N && e4.angle_switched && !selection_confirmed);
+        direct_select(AX05A_CURRENT, 0, -0.5, 0);
+        enable_selected();
+        direct_output(act(AX05A_START, 0, 0), 0, -0.5, 0);
+        assert(dq(AX05A_SETPOINT, 0, 0, 0.01).decision == AX05A_BAD_REQUEST);
+        back_to_ready(true);
+        direct_select(AX05A_VOLTAGE, 0, 0.125, 1.625);
+        enable_selected();
+        direct_output(act(AX05A_START, 0, 0), 0, 0.125, 1.625);
+        back_to_ready(true);
+        selection(AX05A_SPEED, 20);
+        enable_selected();
+        ok(AX05A_START);
+        advance_frames(1000);
+        assert(last_ps()->adopted_speed_mm_s == 20 && fabs(last_ps()->speed_ref_mm_s - 10) < 1e-8 &&
+               (int32_t)pl.offered_iq > 0);
+        assert(act(AX05A_SETPOINT, 0, -20.01).decision == AX05A_OUT_OF_RANGE);
+        const Ax05aReply reverse = act(AX05A_SETPOINT, 0, -20);
+        assert(reverse.decision == AX05A_ACCEPTED);
+        advance_frames(1500);
+        assert(last_ps()->adopted_revision == reverse.accepted_revision && last_ps()->adopted_speed_mm_s == -20 &&
+               fabs(last_ps()->speed_ref_mm_s + 5) < 1e-8 && (int32_t)pl.offered_iq < 0);
+        printf("SPEED rev=%u target=-20 v_ref=%.3f v=%.3f iq_ref=%.6f\n",
+               reverse.accepted_revision, last_ps()->speed_ref_mm_s, last_ps()->speed_mm_s, (int32_t)pl.offered_iq * 0x1p-24);
+        ok(AX05A_SETPOINT);
+        advance_frames(510);
+        assert(!last_ps()->adopted_speed_mm_s && fabs(last_ps()->speed_ref_mm_s) < 1e-9);
+        back_to_ready(true);
+        for (unsigned i = 0; i < 70; ++i) { pl.feedback.raw_count++; advance_frames(1); }
+        advance_frames(200);
+        mode = AX05A_POSITION;
+        assert(act(AX05A_SELECT, 8, 0).decision != AX05A_ACCEPTED);
+        selection(AX05A_POSITION, 0);
+        enable_selected();
+        ok(AX05A_START);
+        advance_frames(4);
+        assert(act(AX05A_SETPOINT, 8, 0).decision != AX05A_ACCEPTED);
+        advance_frames(600);
+        assert(fabs(last_ps()->adopted_position_mm - 0.07) < 1e-9 && !pl.offered_iq);
+        assert(act(AX05A_SETPOINT, 110.01, 0).decision == AX05A_OUT_OF_RANGE);
+        const Ax05aReply move = act(AX05A_SETPOINT, -110, 0);
+        assert(move.decision == AX05A_ACCEPTED);
+        advance_frames(6000);
+        assert(last_ps()->adopted_revision == move.accepted_revision && last_ps()->adopted_position_mm == -110 &&
+               last_ps()->host_receipt_revision == move.accepted_revision && last_ps()->host_status == 2 &&
+               last_ps()->position_loop_speed_ref_mm_s == -20 && last_ps()->position_ref_mm < -4);
+        printf("POSITION rev=%u target=-110 x_ref=%.3f x=%.3f v_pos=%.3f\n", move.accepted_revision,
+               last_ps()->position_ref_mm, last_ps()->position_mm, last_ps()->position_loop_speed_ref_mm_s);
+        back_to_ready(true);
+        assert(pl.arms == 1 && pl.clears == 1 && e4.cal_version == 25 && e4.bus_version == 26);
+        ok(AX05A_END);
+        advance_frames(110);
+        assert(e4.state == E4_STOP);
+    }
+    assert(!safety.armed && !(simulated_drive & 15u) && !pl.io_enable);
+    printf("PASS %s frames=%u ACK=%u commits=%u fault=%u\n",
+           name, counters.frames, pl.acknowledgments, pl.commits, e4.first_reason);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -908,6 +1260,15 @@ int main(int argc, char **argv)
     bad_mask = !strcmp(name, "cal-mask");
     if (!strncmp(name, "ch5-", 4) || !strncmp(name, "feedback-", 9)) feedback_case = name;
     calibrate();
+    if (!strcmp(name, "precharge-current")) {
+        unarmed_current(name);
+        puts("PASS precharge-current");
+        return 0;
+    }
+    if (!strcmp(name, "five-modes") || !strncmp(name, "current-", 8) || !strncmp(name, "voltage-", 8)) {
+        five_modes(name);
+        return 0;
+    }
     if (feedback_case) {
         feedback_checks(name);
         printf("PASS %s reason=%u detail=%u CTRL=%u\n", name, e4.first_reason, e4.first_detail, pl.io_enable);
@@ -1054,8 +1415,8 @@ int main(int argc, char **argv)
         printf("PASS %s trip=%d um/s (before ARM)\n", name, e4.first_speed_um_s);
         return 0;
     }
-    if (!strcmp(name, "trace") || !strcmp(name, "trace-gap")) {
-        alignment_trace(!strcmp(name, "trace-gap"));
+    if (!strcmp(name, "trace") || !strcmp(name, "trace-gap") || !strcmp(name, "trace-delay")) {
+        alignment_trace(name);
         return 0;
     }
     if (exit_case(name)) return 0;
@@ -1148,9 +1509,12 @@ int main(int argc, char **argv)
         simulated_e4.trip = 1;
         simulated_e4.trip_id = pl.feedback.id + AX04B_ID_STEP;
         simulated_e4.peak = MC_TRIP_Q24;
+        simulated_e4.trip_phase = 0x1f01u;
+        simulated_e4.trip_signed = MC_TRIP_Q24;
         pl.status = AX04B_INHIBIT_LATCHED;
         advance_frames(1);
         assert(e4.first_reason == AX04B_STOP_PHASE_CURRENT && e4.first_sample == pl.feedback.id &&
+               e4.first_phase == 1 && e4.first_signed_q24 == (int32_t)MC_TRIP_Q24 &&
                e4.first_peak_q24 == MC_TRIP_Q24 && e4.first_i_limit_q24 == MC_TRIP_Q24);
         assert(!e4.first_speed_valid && !e4.first_speed_um_s);
         printf("TRIP previous_um_s=1000 first_speed_valid=%u\n", e4.first_speed_valid);

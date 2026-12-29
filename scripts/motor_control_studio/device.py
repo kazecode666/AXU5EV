@@ -406,12 +406,12 @@ class Device(QSplitter):
         self.drive_reason = label()
         page.addWidget(self.drive_reason)
         travel = self.pages[4]
-        travel.addWidget(label("相对位置从本次连续有效反馈起算。确认行程零点会设置机械基准，自动对齐另建电角度基准。"))
+        travel.addWidget(label("相对位置从本次连续有效反馈的起点算起。确认行程零点用于核实机械基准，初始对齐另建电角度基准。"))
         self.travel = label("", "sectionTitle")
         travel.addWidget(self.travel)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
         row(travel, actions[Action.REFERENCE], compact=True)
-        row(travel, button("返回实时控制选择并确认模式", lambda: w.tabs.setCurrentIndex(0)), compact=True)
+        row(travel, button("返回实时控制应用模式与给定", lambda: w.tabs.setCurrentIndex(0)), compact=True)
         self.capabilities = label()
         travel.addWidget(self.capabilities)
         row(travel, actions[Action.ALIGN_RESET], w.fine, actions[Action.FINE_PHASE], compact=True)
@@ -534,7 +534,7 @@ class Device(QSplitter):
                 else:
                     value = "本轮待核 · " + value
             form.readback.setText(value + " · FOC " + result(foc_bus_valid(sample), "有资格", "无资格") +
-                                  " · 运行参考许可 " + result(sample.get("reference_permitted"), "已授予", "未授予"))
+                                  " · PWM 参考 " + result(sample.get("reference_permitted"), "已允许", "未允许"))
             form.actual.setText(f"设备回读 · 活动 / 采样 #{lane.get('active_version','—')} / "
                                 f"{lane.get('sample_version','—')} · B16 {lane.get('bias_q16','—')} · "
                                 f"G24 {(sample.get('e4') or {}).get('bus_gain_q24','—')} · "

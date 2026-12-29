@@ -88,6 +88,7 @@ static uint32_t simulated_drive, simulated_zero;
 #ifdef E4_CONTROL
 static struct {
     uint32_t aux, bad_gain, flags, bus, sum, trip, trip_id, peak, bad_threshold, reset_writes, deny_reset;
+    uint32_t trip_phase, trip_signed, trip_samples[7];
     uint32_t ch5, permission_writes, permission_read, relay_writes, deny_permission;
     uint32_t active_gain, gain_error;
 } simulated_e4;
@@ -122,8 +123,27 @@ static void capture_packet(void)
 void fixture_drive(uint32_t status) { simulated_drive = status; }
 #endif
 
+#ifdef E4_CONTROL
+static uint32_t host_history[512][82], host_sequence[512];
+static void host_history_publish(void)
+{
+    unsigned slot = (observation[3] >> 2) & 511u;
+    memcpy(host_history[slot], observation, sizeof(observation));
+    host_sequence[slot] = observation_seq;
+}
+#endif
+
 uint32_t Xil_In32(UINTPTR address)
 {
+#ifdef E4_CONTROL
+    if (address >= AX04B_DIAG_BASE+0x800u && address < AX04B_DIAG_BASE+0x1000u) {
+        assert(!pl.irq_masked && !frozen);
+        unsigned slot = (address - AX04B_DIAG_BASE - 0x800u) >> 2;
+        memcpy(frozen_observation, host_history[slot], sizeof(observation));
+        frozen = true;
+        return host_sequence[slot];
+    }
+#endif
 #ifdef AX05A_ONLINE
     if (address >= AX04B_DIAG_BASE && address < AX04B_DIAG_BASE + (0xcu + 4u * DIAG_WORDS)) {
         assert(!pl.irq_masked);
@@ -180,6 +200,11 @@ uint32_t Xil_In32(UINTPTR address)
     case E4_TRIP_REASON: return simulated_e4.trip;
     case E4_TRIP_ID: return simulated_e4.trip_id;
     case E4_TRIP_PEAK: return simulated_e4.peak;
+    case E4_TRIP_PHASE: return simulated_e4.trip_phase;
+    case E4_TRIP_SIGNED: return simulated_e4.trip_signed;
+    case E4_TRIP_IA: case E4_TRIP_IB: case E4_TRIP_IC:
+    case E4_TRIP_AB_RAW: case E4_TRIP_CD_RAW: case E4_TRIP_BUS_RAW: case E4_TRIP_UDC:
+        return simulated_e4.trip_samples[(offset - E4_TRIP_IA) / 4u];
     case E4_BUS_Q24: return simulated_e4.bus;
     case E4_SUM_Q24: return simulated_e4.sum;
     case E4_SAMPLE_FLAGS: return simulated_e4.flags | (pl.io_enable ? 64u : 0u) |

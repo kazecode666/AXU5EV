@@ -1,6 +1,6 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
-from PySide6.QtGui import QColor, QIcon
+from PySide6.QtGui import QColor, QIcon, QValidator
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
@@ -11,7 +11,7 @@ from .monitor import LIVE, FIELDS, matches
 from .telemetry import MEANINGS, REFERENCE_FIELDS, adc_value, bus_valid, foc_bus_valid, meaning
 from .diagnostic_values import first_cause
 from .e3_variables import INTERLOCKS, values as interlock_values
-from .selection import REF_KEYS, Phase
+from .selection import E4_EDIT, FIELDS as INPUTS, REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
 from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, CONFIG, config_for, matched, version_matches
@@ -19,7 +19,7 @@ from .telemetry import first_peak_text
 from .e4 import CH5_MODE, RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
 
 
-EDIT = REFERENCE_FIELDS
+EDIT = REFERENCE_FIELDS | E4_EDIT
 PARAMS = {
     "kp_acr": ("电流环 Kp", "V/A"), "ki_acr": ("电流环 Ki", "V/(A·s)"),
     "kp_asr": ("速度环 Kp", "A·s/mm"), "ki_asr": ("速度环 Ki", "A/mm"),
@@ -58,7 +58,7 @@ NAMES.update(E4_NAMES)
 for channel, source in enumerate(("A 相", "B 相", "C 相", "母线电流", "母线电压"), 1):
     E3_NAMES[f"adc_ch{channel}_raw"] = f"CH{channel} {source}原码"
     E3_NAMES[f"adc_ch{channel}_input_v"] = f"CH{channel} {source}输入电压"
-DEFAULTS = [*EDIT, "speed_mm_s", "position_mm", "id_a", "iq_a", "ia_a", "ib_a", "ic_a",
+DEFAULTS = [*REFERENCE_FIELDS, "speed_mm_s", "position_mm", "id_a", "iq_a", "ia_a", "ib_a", "ic_a",
             "qep_count", "encoder_angle_rad", "vdc_v", *PARAMS]
 GROUPS = ("本次实验", "控制给定", "实时反馈", "控制器参数", "电机参数", "采样参数", "运行限制", "诊断快照",
           "收藏", "控制与联锁", "驱动与保护", "只看可编辑量", "全部变量")
@@ -177,16 +177,82 @@ class DraftSpin(QDoubleSpinBox):
     def __init__(self, window, field):
         super().__init__()
         self.w, self.field = window, field
-        self.setKeyboardTracking(False)
+        self.position_typed = False
+        # Both editors represent one draft. A mouse press on Apply must see
+        # the last digit even when the focus has not yet moved.
+        self.setKeyboardTracking(True)
+        self.lineEdit().textEdited.connect(self.track_input)
         self.undo = self.lineEdit().addAction(QIcon("studioicons:undo.svg"), QLineEdit.ActionPosition.LeadingPosition)
         self.undo.setVisible(False)
-        self.undo.triggered.connect(lambda: self.w.refs[field].setValue(self.w.edits.baseline[field]))
+        self.undo.triggered.connect(self.restore)
         self.valueChanged.connect(self.decorate)
+
+    def draft_value(self):
+        # The five display decimals must not round the controller's double
+        # precision hold into a different MOVE on an id_ref-only update.
+        if self.field == "position_mm" and self.w.e4.active and not self.position_typed:
+            prior = self.w.edits.baseline[self.field]
+            if self.textFromValue(self.value()) == self.textFromValue(prior):
+                return prior
+        return self.value()
+
+    def target_limit(self):
+        if self.field == "position_mm" and self.w.e4.active:
+            return config_for(self.w.identity)["values"]["x_soft"]
+        return self.maximum()
+
+    def restore(self):
+        self.w.edits.invalid.discard(self.field)
+        origin = self.w.refs[self.field]
+        prior = self.w.edits.baseline[self.field]
+        origin.setValue(prior)
+        if self.w.e4.active and self.field == "position_mm":
+            origin.position_typed = False
+            peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
+            if peer:
+                with QSignalBlocker(peer):
+                    peer.setValue(prior)
+            self.w.e4.refresh()
+        self.decorate()
+
+    def validate(self, text, pos):
+        state, text, pos = super().validate(text, pos)
+        if state == QValidator.State.Invalid and getattr(self, "w", None) and self.w.identity.get("build_id") == E4_BUILD:
+            # Never silently turn 21 into 2 by rejecting the final character.
+            state = QValidator.State.Intermediate
+        return state, text, pos
+
+    def track_input(self):
+        if self.field == "position_mm":
+            # Qt resets isModified on Ctrl+Z back to the original display.
+            self.w.refs[self.field].position_typed = self.lineEdit().isModified()
+        valid = self.hasAcceptableInput()
+        if valid:
+            self.w.edits.invalid.discard(self.field)
+        else:
+            self.w.edits.invalid.add(self.field)
+        if self.w.e4.active:
+            # A partial or out-of-range last digit has no valueChanged signal.
+            # Keep the exact text visible on both sides, never the last valid
+            # prefix, even when the correction equals that earlier value.
+            peer = self.w.refs[self.field]
+            if peer is self:
+                peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
+            if peer and (not valid or not peer.hasAcceptableInput()):
+                with QSignalBlocker(peer):
+                    peer.lineEdit().setText(self.cleanText() + peer.suffix())
+            self.w.e4.refresh()
+
+    def focusOutEvent(self, event):
+        pending = self.lineEdit().text() if self.field in self.w.edits.invalid else None
+        super().focusOutEvent(event)
+        if pending is not None and self.w.e4.active and self.field in self.w.edits.invalid:
+            self.lineEdit().setText(pending)
 
     def decorate(self):
         edits = self.w.edits
         prior = edits.baseline[self.field]
-        changed = self.value() != prior
+        changed = self.w.refs[self.field].draft_value() != prior or self.field in edits.invalid
         phase = edits.field_phase(self.field)
         pending = edits.phase in (Phase.WAITING, Phase.SENDING) and self.field in edits.attempt
         state = "edited" if changed else "pending" if pending else "clean"
@@ -196,7 +262,7 @@ class DraftSpin(QDoubleSpinBox):
             self.style().unpolish(self)
             self.style().polish(self)
         key = REF_KEYS[self.field]
-        detail = meaning(key, LIVE[key][0])
+        detail = meaning(key, INPUTS[self.field][0]) + f" · ±{self.target_limit():g} {INPUTS[self.field][1]}"
         if changed:
             self.undo.setToolTip(f"撤销修改，恢复 {prior:g}")
             detail += f"  ·  已修改，原值 {prior:g}"
@@ -295,13 +361,22 @@ class Tuning(QFrame):
 
     def resize_columns(self):
         wide = self.width() > 400
-        widths = (98 if wide else 78, 120 if wide else 118, 78 if wide else 70)
+        compact = self.e4 and self.editors and not wide
+        widths = (76, 98, 56) if compact else (98 if wide else 78, 120 if wide else 118, 78 if wide else 70)
         if not self.e3 and not self.editors:
             widths = (120 if wide else 104, 48, 76)
         elif self.e3:
             widths = (116 if wide else 104, 48, 60 if wide else 48)
         for i, width in enumerate(widths, 1):
             self.table.setColumnWidth(i, width)
+        header = self.table.horizontalHeader()
+        if compact:
+            # Preserve the symbol and sign, including the favourite marker.
+            # Very narrow custom layouts can scroll instead of hiding labels.
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+            self.table.setColumnWidth(0, max(86, self.table.viewport().width() - sum(widths)))
+        elif header.sectionResizeMode(0) != QHeaderView.ResizeMode.Stretch:
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
 
     @property
     def members(self):
@@ -335,7 +410,7 @@ class Tuning(QFrame):
         if not self.order_manual:
             first = {Mode.POSITION: "position_ref_mm", Mode.CURRENT: "iq_ref_a"}.get(
                 self.w.mode.currentData(), "speed_ref_mm_s")
-            ordered = [key for ref in (first, *EDIT) for key in (ref, EDIT[ref])]
+            ordered = [key for ref in (first, *REFERENCE_FIELDS) for key in (ref, EDIT[ref])]
             order = (INTERLOCK_GROUP, 1, 2, 3, 6, 4, 5, 7)
             rest = sorted(self.keys, key=lambda k: order.index(group(k)))
             self.keys = list(dict.fromkeys(k for k in (*ordered, *rest) if k in self.keys))
@@ -435,7 +510,7 @@ class Tuning(QFrame):
             section_id = max(2, group(key))  # references and feedback share one section
             boundary = prior_section is not None and prior_section != section_id
             prior_section = section_id
-            permission = "只读" if self.e3 or key in E4_NAMES else ""
+            permission = "只读" if self.e3 or self.e4 else ""
             for col, text in enumerate((prefix + self.names[key], "—", permission, unit)):
                 item = QTableWidgetItem(text)
                 if col == 1:
@@ -451,22 +526,26 @@ class Tuning(QFrame):
                 if col == 1 and key not in INTERLOCKS and key not in E4_NAMES:
                     font = item.font()
                     font.setFamily("Consolas")
-                    font.setPixelSize(14)
+                    font.setPixelSize(13 if self.e4 and key in EDIT else 14)
                     item.setFont(font)
                 self.table.setItem(i, col, item)
-            if key in EDIT and self.w.identity and not self.w.identity.get("read_only") and (
-                    not self.e4 or self.w.fresh_status().get("e4", {}).get("state") in (8, 9)):
+            if (key in EDIT and self.w.identity and not self.w.identity.get("read_only")
+                    and (EDIT[key] in self.w.reference_fields(self.w.mode.currentData()) if self.e4
+                         else key in REFERENCE_FIELDS)):
                 origin = self.w.refs[EDIT[key]]
+                self.table.item(i, 2).setText("")
+                self.table.item(i, 3).setText(INPUTS[EDIT[key]][1])
                 spin = DraftSpin(self.w, EDIT[key])
                 spin.setAlignment(Qt.AlignmentFlag.AlignRight)
                 spin.setObjectName("cellSpin")
+                if self.e4:
+                    spin.setStyleSheet("QDoubleSpinBox#cellSpin {font: 13px Consolas;}")
                 spin.setDecimals(origin.decimals())
                 spin.setRange(origin.minimum(), origin.maximum())
                 spin.setValue(origin.value())
                 spin.setSingleStep(origin.singleStep())
                 spin.setAccessibleName(NAMES[key] + " 编辑值")
                 spin.valueChanged.connect(origin.setValue)
-                spin.setKeyboardTracking(False)
                 self.editors[key] = spin
                 self.table.setCellWidget(i, 2, spin)
         self.table.blockSignals(False)
@@ -507,7 +586,7 @@ class Tuning(QFrame):
             self.info.hide()
 
     def editable_keys(self):
-        return tuple(k for k, field in EDIT.items() if self.w.actions_enabled()
+        return tuple(k for k, field in EDIT.items() if (self.e4 or self.w.actions_enabled())
                      and self.w.refs[field].isEnabled() and not self.w.refs[field].isHidden())
 
     def refresh(self):
@@ -548,10 +627,14 @@ class Tuning(QFrame):
                 spin = self.editors[key]
                 origin = self.w.refs[EDIT[key]]
                 with QSignalBlocker(spin):
-                    spin.setRange(origin.minimum(), origin.maximum())
+                    if (spin.minimum(), spin.maximum()) != (origin.minimum(), origin.maximum()):
+                        spin.setRange(origin.minimum(), origin.maximum())
                     if not spin.hasFocus():
-                        spin.setValue(origin.value())
-                enabled = origin.isEnabled() and not origin.isHidden() and self.w.actions_enabled()
+                        if spin.value() != origin.value():
+                            spin.setValue(origin.value())
+                        if self.e4 and spin.field in self.w.edits.invalid and spin.cleanText() != origin.cleanText():
+                            spin.lineEdit().setText(origin.cleanText())
+                enabled = origin.isEnabled() and (self.e4 or self.w.actions_enabled())
                 spin.setEnabled(enabled)
                 spin.decorate()
         self.describe()

@@ -1,0 +1,58 @@
+Vivado Simulator 2026.1, behavioral, AN706 / E4, offline-only; physical hardware NOT_RUN
+RTL 4636aa56769f2e58bdc0c4f0aad27288a48ac32e, testbench 59a8b7785d913be5baecb30f1574dd0aef380a92
+
+[.runtime/e4/review115/pl/modes3]
+# xsim {b2_interface} -testplusarg E4_ZERO_REPLAY -autoloadwcfg -runall
+PEAK_PASS lanes=3 signed_limits=18 overflow=1 invalid=1
+E4_ROUND PASS channels=3 signed_gain=-58182 q16_bias=1 ties_even=1
+E4_HISTORY PASS rows=512 payload_words=82 wrap=1 overtake=1 stalled=1 reset=1
+E4_CAL_RECOVERY PASS denied->clear timeout(P0@2047)->apply frozen_tag=0 live_tag=1 rejected_gain=0 diag=bit13
+E4_ZERO_REPLAY PASS synchronized=1 replayed=1023
+CH5_RELAY PASS manual=1 no_bus=1 release=1 permit_loss=1 STOP=1 ERRI=1 overrun=1
+BUS seq=20 mask=31 phases=19/19 bias=0 count=1024
+BUS seq=21 mask=15 phases=19/19 bias=0 count=1024
+BUS seq=22 mask=31 phases=19/19 bias=0 count=1024
+FIRST_PULSE align phase=100
+FIRST_PULSE speed phase=100
+FIRST_PULSE position phase=100
+FIRST_PULSE fault_1 phase=100
+E4_TRIP sample=33500 phase=C iq24=25192806 limit=25165824
+FIRST_PULSE fault_2 phase=100
+FIRST_PULSE fault_3 phase=100
+FIRST_PULSE fault_4 phase=100
+FIRST_PULSE fault_5 phase=100
+FIRST_PULSE fault_6 phase=100
+FIRST_PULSE fault_7 phase=100
+FIRST_PULSE fault_8 phase=100
+E4_TRIP sample=63000 phase=C iq24=-25192806 limit=25165824
+E4_POLARITY PASS CH1/A CH2/B CH3/C G24=-58182 zero_and_plus_minus_64
+FIRST_PULSE fixed_current phase=100
+E4_CURRENT raw=30932992,-74239181 limited=10059504,-24142811
+E4_CH5 PASS G24=57638 B16=16013616 raw=14512 Udc_Q24=822358904
+FIRST_PULSE voltage phase=100
+E4_VOLTAGE sample=78000 theta_q32=0 ud=8388608 uq=0 bus=822358904 duty=545085574,528656258,528656258 uv=0.750000 vw=0.000000
+E4_VOLTAGE sample=78500 theta_q32=0 ud=8388608 uq=0 bus=822358904 duty=545085574,528656258,528656258 uv=0.750000 vw=0.000000
+E4_VOLTAGE sample=79000 theta_q32=0 ud=-8388608 uq=0 bus=822358904 duty=528656258,545085574,545085574 uv=-0.750000 vw=0.000000
+E4_VOLTAGE sample=79500 theta_q32=0 ud=0 uq=8388608 bus=822358904 duty=536870906,546356101,527385711 uv=-0.433000 vw=0.866000
+E4_VOLTAGE sample=80000 theta_q32=0 ud=0 uq=-8388608 bus=822358904 duty=536870906,527385711,546356101 uv=0.433000 vw=-0.866000
+E4_VOLTAGE sample=80500 theta_q32=6746518852 ud=8388608 uq=0 bus=614055172 duty=536870906,549573738,524168094 uv=-0.433000 vw=0.866000
+E4_VOLTAGE sample=81000 theta_q32=6746518852 ud=0 uq=0 bus=614055172 duty=536870906,536870906,536870906 uv=0.000000 vw=0.000000
+E4_VOLTAGE PASS signed_axes=4 fixed_angle=2 feedback_independent=1 history_after_stop=1
+E4_REJECT PASS voltage_positive=1 voltage_negative=1 no_reset=1 no_test_angle=1
+E4_CLOSED_EQUIVALENCE PASS full_width_dq_duties=32
+AN706_E4 PASS trip_q24=25165824 hash=1120944208 checks=9833194 starts=13 held_drops=0
+
+[.runtime/e4/review115/pl/cancel3]
+# xsim {b2_interface} -testplusarg E4_ZERO_REPLAY -testplusarg E4_CANCEL -autoloadwcfg -runall
+PEAK_PASS lanes=3 signed_limits=18 overflow=1 invalid=1
+E4_ROUND PASS channels=3 signed_gain=-58182 q16_bias=1 ties_even=1
+E4_HISTORY PASS rows=512 payload_words=82 wrap=1 overtake=1 stalled=1 reset=1
+E4_CAL_RECOVERY PASS denied->clear timeout(P0@2047)->apply frozen_tag=0 live_tag=1 rejected_gain=0 diag=bit13
+E4_ZERO_REPLAY PASS synchronized=1 replayed=1023
+CH5_RELAY PASS manual=1 no_bus=1 release=1 permit_loss=1 STOP=1 ERRI=1 overrun=1
+BUS seq=20 mask=31 phases=19/19 bias=0 count=1024
+BUS seq=21 mask=15 phases=19/19 bias=0 count=1024
+BUS seq=22 mask=31 phases=19/19 bias=0 count=1024
+E4_DEADLINE PASS accepted=4984 rejected=4985
+E4_CANCEL PASS queued=2 adopted=2 starts=0
+AN706_E4 PASS trip_q24=25165824 hash=1120944208 checks=3446189 starts=0 held_drops=0

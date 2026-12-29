@@ -9,9 +9,9 @@ import socket
 import time
 
 
-def e4_firmware_matches(info):
+def e4_firmware_matches(info, *, legacy=False):
     commit = info.get("a53_commit")
-    return (info.get("e4_schema") == 6 and info.get("e4_abi") == 0x45340006
+    return (info.get("e4_schema") == (6 if legacy else 7) and info.get("e4_abi") == (0x45340006 if legacy else 0x45340007)
             and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
             and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
@@ -53,6 +53,7 @@ class Mode(IntEnum):
     SPEED = 2
     POSITION = 3
     ALIGNMENT = 4
+    VOLTAGE = 5
 
 
 class RequestError(Exception):
@@ -122,7 +123,8 @@ class MotorControlClient:
                 raise ConnectionError(response["error"])
             if "error" not in response:
                 if (verb == "version" and response.get("build_id") == "mbdl4-e4-unified-3"
-                        and response.get("data_valid") is True and not e4_firmware_matches(response)):
+                        and response.get("data_valid") is True and not e4_firmware_matches(response)
+                        and not e4_firmware_matches(response, legacy=True)):
                     raise ConnectionError("E4 双核固件版本缺失或不匹配，请核对工作区")
                 boots = (response.get("net_boot"), response.get("boot"))
                 if self._boots is not None:
@@ -197,7 +199,7 @@ class MotorControlClient:
                 end = data["next_index"]
                 if (data["capture_id"] != info["capture_id"] or data["index"] != index
                         or not records or end != index + len(records) or end > info["count"]):
-                    raise RequestError("TRACE_UNAVAILABLE")
+                    raise RequestError("Trace 传输序号或长度不符，已保留部分文件。请重新下载")
                 for sample in records:
                     out.write(json.dumps(sample) + "\n")
                 index = end
@@ -236,7 +238,7 @@ class MotorControlClient:
                 end = data["next_index"]
                 if (data["capture_id"] != capture_id or data["index"] != index
                         or not records or end != index + len(records) or end > info["count"]):
-                    raise RequestError("TRACE_UNAVAILABLE")
+                    raise RequestError("Trace 传输序号或长度不符，已保留部分文件。请重新下载")
                 for record in records:
                     out.write(json.dumps(record) + "\n")
                 index = end

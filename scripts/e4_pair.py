@@ -32,7 +32,13 @@ def check_pl_sources(candidate, cfg):
     inputs = (hw / "reports/synthesis_sources.txt").read_text(encoding="utf8").splitlines()
     paths = [Path(x.strip()) for x in inputs if "AXU5EV_Experiment_FOC/" in x]
     sealed = candidate / "package/hdl/AXU5EV_Experiment_FOC"
-    assert len(paths) == 29 and {p.name for p in paths} == {f.name for f in sealed.glob("*.sv")}
+    # Only the top-level wiring is replaced. The original generated DUT
+    # stays sealed in the package and is the XSim comparison oracle.
+    generated = {f.name for f in sealed.glob("*.sv")}
+    generated.remove("AX04_FOC_FOC_DUT.sv")
+    assert len(paths) == 28 and {p.name for p in paths} == generated
+    connections = ROOT / "hardware/axu5ev/motor_control/rtl/control/e4_foc_connections.sv"
+    assert inputs.count(connections.as_posix()) == 1
     for p in paths:
         assert p.read_bytes() == (sealed / p.name).read_bytes(), p
     roots = {p.parents[2] for p in paths}
@@ -49,9 +55,10 @@ def check_pl_sources(candidate, cfg):
         macros = re.findall(r"set_property verilog_define \{([^}]+)\}", script)
         assert len(macros) == 1 and expected <= set(macros[0].split()), ip
         if ip == "adc_observer":
+            assert connections.as_posix() in script
             assert set(paths) == {Path(l.strip()) for l in script.splitlines()
                                   if "AXU5EV_Experiment_FOC/" in l}
-    print("E4 FOC inputs 29/29 and both IP synthesis defines match", *sorted(expected))
+    print("E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match", *sorted(expected))
 
 
 def timing(reports):
@@ -100,14 +107,14 @@ def hardware(candidate):
     out = modules["adc_observer_0"].find("./PORTS/PORT[@NAME='e4_frame_o']")
     inp = modules["ax04b_realtime_0"].find("./PORTS/PORT[@NAME='e4_frame_i']")
     assert out.get("SIGNAME") and inp.get("SIGNAME") == out.get("SIGNAME")
-    assert out.get("LEFT") == inp.get("LEFT") == "129"
+    assert out.get("LEFT") == inp.get("LEFT") == "322"
     def signal(instance, port):
         return modules[instance].find(f"./PORTS/PORT[@NAME='{port}']").attrib["SIGNAME"]
     assert signal("ax04b_realtime_0", "ch5_relay_o") == signal("adc_observer_0", "ch5_relay_i")
     assert modules["ax04b_realtime_0"].find("./PORTS/PORT[@NAME='ch5_precharged_i']") is None
     constant = modules["zero"].find("./PARAMETERS/PARAMETER[@NAME='CONST_VAL']")
     assert int(constant.attrib["VALUE"], 0) == 0
-    print("E4 CH5 130-bit frame, relay path, manual PS permit (no external precharge input)")
+    print("E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)")
     ports = io_check(reports)
     print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
     assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()
@@ -124,7 +131,7 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344106U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x45344107U"))
     return target
 
 
@@ -150,7 +157,7 @@ def check_apps(base, run, profile, launch):
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
     assert b"mbdl4-e4-unified-3" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344106U" in (run / "control/ax04b_bsp.h").read_text()
+    assert "AX04B_APPLICATION_ID 0x45344107U" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -180,9 +187,9 @@ def manifest(base, run, profile):
                                           else "e4_outputs.txt")]
     source = source_commit(run)
     value = dict(launch="MBDL4_E4_Unified_Auto", fallback="MBDL4_E4_Unified_Manual",
-                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x45344106", interface="0x45345004",
+                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x45344107", interface="0x45345005",
                  build="mbdl4-e4-unified-3", firmware_commit=source, a53_commit=source, r5_commit=source,
-                 u_q24=profile["values"]["u_q24"], schema=6, abi="0x45340006", model="1.175", hardware_test="NOT_RUN",
+                 u_q24=profile["values"]["u_q24"], schema=7, abi="0x45340007", model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  thresholds={k: profile["values"][k] for k in ("i_trip", "v_trip", "v_margin")},

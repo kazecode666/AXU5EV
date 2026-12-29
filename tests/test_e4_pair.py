@@ -38,11 +38,12 @@ class E4(Direct):
         cfg = json.loads((run / "motor.json").read_bytes())
         assert v["params"] == cfg["fingerprint"] and v["pl_hash"] == cfg["pl_hash"]
         assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24"))
-        assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == fixture_commit()
+        expected = getattr(self, "build_commit", None) or fixture_commit()
+        assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == expected
         print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
-        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340006
-        assert v["pl_interface_id"] == 0x45345004
-        assert v["e4_schema"] == 6 and v["application_id"] == 0x45344106
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340007
+        assert v["pl_interface_id"] == 0x45345005
+        assert v["e4_schema"] == 7 and v["application_id"] == 0x45344107
         assert v["build_id"] == "mbdl4-e4-unified-3" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)
@@ -61,11 +62,11 @@ class E4(Direct):
             c.fixture_advance(110, 0)
         else:
             assert e["flags"] & 16384 and not e["flags"] & 8192 and e["healthy"] == 100
-        self.request("an706-config", 23, 7, "nominal", *(0, 58182)*3, 0, 0, 0, 0,
+        self.request("an706-config", 23, 7, "nominal", *(0, -58182)*3, 0, 0, 0, 0,
                      error="AN706_CONFIG_DENIED")
         self.cmd(23)
         mask = 15 if self.reopen else 7
-        self.request("an706-config", 24, mask, "nominal", *(0, 58182)*3, 0, 58182 if mask==15 else 0, 0, 0)
+        self.request("an706-config", 24, mask, "nominal", *(0, -58182)*3, 0, 58182 if mask==15 else 0, 0, 0)
         self.request("an706-zero", 25, "isolated", "zero-current")
         c.fixture_advance(1030, 0)
         a = self.request("sample")
@@ -108,7 +109,7 @@ class E4(Direct):
         assert live["valid_mask"] & 16 and ch5["active_version"] == ch5["sample_version"] == rev
         assert live["adc_lanes"][:3] == a["sample"]["adc_lanes"][:3]
         assert abs(live["vdc_v"] - (ch5["raw"] - ch5["bias_q16"] / 65536) * gain / 2**24) < .00001
-        self.cmd(18, 48, 48)
+        self.cmd(18, 48, 48, accept=False)
         self.cmd(11)
         assert self.request("status")["clear_confirmed"]
         assert self.cmd(15)["armed"]
@@ -117,7 +118,7 @@ class E4(Direct):
 
     def measured_ch5(self, run):
         self.setup(run, ch5_only=True)
-        self.request("an706-config", 26, 23, "nominal", *(0, 58182)*3, 0, 0, 0, 51202,
+        self.request("an706-config", 26, 23, "nominal", *(0, -58182)*3, 0, 0, 0, 51202,
                      error="AN706_CONFIG_DENIED")
         for enable, bias, gain in ((23, 0, 0), (23, 0, -1), (7, 1, 0), (7, 0, 51202)):
             self.request("an706-bus", 26, enable, bias, gain, error="NOT_READY")
@@ -277,9 +278,11 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     for name in ("formal",):
-        run = args.profiles / name
+        run = args.profiles if (args.profiles / "motor_params.h").is_file() else args.profiles / name
+        commit = fixture_commit()
         c = build_fixture(args.cc, args.output, 3, unified=True, mbdl4=True, e2=True, e4=True, run=run)
         d = E4(c)
+        d.build_commit = commit
         d.continuous(run, args.output)
         d.reopen = True
         d.setup(run)
@@ -325,7 +328,7 @@ def main():
             d.request("version", error=error)
             c.fixture_e2_restart()
             v = d.handshake()
-            assert v["a53_commit"] == v["r5_commit"] == fixture_commit()
+            assert v["a53_commit"] == v["r5_commit"] == commit
             print("PASS", error, "STOP effective, mixed reboot blocked, correct reconnect", v["params"], v["e4_abi"])
         d.setup(run, ch5_only=True)
         d.cmd(25)

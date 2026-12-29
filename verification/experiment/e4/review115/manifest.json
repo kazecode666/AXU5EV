@@ -1,0 +1,73 @@
+{
+  "launch": "MBDL4_E4_Unified_Auto",
+  "fallback": "MBDL4_E4_Unified_Manual",
+  "ch5_precharge": "manual request, R5 0xd8 permit + 0xd0 control",
+  "app": "0x45344107",
+  "interface": "0x45345005",
+  "build": "mbdl4-e4-unified-3",
+  "firmware_commit": "2503e940db4b74a96966135b581ac57afabb230a",
+  "a53_commit": "2503e940db4b74a96966135b581ac57afabb230a",
+  "r5_commit": "2503e940db4b74a96966135b581ac57afabb230a",
+  "u_q24": 51200,
+  "schema": 7,
+  "abi": "0x45340007",
+  "model": "1.175",
+  "hardware_test": "NOT_RUN",
+  "timing_ns": {
+    "WNS": 0.093,
+    "WHS": 0.01,
+    "WPWS": 4.0
+  },
+  "io_timing_ns": {
+    "adc_input_max": 9.612,
+    "adc_input_min": 18.56,
+    "adc_output_max": 1.122,
+    "adc_output_min": 3.362,
+    "bus_skew": 9.202
+  },
+  "pins": {
+    "J15": 25,
+    "J16": 16
+  },
+  "protection": "e4-design-v1",
+  "thresholds": {
+    "i_trip": 1.5,
+    "v_trip": 30,
+    "v_margin": 10
+  },
+  "field_release": "NOT_RUN",
+  "trip_ready": true,
+  "trip_q24": 25165824,
+  "fingerprint": "160c997c53cd8f60104f814f7cdc65dc1dc892d6533516b89693e9e629d9f999",
+  "pl_hash": 1120944208,
+  "pl_sha256": "c2d040507e6b6ea23d5a01537fff79c07c6c385801bf5fe52b86c24ce0bf5bc5",
+  "r5_sha256": "b69818d6b0cdaf2b5278885dee3f823bbe5fda6e137e95284b23e0fe6e8dff1e",
+  "sha256": {
+    "hardware/ax04b_an706.bit": "dd9f498e055a6a9a3e3e776e1413a6a6478c980c75264c764edd88e700505b51",
+    "hardware/ax04b_an706.xsa": "99f6e4752288c10e18d57215a90380f79cdf42fd9a1ff6ec79630e8c44a44c27",
+    "hardware/ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "platform/dual/export/dual/sw/boot/fsbl.elf": "ddc3bd42a1b883eda19cb33d6ed1fb523b983c5981ee8f4482ffa030ee67b912",
+    "app16/network/build/network.elf": "446d56711cdd5f549bc87f554c45b9e54aba561695cbbe5623534effa132fda5",
+    "app16/control/build/control.elf": "0fcbc029937f9d0935f62f1229f66eb7ba9f1e51c082b7cae7c17c3a306f01aa",
+    "app16/network/_ide/launch.json": "f52b6d0d1aad4009053e75a9ba6c34461beda007a0bd807b583342d39bf90479",
+    "e4_motor.json": "4b1e5d971ddb263fbdedd280b106d888b1efdfbd1ed120ff5dccdab957699840",
+    "package/motor_params.h": "f741cb280302784166e076d284e674e54778ad6dc85196a201c9d5ea7dc3eff0",
+    "package/params.json": "c6780bd7553bb6956bc0460f747fab5decaf10f67d1be563ad9d0bd1cefcbe74",
+    "package/generation.json": "474ba8f689420f1c350c2d9e4921bb61cb5710c3381cff9e6b2ea42b81f5cf17",
+    "hardware/reports/synthesis_sources.txt": "4418e9db8fee3e0167dc745e9e627c9c45485aa8a1d92d97763b0579b8cd7c58",
+    "hardware/reports/io.rpt": "b1071954a2b16dee555f0284df4d98965e2c8367802dfc008d4dc34b35cb9e80",
+    "hardware/reports/route_status.rpt": "a072f5f8138884caf9b3aa9370fcd71684f0e4afd85222503f1178b36632fe4b",
+    "hardware/reports/timing_summary.rpt": "170560bfe7061b38e2252f52d31ebed55f2978dad59803d10f5890680bb63835",
+    "hardware/reports/check_timing.rpt": "9fec6ee5df4515c7a550194373c8c5af6fdafa1c08609d0ba17fdf1f88282bae",
+    "hardware/reports/cdc.rpt": "97274fdd7e17fd540e82aa2c3c5c322a7758bc7e693ec8365ee27ca53adcbb45",
+    "hardware/reports/drc.rpt": "109435a4afd9964af0a06d4f7d7fd32d6ab3c3b4f4d07f4330a84064692ede2b",
+    "hardware/reports/methodology.rpt": "275df9bd30173a5b6ce98dd9a67e762497495800be558d5433b4cccf51644416",
+    "hardware/reports/bus_skew.rpt": "ef7119e6d15683f0107ac763630af7d63a599401e5d21e287726d66501dc9eaa",
+    "hardware/reports/j16_pin_audit.txt": "9285a66bdb283b16fd2b4112e3c4439af0329595d7643dd5cb44c716ff641a04",
+    "hardware/reports/adc_input_min.rpt": "58d524f6f5ad5d8ff7c699e7943a2d6c368364a5aae7cf91a7a4026743c3d036",
+    "hardware/reports/adc_input_max.rpt": "17fbb0b54eedcb799576ac5a89d850fda41dc1dfb4540161b2c5801b013f4c9b",
+    "hardware/reports/adc_output_min.rpt": "0c12802a930926453f6206537146749019d4599732cc425a4a084907309aca76",
+    "hardware/reports/adc_output_max.rpt": "cce2e6c4f5cd29d79db9574c813dcd6f70b47b8e23b901d2d8f547831880748a",
+    "hardware/reports/mbdl4_drivers.txt": "b2ab4fe3b2ff42ed46d73af39bc06e11842d3934db738cf964a521a7430a624b"
+  }
+}

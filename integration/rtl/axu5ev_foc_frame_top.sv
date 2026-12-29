@@ -4,6 +4,9 @@ module axu5ev_foc_frame_top(
  input logic signed [31:0] ia,ib,ic,iq_ref,id_ref,
  input logic signed [39:0] theta_e,omega_e,
  input logic integrator_clear,
+`ifdef E4_CONTROL
+ input logic voltage_mode,
+`endif
  input logic [31:0] vdc,
  output logic [31:0] duty_u,duty_v,duty_w,frame_id,
  output logic [12:0] capture_edge,
@@ -19,6 +22,12 @@ module axu5ev_foc_frame_top(
  logic signed [31:0] ia_h,ib_h,ic_h,iq_h,id_h;
  logic signed [39:0] theta_h,omega_h;
  logic pi_h;
+`ifdef E4_CONTROL
+ logic voltage_h;
+ always @(negedge clk)
+  if(global_reset || timing_restart) voltage_h<=0;
+  else if(phase==0) voltage_h<=voltage_mode;
+`endif
  logic [31:0] vdc_h,du,dv,dw;
  logic ce_unused;
 `ifdef AX05A_FOC_OBSERVATION
@@ -74,7 +83,11 @@ module axu5ev_foc_frame_top(
   end
  end
 `ifdef AX04B_EXPERIMENT
+`ifdef E4_CONTROL
+ e4_foc_connections core(.voltage_mode(voltage_h),
+`else
  AX04_FOC_FOC_DUT core(
+`endif
 `else
  FOC_DUT core(
 `endif

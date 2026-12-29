@@ -38,6 +38,9 @@ def check(frozen, out):
     assert (default / "motor.json").read_bytes() == STUDIO.read_bytes()
     c = json.loads((default / "params.json").read_bytes())
     check_timing(c)
+    assert c["phase_sign"] == [-1, -1, -1] and c["i_q24"] == c["dc_q24"] == 58182
+    reject("mixed polarity", validate, dict(c, phase_sign=[-1, 1, -1]))
+    reject("test voltage", validate, dict(c, u_test_limit=1))
     assert c["trip_ready"] and c["trip_q24"] == 25165824 and c["v_trip"] == 30 and c["v_margin"] == 10
     q = 1 << 24
     assert [bus_gain_q24(v/q) for v in (51200.5, 51201.5)] == [51200, 51202]

@@ -175,6 +175,33 @@ bool ax04b_encode_reference(const Ax04bModelResult *model, uint32_t feedback_id,
     return true;
 }
 
+#ifdef E4_CONTROL
+/* d5 selects either current PI or the bounded voltage pair at the FOC
+ * input. Never synthesize a drive permission or alter alignment's offset.
+ * The angle stays fixed during unload and omega is exactly zero. */
+bool ax04b_bind_test_reference(const Ax04bCommand *command, Ax04bReference *reference)
+{
+    if (!(reference->word[6] & AX04B_PWM_ENABLE)) return true;
+    const bool voltage = command->online_mode == AX05A_VOLTAGE;
+    if (!command->fixed_test_angle) return !voltage;
+    if ((!voltage && command->online_mode != AX05A_CURRENT) ||
+        !isfinite(command->fine_phase_rad) || fabs(command->fine_phase_rad) > 0x1.921fb54442d18p+1)
+        return false;
+    reference->word[2] = reference->word[3] = 0;
+    split_signed(phase_bias_q32(command->fine_phase_rad), &reference->word[4]);
+    reference->word[6] |= AX04B_FIXED_ANGLE | E4_TEST_ANGLE;
+    if (voltage) {
+        if (!isfinite(command->ud_v) || !isfinite(command->uq_v) ||
+            fabs(command->ud_v) > MC_U_TEST_LIMIT || fabs(command->uq_v) > MC_U_TEST_LIMIT)
+            return false;
+        reference->word[0] = (uint32_t)signed_fixed(command->ud_v, 0x1p24, INT32_MIN, INT32_MAX);
+        reference->word[1] = (uint32_t)signed_fixed(command->uq_v, 0x1p24, INT32_MIN, INT32_MAX);
+        reference->word[6] |= E4_OPEN_VOLTAGE | AX04B_PI_RESET;
+    }
+    return true;
+}
+#endif
+
 void ax04b_model_initialize(void)
 {
     AXU5EV_Motor_Control_System_initialize();
@@ -238,6 +265,9 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     result->position_mm = y->position_mm;
     result->speed_mm_s = y->speed_mm_s;
     result->position_ref_mm = y->runtime_frame[12];
+#ifdef E4_CONTROL
+    result->target_accepted_mm = y->runtime_frame[23];
+#endif
     result->speed_ref_mm_s = y->runtime_frame[2];
     result->position_loop_speed_ref_mm_s = AXU5EV_Motor_Control_System_DW.obs_v_ref_pos;
     result->host_status = (uint32_t)y->runtime_frame[26];

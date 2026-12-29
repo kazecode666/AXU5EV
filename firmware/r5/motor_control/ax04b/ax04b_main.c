@@ -252,7 +252,31 @@ static uint32_t timing_mask_start;
 #endif
 
 #ifdef AX05A_ONLINE
+#ifdef E4_CONTROL
+/* Index the same 512 slots as the PL. ID advances by 500, so [10:2]
+ * visits each slot once, including across the 32-bit wrap. */
+enum { PS_HISTORY = 512 };
+static unsigned ps_index(uint32_t id) { return (id >> 2) & (PS_HISTORY - 1u); }
+static unsigned window_end;
+static volatile struct {
+    bool waiting, update, triggered, ended;
+    uint32_t revision, id, end_id;
+    uint64_t tick;
+} trigger;
+
+/* Latch the boundary where the drive leaves RUN, even if the cooperative
+ * reader does not get CPU time until much later. A repeated STOP is inert. */
+static void end_trigger(uint32_t id)
+{
+    if (!trigger.ended && (trigger.waiting || trigger.triggered)) {
+        trigger.waiting = false;
+        trigger.end_id = id;
+        trigger.ended = true;
+    }
+}
+#else
 enum { PS_HISTORY = 4 };
+#endif
 static Ax05aPsFrame ps_history[PS_HISTORY];
 static unsigned ps_count, ps_next;
 static Ax04bCommand selected;
@@ -408,6 +432,10 @@ static bool pending_done;
 // encoder reversal nor uint32 wrap can change the absolute travel window.
 static bool travel_allowed(uint32_t mode, uint32_t raw)
 {
+#ifdef E4_CONTROL
+    /* Voltage and current can both bypass the generated soft speed limit. */
+    if (mode == AX05A_VOLTAGE) mode = AX05A_CURRENT;
+#endif
     if (mode != AX05A_CURRENT && mode != AX05A_ALIGNMENT) return true;
     return referenced && an706_qep.qualified &&
         (raw - an706_qep.origin < MC_X_COUNT || an706_qep.origin - raw < MC_X_COUNT);
@@ -833,6 +861,9 @@ static void frame_interrupt(void *unused)
     if (safety.armed && referenced && !travel_allowed(travel_mode, feedback.raw_count))
         revoke_permission(AX04B_STOP_TRAVEL, status, command);
     if (safety.armed && (!referenced || (command->online_mode != AX05A_ALIGNMENT &&
+#ifdef E4_CONTROL
+        !command->fixed_test_angle &&
+#endif
         command->online_mode != AX05A_IDLE && !aligned)))
         revoke_permission(AX04B_STOP_LIVE, status, command);
 #endif
@@ -1028,12 +1059,14 @@ static void frame_interrupt(void *unused)
             }
 #endif
 #endif
-            const bool encoded = ax04b_encode_reference(&result, feedback.id,
+            bool encoded = ax04b_encode_reference(&result, feedback.id,
                 ++transport_version, (allow_drive && safety.armed) || allow_reset, &reference);
 #ifdef AX05A_ONLINE
             result.value[3] = auto_phase_rad;
 #endif
 #ifdef E4_CONTROL
+            if (encoded) encoded = ax04b_bind_test_reference(&effective, &reference);
+            if (encoded) e4_bind_position(&effective, &result, &reference);
             if (e4.state == E4_STOPPING && e4.step >= E4_PWM_OFF)
                 reference.word[6] |= E4_NORMAL_EXIT;
 #endif
@@ -1067,6 +1100,9 @@ static void frame_interrupt(void *unused)
                         if (safety.armed) {
                             drive.sent = ((record.flags >> 4) & 3u) |
                                 ((record.flags & AX04B_PWM_ENABLE) ? 4u : 0u);
+                            drive.sent_mode = drive.sent == 7 ? effective.online_mode : AX05A_IDLE;
+                            drive.sent_revision = drive.sent == 7 ? effective.online_revision : 0;
+                            drive.sent_fixed = (record.flags & AX04B_FIXED_ANGLE) != 0;
                             drive.version = record.offered_version;
                             drive.expect = true;
                         }
@@ -1226,6 +1262,9 @@ static void frame_interrupt(void *unused)
         ps_frame.p0_version = record.applied_version;
         ps_frame.p0_target = record.applied_target;
         ps_frame.p0_valid = record.applied_coherent && record.applied_target == feedback.id;
+#ifdef E4_CONTROL
+        e4_publish_adoption(&ps_frame, &effective, &result);
+#endif
         ps_frame.stop_reason = (uint32_t)record.stop_reason;
         ps_frame.alignment_state = record.alignment_state;
         ps_frame.alignment_done = record.alignment_done;
@@ -1234,6 +1273,20 @@ static void frame_interrupt(void *unused)
         if (record.safety_pass) {
             ps_frame.host_ready = false;
         }
+#ifdef E4_CONTROL
+        /* After COMMIT and ACK. Latch identity only, never read the diagnostic
+         * slave or copy a second sample from the control interrupt. */
+        if (trigger.waiting && ps_frame.p0_valid && (ps_frame.stage_readback & 7u) == 7u &&
+            (!trigger.update || (ps_frame.adopted_revision &&
+                                 ps_frame.adopted_revision != trigger.revision))) {
+            trigger.id = feedback.id;
+            trigger.tick = feedback.tick;
+            trigger.revision = ps_frame.adopted_revision;
+            trigger.waiting = false;
+            trigger.triggered = true;
+        }
+        ps_next = ps_index(feedback.id);
+#endif
         ps_history[ps_next] = ps_frame;
         ps_next = (ps_next + 1u) % PS_HISTORY;
         if (ps_count < PS_HISTORY) {
@@ -1544,10 +1597,11 @@ static bool arm_test(void)
 #ifdef MBDL4_CONTROL
 #ifdef E4_CONTROL
         e4_enter_power() &&
-#endif
+#else
         MC_TRIP_READY && feedback_safe && !trip_latch &&
         referenced && an706_qep.qualified && travel_allowed(selected.online_mode, last_feedback.raw_count) &&
         (selected.online_mode == AX05A_ALIGNMENT ? !safety.model_alignment_done : aligned) &&
+#endif
         (mbdl4_status() & 0x7fu) == 0x20u &&
 #endif
         latest.position_valid && latest.speed_valid &&
@@ -1683,6 +1737,18 @@ static Ax05aDecision validate_setpoints(const Ax05aRequest *request, Ax05aMode m
         !isfinite(request->id_a) || !isfinite(request->iq_a)) {
         return AX05A_BAD_REQUEST;
     }
+#ifdef E4_CONTROL
+    if (!isfinite(request->fine_phase_rad)) return AX05A_BAD_REQUEST;
+    if (fabs(request->fine_phase_rad) > 0x1.921fb54442d18p+1) return AX05A_OUT_OF_RANGE;
+    if (mode == AX05A_VOLTAGE) {
+        /* The fixed-width request uses its d/q slots in V in this mode. */
+        if (request->position_mm != 0 || request->speed_mm_s != 0) return AX05A_BAD_REQUEST;
+        return fabs(request->id_a) <= MC_U_TEST_LIMIT && fabs(request->iq_a) <= MC_U_TEST_LIMIT
+            ? AX05A_ACCEPTED : AX05A_OUT_OF_RANGE;
+    }
+    if (request->fine_phase_rad != 0 && (mode != AX05A_CURRENT || aligned))
+        return AX05A_BAD_REQUEST;
+#endif
     if (fabs(request->position_mm) > MC_X_SOFT || fabs(request->speed_mm_s) > MC_V_LIMIT ||
         fabs(request->id_a) > MC_ID_LIMIT || fabs(request->iq_a) > MC_IQ_LIMIT) {
         return AX05A_OUT_OF_RANGE;
@@ -1700,30 +1766,41 @@ static void setpoints(Ax04bCommand *command, const Ax05aRequest *request)
 {
     command->frame[AX04B_CMD_POSITION] = request->position_mm;
     command->frame[AX04B_CMD_SPEED] = request->speed_mm_s;
+#ifdef E4_CONTROL
+    command->fine_phase_rad = request->fine_phase_rad;
+    if (request->mode == AX05A_VOLTAGE) {
+        command->ud_v = request->id_a;
+        command->uq_v = request->iq_a;
+        command->frame[AX04B_CMD_ID_REF] = command->frame[AX04B_CMD_IQ_TEST_REF] = 0;
+        return;
+    }
+#endif
     command->frame[AX04B_CMD_ID_REF] = request->id_a;
     command->frame[AX04B_CMD_IQ_TEST_REF] = request->iq_a;
 }
 
 static Ax05aDecision change_selection(const Ax05aRequest *request, uint32_t *revision)
 {
-    if (safety.armed
-#ifdef E4_CONTROL
-        && e4.state != E4_READY
-#endif
-        ) {
+#ifndef E4_CONTROL
+    if (safety.armed) {
         return AX05A_STOP_FIRST;
     }
+#endif
     if (request->action == AX05A_SELECT) {
-#if defined(MBDL4_CONTROL) && !defined(MC_CURRENT_RESEARCH)
+#if defined(MBDL4_CONTROL) && !defined(E4_CONTROL) && !defined(MC_CURRENT_RESEARCH)
         if (request->mode == AX05A_CURRENT) return AX05A_BAD_REQUEST;
 #endif
-        if (request->mode < AX05A_CURRENT || request->mode > AX05A_ALIGNMENT) {
+        if (request->mode < AX05A_CURRENT || request->mode > AX05A_LAST_MODE) {
             return AX05A_BAD_REQUEST;
         }
         const Ax05aDecision decision = validate_setpoints(request, request->mode);
         if (decision != AX05A_ACCEPTED) {
             return decision;
         }
+#ifdef E4_CONTROL
+        selected = (Ax04bCommand){0};
+        confirmed_revision = 0;
+#endif
         selected.online_mode = (uint32_t)request->mode;
         setpoints(&selected, request);
         have_selection = true;
@@ -1850,8 +1927,10 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             revoke_permission(AX04B_STOP_TRAVEL, read_rt(AX04B_STATUS), &command);
             return AX05A_OUT_OF_RANGE;
         }
+#ifndef E4_CONTROL
         if (!referenced || (!align && !aligned) || (align && safety.model_alignment_done))
             return AX05A_NOT_READY;
+#endif
         if (align) forget_alignment();
         if (!drive_at(3u)) {
             return AX05A_PENDING;
@@ -1866,6 +1945,18 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
         command.frame[AX04B_CMD_ALIGN_ENABLE] = align;
         command.frame[AX04B_CMD_PWM] = 1.0;
         command.frame[AX04B_CMD_PI_RESET] = 0.0;
+#ifdef E4_CONTROL
+        /* Bind one angle source at START. Loss of an established QEP
+         * alignment must stop the drive, never switch a running current loop. */
+        command.fixed_test_angle = command.online_mode == AX05A_VOLTAGE ||
+            (command.online_mode == AX05A_CURRENT && !aligned);
+        command.ud_v = selected.ud_v;
+        command.uq_v = selected.uq_v;
+        if (command.online_mode == AX05A_VOLTAGE) {
+            command.frame[AX04B_CMD_IQ_TEST] = 1.0;
+            command.frame[AX04B_CMD_PI_RESET] = 1.0;
+        }
+#endif
         command.relcon = true;
         command.encon = true;
         command.oe_disable = false;
@@ -2237,11 +2328,18 @@ static double diagnostic_fixed(uint32_t raw, double scale)
     return (double)signed_raw * scale;
 }
 
-static bool matching_ps_frame(Ax05aSample *sample)
+static bool matching_ps_frame(Ax05aSample *sample, bool history)
 {
     const uint32_t cpsr = irq_lock();
     const uint32_t service_start = pmu_tick();
     bool found = false;
+#ifdef E4_CONTROL
+    const Ax05aPsFrame *slot = &ps_history[ps_index(sample->sample_id)];
+    if (ps_count && slot->sample_id == sample->sample_id && slot->tick == sample->tick) {
+        sample->ps = *slot;
+        found = true;
+    }
+#else
     for (unsigned i = 0u; i < ps_count; ++i) {
         const Ax05aPsFrame *frame = &ps_history[(ps_next + PS_HISTORY - 1u - i) % PS_HISTORY];
         if (frame->sample_id == sample->sample_id && frame->tick == sample->tick) {
@@ -2250,7 +2348,10 @@ static bool matching_ps_frame(Ax05aSample *sample)
             break;
         }
     }
-    if (sample->an706.present) {
+#endif
+    if (history) {
+        sample->an706.qep_buffer_requested = found && sample->ps.qep_feedback_qualified;
+    } else if (sample->an706.present) {
         sample->an706.qep_buffer_requested = read_rt(AX04B_IO_CONTROL) == 1u;
         if (!sample->an706.qep_buffer_requested || !an706_qep.qualified ||
             sample->ps.qep_feedback_epoch != an706_qep.epoch) {
@@ -2335,15 +2436,20 @@ static void read_an706(Ax05aSample *sample)
     adc->foc_vdc_v = (double)diagnostic_word(55) * 0x1p-24;
 }
 
-static bool read_snapshot(Ax05aSample *sample, bool alignment_trace)
+static bool read_snapshot(Ax05aSample *sample, bool history, uint32_t id)
 {
 #ifndef E4_CONTROL
-    (void)alignment_trace;
+    (void)id;
 #endif
     if (sample == NULL) {
         return false;
     }
     *sample = (Ax05aSample){.schema = AX05A_SCHEMA};
+#ifdef E4_CONTROL
+    if (history) {
+        sample->pl_sequence = read_diag(0x800u + (id & 0x7fcu));
+    } else
+#endif
     if (!diagnostic_begin(&sample->pl_sequence)) {
         return false;
     }
@@ -2393,7 +2499,7 @@ static bool read_snapshot(Ax05aSample *sample, bool alignment_trace)
     }
 #ifdef E4_CONTROL
     bool receipt_matches = false;
-    if (alignment_trace) {
+    {
         sample->duty_u_q30 = diagnostic_word(57);
         sample->duty_v_q30 = diagnostic_word(58);
         sample->duty_w_q30 = diagnostic_word(59);
@@ -2420,9 +2526,9 @@ static bool read_snapshot(Ax05aSample *sample, bool alignment_trace)
             adc->active_version[4] == e4.bus_version && adc->sample_version[4] == e4.bus_version &&
             adc->active_bias_q16[4] == drive.bus_bias && e4.bus_gain_q24 == drive.bus_gain;
         irq_unlock(key);
-        if (!bus) adc->valid_mask &= ~16u;
+        if (!history && !bus) adc->valid_mask &= ~16u;
 #endif
-        if (!an706_sample_fresh(sample)) {
+        if (!history && !an706_sample_fresh(sample)) {
             return false;
         }
     }
@@ -2437,15 +2543,25 @@ static bool read_snapshot(Ax05aSample *sample, bool alignment_trace)
         sample->current_valid = (sample->adc_quality & UINT32_C(0x1ff)) == UINT32_C(0xe7);
         sample->encoder_angle_valid = (sample->adc_quality & (1u << 11)) != 0u;
     }
-    if (matching_ps_frame(sample)) {
+#ifdef E4_CONTROL
+    if (history && sample->sample_id != id) return false; /* expired or not yet published */
+#endif
+    if (matching_ps_frame(sample, history)) {
         sample->groups |= AX05A_PS;
 #ifdef E4_CONTROL
-        if (!alignment_trace) sample->ps.stage_readback = 0;
-        if (alignment_trace && (!sample->ps.p0_valid || sample->ps.p0_version != sample->foc_reference_version))
+        if (history && !sample->ps.sample_bus_valid) sample->an706.valid_mask &= ~16u;
+        if ((history || sample->ps.adopted_revision) &&
+            (!sample->ps.p0_valid || sample->ps.p0_version != sample->foc_reference_version))
             return true;  /* Retain the real ADC/PS frame, invalidate unmatched FOC. */
 #endif
     }
+#ifdef E4_CONTROL
+    else if (history) return true; /* Cannot tie FOC/PWM to an adopted P0. */
+#endif
     if ((foc_flags & 6u) == 2u && foc_id == sample->sample_id && foc_tick == sample->tick) {
+#ifdef E4_CONTROL
+        sample->ps.voltage_ref = (foc_flags & (1u << 8)) != 0;
+#endif
         sample->groups |= AX05A_FOC_REF;
         sample->an706.foc_vdc_valid = an706;
 #ifdef E4_CONTROL
@@ -2455,7 +2571,7 @@ static bool read_snapshot(Ax05aSample *sample, bool alignment_trace)
             sample->groups |= AX05A_DQ;
 #ifdef E4_CONTROL
             sample->ps.pwm_receipt = receipt_matches;
-            if (alignment_trace && !receipt_matches) sample->groups &= ~AX05A_DQ;
+            if (history && !receipt_matches) sample->groups &= ~AX05A_DQ;
 #endif
         }
     }
@@ -2464,7 +2580,7 @@ static bool read_snapshot(Ax05aSample *sample, bool alignment_trace)
 
 bool ax05a_read_sample(Ax05aSample *sample)
 {
-    return read_snapshot(sample, false);
+    return read_snapshot(sample, false, 0);
 }
 
 static uint32_t read_pwm(uint32_t offset)
@@ -2614,8 +2730,9 @@ bool ax05a_trace_start(uint32_t groups)
     const uint32_t cpsr = irq_lock();
     if (trace_on
 #ifdef E4_CONTROL
-        || (groups == E4_ALIGN_TRACE && (e4.state != E4_DRIVE_ENABLED || e4.wait ||
-            selected.online_mode != AX05A_ALIGNMENT || aligned))
+        || (groups == E4_ALIGN_TRACE && (e4.wait ||
+            (e4.state != E4_DRIVE_ENABLED && e4.state != E4_RUN) ||
+            selected.online_mode == AX05A_IDLE || !selection_confirmed))
 #endif
 #ifdef AX04B_TIMING
         || timing.detailed
@@ -2625,8 +2742,19 @@ bool ax05a_trace_start(uint32_t groups)
         return false;
     }
     trace_count = 0u;
+#ifdef E4_CONTROL
+    window_end = 0;
+    trigger.triggered = false;
+    trigger.ended = false;
+    trigger.update = e4.state == E4_RUN;
+    trigger.revision = drive.adopted_revision;
+    trigger.waiting = groups == E4_ALIGN_TRACE;
+#endif
     irq_unlock(cpsr);
     online_trace = (Ax05aTraceInfo){
+#ifdef E4_CONTROL
+        .update_trigger = trigger.update && groups == E4_ALIGN_TRACE,
+#endif
         .schema = AX05A_SCHEMA, .application_id = ax04b_application_id,
         .pl_interface_id = AX04B_INTERFACE_ID, .hardware_profile = ax04b_build_mode,
         .pl_ticks_hz = 50000000u, .channel_mask = groups, .capture_id = capture_id, .active = true
@@ -2688,6 +2816,128 @@ uint32_t motor_control_timing_clock(uint32_t *divisor)
 #endif
 
 #ifdef E4_CONTROL
+/* Cooperative consumer for P2509 history. One slot per pass, with mailbox
+ * service between passes. A failed read never holds an IRQ or delays STOP. */
+static Ax05aSample first_frame;
+static bool first_valid, first_expired;
+
+static bool published(uint32_t id, uint32_t now)
+{
+    return id == now ? read_rt(AX04B_PHASE) >= 2510u : now - id < UINT32_C(0x80000000);
+}
+
+void e4_fault_poll(void)
+{
+    /* Unlatched is the common path. No interrupt masking or diagnostic IO. */
+    if (!e4.first_reason) {
+        first_valid = first_expired = false;
+        return;
+    }
+    const uint32_t id = e4.first_sample;
+    if ((first_valid || first_expired) && first_frame.sample_id == id) return;
+    const uint32_t now = last_feedback.id;
+    if (!published(id, now)) return;
+    const bool expired = now - id >= PS_HISTORY * AX04B_ID_STEP;
+    first_expired = expired;
+    if (expired) first_frame.sample_id = id; /* never retry after ID wrap */
+    first_valid = !expired && read_snapshot(&first_frame, true, id);
+    /* Do not reintroduce a retained latch rejected at the stop boundary. */
+    if (drive.first_pl_reason && read_rt(E4_TRIP_REASON) == drive.first_pl_reason &&
+        read_rt(E4_TRIP_ID) == id) {
+        if (!first_valid) {
+            /* A long foreground stall can lose the P2509 slot. Only the
+             * separate PL trip registers survive. No timestamp substitution. */
+            first_frame = (Ax05aSample){.schema = AX05A_SCHEMA, .sample_id = id,
+                .tick = UINT64_MAX, .groups = AX05A_ADC, .an706 = {.present = true}};
+            first_valid = true;
+        }
+        /* These words persist across the urgent PL inhibit. Do not substitute
+         * the next conversion or put a current through another gain. */
+        const uint32_t valid = read_rt(E4_TRIP_PHASE);
+        Ax05aAn706 *adc = &first_frame.an706;
+        if ((valid & 0x700u) == 0x700u) {
+            first_frame.ia_a = diagnostic_fixed(read_rt(E4_TRIP_IA), 0x1p-24);
+            first_frame.ib_a = diagnostic_fixed(read_rt(E4_TRIP_IB), 0x1p-24);
+            first_frame.ic_a = diagnostic_fixed(read_rt(E4_TRIP_IC), 0x1p-24);
+            first_frame.current_valid = true;
+            adc->current_sum_a = first_frame.ia_a + first_frame.ib_a + first_frame.ic_a;
+            adc->valid_mask |= 7u | 32u;
+        }
+        if (valid & 0x800u) {
+            adc->vdc_v = read_rt(E4_TRIP_UDC) * 0x1p-24;
+            adc->valid_mask |= 16u;
+        }
+        if (valid & 0x1000u) {
+            for (unsigned i = 0; i < AN706_LANES; i += 2u) {
+                uint32_t pair = read_rt(E4_TRIP_AB_RAW + 2u*i);
+                adc->raw[i] = (int16_t)pair;
+                if (i+1u < AN706_LANES) adc->raw[i+1u] = (int16_t)(pair >> 16);
+            }
+            adc->raw_valid = true;
+        }
+    }
+}
+
+bool e4_fault_read(uint32_t id, Ax05aSample *sample)
+{
+    if (!sample || !first_valid || first_frame.sample_id != id ||
+        !e4.first_reason || e4.first_sample != id) return false;
+    *sample = first_frame;
+    return true;
+}
+
+static void freeze_window(void)
+{
+    trigger.waiting = false;
+    online_trace.active = false;
+    online_trace.ended_early = !online_trace.full &&
+        online_trace.count + online_trace.missed < AX05A_TRACE_CAPACITY;
+}
+
+static bool next_window_sample(Ax05aSample *sample)
+{
+    Ax05aTraceInfo *t = &online_trace;
+    const uint32_t key = irq_lock();
+    const uint32_t state = e4.state, now = last_feedback.id;
+    const bool ended = trigger.ended;
+    const uint32_t end = trigger.end_id;
+    if (!t->triggered && trigger.triggered) {
+        t->triggered = true;
+        t->trigger_id = trigger.id;
+        t->trigger_tick = trigger.tick;
+        t->trigger_revision = trigger.revision;
+    }
+    irq_unlock(key);
+    if (!t->triggered) {
+        if (ended || (t->update_trigger && state != E4_RUN)) freeze_window();
+        return false;
+    }
+    if (ended && !window_end) {
+        /* Resolve the last included sample with unsigned wrap. No trailing
+         * zeros, and the unobserved tail after STOP is not a loss count. */
+        const uint32_t delta = end - t->trigger_id;
+        window_end = delta >= (AX05A_TRACE_CAPACITY - 1u) * AX04B_ID_STEP ?
+            AX05A_TRACE_CAPACITY : 1u + delta / AX04B_ID_STEP;
+    }
+    const uint32_t n = t->count + t->missed;
+    if (window_end && n >= window_end) {
+        freeze_window();
+        return false;
+    }
+    const uint32_t id = t->trigger_id + n * AX04B_ID_STEP;
+    if (!published(id, now)) return false;
+    if (!(e4_fault_read(id, sample) || read_snapshot(sample, true, id)) ||
+        sample->tick != t->trigger_tick + (uint64_t)n * AX04B_TICK_STEP) {
+        if (id == now) return false; /* possible rollover during BEGIN */
+        t->discontinuous = true;
+        ++t->missed;
+        if (n+1u == AX05A_TRACE_CAPACITY || n+1u == window_end) freeze_window();
+        return false;
+    }
+    if (!(sample->groups & AX05A_PS)) ++t->control_missing;
+    return true;
+}
+
 bool e4_trace_active(void)
 {
     return online_trace.active && online_trace.channel_mask == E4_ALIGN_TRACE;
@@ -2699,37 +2949,15 @@ bool ax05a_trace_poll(void)
     if (!online_trace.active) return false;
 #ifdef E4_CONTROL
     const bool fast = e4_trace_active();
-    uint32_t start = 0;
+    Ax05aSample sample;
     if (fast) {
-        const uint32_t key = irq_lock();
-        const bool waiting = e4.state == E4_DRIVE_ENABLED && drive.adopted != 7u;
-        const bool adopted = drive.adopted == 7u &&
-            (e4.state == E4_DRIVE_ENABLED || e4.state == E4_ALIGNMENT);
-        start = drive.alignment_start_id;
-        irq_unlock(key);
-        if (!adopted) {
-            if (!waiting) online_trace.active = false;
-            return false;
-        }
-        /* P2504 is the PWM receipt deadline. sample_age==2507 strobes at
-         * P2508 and publishes the bank at P2509. BEGIN on the publication
-         * edge would still return the old bank. Yield to mailbox service. */
-        if (read_rt(AX04B_PHASE) < 2510u) return false;
-    }
+        if (!next_window_sample(&sample)) return false;
+    } else
 #else
     const bool fast = false;
-#endif
     Ax05aSample sample;
-    if (!read_snapshot(&sample, fast)) return false;
-#ifdef E4_CONTROL
-    if (fast) {
-        if (!(sample.groups & AX05A_PS) || (sample.ps.stage_readback & 7u) != 7u) return false;
-        if (!online_trace.count && sample.sample_id != start) {
-            online_trace.missed = (sample.sample_id - start) / AX04B_ID_STEP;
-            online_trace.discontinuous = true;
-        }
-    }
 #endif
+    if (!read_snapshot(&sample, false, 0)) return false;
     if (online_trace.count == 0u) {
         online_trace.first_groups = sample.groups;
         online_trace.first_mode = sample.ps.mode;
@@ -2740,7 +2968,7 @@ bool ax05a_trace_poll(void)
         online_trace.first_offset_a_counts = sample.offset_a_counts;
         online_trace.first_offset_b_counts = sample.offset_b_counts;
     }
-    if (online_trace.count != 0u) {
+    if (!fast && online_trace.count != 0u) {
         const Ax05aSample *previous = &online_records[online_trace.count - 1u];
         const uint64_t delta = sample.tick - previous->tick;
         if (delta == 0u && sample.sample_id == previous->sample_id &&
@@ -2759,7 +2987,6 @@ bool ax05a_trace_poll(void)
             online_trace.active = false;
             return false;
         }
-        if (fast && frames != 1u) online_trace.discontinuous = true;
         const uint64_t missed = (uint64_t)online_trace.missed + frames - 1u;
         online_trace.missed = missed > UINT32_MAX ? UINT32_MAX : (uint32_t)missed;
     }
@@ -2778,6 +3005,13 @@ bool ax05a_trace_poll(void)
     }
     online_trace.dq_extension_id = sample.dq_extension_id;
     online_records[online_trace.count++] = sample;
+#ifdef E4_CONTROL
+    if (fast && (online_trace.count + online_trace.missed == AX05A_TRACE_CAPACITY ||
+                 online_trace.count + online_trace.missed == window_end)) {
+        online_trace.full = online_trace.count == AX05A_TRACE_CAPACITY;
+        freeze_window();
+    } else
+#endif
     if (online_trace.count == AX05A_TRACE_CAPACITY) {
         online_trace.full = true;
         online_trace.active = false;
@@ -2787,6 +3021,9 @@ bool ax05a_trace_poll(void)
 
 void ax05a_trace_stop(void)
 {
+#ifdef E4_CONTROL
+    if (e4_trace_active()) freeze_window();
+#endif
     online_trace.active = false;
 }
 

@@ -75,8 +75,12 @@ static void write_status(Response *response, const Ax05aControlStatus *status)
 
 static void write_sample(Response *response, const Ax05aSample *sample)
 {
-    append(response, "{\"sample_id\":%" PRIu32 ",\"tick\":%" PRIu64,
-        sample->sample_id, sample->tick);
+    append(response, "{\"sample_id\":%" PRIu32, sample->sample_id);
+#ifdef E4_CONTROL
+    if (sample->tick == UINT64_MAX) append(response, ",\"tick\":null");
+    else
+#endif
+        append(response, ",\"tick\":%" PRIu64, sample->tick);
     UINT_FIELD(sample, schema);
     UINT_FIELD(sample, groups);
     UINT_FIELD(sample, pl_sequence);
@@ -92,6 +96,22 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     number(response, "ia_a", !adc->present || (adc->valid_mask & 1u) ? sample->ia_a : NAN);
     number(response, "ib_a", !adc->present || (adc->valid_mask & 2u) ? sample->ib_a : NAN);
     number(response, "ic_a", !adc->present || (adc->valid_mask & 4u) ? sample->ic_a : NAN);
+#ifdef E4_CONTROL
+    const bool voltage = sample->ps.voltage_ref;
+    const bool ref = (sample->groups & AX05A_FOC_REF) != 0;
+    const bool dq = (sample->groups & AX05A_DQ) != 0;
+    number(response, "ud_ref_v", voltage && (sample->groups & AX05A_FOC_REF) ? sample->id_ref_a : NAN);
+    number(response, "uq_ref_v", voltage && (sample->groups & AX05A_FOC_REF) ? sample->iq_ref_a : NAN);
+    number(response, "id_ref_a", voltage || !ref ? NAN : sample->id_ref_a);
+    number(response, "iq_ref_a", voltage || !ref ? NAN : sample->iq_ref_a);
+    number(response, "id_a", dq ? sample->id_a : NAN);
+    number(response, "iq_a", dq ? sample->iq_a : NAN);
+    number(response, "ud_raw_v", dq ? sample->ud_raw_v : NAN);
+    number(response, "uq_raw_v", dq ? sample->uq_raw_v : NAN);
+    number(response, "ud_v", dq ? sample->ud_v : NAN);
+    number(response, "uq_v", dq ? sample->uq_v : NAN);
+    number(response, "electrical_angle_rad", ref ? sample->electrical_angle_rad : NAN);
+#else
     REAL_FIELD(sample, id_ref_a);
     REAL_FIELD(sample, iq_ref_a);
     REAL_FIELD(sample, id_a);
@@ -102,10 +122,11 @@ static void write_sample(Response *response, const Ax05aSample *sample)
 #endif
     REAL_FIELD(sample, ud_v);
     REAL_FIELD(sample, uq_v);
+    REAL_FIELD(sample, electrical_angle_rad);
+#endif
     REAL_FIELD(sample, offset_a_counts);
     REAL_FIELD(sample, offset_b_counts);
     REAL_FIELD(sample, encoder_angle_rad);
-    REAL_FIELD(sample, electrical_angle_rad);
     if (adc->present) {
         append(response, ",\"adc_schema\":%u", AN706_DIAG_SCHEMA);
 #ifdef MOTOR_CONTROL_AN706_NOMINAL
@@ -148,13 +169,28 @@ static void write_sample(Response *response, const Ax05aSample *sample)
 #ifdef E4_CONTROL
     if (sample->groups & AX05A_PS)
         append(response, ",\"speed_trip_enabled\":%u", ps->control_state != E4_ALIGNMENT ? 1u : 0u);
-    if (ps->stage_readback) {
+    if (sample->groups & AX05A_PS) {
+        UINT_FIELD(ps, adopted_mode);
+        UINT_FIELD(ps, adopted_revision);
+        const bool test = ps->adopted_mode == AX05A_VOLTAGE;
+        number(response, "adopted_ud_v", test ? ps->adopted_id_a : NAN);
+        number(response, "adopted_uq_v", test ? ps->adopted_iq_a : NAN);
+        number(response, "adopted_id_a", test ? NAN : ps->adopted_id_a);
+        number(response, "adopted_iq_a", test ? NAN : ps->adopted_iq_a);
+        REAL_FIELD(ps, adopted_speed_mm_s);
+        REAL_FIELD(ps, adopted_position_mm);
+        REAL_FIELD(ps, adopted_angle_rad);
+        BOOL_FIELD(ps, fixed_angle);
         UINT_FIELD(ps, stage_readback);
         UINT_FIELD(ps, control_state);
         BOOL_FIELD(ps, pwm_receipt);
-        UINT_FIELD(sample, duty_u_q30);
-        UINT_FIELD(sample, duty_v_q30);
-        UINT_FIELD(sample, duty_w_q30);
+        if (ps->pwm_receipt && dq) {
+            UINT_FIELD(sample, duty_u_q30);
+            UINT_FIELD(sample, duty_v_q30);
+            UINT_FIELD(sample, duty_w_q30);
+        } else {
+            append(response, ",\"duty_u_q30\":null,\"duty_v_q30\":null,\"duty_w_q30\":null");
+        }
     }
 #endif
     UINT_FIELD(ps, command_revision);
@@ -181,6 +217,13 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     BOOL_FIELD(ps, p0_valid);
     number(response, "position_mm", !adc->present || ps->position_valid ? ps->position_mm : NAN);
     number(response, "speed_mm_s", !adc->present || ps->speed_valid ? ps->speed_mm_s : NAN);
+#ifdef E4_CONTROL
+    if (!(sample->groups & AX05A_PS)) {
+        append(response, ",\"position_ref_mm\":null,\"speed_ref_mm_s\":null,"
+               "\"position_loop_speed_ref_mm_s\":null,\"fine_phase_rad\":null,\"auto_phase_rad\":null}");
+        return;
+    }
+#endif
     REAL_FIELD(ps, position_ref_mm);
     REAL_FIELD(ps, speed_ref_mm_s);
     REAL_FIELD(ps, position_loop_speed_ref_mm_s);
@@ -241,13 +284,31 @@ static void write_trace_info(Response *response, const Ax05aTraceInfo *info)
     UINT_FIELD(info, first_mode);
     UINT_FIELD(info, first_command_revision);
     UINT_FIELD(info, first_foc_reference_version);
+#ifdef E4_CONTROL
+    const bool volts = info->first_mode == AX05A_VOLTAGE;
+    const bool ref = (info->first_groups & AX05A_FOC_REF) != 0;
+    number(response, "first_ud_ref_v", ref && volts ? info->first_id_ref_a : NAN);
+    number(response, "first_uq_ref_v", ref && volts ? info->first_iq_ref_a : NAN);
+    number(response, "first_id_ref_a", ref && !volts ? info->first_id_ref_a : NAN);
+    number(response, "first_iq_ref_a", ref && !volts ? info->first_iq_ref_a : NAN);
+#else
     REAL_FIELD(info, first_id_ref_a);
     REAL_FIELD(info, first_iq_ref_a);
+#endif
     REAL_FIELD(info, first_offset_a_counts);
     REAL_FIELD(info, first_offset_b_counts);
     BOOL_FIELD(info, active);
     BOOL_FIELD(info, full);
     BOOL_FIELD(info, discontinuous);
+#ifdef E4_CONTROL
+    BOOL_FIELD(info, triggered);
+    BOOL_FIELD(info, ended_early);
+    BOOL_FIELD(info, update_trigger);
+    UINT_FIELD(info, trigger_id);
+    UINT_FIELD(info, control_missing);
+    UINT_FIELD(info, trigger_revision);
+    append(response, ",\"trigger_tick\":%" PRIu64, info->trigger_tick);
+#endif
 }
 
 #endif
@@ -771,7 +832,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E4_CONTROL
         append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
             "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
-        append(response, ",\"e4_schema\":6,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":7,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -818,6 +879,13 @@ static const char *dispatch_control(Response *response, const char *verb, const 
         }
         append(response, ",\"sample\":");
         write_sample(response, &sample);
+#if defined(E4_CONTROL) && defined(RO_NETWORK)
+    } else if (!strcmp(verb, "fault-sample")) {
+        if (*args || !view.e4.first_reason || !send_call((Call){.op = E4_FAULT_READ, .arg = view.e4.first_sample}))
+            return "FAULT_UNAVAILABLE";
+        append(response, ",\"sample\":");
+        write_sample(response, &view.result.record);
+#endif
     } else if (strcmp(verb, "diagnostics") == 0) {
         Ax05aDiagnostics diag;
         if (!ax05a_read_diagnostics(&diag)) {
@@ -1004,6 +1072,8 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, first_reason);
     UINT_FIELD(e, first_sample);
     UINT_FIELD(e, first_peak_q24);
+    UINT_FIELD(e, first_phase);
+    append(response, ",\"first_signed_q24\":%" PRId32, e->first_signed_q24);
     UINT_FIELD(e, first_i_limit_q24);
     UINT_FIELD(e, first_v_limit_um_s);
     UINT_FIELD(e, first_fault);

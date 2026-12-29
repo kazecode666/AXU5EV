@@ -24,8 +24,8 @@ class DriveStrip(QWidget):
         self.quick = {}
         self.groups = {}
         self.ctrl = w.quick_prep["开启编码器反馈"]
-        self.ctrl.setText("CTRL_EN")
-        self.ctrl.setAccessibleName("CTRL_EN 请求开启编码器反馈")
+        self.ctrl.setText("开启反馈")
+        self.ctrl.setAccessibleName("开启编码器和驱动反馈")
         self.reset = w.actions[Action.CAUSE_CLEARED]
         for action in (Action.CLEAR, Action.CAUSE_CLEARED, None, Action.RELAY, Action.ENABLE):
             item = w.actions[action] if action else self.ctrl
@@ -80,13 +80,13 @@ class DriveStrip(QWidget):
                    "on" if valid and err == 8 else "fault" if valid else "off")
         disabled = w.identity.get("trip_ready") is False or w.identity.get("read_only")
         show_value(self.power, "禁止驱动" if disabled else
-                   "已 ARM" if s.get("armed") else "未许可" if s else "功率 —",
+                   "运行许可已授予" if s.get("armed") else "未获运行许可" if s else "运行许可 —",
                    "on" if not disabled and s.get("armed") else "off")
         pwm = bits is not None and bits & 8
-        show_value(self.pwm, "PWM_EN " + ("—" if bits is None else "开" if pwm else "关"), "on" if pwm else "off")
+        show_value(self.pwm, "PWM " + ("未知" if bits is None else "输出" if pwm else "未输出"), "on" if pwm else "off")
         clear, status = self.quick[Action.CLEAR]
-        clear.setText("CLEAR" if w.identity.get("mbdl4_control") or not w.identity else "清除故障")
-        clear.setToolTip(("清除控制器禁止锁存，独立于 F_Reset 和软件清锁存" if w.e4.active else "控制器清除故障")
+        clear.setText("控制器清故障" if w.identity.get("mbdl4_control") or not w.identity else "清除故障")
+        clear.setToolTip(("解除控制器输出禁止，保留首故障记录。驱动板复位需单独操作。" if w.e4.active else "控制器清除故障")
                          + (" · 保护阈值未配置" if disabled else ""))
         show_value(status, "已确认" if s.get("clear_confirmed") else "可申请" if clear.isEnabled() else "—")
         self.reset.setVisible(w.e4.active or not w.identity)
@@ -114,9 +114,9 @@ class DriveStrip(QWidget):
             elif mask == 1:
                 request = {"是*": "开*", "否*": "关*"}.get(relay_request, "—")
             logic = "—" if bits is None else "开" if bits & mask else "关"
-            text = f"{title}  请求{request} · 逻辑{logic}"
+            text = f"请求{request} · 逻辑{logic}"
             show_value(result, text, "on" if logic == "开" else "wait" if request == "开" else "off")
-            detail = text + " · 触点与驱动实物未测" + (" · * 诊断快照" if "*" in request else "")
+            detail = f"{title}  " + text + " · 触点与驱动实物未测" + (" · * 诊断快照" if "*" in request else "")
             if not btn.isEnabled():
                 detail += "\n" + ("保护未配置，禁止驱动" if disabled else "须满足运行许可和当前阶段条件")
             result.setToolTip(detail)

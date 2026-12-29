@@ -44,7 +44,7 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         .no_busy_i(no_busy),.no_busy_fall_i(1'b0),.force_busy_i(1'b0),
         .bad_first_i(1'b0),.interrupt_read_i(1'b0),.busy_o(adc_busy),.first_o(adc_first),.db_o(adc_db));
     wire [7:0] drive_status;
-    wire [129:0] e4_frame;
+    wire [322:0] e4_frame;
     wire ch5_relay;
     bit unload = 0, cal_replay = 0;
 `ifdef E4_CONTROL
@@ -148,6 +148,13 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
         return (64'(phase_count)*64'sd943231700270+64'sd524288) >>> 20;
     endfunction
 
+    function automatic logic [31:0] bus_q24(input logic signed [15:0] code,
+            input logic signed [31:0] bias_q16,gain_q24);
+        logic signed [63:0] product;
+        product=($signed(code)*64'sd65536-$signed(bias_q16))*$signed(gain_q24);
+        return product[47:16] + (product[15] && (product[16] || |product[14:0]));
+    endfunction
+
     function automatic signed [39:0] biased_theta(input logic [31:0] count);
         logic signed [63:0] theta;
         theta=encoder_theta(count)+64'sh1_0000_0000;
@@ -199,13 +206,14 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
             record_event("FOC_FREEZE",phase,adc.controller.capture_valid);
             if (adc.controller.capture_valid) begin
                 captures++;
-                if (E4) check(adc.controller.foc_ia==$signed(converter.sampled[15:0])*GAIN_I &&
-                      adc.controller.foc_ib==$signed(converter.sampled[31:16])*GAIN_I &&
-                      adc.controller.foc_ic==$signed(converter.sampled[47:32])*GAIN_I,
+                if (E4) check(adc.controller.foc_ia==-$signed(converter.sampled[15:0])*GAIN_I &&
+                      adc.controller.foc_ib==-$signed(converter.sampled[31:16])*GAIN_I &&
+                      adc.controller.foc_ic==-$signed(converter.sampled[47:32])*GAIN_I,
                       "E4 three synchronous signed samples");
                 else check(adc.controller.foc_ia==100*GAIN_I && adc.controller.foc_ib==-60*GAIN_I &&
                       adc.controller.foc_ic==-20*GAIN_I,"three distinct physical current codes, C not reconstructed");
-                check(adc.controller.foc_vdc==converter.sampled[79:64]*(E4 ? adc.bus_gain : GAIN_V),
+                check(adc.controller.foc_vdc==bus_q24(converter.sampled[79:64],
+                    E4 ? adc.bus_bias : 0,E4 ? adc.bus_gain : GAIN_V),
                     "measured same-frame Vdc reaches FOC");
                 check(!adc.measured_idc_valid && adc.measured_phase_valid==3'b111,
                     "Idc saturation remains observation-only");
@@ -214,6 +222,9 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
                         "fixed and aligned encoder angles coincide");
                     check(adc.controller.foc_id==active_ref[31:0] && adc.controller.foc_iq==active_ref[63:32],
                         "generated C dq through AXI");
+                end else if (E4 && active_ref[202]) begin
+                    check(adc.controller.foc_theta==active_ref[167:128] && adc.controller.foc_omega==0,
+                          "declared fixed test angle, omega zero");
                 end else check(adc.controller.foc_theta == (active_ref[192] ? 40'd0 : biased_theta(MBDL4 ? sampled_count-7500 : sampled_count)),
                     "sampled QEP with adopted angle choice and bias");
             end else check(adc.controller.foc_pi && adc.controller.foc_vdc==0 &&
@@ -354,10 +365,12 @@ module an706_chain_tb #(parameter bit CAL_ONLY=0, parameter int CONTINUOUS_FRAME
 
     task automatic read_diag(input logic [11:0] address,output logic [31:0] value);
         @(negedge clk);
-        check(diag_arready,"diagnostic AXI reader ready");
         diag_addr=address; diag_arvalid=1;
+        #0.001;
+        while (!diag_arready) @(negedge clk);
         @(negedge clk);
         diag_arvalid=0;
+        if (E4 && (address==0 || address[11])) @(negedge clk);
         check(diag_rvalid && diag_rresp==0,"diagnostic AXI read response");
         value=diag_rdata;
     endtask

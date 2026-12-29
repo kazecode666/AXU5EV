@@ -1,11 +1,10 @@
 """CH5 measurement records only. A new boot still needs live calibration and approval."""
 from datetime import datetime
-import hashlib
 import json
 from math import isfinite
 from pathlib import Path
 
-from .ch5 import ADC_RANGE, REVIEW_REQUIRED, fit
+from .ch5 import ADC_RANGE, P3_D4_PARAMS, REVIEW_REQUIRED, approved_p3, fit
 from .ch5_window import configuration_problem
 from .parameters import ALIGNMENT_FIRMWARE, E4_APP, E4_BUILD, E4_PL, matched
 
@@ -23,20 +22,18 @@ def measurement_profile(identity, chain):
     return dict(chain=chain.strip(), adc_range=ADC_RANGE, **{key: identity[key] for key in keys})
 
 
-# Only the accepted d4/app11 P3 windows may cross into this exact d4/app15
-# pair. The digest covers the entire original evidence including boot, source,
-# ADC configuration, channel label, firmware commit, fingerprint and ticks.
-ACCEPTED_WINDOWS = "bf2402d9ad4a9855c473760a577a4011a5f5f6748ae9a929f178d7ea219befa6"
-
-
 def compatible_windows(windows, profile):
     if all(w["firmware_commit"] == profile["firmware_commit"] for w in windows):
-        return True
-    if (profile["firmware_commit"] != ALIGNMENT_FIRMWARE or profile["chain"] or profile["adc_range"] != ADC_RANGE
-            or any(w["params"] != profile["params"] for w in windows)):
-        return False
-    evidence = json.dumps(windows, ensure_ascii=False, sort_keys=True, allow_nan=False)
-    return hashlib.sha256(evidence.encode()).hexdigest() == ACCEPTED_WINDOWS
+        return all(w["params"] == profile["params"] for w in windows)
+    return (profile["firmware_commit"] == ALIGNMENT_FIRMWARE and not profile["chain"]
+            and profile["adc_range"] == ADC_RANGE and approved_p3(windows))
+
+
+def p3_origin():
+    return dict(chain="", adc_range=ADC_RANGE, application_id=0x45344106,
+                pl_interface_id=0x45345004, e4_abi=0x45340006, e4_schema=6,
+                pl_hash=803490539, params=P3_D4_PARAMS,
+                firmware_commit="100e965fbf7b6d346aa9fa467284df8163ff5114")
 
 
 def load_pending(root, identity, chain):
@@ -49,7 +46,7 @@ def load_pending(root, identity, chain):
     if not isinstance(record, dict) or record.get("profile") != profile or record.get("state") != "pending":
         return None
     result = _verify(record.get("result"), profile)
-    if (record.get("origin") != dict(profile, firmware_commit=result["windows"][0]["firmware_commit"])
+    if (record.get("origin") != p3_origin() or not approved_p3(result["windows"])
             or record["origin"] == profile or result["source"] != result["windows"][0]["record"]):
         raise ValueError("CH5 待下发来源不匹配")
     return result
@@ -59,7 +56,7 @@ def _verify(result, profile):
     """Recompute the coefficients and both residuals from the original observations."""
     try:
         if (result["chain"] != profile["chain"] or result["adc_range"] != profile["adc_range"]
-                or result["params"] != profile["params"] or len(result["windows"]) != 3
+                or len(result["windows"]) != 3
                 or not compatible_windows(result["windows"], profile)):
             raise ValueError("测量链、ADC 量程、配套或原始窗口不匹配")
         for i, w in enumerate(result["windows"]):

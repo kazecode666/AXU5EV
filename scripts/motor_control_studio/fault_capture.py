@@ -1,0 +1,142 @@
+"""The controller's latched observation is independent of the two recorders."""
+import json
+
+from PySide6.QtWidgets import QPushButton
+
+from .archive import unused_file
+from .diagnostic_values import first_cause
+
+
+def fault_snapshot(reply, identity):
+    """Retain only values whose group belongs to this exact fault sample."""
+    e, row = reply["e4"], dict(reply["sample"])
+    if (not e.get("first_reason") or e.get("first_sample") != row.get("sample_id")
+            or any(reply.get(k) != identity[k] for k in ("boot", "net_boot"))):
+        raise ValueError("首故障与采样身份不符")
+    groups = row["groups"]
+    # A veto before the estimator/FOC leaves no matching controller frame.
+    # Keep the group bits and the hardware latch. Never use a live substitute.
+    if row.get("tick") is None:
+        # PL trip registers survived, P2509 was already overwritten.
+        for key in ("adc_quality", "adc_calibration_version", "active_enable", "cal_samples", "pl_sequence",
+                    "phase_count", "qep_count", "z_count", "z_tick", "encoder_version", "encoder_angle_rad",
+                    "offset_a_counts", "offset_b_counts", "qep_buffer_requested", "measurement_fault"):
+            row[key] = None
+        row["adc_lanes"] = [{"raw": lane["raw"] if row.get("raw_valid") else None}
+                            for lane in row.get("adc_lanes", ())]
+    if not groups & 1:
+        for key in ("position_mm", "speed_mm_s", "position_ref_mm", "speed_ref_mm_s",
+                    "position_loop_speed_ref_mm_s", "command_revision", "mode", "alignment_state",
+                    "selected_id_a", "selected_iq_a", "selected_speed_mm_s", "selected_position_mm",
+                    "fine_phase_rad", "auto_phase_rad", "commit_version", "p0_version", "p0_target",
+                    "fixed_angle", "stage_readback", "control_state", "quality", "fault", "stop_reason",
+                    "host_status", "host_receipt_revision", "commit_target", "commit_result", "commit_accepted",
+                    "accepted_version", "accepted_target", "reference_permitted", "host_ready", "alignment_done",
+                    "speed_trip_enabled", "p0_valid", "pwm_receipt", "qep_feedback_epoch", "qep_feedback_qualified",
+                    "adopted_revision", "adopted_mode", "adopted_angle_rad", "adopted_speed_mm_s",
+                    "adopted_position_mm", "adopted_id_a", "adopted_iq_a", "adopted_ud_v", "adopted_uq_v"):
+            row[key] = None
+    if not groups & 4:
+        for key in ("id_ref_a", "iq_ref_a", "ud_ref_v", "uq_ref_v", "electrical_angle_rad",
+                    "foc_reference_version", "foc_vdc_v"):
+            row[key] = None
+    if not groups & 8:
+        for key in ("ud_raw_v", "uq_raw_v", "ud_v", "uq_v", "id_a", "iq_a"):
+            row[key] = None
+    if not row.get("pwm_receipt") or not groups & 8:
+        for axis in "uvw":
+            row[f"duty_{axis}_q30"] = None
+    return dict(boot=reply["boot"], net_boot=reply["net_boot"], firmware_commit=identity["firmware_commit"],
+                params=identity["params"], latch={k: v for k, v in e.items() if k.startswith("first_")},
+                sample=row)
+
+
+class FaultCapture(QPushButton):
+    def __init__(self, w):
+        super().__init__()
+        self.w = w
+        self.clicked.connect(self.action)
+        self.reset()
+
+    def reset(self):
+        self.key = self.saved = self.packet = self.folder = None
+        self.hide()
+
+    def observe(self, topic, data):
+        w = self.w
+        if topic == "connected":
+            self.reset()
+        if w.identity.get("e4_schema") != 7 or w.identity.get("read_only"):
+            return
+        if topic in ("status", "sample"):
+            e = data.get("e4", {})
+            if not e.get("first_reason"):
+                self.reset()
+                return
+            key = (w.identity["boot"], w.identity["net_boot"], e["first_sample"])
+            if key == self.key:
+                return
+            self.reset()
+            self.key = key
+            self.show()
+            self.setToolTip(f"#{key[-1]} · {first_cause(e)}。独立读取故障拍，缺少的组保持未知。")
+            self.action()
+        elif topic == "fault-sample" and self.key:
+            self.setEnabled(True)
+            self.setText("读取故障拍")
+            if data.get("error"):
+                self.setToolTip("尚无同拍记录。首故障锁存仍可查阅，点击重新读取。")
+                return
+            try:
+                packet = fault_snapshot(data, w.identity)
+            except (KeyError, TypeError, ValueError):
+                self.setToolTip("记录身份不匹配，点击重新读取。")
+                return
+            row = packet["sample"]
+            if row["sample_id"] != self.key[-1]:
+                return
+            self.packet = packet
+            self.setText("保存故障拍")
+            tick = row.get("tick")
+            self.setToolTip(f"采样号 {row['sample_id']} · tick {tick if tick is not None else '未知'} · 保存独立 JSON")
+            for cap in (w.experiments.pc, w.experiments.trace):
+                if not cap or not cap.evidence or cap.duration is not None or not hasattr(cap, "record"):
+                    continue
+                if cap.evidence.report["first_fault"] and cap.evidence.report["first_fault"]["first_sample"] != self.key[-1]:
+                    continue
+                self.folder = self.folder or cap.path.parent
+                cap.evidence.report["fault_sample"] = packet
+                w.library.checkpoint(cap, cap.record["state"])
+
+    def action(self):
+        if self.saved:
+            self.w.report(f"故障拍已保存 · {self.saved}")
+        elif not self.packet:
+            self.setEnabled(False)
+            self.setText("读取中…")
+            self.w.send("request", "fault-sample")
+        else:
+            key, packet = self.key, self.packet
+            folder = self.folder or self.w.library.root / "首故障"
+            self.setEnabled(False)
+
+            def write():
+                folder.mkdir(parents=True, exist_ok=True)
+                path = unused_file(folder, f"fault_{key[0]}_{key[-1]}", ".json")
+                with path.open("x", encoding="utf8") as stream:
+                    json.dump(packet, stream, indent=2, ensure_ascii=False, allow_nan=False)
+                return path
+
+            def done(path):
+                if self.key == key:
+                    self.setEnabled(True)
+                    self.saved = path
+                    self.setText("故障拍已保存")
+                    self.setToolTip(str(path))
+                self.w.report(f"故障拍已保存 · {path}")
+
+            def failed(message):
+                self.setEnabled(True)
+                self.w.report(message)
+
+            self.w.library.jobs.submit(write, done, failed)

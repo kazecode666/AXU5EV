@@ -1,16 +1,36 @@
 """Category choices and fixed recording destinations for the live and history pages."""
 
 from copy import deepcopy
+from datetime import datetime
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLineEdit, QMenu, QPushButton, QWidget)
 
 from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD
-from .archive import CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, discover, reserve, safe, unused_file, write_manifest
+from .archive import (CATEGORIES, DEFAULT_ROOT, Jobs, TrendWriter, bundle_sources, discover,
+                      reserve, safe, unused_file, write_bundle, write_manifest)
+
+
+def recover_trace(root, identity, info, category, name, now):
+    """Find one unfinished capture from this controller, or reserve a new folder."""
+    matches = []
+    for path, data in discover(root)[0].items():
+        if (data.get("source") == "Trace" and data.get("capture_id") == info["capture_id"]
+                and data.get("state") not in ("已保存", "未触发")
+                and all(data.get("device", {}).get(k) == identity[k]
+                        for k in ("boot", "net_boot", "firmware_commit", "params"))
+                and data.get("trigger_tick") in (None, info.get("trigger_tick"))
+                and not Path(path).exists()):
+            matches.append((Path(path), data))
+    if len(matches) == 1:
+        return matches[0]
+    # Do not attach the present mode or setpoints to a historical recording.
+    return reserve(root, category, name, "Trace", dict(time=now, snapshot=None, events=[],
+                   device=identity, capture_id=info["capture_id"], trigger_tick=info.get("trigger_tick")))
 
 
 class Library(QWidget):
@@ -31,6 +51,9 @@ class Library(QWidget):
         self.name.setMaxLength(50)
         self.busy = False
         self.pending_trace = None
+        self.bundle_button = QPushButton("打包所选记录")
+        self.bundle_button.setToolTip("将当前列表勾选的已保存记录打包为 ZIP，可同时勾选 PC 趋势和高速采样。")
+        self.bundle_button.clicked.connect(self.bundle_selected)
         self.category.setToolTip(str(self.root))
         manage = QPushButton("管理")
         menu = QMenu(manage)
@@ -91,6 +114,46 @@ class Library(QWidget):
             path = path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
+    def bundle_selected(self):
+        from .panels import FILE_IO
+
+        selected = []
+        for row in range(self.e.list.count()):
+            item = self.e.list.item(row)
+            if item.isHidden() or item.checkState() != Qt.CheckState.Checked:
+                continue
+            key = item.data(self.e.path_role)
+            entry = self.e.index.get(key, {})
+            if entry.get("state") != "已保存" or entry.get("raw") != Path(key).name or not entry.get("file"):
+                self.w.report(f"请仅勾选已保存且有实验清单的记录 · {entry.get('name', key)}")
+                return
+            selected.append((Path(key), entry["source"], tuple(entry["file"])))
+        if not selected:
+            self.w.report("请先在列表中勾选需要打包的记录，可同时选择 PC 趋势和高速采样。")
+            return
+        home = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        default = Path(home) / datetime.now().strftime("实验记录_%Y%m%d_%H%M%S.zip")
+        name, _ = QFileDialog.getSaveFileName(self.e, "打包所选记录", str(default), "ZIP 压缩包 (*.zip)",
+                                             options=QFileDialog.Option.DontConfirmOverwrite)
+        if not name:
+            return
+        target = Path(name if name.lower().endswith(".zip") else name + ".zip")
+        self.bundle_button.setEnabled(False)
+        self.bundle_button.setText(f"正在打包 {len(selected)} 份记录…")
+
+        def finish(message):
+            self.bundle_button.setText("打包所选记录")
+            self.bundle_button.setEnabled(True)
+            self.w.report(message)
+
+        def ready(sources):
+            # Compression must not delay the live trend writer.
+            self.jobs.submit(lambda: write_bundle(target, sources),
+                             lambda _: finish(f"已打包 {len(selected)} 份记录 · {target}"), finish, FILE_IO)
+
+        # Queue behind any outstanding manifest or independent snapshot saves.
+        self.jobs.submit(lambda: bundle_sources(selected), ready, finish)
+
     def edit(self, rename):
         text, ok = QInputDialog.getText(self, "重命名分类" if rename else "新增分类", "新记录使用此名称，已有目录保持原位",
                                         text=self.category.currentText() if rename else "")
@@ -137,21 +200,27 @@ class Library(QWidget):
         self.w.report(message)
         self.w.refresh_controls()
 
-    def alignment_window(self):
+    def fast_window(self):
         w = self.w
         state = w.fresh_status().get("e4", {})
-        return (w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and state.get("state") == 6
-                and not state.get("wait") and not state.get("flags", 0) & 128)
+        status = w.fresh_status()
+        if (w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and not state.get("wait")
+                and status.get("selection_confirmed") and state.get("state") in (6, 9)):
+            return state["state"]
+        return None
 
-    def begin(self, source):
+    def begin(self, source, *, require_fast=False):
         w = self.w
         trace = source == "Trace"
-        fast = trace and self.alignment_window()
+        fast = self.fast_window() if trace else None
+        if require_fast and not fast:
+            w.report("驱动使能后等待手动启动，或在运行中等待下一次给定采用。")
+            return
         if self.busy or not w.identity or w.disconnecting or (not trace and w.trend_file):
             return
         if trace and (not w.records.start.isEnabled() or self.pending_trace):
             return
-        if trace and self.e.trace and getattr(self.e.trace, "record", {}).get("state") in ("待下载", "下载失败 · 待重试"):
+        if trace and self.e.awaiting_download():
             w.report("请先下载当前 Trace，保存后再开始高速记录。")
             return
         from .experiments import Capture, snapshot, stamp
@@ -168,6 +237,8 @@ class Library(QWidget):
 
         def prepare():
             record = dict(time=cap.time, snapshot=cap.params, events=[], sampling="", device=identity)
+            if trace:
+                record["channel_mask"] = 31 if fast else 15
             if identity.get("build_id") == E4_BUILD:
                 from .e42_recording import studio_revision
                 record["studio_revision"] = studio_revision()
@@ -178,7 +249,7 @@ class Library(QWidget):
             self.busy = False
             cap.path, cap.record, writer = result
             if (w.worker is not worker or not w.identity or w.disconnecting or w.closing or
-                    (trace and (not w.records.start.isEnabled() or fast != self.alignment_window())) or (not trace and w.trend_file)):
+                    (trace and (not w.records.start.isEnabled() or fast != self.fast_window())) or (not trace and w.trend_file)):
                 if writer:
                     self.jobs.submit(writer.close)
                 self.checkpoint(cap, "未开始 · 设备状态已变化")
@@ -190,8 +261,8 @@ class Library(QWidget):
             cap.record["category"] = category.split("_", 1)[1]
             if trace:
                 self.pending_trace = cap
-                w.trend_status.setText("等待 Trace 启动回执")
-                w.send("request", "trace-start", 31 if fast else 15)
+                w.trace_state.setText("等待高速采样回执")
+                w.send("request", "trace-start", cap.record["channel_mask"])
             else:
                 w.begin_trend(cap.path, writer, cap)
                 self.checkpoint(cap, "记录中")
@@ -202,21 +273,55 @@ class Library(QWidget):
         if cap and hasattr(cap, "record"):
             if cap.evidence:
                 cap.record["e42"] = cap.evidence.report
+            if cap.record.get("channel_mask") == 31 or (cap.record.get("capture") or {}).get("channel_mask") == 31:
+                label = "已就绪" if state == "高速记录中" else state
+                sampling = f"高速采样 · 10 kHz · {label}"
+            else:
+                sampling = f"{state} · {cap.elapsed():.2f} s"
             cap.record.update(state=state, events=cap.events, snapshot=cap.params,
-                              sampling=f"{state} · {cap.elapsed():.2f} s", capture_id=cap.capture_id)
+                              sampling=sampling, capture_id=cap.capture_id)
             self.save(cap.path, cap.record, cap)
 
     def download(self):
         cap = self.e.trace
         r = self.w.records
         if cap and hasattr(cap, "record") and cap.capture_id == r.info.get("capture_id"):
-            if cap.record["state"] == "已保存":
+            if cap.record["state"] == "已保存" and cap.path.is_file():
                 self.w.report(f"已下载 · {cap.path}")
                 return
             if cap.path.exists() or cap.path.with_name(cap.path.name + ".partial").exists():
                 cap.path = unused_file(cap.path.parent, "trace", ".ndjson")
                 cap.record["raw"] = cap.path.name
             r.begin_download(cap.path)
+        elif r.info.get("channel_mask") == 31 and self.w.identity.get("e4_schema") == 7:
+            from .experiments import Capture, stamp
+            if self.busy or r.downloading:
+                return
+            if (prior := self.e.saved_capture(r.info)) and Path(prior).is_file():
+                self.w.report(f"已下载 · {prior}")
+                return
+            info, identity, root = dict(r.info), dict(self.w.identity), self.root
+            worker, now = self.w.worker, stamp()
+            n = self.category.currentIndex()
+            category = f"{n+1:02}_{self.categories[n]}"
+            name = self.name.text().strip() or f"恢复高速采样_{info['capture_id']}"
+            self.busy = True
+
+            def ready(result):
+                self.busy = False
+                if (worker is not self.w.worker or not r.download.isEnabled()
+                        or any(r.info.get(k) != info.get(k) for k in ("capture_id", "trigger_tick"))):
+                    self.w.report("控制器或采样状态已变化，请重新读取记录状态")
+                    return
+                cap = self.e.trace = Capture(self.w)
+                cap.path, cap.record = result
+                cap.record["channel_mask"] = info["channel_mask"]
+                cap.params, cap.time = cap.record.get("snapshot"), cap.record["time"]
+                cap.events = cap.record["events"]
+                cap.duration, cap.evidence, cap.capture_id = 0, None, info["capture_id"]
+                self.download()
+
+            self.jobs.submit(lambda: recover_trace(root, identity, info, category, name, now), ready, self.fail)
         else:
             r.choose_download()
 

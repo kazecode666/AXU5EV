@@ -57,7 +57,7 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
 #endif
     switch (c->op) {
     case E2_COMMAND: {
-        if (c->arg > AX05A_LAST_ACTION || c->value > AX05A_ALIGNMENT ||
+        if (c->arg > AX05A_LAST_ACTION || c->value > AX05A_LAST_MODE ||
             stop != (c->arg == AX05A_STOP)) break;
         Ax05aReply reply = motor_control_submit((Ax05aRequest){
             .schema = AX05A_SCHEMA, .action = (Ax05aAction)c->arg,
@@ -97,6 +97,11 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
     case E2_CAL:
         out->ok = ax05a_an706_calibration(c->arg, c->value);
         break;
+#ifdef E4_CONTROL
+    case E4_FAULT_READ:
+        out->ok = e4_fault_read(c->arg, &out->record);
+        break;
+#endif
     case E2_TRACE_START:
         out->ok = ax05a_trace_start(c->arg);
         break;

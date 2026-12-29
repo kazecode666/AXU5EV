@@ -1,4 +1,5 @@
 {
+  "u_test_limit": 0.5,
   "i_trip": 1.5,
   "v_trip": 30,
   "v_margin": 10,
