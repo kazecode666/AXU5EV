@@ -231,12 +231,12 @@ class Flow(unittest.TestCase):
         self.run_unified(False, bus=True, normal_end=True)
 
     @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
-    def test_app12b_delivery(self):
+    def test_app13_delivery(self):
         # Keep the exact compiled pair identity when only Studio/docs changed.
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
                         "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
-            for case in ("wrong", "correct"):
+            for case in ("correct", "reference", "trend", "wrong"):
                 self.run_unified(False, bus=True, normal_end=True, power=True, delivery=case)
 
     def test_power_current_sum(self):
@@ -612,12 +612,25 @@ class Flow(unittest.TestCase):
         self.assertEqual([r["action"] for r in traffic if r["verb"] == "command"],
                          [Action.LAMP, *sequence, Action.CH5_EXIT, *sequence, Action.STOP])
 
-    def check_delivery(self, w, board, traffic, replies, confirm, samples, phase_offset, case):
+    def check_delivery(self, w, board, traffic, replies, confirm, samples, phase_offset, new_trend, case):
         from scripts.motor_control_studio.telemetry import export_csv, load_record
         a, e = w.an706_panel, w.e4
         before = a.applied
         until(lambda: e.apply_bus.isVisible() and e.apply_bus.isEnabled())
         self.assertEqual(w.identity["firmware_commit"], ALIGNMENT_FIRMWARE)
+        if case == "reference":
+            confirm(w.quick_prep["确认行程零点"])
+            until(lambda: w.control["e4"]["flags"] & 4 and e.busy is None)
+        elif case == "trend":
+            previous = w.experiments.pc
+            e.apply_bus.click()
+            self.assertTrue(e.pending)
+            new_trend("CH5 重开记录")
+            self.assertIsNot(previous, w.experiments.pc)
+            self.assertFalse(e.pending)
+        until(lambda: e.apply_bus.isVisible() and e.apply_bus.isEnabled())
+        self.assertIs(a.bus.context[-1], w.experiments.pc)
+        self.assertEqual(a.applied, before)
         e.apply_bus.click()
         self.assertTrue(e.pending and "同一套实物" in e.prompt.text() and "57638" in e.prompt.text())
         e.cancel()
@@ -631,7 +644,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app12b rejected G24+1, unsaved", flush=True)
+            print("PASS app13 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -646,10 +659,13 @@ class Flow(unittest.TestCase):
         history = load_calibration(w.library.root, w.identity, "")
         self.assertFalse(history["reviewed"] or history["eligible"])
         self.assertTrue(all(p["firmware_commit"] != ALIGNMENT_FIRMWARE for p in history["windows"]))
-        confirm(w.quick_prep["确认行程零点"])
-        until(lambda: w.control["e4"]["flags"] & 4)
+        if case != "reference":
+            confirm(w.quick_prep["确认行程零点"])
+            until(lambda: w.control["e4"]["flags"] & 4)
         self.assertFalse(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app12b mask=23 version=3 G24=57638 B16=16013616 bench blocked", flush=True)
+        print("PASS app13", case, "mask=23 version=3 G24=57638 B16=16013616 bench blocked", flush=True)
+        if case != "correct":
+            return
         with patch("scripts.motor_control_studio.e4.bench_review", return_value="offline only"), \
                 patch("scripts.motor_control_studio.parameters.bench_review", return_value="offline only"):
             e.review_identity = None
@@ -678,6 +694,9 @@ class Flow(unittest.TestCase):
         export_csv(csv, info, rows)
         read = csv_rows(csv)
         self.assertEqual((len(read), read[-1]["duty_u"], read[-1]["pwm_en"]), (256, "0.5", "1"))
+        self.assertEqual(read[-1]["speed_trip_enabled"], "0")
+        self.assertTrue(all(r["speed_trip_enabled"] == ("0" if r["control_state"] == "7" else "1")
+                            for r in read))
         self.assertIn("256/256", w.records.file_state.text())
         print("PASS manual ALIGN -> READY -> END, downloaded, reopened and exported 256/256", flush=True)
 
@@ -741,10 +760,31 @@ class Flow(unittest.TestCase):
             self.assertEqual(w.control["drive_status"] & 15, 3)
             w.records.start.click()
             until(lambda: w.records.info.get("channel_mask") == 31 and w.records.info.get("active"))
+            start = w.actions[Action.ALIGN_START]
+            received, cfg, sample = w.monitor.received, w.an706_panel.applied, w.latest
+            for reason in ("反馈过期", "三相校准", "CH5 无效"):
+                if reason == "反馈过期":
+                    w.monitor.received = monotonic() - 1
+                elif reason == "三相校准":
+                    w.an706_panel.applied = None
+                else:
+                    w.latest = dict(sample, e4=dict(sample["e4"], sample_bus_valid=False))
+                e.refresh()
+                self.assertFalse(start.isEnabled())
+                self.assertIn(reason, w.reason.text())
+                self.assertNotIn("开始对齐", w.reason.text())
+                w.monitor.received, w.an706_panel.applied, w.latest = received, cfg, sample
+                e.refresh()
+                self.assertTrue(start.isEnabled())
+                self.assertIn("短窗已就绪，手动开始对齐", w.reason.text())
         act(Action.ALIGN_START)
         exercise(7)
+        if window:
+            self.assertEqual(w.latest["speed_trip_enabled"], 0)
+            self.assertIn("超速判停未启用", w.reason.text())
         exercise(8)
         if window:
+            self.assertEqual(w.latest["speed_trip_enabled"], 1)
             until(lambda: w.records.info.get("full"))
             return
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
@@ -1042,7 +1082,7 @@ class Flow(unittest.TestCase):
                     self.assertTrue(a.apply.isEnabled())
                     self.assertIn("CH5", w.reason.text())
                     if delivery:
-                        return self.check_delivery(w, board, traffic, replies, confirm, samples, phase_offset, delivery)
+                        return self.check_delivery(w, board, traffic, replies, confirm, samples, phase_offset, new_trend, delivery)
                     if relay:
                         self.relay_cycles(w, board, samples, phase_offset, root, traffic, confirm, relay)
                         break

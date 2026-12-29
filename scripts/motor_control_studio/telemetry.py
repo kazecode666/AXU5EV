@@ -84,7 +84,8 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_speed_valid", "reset_fault", "reset_epoch", "first_current_valid", "first_stage",
              "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
              "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
-             "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24")
+             "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24",
+             "speed_trip_enabled")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -267,6 +268,8 @@ def display_value(sample, series):
 
 def e4_csv(sample):
     values = dict(sample.get("e4", {}), r5_frame=sample.get("r5_frame"))
+    if "speed_trip_enabled" in sample:
+        values["speed_trip_enabled"] = sample["speed_trip_enabled"]
     values.setdefault("first_peak_raw_q24", values.get("first_peak_q24"))
     values["first_peak_q24"] = first_peak_q24(values)
     values["first_speed_um_s"] = first_speed_um_s(values)
@@ -428,7 +431,7 @@ def flat_adc_values(sample):
 
 ALIGN_FIELDS = ("pl_sequence", "p0_valid", "p0_target", "p0_version", "foc_reference_version",
                 "control_state", "alignment_state", "alignment_done", "stage_readback", "pwm_receipt",
-                "fault", "stop_reason")
+                "fault", "stop_reason", "speed_trip_enabled")
 ALIGN_DERIVED = ("pwm_en", "electrical_angle_rad", "duty_u", "duty_v", "duty_w", "dq_limit_observed")
 
 

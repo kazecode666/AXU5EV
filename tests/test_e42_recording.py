@@ -465,14 +465,19 @@ class Recording(unittest.TestCase):
                  first_sample_flags=7 << 10, first_expected_enable=15)
         self.assertIn("CH5 独立标定", first_fault(e))
         self.assertIn("实际 7 / 期望 15", first_fault(e))
+        e.update(first_state=7, first_flags=0, first_reason=13, first_v_limit_um_s=0, first_speed_valid=1, first_speed_um_s=-40000)
+        self.assertIn("-40 / 对齐期间超速判停未启用", first_fault(e))
+        self.assertIn("不可用 / 对齐期间超速判停未启用", first_fault(dict(e, first_speed_valid=0)))
         path = self.root / "first_frame.csv"
         writer = TrendCsv(path, e4=True)
         row = sample(1)
         row["e4"].update(e)
+        row["speed_trip_enabled"] = 0
         writer.append(row)
         writer.close()
         restored = read_page(path, PageStart())[0][0][1]["e4"]
         self.assertEqual(first_fault(restored), first_fault(e))
+        self.assertEqual(restored["speed_trip_enabled"], 0)
         e.update(first_flags=0, first_reason=25, first_detail=9, first_sum_valid=0)
         self.assertIn("三相采样异常", first_fault(e))
         self.assertNotIn("校准失败", first_fault(e))

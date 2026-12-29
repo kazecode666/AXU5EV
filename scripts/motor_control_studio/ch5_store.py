@@ -23,7 +23,7 @@ def measurement_profile(identity, chain):
     return dict(chain=chain.strip(), adc_range=ADC_RANGE, **{key: identity[key] for key in keys})
 
 
-# Only the accepted d4/app11 P3 windows may cross into this exact d4/app12b
+# Only the accepted d4/app11 P3 windows may cross into this exact d4/app13
 # pair. The digest covers the entire original evidence including boot, source,
 # ADC configuration, channel label, firmware commit, fingerprint and ticks.
 ACCEPTED_WINDOWS = "bf2402d9ad4a9855c473760a577a4011a5f5f6748ae9a929f178d7ea219befa6"

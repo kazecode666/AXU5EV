@@ -83,6 +83,7 @@ class BusForm(QGroupBox):
         self.panel = panel
         self.studio = self.draft = self.context = None
         self.pending_checked = False
+        self.pending_round = None
         self.windows = [None] * 3
         self.voltage_state = None
         self.revision = 0
@@ -364,6 +365,7 @@ class BusForm(QGroupBox):
         return self.result.text()
 
     def withdraw(self):
+        self.pending_round = None
         self.voltage_state = None
         self.draft = self.context = None
         self.apply.setEnabled(False)
@@ -486,10 +488,15 @@ class BusForm(QGroupBox):
             return
         if result:
             self.populate(result)
-            self.reviewed.setText("三点实测复核已接受 · 应用时确认同一套实物")
-            self.reviewed.setChecked(True)
-            self.calculate()
+            self.review_pending()
             self.persist.setText(f"已接受的实测结果 · {result['source']} · 待确认同一套实物，未下发")
+
+    def review_pending(self):
+        self.reviewed.setText("三点实测复核已接受 · 应用时确认同一套实物")
+        self.reviewed.setChecked(True)
+        self.calculate()
+        if self.draft:
+            self.pending_round = self.context[:-1]  # exclude the PC recording
 
     def evaluate(self):
         pairs = [[edit.text() for edit in pair] for pair in self.inputs]
@@ -615,8 +622,15 @@ class BusForm(QGroupBox):
         if not context and e and e.pending and e.pending[0] in (self.apply, self.revoke):
             e.cancel()
         if self.context and self.context != context:
+            # Retain only an untouched local proposal, never its confirmation.
+            proposal = self.pending_round
             self.invalidate()
+            self.pending_round = proposal
             self.result.setText("本轮资格已变化 · 请重新核对")
+        if context and self.pending_round and not self.draft:
+            proposal, self.pending_round = self.pending_round, None
+            if context[:-1] == proposal:
+                self.review_pending()
         allowed = self.panel.e4_allowed
         self.apply.setEnabled(bool(context and self.draft and self.apply in allowed))
         self.revoke.setEnabled(bool(context and self.panel.applied.mask & 16 and self.revoke in allowed))

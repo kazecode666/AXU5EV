@@ -9,7 +9,7 @@ from scripts.motor_control_client import e4_firmware_matches
 E4_BUILD = "mbdl4-e4-unified-3"
 E4_APP = 0x45344106
 E4_PL = 0x45345004
-ALIGNMENT_FIRMWARE = "87a52c390393e031ac6e17381c1f50ada665c51a"
+ALIGNMENT_FIRMWARE = "7a2fc9172998be95914f71f96283f16cb46d95f5"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -106,7 +106,7 @@ def describe(confirmed, cfg=CONFIG):
         lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
         lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
-                     f"速度 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
+                     f"常规速度阈值 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
     else:
         lines.append("实测电流、速度保护未配置，禁止启动")
     for title, fields in GROUPS:

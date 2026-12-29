@@ -49,9 +49,12 @@ def first_speed_text(e):
 def first_fault(e):
     if not e.get("first_reason"):
         return "无首故障记录"
+    limit = e["first_v_limit_um_s"]
+    protection = ("对齐期间超速判停未启用" if not limit and e.get("first_state") == 7
+                  else f"±{limit/1000:g} mm/s")
     return (f"首故障 #{e['first_sample']} · {first_cause(e)}\n"
             f"三相代数和 {first_sum_text(e)} · 单相电流峰值 / 阈值 {first_peak_text(e)} / {e['first_i_limit_q24']/2**24:g} A\n"
-            f"速度 / 阈值 {first_speed_text(e)} / ±{e['first_v_limit_um_s']/1000:g} mm/s")
+            f"速度 / 阈值 {first_speed_text(e)} / {protection}")
 
 
 def status_event(s):
@@ -258,19 +261,22 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not s.get("selection_confirmed"):
             return "预充已确认 · 请提交并确认对齐模式。"
         return "CLEAR 已回读 · 可以 ARM。" if s.get("clear_confirmed") else "模式已确认 · 请求控制器 CLEAR。"
-    if phase == 6 and not flags & 128:
-        return "驱动已使能 · PWM 仍关。准备好记录后手动开始对齐。"
+    if phase == 6:
+        return "驱动已使能 · PWM 仍关，等待启动条件。"
     if phase == 5:
         return "已人工确认吸合 · 等待使能" if flags & 64 else "继电器触点待现场确认"
     if phase == 7:
-        return f"对齐中 · {e['align_frames']} / 42000 拍"
+        text = f"对齐中 · {e['align_frames']} / 42000 拍"
+        if sample.get("speed_trip_enabled") == 0:
+            text += " · 超速判停未启用" + ("" if sample.get("speed_valid") else " · 测速无效")
+        return text
     if phase == 9:
         if s["selected_mode"] == Mode.POSITION and not position_ready(s, sample):
             return "位置模式等待就绪，暂不能发送目标。"
         return "可更新给定或结束实验。暂停保留继电器，不保持位置。"
     return ("禁止态 · 继电器释放后母线仍可能带电。", "核对反馈、采样参数和实际零流。",
             "核对三相零偏及机械基准。", "选定对齐并确认，核对 CLEAR 后准备。",
-            "已准备 · 等待继电器请求", "", "已使能 · 等待人工启动")[phase]
+            "已准备 · 等待继电器请求", "")[phase]
 
 
 class FeedbackGate:
@@ -769,8 +775,11 @@ class E4Panel:
             panel.finish("校准中止 · 本轮反馈或操作条件已失效", True)
         if phase == 1 and not (self.calibrated(s, sample) and self.can_apply(s, sample)):
             allowed.difference_update((Action.PREPARE, Action.REFERENCE))
-        if phase in range(3, 10) and not (trip and self.calibrated(s, sample) and bus_for_power(sample)):
-            allowed.intersection_update({Action.END, Action.PAUSE})
+        if phase in range(3, 10):
+            calibrated = self.calibrated(s, sample)
+            bus_ready = bus_for_power(sample)
+            if not (trip and calibrated and bus_ready):
+                allowed.intersection_update({Action.END, Action.PAUSE})
         if panel.stop_check and panel.stop_check.action == Action.END and not panel.stop_check.closed:
             allowed.discard(Action.END)
         if self.pending:
@@ -842,9 +851,18 @@ class E4Panel:
                 reason = "预充已确认 · 选择对齐并提交模式。"
             elif not s.get("selection_confirmed"):
                 reason = "已提交对齐模式 · 请确认模式。"
-        if phase == 6 and w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and not e["wait"] and not e["flags"] & 128:
-            armed = w.records.info.get("active") and w.records.info.get("channel_mask") == 31
-            reason = "PWM 仍关 · " + ("短窗已就绪，手动开始对齐。" if armed else "可先开启对齐短窗，再手动开始对齐。")
+        if phase == 6 and w.actions[Action.ALIGN_START].isEnabled():
+            reason = "PWM 仍关 · 手动开始对齐。"
+            if w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+                armed = w.records.info.get("active") and w.records.info.get("channel_mask") == 31
+                reason = "PWM 仍关 · " + ("短窗已就绪，手动开始对齐。" if armed else "可先开启对齐短窗，再手动开始对齐。")
+        elif phase == 6 and trip and not e["wait"] and not s["stop_pending"]:
+            if not sample or not sample.get("qep_feedback_qualified"):
+                reason = "反馈过期或未就绪 · 禁止启动，请核查。"
+            elif not bus_ready:
+                reason = "CH5 无效 · 等待同帧电压回读。"
+            elif not calibrated:
+                reason = "本轮三相校准资格已失效 · 禁止启动，请核查。"
         exit_check = panel.stop_check
         ending = bool(exit_check and exit_check.action == Action.END)
         if ending and exit_check.result == "pending":
