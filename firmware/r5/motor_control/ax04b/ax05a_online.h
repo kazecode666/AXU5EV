@@ -203,7 +203,7 @@ typedef struct {
     uint32_t adopted_revision, adopted_mode;
     double adopted_id_a, adopted_iq_a, adopted_angle_rad;
     double adopted_speed_mm_s, adopted_position_mm;
-    double v_limit, v_plan_mm_s;
+    double v_limit, v_pos, v_plan_mm_s;
     uint64_t adopted_tick, ptp_tick;
     uint32_t ptp_phase, ptp_cycles, ptp_leg;
 #endif

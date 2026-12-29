@@ -117,9 +117,9 @@ _Static_assert(offsetof(Call, position) == 72 && offsetof(Mailbox, rx) == 192 &&
 #ifdef E4_CONTROL
 _Static_assert(sizeof(E4Plan) == 56 && sizeof(Call) == 168 && sizeof(Request) == 184 &&
     offsetof(Ax05aPsFrame, sample_bus_valid) == 76 && offsetof(Ax05aPsFrame, position_mm) == 80 &&
-    offsetof(Snapshot, diag) == 744 && offsetof(Snapshot, result) == 1192 &&
-    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1968 && sizeof(E4Status) == 592 &&
-    offsetof(Snapshot, r5_commit) == 2560 && sizeof(Snapshot) == 2608 && sizeof(Mailbox) == 2816, "E4 ABI mismatch");
+    offsetof(Snapshot, diag) == 752 && offsetof(Snapshot, result) == 1200 &&
+    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1984 && sizeof(E4Status) == 592 &&
+    offsetof(Snapshot, r5_commit) == 2576 && sizeof(Snapshot) == 2624 && sizeof(Mailbox) == 2880, "E4 ABI mismatch");
 #else
 _Static_assert(sizeof(Call) == 112 && sizeof(Request) == 128 &&
     offsetof(Snapshot, diag) == 640 && offsetof(Snapshot, result) == 1088 &&

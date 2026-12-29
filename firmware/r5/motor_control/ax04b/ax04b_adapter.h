@@ -79,7 +79,7 @@ typedef struct {
     uint32_t host_status, host_accept_count, host_reject_count;
     bool host_ready;
 #ifdef E4_CONTROL
-    double target_accepted_mm, v_plan_mm_s;
+    double target_accepted_mm, v_plan_mm_s, v_pos_mm_s;
 #endif
 #endif
 } Ax04bModelResult;

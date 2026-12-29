@@ -871,8 +871,9 @@ static void e4_begin_move(const Ax05aRequest *request, double hold)
     }
 }
 
-/* V/A/J are latched in ERT on MOVE. Keep v_pos in force through the
- * current leg even after cancellation. No foreground timer or model copy. */
+/* Only ERT can accept a MOVE. These are candidate limits. A rejection
+ * or same-target id change keeps the active position cap in the model.
+ * Actual v_pos comes from the same ERT output as the resulting reference. */
 static void e4_motion_limits(Ax04bCommand *c)
 {
     const E4Plan *p = c->online_mode == AX05A_POSITION && drive.ptp_revision &&

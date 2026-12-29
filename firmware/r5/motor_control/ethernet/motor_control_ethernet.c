@@ -175,6 +175,7 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     if (sample->groups & AX05A_PS) {
         append(response, ",\"speed_trip_enabled\":1,\"v_trip\":%.17g", (double)MC_V_TRIP);
         REAL_FIELD(ps, v_limit);
+        REAL_FIELD(ps, v_pos);
         REAL_FIELD(ps, v_plan_mm_s);
         UINT_FIELD(ps, ptp_phase);
         UINT_FIELD(ps, ptp_cycles);

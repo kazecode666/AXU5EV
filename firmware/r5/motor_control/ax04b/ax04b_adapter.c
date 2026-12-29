@@ -271,6 +271,7 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
 #ifdef E4_CONTROL
     result->target_accepted_mm = y->runtime_frame[23];
     result->v_plan_mm_s = y->v_plan_mm_s;
+    result->v_pos_mm_s = y->v_pos_mm_s;
 #endif
     result->speed_ref_mm_s = y->runtime_frame[2];
     result->position_loop_speed_ref_mm_s = AXU5EV_Motor_Control_System_DW.obs_v_ref_pos;

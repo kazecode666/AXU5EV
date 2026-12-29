@@ -1231,7 +1231,7 @@ static void frame_interrupt(void *unused)
 #ifdef E4_CONTROL
             .sample_bus_valid = (e4.flags & E4_BUS_VALID) != 0u,
             .stage_readback = drive.stage_readback, .control_state = sample_state,
-            .v_limit = e4.v_limit, .v_plan_mm_s = result.v_plan_mm_s,
+            .v_limit = e4.v_limit, .v_pos = result.v_pos_mm_s, .v_plan_mm_s = result.v_plan_mm_s,
 #endif
             .host_status = host_receipt_status, .host_receipt_revision = host_receipt_revision,
             .position_mm = result.position_mm, .speed_mm_s = result.speed_mm_s,
