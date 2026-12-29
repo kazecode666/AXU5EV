@@ -9,7 +9,7 @@
 | 限值、操作步骤、B2 参数核对 | [操作卡](../../verification/experiment/e4/review115/CARD.md) |
 | 界面及操作证据 | [五模式与未采用提示](../../verification/experiment/e4/review115/ui/README.md) · [窄窗口](../../verification/experiment/e4/review115/ui/narrow.png) |
 | 方向、原码、CH5、FOC、死区、PL 保护 | [XSim 与实现报告](../../verification/experiment/e4/review115/pl/README.md) · [参数源](../../simulation/MotorControl/init_params.m) |
-| 采用与反馈 | [54 个中断用例、双核连续回环、位置拒绝边界](../../verification/experiment/e4/review115/CONTROL.md) |
+| 采用与反馈 | [61 个中断用例、双核连续回环、位置拒绝边界](../../verification/experiment/e4/review115/CONTROL.md) |
 | 记录 | [连续窗口](../../verification/experiment/e4/review115/ui/history.png) · [提前保护](../../verification/experiment/e4/review115/ui/fault.png) · [故障拍回看](../../verification/experiment/e4/review115/ui/fault-history.png) |
 | 构建与版本 | [核对结果和回退校验](../../verification/experiment/e4/review115/README.md) · [配套文件清单](../../verification/experiment/e4/review115/manifest.json) |
 
