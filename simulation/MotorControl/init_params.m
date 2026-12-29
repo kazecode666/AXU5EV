@@ -22,7 +22,7 @@ c.zero_n = 1024;
 c.i_gain = 0.00346790660511364;
 c.dc_gain = c.i_gain;
 c.u_gain = 0.0030517578125;
-c.phase_sign = [1 1 1]; % Ia Ib Ic，现场确认
+c.phase_sign = [-1 -1 -1]; % CH1/2/3 = A/B/C，桥臂流向电机为正
 c.qep_sign = 1;
 
 %% 电流环

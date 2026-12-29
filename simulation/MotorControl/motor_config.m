@@ -11,6 +11,8 @@ if unified
     assert(~any(present) && isequaln(c,init_params()),'E4 requires current daily parameters');
     spec=jsondecode(fileread(fullfile(fileparts(mfilename('fullpath')),'e4.json')));
     c.u_gain=spec.u_gain;
+    c.u_test_limit=spec.u_test_limit;
+    c.u_test_q24=round(c.u_test_limit*2^24);
     for name=guard
         c.(name{1})=spec.(name{1});
     end
