@@ -259,10 +259,21 @@ enum { PS_HISTORY = 512 };
 static unsigned ps_index(uint32_t id) { return (id >> 2) & (PS_HISTORY - 1u); }
 static unsigned window_end;
 static volatile struct {
-    bool waiting, update, triggered;
-    uint32_t revision, id;
+    bool waiting, update, triggered, ended;
+    uint32_t revision, id, end_id;
     uint64_t tick;
 } trigger;
+
+/* Latch the boundary where the drive leaves RUN, even if the cooperative
+ * reader does not get CPU time until much later. A repeated STOP is inert. */
+static void end_trigger(uint32_t id)
+{
+    if (!trigger.ended && (trigger.waiting || trigger.triggered)) {
+        trigger.waiting = false;
+        trigger.end_id = id;
+        trigger.ended = true;
+    }
+}
 #else
 enum { PS_HISTORY = 4 };
 #endif
@@ -2543,6 +2554,9 @@ static bool read_snapshot(Ax05aSample *sample, bool history, uint32_t id)
             return true;  /* Retain the real ADC/PS frame, invalidate unmatched FOC. */
 #endif
     }
+#ifdef E4_CONTROL
+    else if (history) return true; /* Cannot tie FOC/PWM to an adopted P0. */
+#endif
     if ((foc_flags & 6u) == 2u && foc_id == sample->sample_id && foc_tick == sample->tick) {
 #ifdef E4_CONTROL
         sample->ps.voltage_ref = (foc_flags & (1u << 8)) != 0;
@@ -2730,6 +2744,7 @@ bool ax05a_trace_start(uint32_t groups)
 #ifdef E4_CONTROL
     window_end = 0;
     trigger.triggered = false;
+    trigger.ended = false;
     trigger.update = e4.state == E4_RUN;
     trigger.revision = drive.adopted_revision;
     trigger.waiting = groups == E4_ALIGN_TRACE;
@@ -2812,17 +2827,25 @@ static bool published(uint32_t id, uint32_t now)
 
 void e4_fault_poll(void)
 {
-    const uint32_t key = irq_lock();
-    const uint32_t reason = e4.first_reason, id = e4.first_sample, now = last_feedback.id;
-    irq_unlock(key);
-    if (!reason) {
+    /* Unlatched is the common path. No interrupt masking or diagnostic IO. */
+    if (!e4.first_reason) {
         first_valid = false;
         return;
     }
+    const uint32_t id = e4.first_sample;
     if (first_valid && first_frame.sample_id == id) return;
+    const uint32_t now = last_feedback.id;
     if (!published(id, now)) return;
-    first_valid = read_snapshot(&first_frame, true, id);
-    if (first_valid && read_rt(E4_TRIP_REASON) && read_rt(E4_TRIP_ID) == id) {
+    const bool expired = now - id >= PS_HISTORY * AX04B_ID_STEP;
+    first_valid = !expired && read_snapshot(&first_frame, true, id);
+    if (read_rt(E4_TRIP_REASON) && read_rt(E4_TRIP_ID) == id) {
+        if (!first_valid) {
+            /* A long foreground stall can lose the P2509 slot. Only the
+             * separate PL trip registers survive. No timestamp substitution. */
+            first_frame = (Ax05aSample){.schema = AX05A_SCHEMA, .sample_id = id,
+                .tick = UINT64_MAX, .groups = AX05A_ADC, .an706 = {.present = true}};
+            first_valid = true;
+        }
         /* These words persist across the urgent PL inhibit. Do not substitute
          * the next conversion or put a current through another gain. */
         const uint32_t valid = read_rt(E4_TRIP_PHASE);
@@ -2832,7 +2855,8 @@ void e4_fault_poll(void)
             first_frame.ib_a = diagnostic_fixed(read_rt(E4_TRIP_IB), 0x1p-24);
             first_frame.ic_a = diagnostic_fixed(read_rt(E4_TRIP_IC), 0x1p-24);
             first_frame.current_valid = true;
-            adc->valid_mask |= 7u;
+            adc->current_sum_a = first_frame.ia_a + first_frame.ib_a + first_frame.ic_a;
+            adc->valid_mask |= 7u | 32u;
         }
         if (valid & 0x800u) {
             adc->vdc_v = read_rt(E4_TRIP_UDC) * 0x1p-24;
@@ -2870,7 +2894,8 @@ static bool next_window_sample(Ax05aSample *sample)
     Ax05aTraceInfo *t = &online_trace;
     const uint32_t key = irq_lock();
     const uint32_t state = e4.state, now = last_feedback.id;
-    const uint32_t end = e4.first_reason ? e4.first_sample : now;
+    const bool ended = trigger.ended;
+    const uint32_t end = trigger.end_id;
     if (!t->triggered && trigger.triggered) {
         t->triggered = true;
         t->trigger_id = trigger.id;
@@ -2878,7 +2903,6 @@ static bool next_window_sample(Ax05aSample *sample)
         t->trigger_revision = trigger.revision;
     }
     irq_unlock(key);
-    const bool ended = state != E4_DRIVE_ENABLED && state != E4_ALIGNMENT && state != E4_RUN;
     if (!t->triggered) {
         if (ended || (t->update_trigger && state != E4_RUN)) freeze_window();
         return false;

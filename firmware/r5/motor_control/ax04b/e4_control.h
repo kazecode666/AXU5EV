@@ -159,6 +159,7 @@ static void e4_revoke(StopReason reason)
         e4.first_i_limit_q24 = MC_TRIP_Q24;
         trip_latch = reason;
     }
+    end_trigger(e4.first_reason ? e4.first_sample : drive.id);
     if (e4.flags & E4_CH5_MODE) (void)ch5_write(0);
     if (reason != AX04B_STOP_REQUEST) same_power = false;
     else if (e4.state != E4_STOP) same_power = !e4.first_reason && drive.recovered;
@@ -206,6 +207,7 @@ static void e4_exit(bool hold)
     e4.state = E4_STOPPING;
     e4.wait = 0;
     e4.exit_sample = drive.id;
+    end_trigger(drive.id);
     e4.pwm_off_sample = e4.en_off_sample = e4.relay_off_sample = 0;
     e4_flag(E4_HOLD, hold);
     e4_forget_selection();
