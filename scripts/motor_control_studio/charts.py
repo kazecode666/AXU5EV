@@ -102,6 +102,7 @@ class Charts(ScopeTools, QWidget):
         self.colors = {}
         self.zoom_buttons = []
         self.plots, self.curves = [], {}
+        self.isolated = {}
         self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
         self.event_lines = {}
@@ -150,9 +151,8 @@ class Charts(ScopeTools, QWidget):
             chart.showGrid(x=True, y=True, alpha=0.16)
             chart.hideButtons()
             for name, key, _, _, color in series:
-                pen_style = Qt.PenStyle.DashLine if key in REFERENCE_FIELDS else Qt.PenStyle.SolidLine
-                if key in REFERENCE_FIELDS:
-                    color = "#D87C18"
+                reference = key in REFERENCE_FIELDS or key in ("ud_ref_v", "uq_ref_v")
+                pen_style = Qt.PenStyle.DashLine if reference else Qt.PenStyle.SolidLine
                 self.colors[key] = color
                 self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
                 self.selection.addItem(f"{name}  /  {unit}", key)
@@ -539,8 +539,30 @@ class Charts(ScopeTools, QWidget):
             item.label.setToolTip(item.toolTip())
             self.plots[index].addItem(item, ignoreBounds=True)
             self.event_lines[key] = item
-        for n, key in enumerate(sorted(events)):
-            self.event_lines[key].label.setPosition(.15 + .18 * (n % 4))
+        self.place_events()
+
+    def place_events(self):
+        # Reserve space in screen pixels. Keep every event line and its full
+        # tooltip when the text would overlap, and reveal it again on zoom.
+        if not self.event_lines:
+            return
+        plot = self.plots[next(iter(self.event_lines))[0]]
+        box = plot.getViewBox()
+        left, right = box.viewRange()[0]
+        scale = box.width() / max(right - left, 1e-12)
+        lanes = max(1, min(4, int(box.height() / 25)))
+        spaces = [float("-inf")] * lanes
+        for key in sorted(self.event_lines):
+            label = self.event_lines[key].label
+            x = (key[1] - left) * scale
+            width = label.boundingRect().width() + 8
+            start = max(0., min(x - width / 2, box.width() - width))
+            lane = next((i for i, end in enumerate(spaces) if start >= end), None)
+            visible = lane is not None and left <= key[1] <= right
+            label.setVisible(visible)
+            if visible:
+                label.setPosition((lane + .6) / (lanes + .4))
+                spaces[lane] = start + width
 
     def show_rows(self, rows, window=None):
         if self.positions and self.rows != tuple(rows):
@@ -563,9 +585,25 @@ class Charts(ScopeTools, QWidget):
         for line in (line for i in self.indices for line in self.series[i]):
             data = np.array([display_value(sample, line) for _, sample in self.rows], dtype=float)
             curve = self.curves[line[1]]
-            single = np.count_nonzero(np.isfinite(data)) == 1
+            valid = np.isfinite(data)
+            single = np.count_nonzero(valid) == 1
             curve.setData(self.x, data, connect="finite", symbol="o" if single else None,
                           symbolSize=5, symbolBrush=self.colors[line[1]], symbolPen=None)
+            # An independent final ADC frame can follow a feedback epoch
+            # boundary. The line must break there, yet the sample itself
+            # must remain visible, even with earlier valid points.
+            lone = valid.copy()
+            lone[1:] &= ~valid[:-1]
+            lone[:-1] &= ~valid[1:]
+            key = line[1]
+            if not single and lone.any():
+                if key not in self.isolated:
+                    marker = self.isolated[key] = pg.ScatterPlotItem(size=7, pen=None)
+                    marker.setParentItem(curve)
+                self.isolated[key].setData(x=self.x[lone], y=data[lone], brush=self.colors[key])
+                self.isolated[key].show()
+            elif key in self.isolated:
+                self.isolated[key].hide()
         self.update_hints()
         if self.dq_empty != dq_empty:
             self.dq_empty = dq_empty
@@ -604,6 +642,8 @@ class Charts(ScopeTools, QWidget):
             left, right = float(self.x.min()), float(self.x.max())
             if left == right:
                 left, right = left - 0.001, right + 0.001
+            elif len(self.rows) > 1 and self.rows[-2][1] is None:
+                right += (right - left) * 0.015
         else:
             left, right = 0., 1.
         self.synced_x = left, right
@@ -615,6 +655,7 @@ class Charts(ScopeTools, QWidget):
         self.restore()
 
     def update_stats(self):
+        self.place_events()
         self.read_cursors()
         if self.stats_bar.isHidden():
             return
