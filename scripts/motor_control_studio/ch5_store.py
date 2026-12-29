@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .ch5 import ADC_RANGE, P3_D4_PARAMS, REVIEW_REQUIRED, approved_p3, fit
 from .ch5_window import configuration_problem
-from .parameters import ALIGNMENT_FIRMWARE, E4_APP, E4_BUILD, E4_PL, matched
+from .parameters import ALIGNMENT_FIRMWARE, D5_CONFIG, D5_FIRMWARE, E4_APP, E4_BUILD, E4_PL, matched
 
 
 def measurement_profile(identity, chain):
@@ -43,7 +43,13 @@ def load_pending(root, identity, chain):
     if profile["firmware_commit"] != ALIGNMENT_FIRMWARE or not path.is_file():
         return None
     record = json.loads(path.read_bytes())
-    if not isinstance(record, dict) or record.get("profile") != profile or record.get("state") != "pending":
+    # App16's pending file stays byte-for-byte usable by the rollback Studio.
+    # Only its exact profile and the already approved, rechecked P3 windows carry over.
+    prior = dict(chain="", adc_range=ADC_RANGE, application_id=0x45344107,
+                 pl_interface_id=0x45345005, e4_abi=0x45340007, e4_schema=7,
+                 pl_hash=D5_CONFIG["pl_hash"], params=D5_CONFIG["fingerprint"], firmware_commit=D5_FIRMWARE)
+    targets = (profile,) if profile["chain"] else (profile, prior)
+    if not isinstance(record, dict) or record.get("state") != "pending" or record.get("profile") not in targets:
         return None
     result = _verify(record.get("result"), profile)
     if (record.get("origin") != p3_origin() or not approved_p3(result["windows"])

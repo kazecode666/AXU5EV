@@ -3,12 +3,12 @@ import hashlib
 import json
 from pathlib import Path
 
-from scripts.motor_control_client import e4_firmware_matches
+from scripts.motor_control_client import E4_BUILD, E4_PREVIOUS, e4_firmware_matches
 
-E4_BUILD = "mbdl4-e4-unified-3"
-E4_APP = 0x45344107
-E4_PL = 0x45345005
-ALIGNMENT_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
+E4_APP = 0x45344108
+E4_PL = 0x45345006
+D5_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
+ALIGNMENT_FIRMWARE = "4df26c6cf88728c87bd3333ced554077bcf29f23"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -24,15 +24,16 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+D5_CONFIG = load_config(Path(__file__).with_name("e4_motor_d5.json"))
 D4_CONFIG = load_config(Path(__file__).with_name("e4_motor_d4.json"))
 
 
 def config_for(info):
     global E4_CONFIG
+    if info.get("build_id") == E4_PREVIOUS:
+        return D4_CONFIG if info.get("e4_schema") == 6 else D5_CONFIG
     if info.get("build_id") != E4_BUILD:
         return CONFIG
-    if info.get("e4_schema") == 6:
-        return D4_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG
@@ -87,7 +88,7 @@ def describe(confirmed, cfg=CONFIG):
         lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
         lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
-                     f"常规速度阈值 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
+                     f"超速保护 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
     else:
         lines.append("实测电流、速度保护未配置，禁止启动")
     for title, fields in GROUPS:
