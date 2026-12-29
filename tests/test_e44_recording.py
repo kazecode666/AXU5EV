@@ -37,6 +37,19 @@ class Records(unittest.TestCase):
                         fixed_angle=True, adopted_ud_v=-.25, adopted_uq_v=.5, adopted_angle_rad=-.125,
                         duty_u_q30=1 << 29, duty_v_q30=1 << 29, duty_w_q30=1 << 29)
 
+    def test_window_span_uses_record_clock_and_counts_complete_frames(self):
+        from scripts.motor_control_studio.panels import window_profile, window_span, armed_window
+        info = dict(self.info, pl_ticks_hz=25_000_000, trigger_tick=1)
+        a = dict(self.row, tick=2**64 - 50_000, position_valid=True, speed_valid=True, valid_mask=31)
+        b = dict(a, tick=25_000, groups=2)
+        self.assertEqual(window_profile(info, [a, b]), "10 kHz · 完整帧 1/2 · 3 ms")
+        self.assertEqual(window_span(info, [a]), "0 ms")
+        self.assertEqual(window_span(info, []), "跨度未知")
+        self.assertFalse(armed_window(info))
+        info.update(count=0, active=True, triggered=False, ended_early=False)
+        self.assertEqual(armed_window(info), "已就绪，等待启动")
+        self.assertEqual(armed_window(dict(info, update_trigger=True)), "已就绪，等待新给定生效")
+
     def test_voltage_and_polarity_round_trip(self):
         for flat in (False, True):
             file = self.root / f"给定{flat}.csv"

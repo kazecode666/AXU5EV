@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
-from .panels import FILE_IO, button, label
+from .panels import FILE_IO, armed_window, button, label, window_profile, window_span
 from .parameters import config_for, version_matches
 from .selection import Selection
 from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
@@ -242,6 +242,7 @@ class Experiments(QSplitter):
         self.sessions = set()
         self.last_session = None
         self.opened_path = None
+        self.trace_summaries = {}
         self.selection_epoch = 0
         self.addWidget(sidebar)
         left = QVBoxLayout(sidebar)
@@ -260,7 +261,10 @@ class Experiments(QSplitter):
         left.addWidget(self.library)
         self.query = QLineEdit(placeholderText="搜索分类、名称、时间或备注")
         self.query.textChanged.connect(self.filter)
-        left.addWidget(self.query)
+        filters = QHBoxLayout()
+        filters.addWidget(self.query, 1)
+        filters.addWidget(self.library.bundle_button)
+        left.addLayout(filters)
         self.list = QListWidget()
         self.list.setAlternatingRowColors(True)
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -483,7 +487,7 @@ class Experiments(QSplitter):
         self.list.scrollToItem(self.list.currentItem())
         self.name.setText(data["name"])
         self.note.setText(data["note"])
-        self.overview.setPlainText(record_view.overview(data))
+        self.show_overview(key, data)
         self.notes.setCurrentIndex(0)
         from .panels import rows
         rows(self.params, list(record_view.parameters(data)) or [("无参数快照", "—", "")])
@@ -501,14 +505,27 @@ class Experiments(QSplitter):
                                                    for a in saved if isinstance(a, dict)) or "打开波形，选择有效参考与反馈区间。点率不足时无法判断带宽。")
         self.details.setPlainText("\n".join([key, *summary(data), json.dumps(data, ensure_ascii=False, indent=2)]))
 
+    def show_overview(self, key, data):
+        # Historical entries used PC stopwatch time, including the entire
+        # wait before the trigger. Keep the original metadata read-only.
+        if data.get("source") == "Trace":
+            sampling = self.trace_summaries.get(key) or (data.get("sampling") or "").split(" · PC 计时")[0]
+            data = dict(data, sampling=sampling)
+        self.overview.setPlainText(record_view.overview(data))
+
     def page_ready(self, path, segment):
         self.w.an706_panel.bus.history_changed()
         self.opened_path = str(path.absolute())
-        self.span = record_view.time_span(self.w.records.charts.rows, "当前页")
+        loaded = self.w.records.loaded
+        if loaded and loaded[0].get("channel_mask") == 31:
+            self.span = "10 kHz · " + window_span(*loaded)
+        else:
+            self.span = record_view.time_span(self.w.records.charts.rows, "当前页")
         # A CSV job can finish after selection has changed.
         if self.selected() == self.opened_path:
             self.stack.setCurrentWidget(self.w.records)
             self.show_heading()
+            self.show_overview(self.opened_path, self.index[self.opened_path])
             self.refresh_footer()
 
     def show_heading(self):
@@ -575,9 +592,7 @@ class Experiments(QSplitter):
         sampling = (f"#{info['capture_id']} · {info['count']} 帧 · PL {info['pl_ticks_hz']} Hz"
                     if info else "PC 轮询 · PL 时基 50 MHz")
         if info and info.get("channel_mask") == 31:
-            sampling = (f"10 kHz · {info['count']}/256 · 采集漏 {info.get('missed', 0)}"
-                        f" · 缺控制回读 {info.get('control_missing', '未知')}"
-                        + (" · 提前结束" if info.get("ended_early") else ""))
+            sampling = self.trace_summaries[key]
         if cap:
             if not info or info.get("channel_mask") != 31:
                 sampling += f" · PC 计时 {cap.elapsed():.2f} s"
@@ -611,6 +626,14 @@ class Experiments(QSplitter):
 
     def loaded(self, path, info):
         cap = None
+        key = str(path.absolute())
+        if info and info.get("channel_mask") == 31:
+            self.trace_summaries[key] = (
+                window_profile(info, self.w.records.loaded[1])
+                + f" · 采集漏 {info.get('missed', 0)} · 缺控制回读 {info.get('control_missing', '未知')}"
+                + (" · 提前结束" if info.get("ended_early") else ""))
+        else:
+            self.trace_summaries.pop(key, None)
         if (info and self.trace and self.w.records.completing_download
                 and self.trace.capture_id == info["capture_id"]):
             cap = self.trace
@@ -773,8 +796,11 @@ class Experiments(QSplitter):
         ready = bool(fast and r.start.isEnabled() and not waiting and not self.library.busy and not self.library.pending_trace)
         if self.w.fast_capture.isEnabled() != ready:
             self.w.fast_capture.setEnabled(ready)
-        trigger = "下次给定采用" if fast == 9 else "启动后首拍 PWM 采用"
-        reason = ("请先下载" if waiting else "等待驱动使能" if not fast else "触发 · " + trigger)
+        trigger = "新给定生效" if fast == 9 else "启动首拍"
+        reason = ("等待高速采样回执" if self.library.pending_trace else
+                  (armed_window(data) or "采集中") if data.get("active") else
+                  "请先下载" if waiting else "等待驱动使能" if not fast else
+                  f"尚未开启 · 点击短窗后由{trigger}触发")
         help_text = (f"高速采样（控制器） · 10 kHz × 256 点，首末相距 25.5 ms。{reason}。"
                      "单次触发，结束实验后下载到当前分类。与 PC 趋势并行。")
         self.w.fast_capture.setToolTip(help_text)
@@ -785,8 +811,7 @@ class Experiments(QSplitter):
             count = data["count"]
             state = "已保存" if saved else "待下载" if count else "无数据"
             if data.get("active"):
-                state = ("等待新给定" if data.get("update_trigger") else "等待手动启动") if (
-                    data.get("channel_mask") == 31 and not data.get("triggered") and not count) else "采集中"
+                state = armed_window(data) or "采集中"
             elif waiting and r.drive_armed:
                 state = "待下载 · 先结束实验"
             tail = f" · 采集漏 {data['missed']} 拍" if data.get("missed") else ""
@@ -795,6 +820,10 @@ class Experiments(QSplitter):
             if data.get("ended_early"):
                 tail += " · 提前结束"
             text = f"{state} · {count}/256{tail}"
+            if fast and not data.get("active") and not waiting:
+                text = ("上一窗已保存 · " if saved and count else "") + reason
+        if self.library.pending_trace:
+            text = reason
         self.w.trace_state.setVisible(e4 or bool(data.get("schema")))
         self.w.records.progress.setVisible(r.downloading and self.w.records.isVisible())
         self.w.trace_buttons["结束"].setVisible(bool(r.info.get("active")))

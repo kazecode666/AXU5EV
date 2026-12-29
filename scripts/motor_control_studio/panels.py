@@ -32,6 +32,29 @@ def label(text="", name="muted"):
     return item
 
 
+def armed_window(data):
+    if (data.get("active") and data.get("channel_mask") == 31
+            and not data.get("triggered") and not data.get("count")):
+        return "已就绪，等待新给定生效" if data.get("update_trigger") else "已就绪，等待启动"
+    return ""
+
+
+def window_span(info, rows):
+    # The trigger can arrive minutes after arming. Only the stored PL ticks
+    # bound a trace, including any gap inside it. Never estimate from count.
+    if not rows:
+        return "跨度未知"
+    ticks = (rows[-1]["tick"] - rows[0]["tick"]) % 2**64
+    return f"{1000 * ticks / info['pl_ticks_hz']:.8g} ms"
+
+
+def window_profile(info, rows):
+    complete = sum(bool(r.get("pwm_receipt") and r.get("p0_valid") and r["groups"] == 15
+                        and r.get("current_valid") and r.get("speed_valid") and r.get("position_valid")
+                        and r.get("valid_mask", 0) & 16) for r in rows)
+    return f"10 kHz · 完整帧 {complete}/{len(rows)} · {window_span(info, rows)}"
+
+
 def capture_summary(data):
     if not data.get("schema"):
         return "尚无捕获记录"
@@ -41,8 +64,8 @@ def capture_summary(data):
     if data.get("discontinuous"):
         state += " · 帧身份不连续"
     if data.get("channel_mask") == 31:
-        if data.get("active") and not data.get("triggered"):
-            state = "等待新给定" if data.get("update_trigger") else "等待启动"
+        if armed_window(data):
+            state = armed_window(data)
         elif data.get("ended_early"):
             state = "提前结束"
         return (f"#{data.get('capture_id')} · {state} · {data['count']}/256 · 采集漏 {data.get('missed', 0)}"
@@ -305,11 +328,7 @@ class Records(QWidget):
         self.page_ready.emit(path, 1)
         profile = PROFILES.get(info.get("hardware_profile"), "未知候选")
         if alignment:
-            valid = sum(bool(row.get("pwm_receipt") and row.get("p0_valid") and row["groups"] == 15
-                             and row.get("current_valid") and row.get("speed_valid")
-                             and row.get("position_valid") and row.get("valid_mask", 0) & 16) for row in rows)
-            span = ((rows[-1]["tick"] - rows[0]["tick"]) % 2**64) / 50000 if rows else 0
-            profile = f"高速采样 · 10 kHz · 有效 {valid}/{len(rows)} · {span:g} ms"
+            profile = "高速采样 · " + window_profile(info, rows)
         self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
         self.export.setEnabled(True)
         self.flat_adc.setVisible(info.get("hardware_profile") == 3)
