@@ -78,25 +78,31 @@ class Handshake(unittest.TestCase):
                 until(lambda: w.worker is None and not w.library.jobs.pending)
 
     def test_app15_rollback(self):
-        """Compile the last complete d4 A53/R5 pair with its original package."""
+        self.check_rollback("d4", "app15", "4601fd7", "2e5613c80e7d9da27fe2144b660ad296213fbffb", 1)
+
+    def test_app16_rollback(self):
+        self.check_rollback("d5", "app16", "b354031", "2503e940db4b74a96966135b581ac57afabb230a", -1)
+
+    def check_rollback(self, profile, app, source, commit, sign):
+        """Compile the historical A53/R5 pair with the corresponding original package."""
         from scripts.motor_control_studio.parameters import config_for
         root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
         root.mkdir(parents=True)
-        frozen = root / "app15"
-        archive = root / "app15.zip"
-        commit = "2e5613c80e7d9da27fe2144b660ad296213fbffb"
-        subprocess.run(["git", "archive", "-o", str(archive), "4601fd7", "firmware/a53_ro", "firmware/r5",
+        frozen = root / app
+        archive = root / f"{app}.zip"
+        subprocess.run(["git", "archive", "-o", str(archive), source, "firmware/a53_ro", "firmware/r5",
                         "integration/r5_ethernet", "tests/test_motor_control_ethernet.py", "tests/e2_fixture.c",
                         "tests/motor_control_ethernet_fixture.c", "verification/experiment/ax04b/test_r5_runtime.c",
                         "verification/experiment/ax05a/test_online.c"], cwd=ROOT, check=True)
         with ZipFile(archive) as files:
             files.extractall(frozen)
-        spec = importlib.util.spec_from_file_location("app15", frozen / "tests/test_motor_control_ethernet.py")
+        spec = importlib.util.spec_from_file_location(app, frozen / "tests/test_motor_control_ethernet.py")
         protocol = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(protocol)
         with patch.object(protocol, "fixture_commit", return_value=commit):
             lib = protocol.build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                         run=Path(os.environ.get("E4_D4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d4/package")))
+                         run=Path(os.environ.get(f"E4_{profile.upper()}_PACKAGE",
+                                                 f"D:/Project/AXU5EV/.runtime/e4/{profile}/package")))
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -110,14 +116,14 @@ class Handshake(unittest.TestCase):
                 until(lambda: w.worker is None or w.identity and w.control and w.latest)
                 self.assertTrue(w.identity.get("read_only"), w.notice.text())
                 self.assertEqual(w.identity["firmware_commit"], commit)
-                self.assertEqual(config_for(w.identity)["values"]["phase_sign"], [1, 1, 1])
+                self.assertEqual(config_for(w.identity)["values"]["phase_sign"], [sign] * 3)
                 self.assertFalse(w.actions[Action.ARM].isEnabled())
                 self.assertFalse(w.actions[Action.PREPARE].isEnabled())
                 self.assertTrue(w.actions[Action.STOP].isEnabled())
                 w.actions[Action.STOP].click()
                 until(lambda: any("decision" in p for p in replies))
                 self.assertEqual([p["decision"] for p in replies if "decision" in p], [0])
-                print("PASS app15 read-only and STOP", commit, root)
+                print("PASS", app, "read-only and STOP", commit, root)
                 w.disconnect_button.click()
                 until(lambda: w.worker is None)
             finally:
@@ -128,8 +134,12 @@ class Handshake(unittest.TestCase):
         root = ROOT / ".runtime/e4/handshake" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
-        lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d5/package")))
+        from scripts.motor_control_studio.parameters import ALIGNMENT_FIRMWARE, power_ready
+        subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
+                        "firmware/r5", "generated/experiment/e4_03"], cwd=ROOT, check=True)
+        with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
+            lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package")))
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         replies = []
@@ -140,7 +150,8 @@ class Handshake(unittest.TestCase):
             try:
                 def waiting(packet):
                     replies.append(json.loads(packet))
-                for header in (lib.fixture_app4_header, lib.fixture_app7_header, lib.fixture_app9_header, lib.fixture_app15_header):
+                for header in (lib.fixture_app4_header, lib.fixture_app7_header, lib.fixture_app9_header,
+                               lib.fixture_app15_header, lib.fixture_app16_header):
                     def old(packet, publish=header):
                         waiting(packet)
                         publish()
@@ -197,6 +208,8 @@ class Handshake(unittest.TestCase):
                 until(lambda: w.identity and w.control and w.latest)
                 self.assertTrue(any(row.get("data_valid") is True for row in replies))
                 self.assertEqual(w.identity["r5_commit"], w.identity["a53_commit"])
+                self.assertTrue(power_ready(w.identity))
+                self.assertFalse(w.identity.get("read_only"))
                 self.assertFalse(w.control["armed"])
                 self.assertTrue(w.actions[Action.STOP].isEnabled())
                 self.assertFalse(w.actions[Action.PREPARE].isEnabled())
