@@ -4,7 +4,7 @@
 
 ## [PR #114](https://github.com/kazecode666/AXU5EV/pull/114) · 首次对齐离线准备
 
-[操作卡](../../verification/experiment/e4/review114/CARD.md) · [对照与验证](../../verification/experiment/e4/review114/README.md) · [d4/app12b](../../verification/experiment/e4/review114/manifest.json)。承接已合并 #112、#113。本机 CH5 已准备，实机下发与功率放行均为 NOT_RUN。
+[操作卡](../../verification/experiment/e4/review114/CARD.md) · [复审与验证](../../verification/experiment/e4/review114b/README.md) · [d4/app13](../../verification/experiment/e4/review114b/manifest.json)。承接已合并 #112、#113。本机 CH5 已准备，实机下发与功率放行均为 NOT_RUN。
 
 ## [PR #111](https://github.com/kazecode666/AXU5EV/pull/111) · 零偏验收与独立 CH5
 
@@ -87,5 +87,5 @@ app6 一键 Debug、双核联机、24 V 复位与三相校准已观察。CH5 仅
 - E4-2 现场另获授权后按操作卡验收新版流程、稳定诊断和实物状态。保留 E3 结论。
 - 其后单独做 AQM30-B2 E4 对照仿真，保持两套独立模型与研究配置。对比 PI、限幅、调度、测速、启动与负载，仅按可读性局部调整紫色分区和 Host / Alignment_Task / Motion_Control 布局。
 - E4-3 核实 CH5、辅助供电电位、触点、预充、相电流增益极性、硬件限流、急停、行程及保护。1.5 Apeak / 30 mm/s / 10 mm/s 仍仅供离线研究，功率包另审。
-- E4-4 前处理[初始角差与失联](../../verification/experiment/e4/control/README.md)。+5°、+15° 卸流超时，+45°、−90° 超速。1.9 kg 仅为线圈质量。补测总质量、摩擦和 5 ms 测速窗，分析升降流敏感性。500 ms 静默在 20/30 mm/s 下匀速位移 10/15 mm，两软件边界仅差 10 mm，另计抖动、关断与滑行。核实功率 STA、首沿取消和实际关断。
+- E4-4 前处理[初始角差与失联](../../verification/experiment/e4/control/README.md)。历史版本 +5°、+15° 卸流超时，+45°、−90° 超速。app13 的退出首拍及卸流结果见[复审](../../verification/experiment/e4/review114b/README.md)。1.9 kg 仅为线圈质量。补测总质量、摩擦和 5 ms 测速窗，分析升降流敏感性。500 ms 静默在 20/30 mm/s 下匀速位移 10/15 mm，两软件边界仅差 10 mm，另计抖动、关断与滑行。核实功率 STA、首沿取消和实际关断。
 - E4-4 至 E4-5 规划 10 kHz 板内触发短窗与分段上传，含三相、dq 给定与反馈、dq 电压、电角度、母线、占空比、饱和、故障及采样号。依次推进对齐、电流、速度、位置。E5 性能与整定，E6 高带宽电流控制对比，再推进多轴与自研底板。

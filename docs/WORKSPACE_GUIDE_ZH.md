@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#113](../verification/studio/ch5_recovery.md) 已合并。[PR #114 交付](../verification/experiment/e4/review114/README.md)使用 d4/app12b。app11 实测三点已按原身份封存，本机另存匹配 app12b 的提案，未实机回读、未放行。
+[#113](../verification/studio/ch5_recovery.md) 已合并。[PR #114 交付](../verification/experiment/e4/review114b/README.md)使用 d4/app13。app11 实测三点已按原身份封存，本机另存匹配 app13 的提案，未实机回读、未放行。
 
 | 位置 | 使用方式 |
 |---|---|
 | `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | PR #114 分支 `codex/e4-first-pwm-alignment` 的源码和桌面 Studio 起始目录。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `D:/Project/AXU5EV/.runtime/e4/d4` | 当前硬件及平台根。`hardware/` 中的 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 里的参数和 `e4_motor.json` 按清单配套。禁止借用 E2/E3 文件。 |
-| `d4/app12b` | [当前清单](../verification/experiment/e4/review114/manifest.json)与[首次对齐操作卡](../verification/experiment/e4/review114/CARD.md)。schema 6，双核 `87a52c3`，FLOW → network → Debug → `MBDL4_E4_Unified_Auto`。备用 `MBDL4_E4_Unified_Manual`。中间目录 app12 不用于交付。 |
+| `d4/app13` | [当前清单](../verification/experiment/e4/review114b/manifest.json)与[首次对齐操作卡](../verification/experiment/e4/review114/CARD.md)。schema 6，双核 `7a2fc91`，FLOW → network → Debug → `MBDL4_E4_Unified_Auto`。备用 `MBDL4_E4_Unified_Manual`。中间目录 app12 不用于交付。 |
+| `d4/app12b` | [旧清单](../verification/experiment/e4/review114/manifest.json)对应原双核 `87a52c3` 和原 Auto / Manual。回退时关闭 Studio，保留当前提案，将 `D:/Project/AXU5EV/.runtime/e4/app12b-studio-aa5e020/P3.json` 复制回实验根目录的 `CH5标定/待下发/P3.json`，使用快照目录内的 `Motor Control Studio app12b.lnk`。切回 app13 使用 `.runtime/e4/app13-P3.json` 副本和原桌面入口。两版均须重新确认与回读。 |
 | `d4/app11` | [整套回退](../verification/experiment/e4/review111c/manifest.json)。换回双核 `100e965` 和原一键项，打开 `D:/Project/AXU5EV/.runtime/e4/app11-studio-aae64aa/Motor Control Studio app11.lnk`。桌面原快捷方式仍用于 t11。 |
 | `d4/app10` | [第二轮清单](../verification/experiment/e4/review111b/manifest.json)对应双核 `0330b94` 和原 Auto / Manual 启动项。整套回退用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app10-studio-de83567`。app10 缺少同帧回读字段，勿混用 app11 Studio。 |
 | `d3/app9` | 回退配套用原解释器和模块参数，起始目录 `D:/Project/AXU5EV/.runtime/e4/app9-studio-060a36d`。[首轮清单](../verification/experiment/e4/review111/manifest.json)。A53_0 `network/build/network.elf`、R5F_0 `control/build/control.elf` 均为 `9448379`，schema 5。原始 `network/_ide/launch.json` 是手动项。app8、app8b、app8c 是旧判据的中间构建，请勿使用。 |

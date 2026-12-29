@@ -1,0 +1,73 @@
+{
+  "launch": "MBDL4_E4_Unified_Auto",
+  "fallback": "MBDL4_E4_Unified_Manual",
+  "ch5_precharge": "manual request, R5 0xd8 permit + 0xd0 control",
+  "app": "0x45344106",
+  "interface": "0x45345004",
+  "build": "mbdl4-e4-unified-3",
+  "firmware_commit": "7a2fc9172998be95914f71f96283f16cb46d95f5",
+  "a53_commit": "7a2fc9172998be95914f71f96283f16cb46d95f5",
+  "r5_commit": "7a2fc9172998be95914f71f96283f16cb46d95f5",
+  "u_q24": 51200,
+  "schema": 6,
+  "abi": "0x45340006",
+  "model": "1.175",
+  "hardware_test": "NOT_RUN",
+  "timing_ns": {
+    "WNS": 0.175,
+    "WHS": 0.01,
+    "WPWS": 4.0
+  },
+  "io_timing_ns": {
+    "adc_input_max": 9.122,
+    "adc_input_min": 18.521,
+    "adc_output_max": 0.972,
+    "adc_output_min": 3.337,
+    "bus_skew": 9.453
+  },
+  "pins": {
+    "J15": 25,
+    "J16": 16
+  },
+  "protection": "e4-design-v1",
+  "thresholds": {
+    "i_trip": 1.5,
+    "v_trip": 30,
+    "v_margin": 10
+  },
+  "field_release": "NOT_RUN",
+  "trip_ready": true,
+  "trip_q24": 25165824,
+  "fingerprint": "ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede",
+  "pl_hash": 803490539,
+  "pl_sha256": "2fe44aebf75a82c1875a664d765dd1ee22f125c427c2666bc5ca94d21e517080",
+  "r5_sha256": "b69818d6b0cdaf2b5278885dee3f823bbe5fda6e137e95284b23e0fe6e8dff1e",
+  "sha256": {
+    "hardware/ax04b_an706.bit": "e0948b394ca34ffe3563c6ba4eea8d9b6e7e99d309a274f4a5004d3c39307b3d",
+    "hardware/ax04b_an706.xsa": "4c70626dcc1fa4d53b03c030fad372b8471756813b44bf4df5abc47d6fed6eb0",
+    "hardware/ax04b_an706.ltx": "e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051",
+    "platform/dual/export/dual/sw/boot/fsbl.elf": "fe5c91a472f1d4979b12f05889ee68d6a838967243d4b160daac884dc009d87b",
+    "app13/network/build/network.elf": "eaadea2e300787dc1bdfab55c673705ed0ef6a28c1a27783cf96b1907e80f5b9",
+    "app13/control/build/control.elf": "07e5d58856dfeaeeeb4d390699dcba7b15cee0ae31a2c9dfd05ceb256ead299c",
+    "app13/network/_ide/launch.json": "edeea736c4d3a7e2eefd1c7148fdf91d1ea348630cbbda030a74adffaf41478d",
+    "e4_motor.json": "bcaa61a653002118b1618f5dabdb526b21ecf66387168c14f71027f5558d0d70",
+    "package/motor_params.h": "67d91704fdd79b901837a8010b2a1bace9119d35127cabfc7e70f4171a5bed8f",
+    "package/params.json": "8c3fbea1ad56aa0f89f610cc44739e8988ccd5dc7f3ba391295ee5e639d9dadb",
+    "package/generation.json": "739a80a57d998b05180e1f2f25cbfe3ca3f217e3441a119318f5ca80f684a38c",
+    "hardware/reports/synthesis_sources.txt": "4200a768f2d827c5d6a59c97a404abe28eb0399e4ecbecdbb469a6a7e88e9f22",
+    "hardware/reports/io.rpt": "78f7cb560df9e95e72a3b3384eedaf72352a6c993367c00bba9487c2c32893b9",
+    "hardware/reports/route_status.rpt": "a220ef44a31a5a4df73326a9f55a6cc73f16e2144b35bad69f3a367e0f926d0d",
+    "hardware/reports/timing_summary.rpt": "b2b9938e19b9840f2cbbc06ca49747ee411391cbfb8af5ea98a8b1d5aed37aca",
+    "hardware/reports/check_timing.rpt": "3716d3e5fbda2ceb03829eb567f7d1226c2b2459fbb41bad47c5a479129758be",
+    "hardware/reports/cdc.rpt": "6a12db7ee977987e943044ac17e56f598f8a7e18c89cdc51f45fe29523d32611",
+    "hardware/reports/drc.rpt": "2cbbb7623f55e18c173ccbc3dfd68004f77458c0ee8ca6deb412ee819eabc31a",
+    "hardware/reports/methodology.rpt": "805419655f1121082370a167bf40427d5a1bd8d25e60ec890b9beefad7606aa8",
+    "hardware/reports/bus_skew.rpt": "c68e5421bb78918e3f4877abd868bf5a033812d38f85e21f51d9f806b3263f0d",
+    "hardware/reports/j16_pin_audit.txt": "9285a66bdb283b16fd2b4112e3c4439af0329595d7643dd5cb44c716ff641a04",
+    "hardware/reports/adc_input_min.rpt": "d62dbc1807fecd8147bd516560c344735410b389f363dec987ea44751ee6c9cf",
+    "hardware/reports/adc_input_max.rpt": "09bedd14fdb48d932e33a96a567ea1fcca869897f165bcd927b6d11ce3e168ec",
+    "hardware/reports/adc_output_min.rpt": "55d017aaf77a6123f922e09539f651dfb97c48ac12c49f96532b519a4687f6ae",
+    "hardware/reports/adc_output_max.rpt": "fab88d6fc7865449f60e96489b4353117b41c890d34b346b272375b132fdcb15",
+    "hardware/reports/mbdl4_drivers.txt": "2531b8ca43e03c5646478ba116cd0fe751a6e44abb9b1e530aacc1260f256e58"
+  }
+}
