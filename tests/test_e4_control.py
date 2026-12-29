@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "verification/experiment/ax04b"))
 from run_r5_runtime_test import BSP, local_main
 
 
-def build(folder, run, cc, candidate=False):
+def build(folder, run, cc):
     folder.mkdir(parents=True)
     firmware = ROOT / "firmware/r5/motor_control/ax04b"
     (folder / "ax04b_host_platform.h").write_text(BSP, encoding="utf-8")
@@ -24,7 +24,6 @@ def build(folder, run, cc, candidate=False):
     binary = folder / "control.exe"
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_SCENARIO",
-                    *(["-DE4_COMPARE_ALIGNMENT"] if candidate else []),
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
                     "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344106u",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
@@ -48,7 +47,6 @@ def short_exit(source, target):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--align-candidate", action="store_true", help="Host only: 33 mm/s after stage 7 adoption")
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--params", type=Path, default=ROOT / ".runtime/e4/r13/profiles")
@@ -66,7 +64,8 @@ if __name__ == "__main__":
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
                     "trace", "trace-gap", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
-                         "rise+", "rise-", "exit-speed", "speed+", "speed-", "speed-run", "speed-ready", "travel",
+                         "pending+", "pending-", "rise+", "rise-", "exit-speed", "exit-speed-",
+                         "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-ready", "travel",
                          "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
         ("short", ["short-cal", "missing-cal"]))
     unknown = set(options.cases or ()) - {name for _, cases in plans for name in cases}
@@ -81,7 +80,7 @@ if __name__ == "__main__":
         run = options.params / profile
         if profile == "short":
             run = short_exit(options.params / "formal", options.output / "short_params")
-        binary = build(folder, run, options.cc, options.align_candidate)
+        binary = build(folder, run, options.cc)
         for name in scenarios:
             result = subprocess.run([binary, name], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             print(result.stdout, end="", flush=True)

@@ -394,7 +394,8 @@ static StopReason measured_trip(uint32_t sample, bool valid, double speed)
     if (!current_valid) return AX04B_STOP_MEASUREMENT;
 #endif
     if (!valid || !isfinite(speed)) return AX04B_STOP_MEASUREMENT;
-    if (fabs(speed) >= speed_trip_limit()) return AX04B_STOP_SPEED;
+    const double limit = speed_trip_limit();
+    if (limit > 0.0 && fabs(speed) >= limit) return AX04B_STOP_SPEED;
     return current_valid ? AX04B_STOP_NONE : AX04B_STOP_MEASUREMENT;
 #else
     (void)sample; (void)valid; (void)speed;
@@ -876,6 +877,10 @@ static void frame_interrupt(void *unused)
     bool cancel_after_submit = false;
     bool discard_provisional_done = false;
     Ax04bModelResult result;
+#ifdef E4_CONTROL
+    /* Preserve the phase used for this measurement across DONE or a trip. */
+    const uint8_t sample_state = (uint8_t)e4.state;
+#endif
     if (dispatch == AX04B_DUPLICATE) {
         ++counters.duplicate;
         record.model_version = latest.model_version;
@@ -1192,7 +1197,7 @@ static void frame_interrupt(void *unused)
             .quality = feedback.quality, .fault = feedback.fault,
 #ifdef E4_CONTROL
             .sample_bus_valid = (e4.flags & E4_BUS_VALID) != 0u,
-            .stage_readback = drive.stage_readback, .control_state = (uint8_t)e4.state,
+            .stage_readback = drive.stage_readback, .control_state = sample_state,
 #endif
             .host_status = host_receipt_status, .host_receipt_revision = host_receipt_revision,
             .position_mm = result.position_mm, .speed_mm_s = result.speed_mm_s,

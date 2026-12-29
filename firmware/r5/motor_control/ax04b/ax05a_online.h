@@ -45,6 +45,10 @@ typedef enum {
 
 #ifdef E4_CONTROL
 #define E4_CH5_MODE 32768u
+enum {
+    E4_STOP, E4_FEEDBACK, E4_CALIBRATION, E4_PRECHARGE, E4_ARMED,
+    E4_RELAY_ON, E4_DRIVE_ENABLED, E4_ALIGNMENT, E4_READY, E4_RUN, E4_STOPPING, E4_FAULT
+};
 bool e4_relay_requested(void);
 /* Published as part of the versioned dual-core snapshot. Never put compiler-
  * sized enums, pointers or bitfields in the shared DDR ABI. */

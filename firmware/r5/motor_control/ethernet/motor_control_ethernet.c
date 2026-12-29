@@ -146,6 +146,8 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     }
     const Ax05aPsFrame *ps = &sample->ps;
 #ifdef E4_CONTROL
+    if (sample->groups & AX05A_PS)
+        append(response, ",\"speed_trip_enabled\":%u", ps->control_state != E4_ALIGNMENT ? 1u : 0u);
     if (ps->stage_readback) {
         UINT_FIELD(ps, stage_readback);
         UINT_FIELD(ps, control_state);

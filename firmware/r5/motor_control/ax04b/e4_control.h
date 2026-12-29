@@ -8,10 +8,6 @@ _Static_assert(MC_SETTLE_N > 1 && MC_EXIT_N > MC_SETTLE_N && MC_HEARTBEAT_N > 0,
 enum { E4_ZERO_SAMPLES = 1024, E4_CAL_WINDOW = 2048, E4_FEEDBACK_LIMIT = 5000 };
 _Static_assert(MC_TRIP_READY && MC_TRIP_Q24 > 21810381u, "Missing E4 PL trip");
 _Static_assert(MC_U_Q24 > 0 && MC_U_Q24 <= INT32_MAX, "Invalid CH5 slope");
-enum {
-    E4_STOP, E4_FEEDBACK, E4_CALIBRATION, E4_PRECHARGE, E4_ARMED,
-    E4_RELAY_ON, E4_DRIVE_ENABLED, E4_ALIGNMENT, E4_READY, E4_RUN, E4_STOPPING, E4_FAULT
-};
 enum { E4_IDLE, E4_DECEL, E4_UNLOAD, E4_PWM_OFF, E4_EN_OFF, E4_RELAY_OFF };
 enum {
     E4_HEALTHY = 1, E4_CALIBRATED = 2, E4_REFERENCED = 4, E4_BUS_VALID = 8,
@@ -40,14 +36,11 @@ static struct {
     double speed, bus_mv;
 } drive;
 
-/* The sensitivity run is deliberately unavailable to either BSP. The
- * deployed limit remains the reviewed export until coast/clearance data exist. */
+/* Only e4_adoption enters ALIGNMENT, after the matching PWM readback.
+ * Zero disables the magnitude trip only. Feedback must remain valid. */
 static double speed_trip_limit(void)
 {
-#if defined(E4_SCENARIO) && defined(E4_COMPARE_ALIGNMENT)
-    if (e4.state == E4_ALIGNMENT && drive.adopted == 7u) return 33.0;
-#endif
-    return MC_V_TRIP;
+    return e4.state == E4_ALIGNMENT ? 0.0 : MC_V_TRIP;
 }
 
 static void e4_flag(uint32_t bit, bool on)
