@@ -124,7 +124,7 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344106U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x45344107U"))
     return target
 
 
@@ -150,7 +150,7 @@ def check_apps(base, run, profile, launch):
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
     assert b"mbdl4-e4-unified-3" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344106U" in (run / "control/ax04b_bsp.h").read_text()
+    assert "AX04B_APPLICATION_ID 0x45344107U" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -180,9 +180,9 @@ def manifest(base, run, profile):
                                           else "e4_outputs.txt")]
     source = source_commit(run)
     value = dict(launch="MBDL4_E4_Unified_Auto", fallback="MBDL4_E4_Unified_Manual",
-                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x45344106", interface="0x45345004",
+                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x45344107", interface="0x45345005",
                  build="mbdl4-e4-unified-3", firmware_commit=source, a53_commit=source, r5_commit=source,
-                 u_q24=profile["values"]["u_q24"], schema=6, abi="0x45340006", model="1.175", hardware_test="NOT_RUN",
+                 u_q24=profile["values"]["u_q24"], schema=7, abi="0x45340007", model="1.175", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  thresholds={k: profile["values"][k] for k in ("i_trip", "v_trip", "v_margin")},

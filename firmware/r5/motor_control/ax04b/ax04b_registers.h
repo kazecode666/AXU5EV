@@ -8,10 +8,13 @@
 #if !defined(MBDL4_CONTROL) || defined(E3_PROFILE) || defined(MC_CURRENT_RESEARCH)
 #error Invalid E4 application
 #endif
-#define AX04B_INTERFACE_ID UINT32_C(0x45345004)
-#define E4_APP_ID UINT32_C(0x45344106)
+#define AX04B_INTERFACE_ID UINT32_C(0x45345005)
+#define E4_APP_ID UINT32_C(0x45344107)
 enum {
     E4_TRIP_Q24 = 0x6c, E4_TRIP_REASON = 0x70, E4_TRIP_ID = 0x74, E4_TRIP_PEAK = 0x78,
+    E4_TRIP_PHASE = 0xdc, E4_TRIP_SIGNED = 0xe0,
+    E4_TRIP_IA = 0xe4, E4_TRIP_IB = 0xe8, E4_TRIP_IC = 0xec,
+    E4_TRIP_AB_RAW = 0xf0, E4_TRIP_CD_RAW = 0xf4, E4_TRIP_BUS_RAW = 0xf8, E4_TRIP_UDC = 0xfc,
     E4_BUS_Q24 = 0x7c, E4_SUM_Q24 = 0xc0, E4_SAMPLE_FLAGS = 0xc4,
     E4_SAMPLE_AUX = 0xc8, E4_BUS_GAIN = 0xcc, /* nominal build identity */
     E4_CH5_CONTROL = 0xd0, E4_ACTIVE_GAIN = 0xd4, E4_CH5_PERMISSION = 0xd8,

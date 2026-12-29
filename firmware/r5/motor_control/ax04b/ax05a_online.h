@@ -18,6 +18,12 @@ uint32_t mbdl4_position_flags(void);
 
 typedef enum {
     AX05A_IDLE, AX05A_CURRENT, AX05A_SPEED, AX05A_POSITION, AX05A_ALIGNMENT
+#ifdef E4_CONTROL
+    , AX05A_VOLTAGE
+#define AX05A_LAST_MODE AX05A_VOLTAGE
+#else
+#define AX05A_LAST_MODE AX05A_ALIGNMENT
+#endif
 } Ax05aMode;
 
 typedef enum {
@@ -67,6 +73,8 @@ typedef struct {
     uint32_t first_cal_version, first_bus_version, first_sum_valid;
     int32_t first_sum_q24;
     int32_t bus_gain_q24; /* PL-active CH5 coefficient, independent of MC_U_Q24 */
+    uint32_t first_phase;
+    int32_t first_signed_q24;
 } E4Status;
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain);
 void e4_status(E4Status *s);
@@ -108,6 +116,7 @@ enum {
 #ifdef E4_CONTROL
 #define E4_ALIGN_TRACE (16u | AX05A_ALL)
 bool e4_trace_active(void);
+void e4_fault_poll(void);
 #endif
 
 static inline bool ax05a_trace_mask_valid(uint32_t groups)
@@ -143,7 +152,6 @@ typedef struct {
     uint32_t p0_version, p0_target, host_status, host_receipt_revision;
 #ifdef E4_CONTROL
     bool sample_bus_valid;
-    /* E4 Trace uses only ABI 6 alignment gaps. Keep double offsets unchanged. */
     uint8_t stage_readback, control_state;
     bool pwm_receipt;
 #endif
@@ -153,6 +161,14 @@ typedef struct {
     bool position_valid, speed_valid, reference_permitted, commit_accepted, p0_valid;
     bool host_ready, alignment_done;
     bool qep_feedback_qualified;
+#ifdef E4_CONTROL
+    /* Matching P0 adoption of the preceding accepted control packet.
+     * The two dq slots are volts only in AX05A_VOLTAGE, amperes otherwise. */
+    bool fixed_angle, voltage_ref;
+    uint32_t adopted_revision, adopted_mode;
+    double adopted_id_a, adopted_iq_a, adopted_angle_rad;
+    double adopted_speed_mm_s, adopted_position_mm;
+#endif
 } Ax05aPsFrame;
 
 typedef struct {
@@ -198,7 +214,15 @@ typedef struct {
     uint32_t first_groups, first_mode, first_command_revision, first_foc_reference_version;
     double first_id_ref_a, first_iq_ref_a, first_offset_a_counts, first_offset_b_counts;
     bool active, full, discontinuous;
+#ifdef E4_CONTROL
+    bool triggered, ended_early, update_trigger;
+    uint32_t trigger_id, control_missing, trigger_revision;
+    uint64_t trigger_tick;
+#endif
 } Ax05aTraceInfo;
+#ifdef E4_CONTROL
+bool e4_fault_read(uint32_t id, Ax05aSample *sample);
+#endif
 
 /* All calls belong to one foreground owner. They are not wire structs. */
 /* Keep callable entry points in the target ELF for the no-power debugger. */

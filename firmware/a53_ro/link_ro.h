@@ -25,7 +25,7 @@ enum {
 };
 _Static_assert(MC_TRIP_READY == 0, "Use the unchanged E2 release parameters");
 #elif defined(E4_CONTROL)
-#define RO_ABI 0x45340006U
+#define RO_ABI 0x45340007U
 #define RO_BUILD "mbdl4-e4-unified-3"
 #define E4_STRINGIFY_INNER(x) #x
 #define E4_STRINGIFY(x) E4_STRINGIFY_INNER(x)
@@ -38,7 +38,7 @@ extern const char *r5_build_error;
 #endif
 enum {
     E2_NONE, E2_COMMAND, E2_HEARTBEAT, E2_QEP, E2_CONFIG, E2_CAL,
-    E2_TRACE_START, E2_TRACE_STOP, E2_TRACE_READ
+    E2_TRACE_START, E2_TRACE_STOP, E2_TRACE_READ, E4_FAULT_READ
 };
 
 /* Never exchange pointers or target-dependent enum representations. */
@@ -111,15 +111,16 @@ typedef struct {
 #ifdef E2_DUAL
 _Static_assert(sizeof(Call) == 112 && offsetof(Call, position) == 72 &&
     sizeof(Request) == 128 && offsetof(Mailbox, rx) == 192 &&
-    offsetof(Snapshot, sample) == 128 && offsetof(Snapshot, diag) == 640 &&
-    offsetof(Snapshot, result) == 1088 && offsetof(Result, record) == 136, "dual ABI mismatch");
+    offsetof(Snapshot, sample) == 128, "dual ABI mismatch");
 #ifdef E4_CONTROL
 _Static_assert(offsetof(Ax05aPsFrame, sample_bus_valid) == 76 && offsetof(Ax05aPsFrame, position_mm) == 80 &&
-    offsetof(Snapshot, e4) == 1736 && sizeof(E4Status) == 192 &&
-    offsetof(Snapshot, r5_commit) == 1928 && sizeof(Snapshot) == 1976 && sizeof(Mailbox) == 2176, "E4 ABI mismatch");
+    offsetof(Snapshot, diag) == 696 && offsetof(Snapshot, result) == 1144 &&
+    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1872 && sizeof(E4Status) == 200 &&
+    offsetof(Snapshot, r5_commit) == 2072 && sizeof(Snapshot) == 2120 && sizeof(Mailbox) == 2368, "E4 ABI mismatch");
 #else
 _Static_assert(
-    sizeof(Snapshot) == 1736 && sizeof(Mailbox) == 1984, "E2 ABI mismatch");
+    offsetof(Snapshot, diag) == 640 && offsetof(Snapshot, result) == 1088 &&
+    offsetof(Result, record) == 136 && sizeof(Snapshot) == 1736 && sizeof(Mailbox) == 1984, "E2 ABI mismatch");
 #endif
 bool e2_ordered(uint32_t id);
 bool e2_exchange(Snapshot *s, Call call);

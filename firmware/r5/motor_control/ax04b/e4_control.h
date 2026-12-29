@@ -130,7 +130,11 @@ static void e4_revoke(StopReason reason)
             /* Read the independent PL latch only after STOP. A missing
              * phase must not be reconstructed from a later live sample. */
             e4.first_phase = read_rt(E4_TRIP_PHASE) & 3u;
-            if (e4.first_phase) e4.first_signed_q24 = (int32_t)read_rt(E4_TRIP_SIGNED);
+            if (e4.first_phase) {
+                e4.first_signed_q24 = (int32_t)read_rt(E4_TRIP_SIGNED);
+                e4.first_peak_q24 = e4.first_signed_q24 < 0 ?
+                    0u - (uint32_t)e4.first_signed_q24 : (uint32_t)e4.first_signed_q24;
+            }
         }
         e4.first_fault = drive.fault;
         const bool same = coherent && drive.id == e4.first_sample;

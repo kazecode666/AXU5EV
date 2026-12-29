@@ -523,9 +523,9 @@ static void alignment_trace(bool gap)
     const unsigned count = gap ? 8u : AX05A_TRACE_CAPACITY;
     for (unsigned n = 0; online_trace.count < count && n < count + 5; ++n) {
         advance_frames(1);
-        assert(!ax05a_trace_poll());  /* P300 is too early. */
+        if (gap && n == 5) assert(!ax05a_trace_poll()); /* skip absent slot */
         pl.phase = 2509;
-        assert(!ax05a_trace_poll());  /* BEGIN would still see the prior bank. */
+        if (online_trace.count == 0 && n < 2) assert(!ax05a_trace_poll());
         pl.phase = 2510;
         if (drive.adopted != 7) {
             assert(!ax05a_trace_poll());
@@ -544,13 +544,16 @@ static void alignment_trace(bool gap)
         observation[57] = 1u << 29;
         observation[73] = 1u << 17;
         if (gap && n == 6) observation[64]--;
-        assert(ax05a_trace_poll());
+        host_history_publish();
+        if (!gap && n % 9u != 0 && n + 6u < count) continue; /* occupied foreground */
+        while (ax05a_trace_poll()) {}
     }
     if (gap) {
         ok(AX05A_STOP);
         assert(!ax05a_trace_poll());
     }
     Ax05aTraceInfo info = ax05a_trace_info();
+    assert(info.triggered && !info.update_trigger && info.ended_early == gap && !info.control_missing);
     assert(!info.active && info.full == !gap && info.discontinuous == gap &&
            info.missed == (gap ? 1u : 0u) && info.count == count);
     Ax05aSample row;
