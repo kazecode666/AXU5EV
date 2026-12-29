@@ -238,7 +238,7 @@ static void calibrate(void)
            !sample.an706.foc_vdc_valid && sample.an706.cal_samples == 1024);
     assert(!!(sample.an706.valid_mask & 16u) == !no_bus && !!(e4.flags & E4_BUS_VALID) == !no_bus);
     selection(AX05A_ALIGNMENT, 0);
-    assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+    assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
 }
 
 static void ch5_frames(unsigned n)
@@ -446,24 +446,30 @@ static void feedback_checks(const char *name)
            simulated_e4.permission_read, name);
 }
 
-static void enable_alignment(void)
+static void arm_idle(void)
 {
-    simulated_e4.bus = 48u << 24;
-    pl.feedback.quality = 0x8fu;
-    pl.status &= ~AX04B_LIVE_INVALID;
-    advance_frames(5100);
-    assert(act(AX05A_PRECHARGE, 48, 45).decision != AX05A_ACCEPTED);
-    assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+    assert((e4.flags & E4_STABLE) && !(e4.flags & E4_PRECHARGED));
     ok(AX05A_CLEAR);
     advance_frames(2);
     assert(safety.clear_confirmed);
     ok(AX05A_ARM_MBDL4);
     advance_frames(3);
-    assert(e4.state == E4_ARMED && !e4.wait && (simulated_drive & 127u) == 48u);
+    assert(e4.state == E4_ARMED && !e4.wait && (simulated_drive & 127u) == 48u &&
+           !e4.target && !(e4.flags & E4_PRECHARGED));
+}
+
+static void enable_alignment(void)
+{
+    simulated_e4.bus = 48u << 24;
+    pl.feedback.quality = 0x8fu;
+    pl.status &= ~AX04B_LIVE_INVALID;
+    advance_frames(MC_PRECHARGE_N);
+    arm_idle();
     assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
     ok(AX05A_RELAY);
+    assert((e4.flags & E4_PRECHARGED) && e4.target == 1);
     advance_frames(3);
-    assert(e4.state == E4_RELAY_ON && !aligned);
+    assert(e4.state == E4_RELAY_ON && !aligned && (simulated_drive & 127u) == 49u);
     assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
     ok(AX05A_CONTACT);
     ok(AX05A_ENABLE);
@@ -819,7 +825,7 @@ static void zero_crossing(const char *name)
             (!strcmp(name, "zero-invalid") ? AX04B_STOP_BUS : AX04B_STOP_CONFIG));
     } else {
         assert(e4.state == E4_PRECHARGE && !(e4.flags & (E4_BUS_VALID | E4_STABLE)) && !e4.stable);
-        assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
+        assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
         if (!strcmp(name,"zero-timeout")) {
             advance_frames(MC_PRECHARGE_TIMEOUT-drive.precharge_age);
             assert(!e4.first_reason && drive.precharge_age == MC_PRECHARGE_TIMEOUT);
@@ -836,7 +842,7 @@ static void zero_crossing(const char *name)
                 advance_frames(MC_PRECHARGE_N);
                 assert(e4.stable == MC_PRECHARGE_N && (e4.flags & E4_STABLE));
                 report_bus(15930);
-                if (i) assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+                if (i) arm_idle();
                 simulated_e4.flags &= ~8u;
                 simulated_e4.aux |= 1;
                 simulated_e4.bus = 0;
@@ -848,9 +854,10 @@ static void zero_crossing(const char *name)
                     report_bus(100);
                 }
             }
-            assert(e4.first_reason == AX04B_STOP_BUS);
+            /* The armed PL live veto precedes the R5F bus check. */
+            assert(e4.first_reason == AX04B_STOP_LIVE && !pl.io_enable && !(simulated_drive & 15u));
         }
-        report_bus(100);
+        if (!pl.arms) report_bus(100);
     }
     printf("PASS %s\n", name);
 }
@@ -931,7 +938,6 @@ int main(int argc, char **argv)
     if (no_bus) {
         advance_frames(MC_PRECHARGE_N);
         assert(e4.state == E4_FEEDBACK && !drive.precharge_age && referenced && !e4.stable && !(e4.flags & E4_BUS_VALID));
-        assert(act(AX05A_PRECHARGE, 48, 48).decision != AX05A_ACCEPTED);
         assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
         assert(!pl.clears && !pl.arms);
         adc_snapshot(24,25);
@@ -948,7 +954,7 @@ int main(int argc, char **argv)
         pl.feedback.quality = 0x8fu;
         pl.status &= ~AX04B_LIVE_INVALID;
         advance_frames(MC_PRECHARGE_N);
-        assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
+        arm_idle();
         simulated_e4.flags &= ~8u;
         simulated_e4.bus = 0;
         pl.feedback.quality = 0x81u;
@@ -958,32 +964,48 @@ int main(int argc, char **argv)
                e4.first_reason);
         return 0;
     }
-    if (!strcmp(name, "precharge")) {
+    if (!strncmp(name, "precharge", 9)) {
         simulated_e4.bus = 48u << 24;
         pl.feedback.quality = 0x8fu;
         pl.status &= ~AX04B_LIVE_INVALID;
-        advance_frames(MC_PRECHARGE_N);
-        assert((e4.flags & E4_STABLE) && !(e4.flags & E4_PRECHARGED) && !safety.armed);
+        advance_frames(MC_PRECHARGE_N - 1);
         assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
-        assert(act(AX05A_PRECHARGE, 48, 45).decision != AX05A_ACCEPTED);
-        assert(act(AX05A_PRECHARGE, 48, 48).decision == AX05A_ACCEPTED);
-        simulated_e4.bus = 46u << 24;
-        advance_frames(MC_PRECHARGE_TIMEOUT + 1);
-        assert(e4.state == E4_PRECHARGE && (e4.flags & E4_PRECHARGED) && !safety.armed);
-        ok(AX05A_CLEAR);
-        advance_frames(2);
-        ok(AX05A_ARM_MBDL4);
-        advance_frames(MC_PRECHARGE_N + 1);
-        assert(e4.state == E4_ARMED && !(simulated_drive & 15u));
-        ok(AX05A_RELAY);
-        advance_frames(3);
-        assert(e4.state == E4_RELAY_ON && !(e4.flags & E4_CONTACT));
-        assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
-        simulated_e4.bus = 51u << 24;
         advance_frames(1);
-        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_BUS && !pl.io_enable);
-        printf("PASS precharge manual=48V live=46V delay=%u manual_relay=1 contact=0 51V_reason=%u\n",
-               MC_PRECHARGE_TIMEOUT + 1, e4.first_reason);
+        assert(act(AX05A_PRECHARGE, 0, 0).decision == AX05A_BAD_REQUEST);
+        arm_idle();
+        assert(act(AX05A_PRECHARGE, 0, 0).decision == AX05A_BAD_REQUEST);
+        advance_frames(MC_PRECHARGE_N);
+        assert(!e4.target && !(simulated_drive & 15u) && !(e4.flags & E4_PRECHARGED));
+        if (!strcmp(name, "precharge-timeout")) {
+            advance_frames(MC_PRECHARGE_TIMEOUT - drive.precharge_age);
+            assert(e4.state == E4_ARMED && !e4.target);
+            advance_frames(1);
+            assert(e4.first_reason == AX04B_STOP_TIMEOUT);
+        } else if (!strcmp(name, "precharge-stop")) {
+            ok(AX05A_STOP);
+            assert(e4.state == E4_STOP);
+        } else if (!strcmp(name, "precharge-range")) {
+            simulated_e4.bus = 51u << 24;
+            advance_frames(1);
+            assert(e4.first_reason == AX04B_STOP_BUS);
+        } else {
+            simulated_e4.bus = 46u << 24;
+            advance_frames(1);
+            assert(!(e4.flags & E4_STABLE) && act(AX05A_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+            assert(!(e4.flags & E4_PRECHARGED) && !e4.target);
+            advance_frames(MC_PRECHARGE_N);
+            ok(AX05A_RELAY);
+            advance_frames(3);
+            assert(e4.state == E4_RELAY_ON && !(e4.flags & E4_CONTACT));
+            assert(act(AX05A_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+            assert(act(AX05A_ENABLE, 0, 0).decision != AX05A_ACCEPTED);
+            simulated_e4.bus = 51u << 24;
+            advance_frames(1);
+            assert(e4.first_reason == AX04B_STOP_BUS);
+        }
+        assert(!pl.io_enable && !(e4.flags & E4_PRECHARGED) && !e4.target);
+        assert(act(AX05A_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+        printf("PASS %s state=%u reason=%u\n", name, e4.state, e4.first_reason);
         return 0;
     }
     if (!strcmp(name, "speed+") || !strcmp(name, "speed-")) {

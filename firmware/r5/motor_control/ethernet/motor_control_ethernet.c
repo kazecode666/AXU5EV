@@ -1014,8 +1014,6 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, hold_count);
     UINT_FIELD(e, drop_count);
     UINT_FIELD(e, angle_switched);
-    UINT_FIELD(e, supply_mv);
-    UINT_FIELD(e, capacitor_mv);
     UINT_FIELD(e, exit_sample);
     UINT_FIELD(e, pwm_off_sample);
     UINT_FIELD(e, en_off_sample);

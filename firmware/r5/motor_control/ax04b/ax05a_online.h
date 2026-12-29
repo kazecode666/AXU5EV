@@ -58,7 +58,7 @@ typedef struct {
     uint32_t first_reason, first_sample, first_peak_q24, first_i_limit_q24;
     uint32_t first_v_limit_um_s, first_fault;
     uint32_t align_frames, hold_count, drop_count, angle_switched;
-    uint32_t supply_mv, capacitor_mv;
+    uint32_t reserved_meters[2]; /* retain ABI 6 offsets */
     uint32_t exit_sample, pwm_off_sample, en_off_sample, relay_off_sample;
     int32_t first_speed_um_s, hold_speed_um_s, drop_speed_um_s;
     uint32_t first_speed_valid, reset_fault, reset_epoch;

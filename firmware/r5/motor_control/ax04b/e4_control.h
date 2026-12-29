@@ -408,11 +408,13 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
             return AX04B_STOP_STAGE;
         return AX04B_STOP_NONE;
     }
-    if (e4.state == E4_PRECHARGE && !(e4.flags & E4_PRECHARGED)) {
+    const bool in_range = (f & 8u) && drive.bus_mv >= MC_VDC_LO_MV && drive.bus_mv <= MC_VDC_HI_MV;
+    /* ARM holds stage 0. Keep the same stability window and deadline
+     * until the operator's formal RELAY request is accepted. */
+    if (e4.state == E4_PRECHARGE || (e4.state == E4_ARMED && !(e4.flags & E4_PRECHARGED))) {
         if (++drive.precharge_age > MC_PRECHARGE_TIMEOUT) return AX04B_STOP_TIMEOUT;
         const uint32_t mv = (uint32_t)drive.bus_mv;
-        if (!(f & 8u) || drive.bus_mv < MC_VDC_LO_MV || drive.bus_mv > MC_VDC_HI_MV ||
-            !ax04b_current_qualified(fb)) {
+        if (!in_range || !ax04b_current_qualified(fb)) {
             e4.stable = 0;
         } else {
             if (!e4.stable) drive.low_mv = drive.high_mv = mv;
@@ -423,9 +425,8 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
         }
         e4_flag(E4_STABLE, e4.stable == MC_PRECHARGE_N);
     }
-    if (e4.flags & E4_PRECHARGED) {
-        if (!(f & 8u) || drive.bus_mv < MC_VDC_LO_MV || drive.bus_mv > MC_VDC_HI_MV)
-            return AX04B_STOP_BUS;
+    if (safety.armed || (e4.flags & E4_PRECHARGED)) {
+        if (!in_range) return AX04B_STOP_BUS;
         if (!ax04b_current_qualified(fb)) return AX04B_STOP_MEASUREMENT;
     }
 #endif
@@ -636,7 +637,7 @@ static bool e4_calibration(uint32_t op, uint32_t version)
 static bool e4_enter_power(void)
 {
     return MC_TRIP_READY && feedback_safe && e4.state == E4_PRECHARGE &&
-        (e4.flags & E4_PRECHARGED) && referenced &&
+        (e4.flags & E4_STABLE) && referenced &&
         selection_confirmed && selected.online_mode == AX05A_ALIGNMENT &&
         !safety.stop_pending && !trip_latch && !safety.armed && e4_quiet();
 }
@@ -728,20 +729,8 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
         e4.flags |= E4_RESET_ACCEPTED;
         return AX05A_ACCEPTED;
     }
-    case AX05A_PRECHARGE: {
-        if (!MC_TRIP_READY || !referenced || e4.state != E4_PRECHARGE ||
-            !(e4.flags & E4_STABLE) || (e4.flags & E4_PRECHARGED) || !feedback_safe ||
-            !e4_quiet()) return AX05A_NOT_READY;
-        const double supply = req->position_mm * 1000, cap = req->speed_mm_s * 1000;
-        if (!isfinite(supply) || !isfinite(cap) || supply < MC_VDC_LO_MV ||
-            supply > MC_VDC_HI_MV || cap < MC_VDC_LO_MV || cap > MC_VDC_HI_MV ||
-            fabs(supply - cap) > MC_VDC_DIFF_MV || fabs(cap - drive.bus_mv) > MC_VDC_DIFF_MV)
-            return AX05A_OUT_OF_RANGE;
-        e4.supply_mv = (uint32_t)(supply + .5);
-        e4.capacitor_mv = (uint32_t)(cap + .5);
-        e4.flags |= E4_PRECHARGED;
-        return AX05A_ACCEPTED;
-    }
+    case AX05A_PRECHARGE:  /* Retired command number, never a relay request. */
+        return AX05A_BAD_REQUEST;
     case AX05A_CONTACT:
         if ((e4.flags & E4_CONTACT) || e4.wait) return AX05A_NOT_READY;
         if (e4.flags & E4_CH5_MODE) {
@@ -794,7 +783,7 @@ static bool e4_allowed(const Ax05aRequest *req)
     case AX05A_CONFIRM:
         return e4.state == E4_PRECHARGE || e4.state == E4_READY;
     case AX05A_RELAY:
-        return e4.state == E4_ARMED && e4_quiet();
+        return e4.state == E4_ARMED && (e4.flags & E4_STABLE) && feedback_safe && e4_quiet();
     case AX05A_ENABLE:
         return (e4.flags & E4_CONTACT) && e4_quiet() &&
             ((e4.state == E4_RELAY_ON && selected.online_mode == AX05A_ALIGNMENT) ||
@@ -815,6 +804,7 @@ static bool e4_allowed(const Ax05aRequest *req)
 
 static void e4_accepted(Ax05aAction action)
 {
+    if (action == AX05A_RELAY) e4.flags |= E4_PRECHARGED;
     if (action == AX05A_RELAY || action == AX05A_ENABLE ||
              action == AX05A_ALIGN_START || action == AX05A_START) {
         e4.target = action == AX05A_RELAY ? 1 : action == AX05A_ENABLE ? 3 : 7;
