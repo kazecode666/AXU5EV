@@ -412,8 +412,12 @@ class Interface(unittest.TestCase):
         self.assertIn("iq_a", w.edits.invalid)
         enter(left, "-1.20001")
         self.assertIn("越界", w.stage.text())
+        self.assertEqual(right.cleanText(), "-1.20001")
+        right.setFocus()
+        self.assertEqual(left.cleanText(), "-1.20001")
         enter(right, "-1.2")
         self.assertEqual(left.value(), -1.2)
+        self.assertTrue(left.hasAcceptableInput() and right.hasAcceptableInput())
         self.assertFalse(w.edits.invalid)
         for key in ("id_ref_a", "iq_ref_a", "ud_ref_v", "uq_ref_v"):
             name = t.table.item(t.rows[key], 0).text()

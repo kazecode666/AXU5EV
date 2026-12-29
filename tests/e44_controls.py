@@ -128,7 +128,8 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             Mode.CURRENT: ("id_ref_a", "iq_ref_a", "id_a", "iq_a", "ud_raw_v", "uq_raw_v", "ud_v", "uq_v"),
             Mode.ALIGNMENT: ("id_ref_a", "id_a", "iq_ref_a", "iq_a", "ia_a", "ib_a", "ic_a", "speed_mm_s"),
             Mode.SPEED: ("adopted_speed_mm_s", "speed_ref_mm_s", "speed_mm_s", "iq_ref_a", "iq_a"),
-            Mode.POSITION: ("adopted_position_mm", "position_ref_mm", "position_mm", "position_error_mm", "speed_ref_mm_s"),
+            Mode.POSITION: ("adopted_position_mm", "position_ref_mm", "position_mm", "position_error_mm",
+                            "position_loop_speed_ref_mm_s", "speed_ref_mm_s"),
         }
         if w.latest["e4"]["state"] in (7, 9):
             row = w.timeline.rows[-1][1]
@@ -278,6 +279,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     QTest.keyClicks(iq, "-1.20001")
     samples(2)
     test.assertIn("越界", w.stage.text())
+    test.assertEqual(t.editors["iq_ref_a"].cleanText(), "-1.20001")
     test.assertFalse(w.actions[Action.SETPOINT].isEnabled())
     test.assertAlmostEqual(w.latest["adopted_iq_a"], .18, places=4)
     shot("invalid", "越界草稿拦截 · 仍采用 iq_ref 0.18 Apeak")

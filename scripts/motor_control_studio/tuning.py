@@ -199,12 +199,28 @@ class DraftSpin(QDoubleSpinBox):
         return state, text, pos
 
     def track_input(self):
-        if self.hasAcceptableInput():
+        valid = self.hasAcceptableInput()
+        if valid:
             self.w.edits.invalid.discard(self.field)
         else:
             self.w.edits.invalid.add(self.field)
         if self.w.e4.active:
+            # A partial or out-of-range last digit has no valueChanged signal.
+            # Keep the exact text visible on both sides, never the last valid
+            # prefix, even when the correction equals that earlier value.
+            peer = self.w.refs[self.field]
+            if peer is self:
+                peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
+            if peer and (not valid or not peer.hasAcceptableInput()):
+                with QSignalBlocker(peer):
+                    peer.lineEdit().setText(self.cleanText() + peer.suffix())
             self.w.e4.refresh()
+
+    def focusOutEvent(self, event):
+        pending = self.lineEdit().text() if self.field in self.w.edits.invalid else None
+        super().focusOutEvent(event)
+        if pending is not None and self.w.e4.active and self.field in self.w.edits.invalid:
+            self.lineEdit().setText(pending)
 
     def decorate(self):
         edits = self.w.edits
