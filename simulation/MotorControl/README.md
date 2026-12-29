@@ -81,7 +81,7 @@ PL 0x41584205 的 AX04B_FB_FAULT 低 4 位仍为驱动故障。位 31 表示三�
 |v_traj / a_traj / j_traj / ready_n / ramp_s|≤位置环速度、≤200 mm/s²、≤1000 mm/s³、5 拍、0.2 s|R5 轨迹|
 |x_soft / x_hard / nm_count|±110 mm 软限位、±120 mm 故障边界，硬限必须在软限外。1000 nm/count，软限换算为 110000 count|R5、Studio，编码器比例固定|
 |id_align / rise_n / hold_n / fall_n / trim|0.5 A，10000 + 30000 + 2000 = 42000 拍，4.2 s。各段 1–65535 整数，微调固定 0 rad|R5 对齐和完成判据|
-|i_gain / dc_gain / u_gain / phase_sign|CH1–3、CH4、CH5 名义增益分别为 Q24 的 58182、58182、51200，d5 的三相方向 −/−/−，有效 G24 各 −58182。d4 为 +/+/+|R5 核对与 Studio 配置，通道实际校准单独核对|
+|i_gain / dc_gain / u_gain / phase_sign|CH1–3、CH4、CH5 名义增益分别为 Q24 的 58182、58182、51200，d5 和 d6 的三相方向 −/−/−，有效 G24 各 −58182。d4 为 +/+/+|R5 核对与 Studio 配置，通道实际校准单独核对|
 |zero_n / host_ms|1024 点零偏，旧单核心跳 2500 ms。E4 改用独立 heartbeat_n|PL、R5|
 
 ## 可修改范围和 PI 单独修改
