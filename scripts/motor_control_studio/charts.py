@@ -13,7 +13,9 @@ from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
 from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
+VOLTAGE_PHASES = (4, 0, 11)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
+           ("电压指令与三相电流", VOLTAGE_PHASES),
            ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", (3,)), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)))
 # Keep the original combined views for legacy records. Move the actual curves
 # between plots instead of maintaining two copies of each sample stream.
@@ -22,6 +24,12 @@ PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
 ) + E4_PANELS + (
     ("位置误差 · x_ref − x_rel", "mm", (("x_err", "position_error_mm", 1, None, "#007B74"),)),
 )
+
+
+def preset_visible(indices, key):
+    if indices == VOLTAGE_PHASES:
+        return key in ("ud_v", "uq_v", "ia_a", "ib_a", "ic_a", "current_sum_a")
+    return key != "current_sum_a" or 11 in indices
 
 
 class ValueAxis(pg.AxisItem):
@@ -246,18 +254,17 @@ class Charts(ScopeTools, QWidget):
                 self.channels[line[1]].setChecked(line[1] == key)
             self.set_preset((*self.indices, index))
         self.channels[key].setChecked(True)
-        if key == "current_sum_a":
-            legend = self.legends[index]
-            if legend.getLabel(self.curves[key]) is None:
-                title = next(line[0] for line in self.series[index] if line[1] == key)
-                legend.addItem(self.curves[key], title)
-                legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
+        legend = self.legends[index]
+        if legend.getLabel(self.curves[key]) is None:
+            title = next(line[0] for line in self.series[index] if line[1] == key)
+            legend.addItem(self.curves[key], title)
+            legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
 
     def choose(self, indices):
         self.targets.clear()
         for i in indices:
             for _, key, *_ in PLOT_PANELS[i][2]:
-                self.channels[key].setChecked(key != "current_sum_a" or 11 in indices)
+                self.channels[key].setChecked(preset_visible(indices, key))
         self.set_preset(indices)
 
     def set_preset(self, indices):
@@ -280,7 +287,7 @@ class Charts(ScopeTools, QWidget):
             legend.clear()
             if i in indices:
                 for title, key, *_ in self.series[i]:
-                    if key != "current_sum_a" or self.curves[key].isVisible():
+                    if preset_visible(indices, key) or self.curves[key].isVisible():
                         legend.addItem(self.curves[key], title)
                         legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
         for frame in self.frames:
@@ -316,10 +323,10 @@ class Charts(ScopeTools, QWidget):
         self.fit_selection(self.selection.currentText())
 
     def update_titles(self):
+        custom = self.targets or any(self.curves[key].isVisible() != preset_visible(self.indices, key)
+                                     for i in self.indices for _, key, *_ in self.series[i])
         if hasattr(self, "signal_button"):
             matched = self.presets.get(self.indices)
-            custom = self.targets or any(self.curves[line[1]].isVisible() == (line[1] == "current_sum_a" and 11 not in self.indices)
-                                         for i in self.indices for line in self.series[i])
             title = matched.text() if matched and not custom else "自定义"
             self.signal_button.setText("信号" if self.signal_button.property("compact") else "信号 · " + title)
         for i, chart in enumerate(self.plots):
@@ -328,6 +335,8 @@ class Charts(ScopeTools, QWidget):
                 title = "d 轴电流"
             if i == 2 and getattr(self, "relative", False):
                 title = "相对位置 · 本次反馈起点"
+            if i == 4 and self.indices == VOLTAGE_PHASES and not custom:
+                title = "限幅后电压指令（非端电压）"
             if i == 10:
                 title += " · " + getattr(self, "alignment", "对齐未知")
             if any(self.targets.get(line[1]) == i for line in self.series[i]):
@@ -676,7 +685,8 @@ class Charts(ScopeTools, QWidget):
         if not len(values):
             self.stats.set_groups(("—",))
             return
-        fields = [f"{left:.4g} 至 {right:.4g} s", f"有效 {len(values)}",
+        channel = self.selection.currentText().split("  /  ")[0]
+        fields = [f"{left:.4g} 至 {right:.4g} s", f"{channel} 有效 {len(values)} 点",
                   f"最小 {values.min():.7g}", f"最大 {values.max():.7g}", f"均值 {values.mean():.7g}"]
         if self.more.isChecked():
             fields.extend((f"峰峰 {np.ptp(values):.4g}", f"总体 σ {values.std():.6g}",
