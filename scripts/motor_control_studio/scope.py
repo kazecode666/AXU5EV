@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFormLayout, QMenu, QToolButton, QButtonGroup, QFileDialog, QHBoxLayout, QMessageBox)
 
-from .style import AXIS_TEXT
+from .style import AXIS_TEXT, CURVE_COLORS
 from .telemetry import REFERENCE_FIELDS
 
 
@@ -19,13 +19,16 @@ REFERENCES = frozenset(REFERENCE_FIELDS) | {
     "position_loop_speed_ref_mm_s", "v_plan_mm_s", "e4_target",
 }
 PALETTE = ("#00786D", "#C45418", "#8644AD", "#1D5BAA", "#BC2852",
-           "#806100", "#1581AA", "#4A761B", "#55324C", "#1B344B")
-DEFAULT_COLORS = dict(zip(("#008782", "#DF8228", "#7359C2", "#286DC1"), PALETTE))
+           "#806100", "#1581AA", "#4A761B", "#55324C", "#1B344B",
+           "#D115CA", "#4212C2", "#928262", "#D04A88", "#6282E2", "#821212")
+DEFAULT_COLORS = dict(zip(CURVE_COLORS, PALETTE))
 
 
 def signal_pen(key, color, width=1.7):
     style = Qt.PenStyle.DashLine if key in REFERENCES else Qt.PenStyle.SolidLine
-    return pg.mkPen(color, width=width, style=style)
+    pen = pg.mkPen(color, width=width, style=style)
+    pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+    return pen
 
 
 class LegendLine(ItemSample):
@@ -40,6 +43,7 @@ class LegendLine(ItemSample):
 
     def paint(self, painter, *args):
         if self.item.isVisible():
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(self.item.opts["pen"])
             painter.drawLine(0, 10, 44, 10)
         else:
@@ -48,6 +52,9 @@ class LegendLine(ItemSample):
 
 def distinct(color, used):
     rgb = QColor(color).getRgb()[:3]
+    # White plot background. Exclude old layouts with very light custom pens.
+    if sum(weight*(v/255)**2.2 for weight, v in zip((.2126, .7152, .0722), rgb)) > .30:
+        return False
     return all(sum((a-b)**2 for a, b in zip(rgb, prev)) >= 58**2 for prev in used)
 
 
@@ -55,6 +62,7 @@ class ScopeTools:
     def setup_scope(self):
         self.positions = []
         self.pinned = False
+        self.hover_at = None
         self.hairs = []
         self.tools()
         self.second = []
@@ -169,6 +177,7 @@ class ScopeTools:
         return super().eventFilter(watched, event)
 
     def hide_tip(self):
+        self.hover_at = None
         for v, h, tip in self.hairs:
             v.hide()
             h.hide()
@@ -197,6 +206,7 @@ class ScopeTools:
         if not nearest:
             self.hide_tip()
             return
+        self.hover_at = index, pos
         _, _, key, title, n, value = min(nearest)
         at = self.x[n]
         if pin:
@@ -330,13 +340,17 @@ class ScopeTools:
             a.setCheckable(True)
             a.setChecked(self.drag == name)
         menu.addAction("手动设置轴限…", lambda: self.axes(index))
-        menu.addAction("自动缩放 / 恢复视图", self.restore)
+        menu.addAction("恢复视图", self.restore)
         menu.addAction(self.stats_action)
-        menu.addAction(self.timebase)
+        if not self.position_view:
+            menu.addAction(self.timebase)
         menu.addSeparator()
         for title, key, *_ in self.series[index]:
+            if self.position_view and not self.curves[key].isVisible():
+                continue
             line = menu.addMenu(title)
-            line.addAction(self.channels[key])
+            if not self.position_view:
+                line.addAction(self.channels[key])
             for name, color in (("青", "#007778"), ("蓝", "#2264ad"), ("橙", "#D87C18"), ("紫", "#754591")):
                 line.addAction(name, lambda checked=False, k=key, c=color: self.set_color(k, c))
             for width in (1, 1.7, 2.5, 3.5):

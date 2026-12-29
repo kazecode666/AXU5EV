@@ -168,6 +168,7 @@ class Charts(ScopeTools, QWidget):
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(6)
         outer.addWidget(self.splitter, 1)
+        self.planning = self.position_view = False
         self.solo = None
         self.full_sizes = []
         self.previous_stat = None
@@ -223,7 +224,7 @@ class Charts(ScopeTools, QWidget):
             chart.hideButtons()
             for name, key, _, _, color in series:
                 self.colors[key] = DEFAULT_COLORS.get(color, color)
-                self.curves[key] = chart.plot(pen=signal_pen(key, self.colors[key]), connect="finite")
+                self.curves[key] = chart.plot(pen=signal_pen(key, self.colors[key]), connect="finite", antialias=True)
                 self.curves[key].setZValue(1 if key in REFERENCES else 0)
                 self.selection.addItem(f"{name}  /  {unit}", key)
                 self.selection.setItemData(self.selection.count()-1, meaning(key, name), Qt.ItemDataRole.ToolTipRole)
@@ -359,7 +360,7 @@ class Charts(ScopeTools, QWidget):
             legend.clear()
             if i in indices:
                 for title, key, *_ in self.series[i]:
-                    if preset_visible(indices, key) or self.curves[key].isVisible():
+                    if (not self.position_view and preset_visible(indices, key)) or self.curves[key].isVisible():
                         legend.addItem(self.curves[key], title)
                         legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
                 self.fit_legend(i)
@@ -388,7 +389,8 @@ class Charts(ScopeTools, QWidget):
         if not keys:  # Moving the last signal can temporarily empty the original panel.
             return
         for n in range(self.selection.count()):
-            self.selection.view().setRowHidden(n, self.selection.itemData(n) not in keys)
+            key = self.selection.itemData(n)
+            self.selection.view().setRowHidden(n, key not in keys or self.position_view and not self.curves[key].isVisible())
         visible = [key for key in keys if self.curves[key].isVisible()]
         # Keep a valid field even with all curves off. Its reading will be a dash.
         field = preferred if preferred in visible else (visible or keys)[0]
@@ -404,6 +406,8 @@ class Charts(ScopeTools, QWidget):
             self.signal_button.setText("信号" if self.signal_button.property("compact") else "信号 · " + title)
         for i, chart in enumerate(self.plots):
             title = PLOT_PANELS[i][0]
+            if self.planning:
+                title = "规划" + title + " · 预览"
             if i == 1 and 12 in self.indices:
                 title = "d 轴电流"
             if i == 2 and getattr(self, "relative", False):
@@ -671,7 +675,8 @@ class Charts(ScopeTools, QWidget):
                            any(display_value(sample, line) is not None for line in PANELS[1][2])
                            for _, sample in self.rows)
         for line in (line for i in self.indices for line in self.series[i]):
-            data = np.array([display_value(sample, line) for _, sample in self.rows], dtype=float)
+            data = np.array([sample.get(line[1]) if self.planning else display_value(sample, line)
+                             for _, sample in self.rows], dtype=float)
             curve = self.curves[line[1]]
             # Keep lone valid samples in the source and cursor/statistics.
             # No symbols or interpolation across gaps, even in short windows.
@@ -687,6 +692,8 @@ class Charts(ScopeTools, QWidget):
             # Scrolling every hidden axis on every poll can starve the UI.
             self.apply_range(visible_only=True)
         self.update_stats()
+        if self.hover_at and not self.pinned:
+            self.probe(*self.hover_at)
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
 
