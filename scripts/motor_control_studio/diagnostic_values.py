@@ -44,6 +44,10 @@ def first_cause(e):
     stage = DISPLAY_STATES[state] if type(state) is int and 0 <= state < len(DISPLAY_STATES) else "未知"
     if (e.get("first_flags") or 0) & 32768:
         stage = "CH5 独立标定"
+    if (code == 17 and state == 10 and e.get("step") == 2 and e.get("angle_switched")
+            and e.get("align_frames") == 42000 and e.get("exit_mode", 4) == 4
+            and not e.get("pwm_off_sample")):
+        return "初始对齐已完成，退出时卸流等待超时 · 码 17"
     cause = stop_reason(code)
     if code == 20:
         if e.get("first_state") != 2 or detail not in (3, 4, 5, 11):
@@ -64,6 +68,83 @@ def first_cause(e):
         key = "cal_version" if detail == 6 else "bus_version"
         item += f" 实际 {e.get('first_' + key, '未知')} / 期望 {e.get(key, '未知')}"
     return f"阶段 {stage} · 码 {code} · {cause}" + (f" · {item}" if item else "")
+
+
+EXIT_STEPS = ("待机", "减速", "卸流", "关 PWM", "撤使能", "释放继电器")
+ALIGN_STEPS = ("未开始", "升流", "保持", "降流", "切角")
+MODES = ("停止", "电流", "速度", "位置", "对齐", "电压")
+EXIT_EVIDENCE = ("step", "wait", "settled", "exit_mode", "break_mask", "break_sample", "align_frames",
+                 "angle_switched", "alignment_exit_ok", "exit_sample", "pwm_off_sample", "en_off_sample",
+                 "relay_off_sample", "hold_count", "drop_count", "hold_position_mm", "drop_position_mm",
+                 "hold_speed_um_s", "drop_speed_um_s", "speed_peaks", "v_limit")
+
+
+def exit_text(e):
+    if e.get("first_state") != 10 or not e.get("step"):
+        return ""
+    mask = e.get("break_mask")
+    broken = [name for i, name in enumerate(("单相绝对值", "实测速度", "速度参考", "dq 给定未归零"))
+              if (mask or 0) & (1 << i)]
+    why = "未知" if mask is None else "无记录" if not broken else "、".join(broken) + f" #{e.get('break_sample')}"
+    step = e["step"]
+    label = EXIT_STEPS[step] if step in range(len(EXIT_STEPS)) else "未知"
+    return (f"退出 {step} · {label} · 等待 {e.get('wait', '—')} 拍 · 连续达标 {e.get('settled', '—')} 拍"
+            f" · 上次中断 {why} · 当时 PL {e.get('first_stage', '—')} / 请求 {e.get('first_target', '—')}")
+
+
+def alignment_text(e, sample, *, history=False):
+    """Travel zero and the latched electrical origin are independent."""
+    import math
+
+    def degrees(key, valid):
+        value = sample.get(key)
+        return f"{math.degrees(value) % 360:.3f}°" if valid and value is not None else "—"
+
+    qep = degrees("encoder_angle_rad", sample.get("encoder_angle_valid") and sample.get("qep_feedback_qualified"))
+    foc = degrees("electrical_angle_rad", sample.get("groups", 0) & 4 and sample.get("pwm_receipt"))
+    complete = e.get("angle_switched") and e.get("align_frames") == 42000
+    available = not history and e.get("flags", 0) & 128 and e.get("state") in (6, 8, 9) and sample.get("qep_feedback_qualified")
+    state = "历史记录" if history else "本轮可用" if available else "当前不可用"
+    lines = [f"QEP 原始电角 {qep}    FOC 采用角 {foc}    {state}"]
+    if complete:
+        ok = e.get("alignment_exit_ok")
+        result = "成功" if ok else "失败" if e.get("first_state") == 10 and e.get("exit_mode", 4) == 4 else "未确认"
+        lines.append(f"控制器已完成 42000 拍并切角 · 正常退出 {result} · 磁极与偏置重复性待实机复核")
+        for key, label in (("hold", "保持末"), ("drop", "降流末")):
+            count = e.get(key + "_count")
+            speed = e.get(key + "_speed_um_s")
+            x = e.get(key + "_position_mm")
+            count = "—" if count is None else signed32(count)
+            # Older records did not latch x. Only use an equal encoder count in the same reference frame.
+            if x is None and sample.get("position_valid") and sample.get("qep_count") == count:
+                x = sample.get("position_mm")
+            speed = "—" if speed in (None, -2147483648) else f"{speed/1000:+g}"
+            pos = "—" if x is None else f"{x:+.4f}"
+            lines.append(f"{label}    QEP {count}    x_rel {pos} mm    v {speed} mm/s")
+        if e.get("drop_count") is not None and e.get("hold_count") is not None:
+            delta = signed32((e["drop_count"] - e["hold_count"]) % 2**32)
+            lines.append(f"回移 {delta / 1000:+.3f} mm")
+        if x is not None:
+            lines.append(f"电角零点 x_align {x:+.4f} mm · 行程零点处偏置 {(-12*x)%360:+.3f}°\n"
+                         "控制角 = 360° × (x_rel − x_align) / 30 mm，按 360° 取模")
+    if history and e.get("speed_peaks"):
+        lines.append(PEAK_CAPTION)
+        for name, value, sample_id, trip in peak_rows(e):
+            lines.append(f"{name}   {value} mm/s   #{sample_id}   超速保护{trip}")
+    return "\n".join(lines)
+
+
+PEAK_CAPTION = "各阶段最大 |v| 对应的有符号实测速度 · 5 ms 滑窗 · 分辨率 0.2 mm/s"
+
+
+def peak_rows(e):
+    for peak in e.get("speed_peaks", ()):
+        phase, step = peak["state"], peak["step"]
+        group = {7: ALIGN_STEPS, 9: MODES, 10: EXIT_STEPS}.get(phase, ())
+        name = DISPLAY_STATES[phase] if phase in range(len(DISPLAY_STATES)) else "未知"
+        if step in range(len(group)):
+            name += " · " + group[step]
+        yield (name, f"{peak['speed_um_s']/1000:+g}", peak["sample"], "启用" if peak["trip_enabled"] else "关闭")
 
 
 def signed32(value):

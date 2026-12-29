@@ -14,7 +14,7 @@ from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import E4_EDIT, FIELDS as INPUTS, REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
-from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, CONFIG, config_for, matched, version_matches
+from .parameters import D5_FIRMWARE, E4_BUILD, CONFIG, config_for, matched, version_matches
 from .telemetry import first_peak_text
 from .e4 import CH5_MODE, RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
 
@@ -89,7 +89,7 @@ def e4_values(w):
     if not status:
         return values
     e, bits = status["e4"], status["drive_status"]
-    if e["state"] == 7 and w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+    if e["state"] == 7 and w.identity.get("firmware_commit") == D5_FIRMWARE:
         values["e4.v_trip"] = "对齐期间未启用"
     f = e["flags"]
     values.update({"e4.state": "CH5 独立标定" if f & CH5_MODE else state_name(DISPLAY_STATES, e["state"]),
@@ -425,7 +425,7 @@ class Tuning(QFrame):
         # preferences, never instantiate editors for the one-shot profile.
         active = hasattr(self.w, "e3") and self.w.e3.enabled
         with QSignalBlocker(self.filter), QSignalBlocker(self.query):
-            e4 = self.w.identity.get("build_id") == E4_BUILD
+            e4 = self.w.e4.active
             if (active, e4) != (self.e3, self.e4):
                 self.e3, self.e4 = active, e4
                 self.names = E3_NAMES if active else COMMON | E4_NAMES if e4 else COMMON
