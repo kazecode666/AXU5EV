@@ -30,7 +30,7 @@ static struct {
     double position_id_a;
     bool sent_fixed, adopted_fixed;
     uint32_t alignment_start_id;
-    uint8_t stage_readback;
+    uint8_t stage_readback, first_pl_reason;
     uint32_t feedback_age, detail, cal_version, bus_version;
     int32_t sum_q24;
     bool expect, calibration_seen, first_pwm, speed_valid, feedback_seen, recovered;
@@ -128,7 +128,15 @@ static void e4_revoke(StopReason reason)
         e4.first_reason = reason;
         e4.first_sample = pl_reason ? read_rt(E4_TRIP_ID) : drive.id;
         e4.first_peak_q24 = pl_reason ? read_rt(E4_TRIP_PEAK) : drive.peak;
-        if (pl_reason == 1) {
+        /* Before CLEAR, PL may still hold a trip from an earlier session.
+         * Only supplement an independent R5F overcurrent verdict when the
+         * latched cause, sample and 27-bit peak all match this IRQ. */
+        drive.first_pl_reason = pl_reason;
+        if (!safety.armed && reason == AX04B_STOP_PHASE_CURRENT &&
+            read_rt(E4_TRIP_REASON) == 1u && read_rt(E4_TRIP_ID) == drive.id &&
+            read_rt(E4_TRIP_PEAK) == drive.peak)
+            drive.first_pl_reason = 1u;
+        if (drive.first_pl_reason == 1u) {
             /* Read the independent PL latch only after STOP. A missing
              * phase must not be reconstructed from a later live sample. */
             e4.first_phase = read_rt(E4_TRIP_PHASE) & 3u;

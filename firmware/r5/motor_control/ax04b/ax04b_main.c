@@ -2841,7 +2841,9 @@ void e4_fault_poll(void)
     first_expired = expired;
     if (expired) first_frame.sample_id = id; /* never retry after ID wrap */
     first_valid = !expired && read_snapshot(&first_frame, true, id);
-    if (read_rt(E4_TRIP_REASON) && read_rt(E4_TRIP_ID) == id) {
+    /* Do not reintroduce a retained latch rejected at the stop boundary. */
+    if (drive.first_pl_reason && read_rt(E4_TRIP_REASON) == drive.first_pl_reason &&
+        read_rt(E4_TRIP_ID) == id) {
         if (!first_valid) {
             /* A long foreground stall can lose the P2509 slot. Only the
              * separate PL trip registers survive. No timestamp substitution. */
