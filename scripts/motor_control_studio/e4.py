@@ -20,6 +20,7 @@ from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_va
 HEALTHY, CALIBRATED = 1, 2
 RESET_LOW, RESET_SPENT, RESET_PL = 256, 512, 4096
 LATCHED, LAMP, REOPEN = 1024, 8192, 16384
+PRECHARGE_REMINDER = 1 << 16
 STATES = ("STOP", "FEEDBACK", "CALIBRATION", "PRECHARGE", "ARMED", "RELAY_ON",
           "DRIVE_ENABLED", "ALIGNMENT", "READY", "RUN", "STOPPING", "FAULT")
 STEPS = ("等待采用", "减速至停稳", "卸流", "确认 PWM 禁止", "撤驱动并核对电流", "释放继电器")
@@ -31,7 +32,6 @@ CHECKS = {
     Action.CAUSE_CLEARED: "故障原因已排除、动力已隔离？\n允许单次 F_Reset 低脉冲？\n之后须复查双高反馈。",
     Action.CONTACT: "已独立确认触点实际吸合和母线正常？PL 回读和指示灯均不足以确认。",
     Action.ARM: "确认允许 ARM 并开始心跳保护？此步不请求继电器或 PWM。",
-    Action.ENABLE: "确认允许 ENCON？PWM 保持关闭，等待手动启动。",
     Action.REFERENCE: "确认编码器方向、连续性、机械零点、双向余量和独立限位已核实？",
 }
 
@@ -153,11 +153,11 @@ def permissions(s, sample, mode, same_selection, trip):
     if not trip or flags & 6 != 6:
         return allowed
     confirmed = same_selection and s["selection_confirmed"]
-    if phase == 3 and flags & 16 and confirmed and mode == Mode.ALIGNMENT and off:
+    if phase == 3 and flags & 8 and confirmed and mode == Mode.ALIGNMENT and off:
         allowed.add(Action.ARM if s["clear_confirmed"] else Action.CLEAR)
     if not s["armed"]:
         return allowed
-    if phase == 4 and flags & 16 and bits & 31 == 16 and confirmed:
+    if phase == 4 and flags & 8 and bits & 31 == 16 and confirmed:
         allowed.add(Action.RELAY)
     if not flags & 32:
         return allowed
@@ -240,13 +240,15 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
         if not flags & 4:
             return "请核实方向与余量，确认行程零点。"
         return ("CH5 已回读 · 人工准备预充。" if trip else
-                "CH5 已回读 · 配套或保护配置不匹配，禁止预充。")
+                "CH5 已回读 · 配套或保护配置不匹配，禁止预充，请核对工作区。")
     if phase == 2:
         return f"三相校准中 · {sample.get('cal_samples', '—')} / 1024 点，等待完成回读。"
     if phase == 0:
+        if not trip:
+            return "已停止 · 配套或保护配置不匹配，请核对工作区。"
         return "已停止 · 本轮未校准。核实隔离后申请 CTRL_EN。\n清软件锁存不会对驱动板执行 F_Reset。"
     if not trip:
-        return "配套或保护配置不匹配 · 请 STOP 核查。"
+        return "配套或保护配置不匹配 · 请 STOP 并核对工作区。"
     if e["wait"]:
         return f"等待 PL 采用阶段 {e['target']} · {e['wait']} 拍"
     if phase == 8:
@@ -254,12 +256,10 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
     if phase in (3, 4):
         if not bus_for_power(sample):
             return "CH5 无效或反馈过期 · 禁止吸合。"
-        if not flags & 16:
-            return f"等待 CH5 进入工作范围并稳定 · {e['stable']} 拍"
         if phase == 4:
             return "输出仍关 · 结合电源侧实测判断预充，无法确认时勿请求吸合。"
         if not s.get("selection_confirmed"):
-            return "CH5 稳定 · 请提交并确认对齐模式。"
+            return "请提交并确认对齐模式。"
         return "CLEAR 已回读 · 可以 ARM。" if s.get("clear_confirmed") else "模式已确认 · 请求控制器 CLEAR。"
     if phase == 6:
         return "驱动已使能 · PWM 仍关，等待启动条件。"
@@ -807,10 +807,18 @@ class E4Panel:
                 reason = "三相已校准 · 已带出 CH5 实测结果，请确认仅应用 CH5。"
             elif not w.trend_file:
                 reason = "三相已校准 · 请开启 PC 长时趋势，记录 CH5 下发与回读。"
-        if phase == 3 and Action.SELECT in allowed and e["flags"] & 16 and not same:
+        if phase == 3 and Action.SELECT in allowed and not same:
             reason = "选择对齐并提交模式。"
         elif phase == 4 and Action.RELAY in allowed:
             reason = "请结合电源侧实测判断预充。确认完成后单击「请求继电器吸合」，存疑勿点。"
+        remind = phase in (3, 4) and bool(e["flags"] & PRECHARGE_REMINDER)
+        if remind:
+            reason += "\n已等待 10 秒，请现场核实预充状态"
+        if Action.ENABLE in allowed:
+            udc = sample["vdc_v"]
+            reason += f"\n实测 Udc {udc:.3f} V"
+            if not 44 <= udc <= 50:
+                reason += " · 超出本次 48 V 实验参考范围 44～50 V"
         if phase == 6 and w.actions[Action.ALIGN_START].isEnabled():
             reason = "PWM 仍关 · 手动开始对齐。"
             if w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
@@ -853,7 +861,7 @@ class E4Panel:
                 w.reason.setMinimumHeight(height)
         for action in (Action.START, Action.ARM):
             w.actions[action].setToolTip(w.reason.text())
-        w.reason.setVisible(not self.pending or phase == 11)
+        w.reason.setVisible(not self.pending or phase == 11 or remind)
         self.bus_voltage.setVisible(phase in range(3, 11) or phase == 1 and bool(e.get("bus_version")))
         voltage = f"{sample['vdc_v']:.3f} V · 有效" if bus_for_power(sample) else "无效或反馈过期"
         self.bus_voltage.setText("CH5 母线 · " + voltage)

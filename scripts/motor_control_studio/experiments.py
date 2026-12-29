@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, button, label
-from .parameters import config_for, matched
+from .parameters import config_for, version_matches
 from .selection import Selection
 from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
 from .telemetry import Timeline, display_value, load_record, REFERENCE_FIELDS, meaning
@@ -55,7 +55,7 @@ def snapshot(w):
         device["e4"] = status.get("e4")
         local.update({k: c[k] for k in ("i_trip", "v_trip", "v_margin", "e4")})
         local["host_ms [ms]"] = c["e4"]["heartbeat_n"] / 10
-    match = "标识匹配" if matched(w.identity) else "未核对"
+    match = "标识匹配" if version_matches(w.identity) else "未核对"
     selection = Selection.confirmed(status, w.accepted_selection)
     return {"开始时已确认的给定": selection.snapshot() if selection else "未知 · 无有效确认",
             "设备回读 · null 表示未知": device, "本机构建 · " + match: local}

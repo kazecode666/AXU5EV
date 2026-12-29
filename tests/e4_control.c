@@ -1026,6 +1026,17 @@ int main(int argc, char **argv)
         assert(e4.state == E4_STOP && !drive.precharge_age && !pl.io_enable && !e4.target);
         assert(!(e4.flags & (E4_PRECHARGED | E4_PRECHARGE_REMINDER)));
         assert(act(AX05A_RELAY, 0, 0).decision != AX05A_ACCEPTED);
+        if (!strcmp(name, "precharge-after")) {
+            simulated_drive &= 128u;
+            simulated_e4.flags = simulated_e4.bus = 0;
+            calibrate();
+            bus_frame(36);
+            assert(drive.precharge_age == 1 && !(e4.flags & E4_PRECHARGE_REMINDER));
+            advance_frames(MC_PRECHARGE_TIMEOUT - 1);
+            assert((e4.flags & E4_PRECHARGE_REMINDER) && !e4.first_reason);
+            ok(AX05A_STOP);
+            assert(!(e4.flags & E4_PRECHARGE_REMINDER));
+        }
         printf("PASS %s state=%u reason=%u\n", name, e4.state, e4.first_reason);
         return 0;
     }

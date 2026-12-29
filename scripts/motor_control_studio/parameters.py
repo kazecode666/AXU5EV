@@ -8,7 +8,7 @@ from scripts.motor_control_client import e4_firmware_matches
 E4_BUILD = "mbdl4-e4-unified-3"
 E4_APP = 0x45344106
 E4_PL = 0x45345004
-ALIGNMENT_FIRMWARE = "fe0577a1317f035ce21c63d96cd11456c574cb80"
+ALIGNMENT_FIRMWARE = "2e5613c80e7d9da27fe2144b660ad296213fbffb"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -51,7 +51,13 @@ def matched(info):
 
 def power_ready(info):
     return (info.get("build_id") == E4_BUILD and info.get("application_id") == E4_APP
-            and info.get("pl_interface_id") == E4_PL and info.get("trip_ready") is True and matched(info))
+            and info.get("pl_interface_id") == E4_PL and info.get("trip_ready") is True
+            and info.get("firmware_commit") == ALIGNMENT_FIRMWARE and matched(info))
+
+
+def version_matches(info):
+    # Compatible older E4 pairs can still report status and receive STOP.
+    return power_ready(info) if info.get("build_id") == E4_BUILD else matched(info)
 
 
 # Labels describe build constants. Live calibration belongs to diagnostics.

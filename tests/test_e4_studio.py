@@ -20,6 +20,7 @@ from scripts.motor_control_studio.worker import candidate, RequestError
 class Wire:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.commit = parameters.ALIGNMENT_FIRMWARE
         self.requests = []
         self.timings = []
         self.frame = 1000
@@ -61,7 +62,8 @@ class Wire:
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
                     e4_schema=6, e4_abi=0x45340006, u_q24=c["u_q24"],
-                    firmware_commit="a"*40, a53_commit="a"*40, r5_commit="a"*40, i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
+                    firmware_commit=self.commit, a53_commit=self.commit, r5_commit=self.commit,
+                    i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
 
     def select(self, mode, revision):
@@ -136,10 +138,8 @@ class Wire:
         active = phase not in (0, 11)
         armed = 4 <= phase <= 10
         drive = (0, 0, 0, 32, 48, 49, 51, 63, 49, 63, 63, 0)[phase]
-        flags = (31 + (32 if self.charge else 0) + (64 if self.contact else 0)
+        flags = (15 + (32 if self.charge else 0) + (64 if self.contact else 0)
                  + (128 if self.run or phase == 8 or self.mode in (2, 3) else 0)) if active else 0
-        if not self.cfg["values"]["trip_ready"]:
-            flags &= ~16
         healthy = self.cfg["values"]["e4"]["settle_n"] if active else 0
         if phase == 1:
             healthy = 0 if reset_fault else self.high_frames
@@ -157,7 +157,7 @@ class Wire:
         e = dict(state=phase, step=self.step, drive_status=drive, target=drive & 7, flags=flags, wait=0,
                  healthy=healthy, cal_version=2 if 3 <= phase <= 10 else 0, settled=0,
                  bus_version=3 if 3 <= phase <= 10 else 0, bus_pending=0, bus_sample=0,
-                 heartbeat=4950 if armed else 0, stable=5000 if active and self.cfg["values"]["trip_ready"] else 0,
+                 heartbeat=4950 if armed else 0, stable=0,
                  first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=self.first_peak or 0,
                  first_current_valid=int(self.first_peak is not None),
                  first_i_limit_q24=25165824 if self.fault else 0, first_fault=8 if self.fault else 0,
@@ -245,10 +245,11 @@ class E4Studio(unittest.TestCase):
         cls.root.mkdir(parents=True)
         print("Isolated Studio results", cls.root, flush=True)
 
-    def setup_ui(self, offline):
+    def setup_ui(self, offline, commit=parameters.ALIGNMENT_FIRMWARE):
         cfg = parameters.load_config(ROOT / (".runtime/e4/r13/profiles/formal/motor.json" if offline else
                                             "scripts/motor_control_studio/e4_motor.json"))
         self.wire = wire = Wire(cfg)
+        wire.commit = commit
         settings = QSettings(str(self.root / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(self.root / "experiments"))
         for h in (patch.object(parameters, "E4_CONFIG", cfg),
@@ -295,7 +296,7 @@ class E4Studio(unittest.TestCase):
         btn.click()
         if w.e4.pending:
             self.assertEqual(wire.actions(), before)
-            self.assertNotEqual(action, Action.RELAY)
+            self.assertNotIn(action, (Action.RELAY, Action.ENABLE))
             self.assertTrue(w.e4.confirm.isEnabled())
             w.e4.confirm.click()
         try:
@@ -593,6 +594,27 @@ class E4Studio(unittest.TestCase):
         w.e4.confirm.click()
         self.assert_startup_stop()
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP])
+
+    def test_old_pair_status_and_stop(self):
+        from scripts.motor_control_client import MotorControlClient
+        app13 = "7a2fc9172998be95914f71f96283f16cb46d95f5"
+        app14 = "fe0577a1317f035ce21c63d96cd11456c574cb80"
+        w, wire = self.setup_ui(False, app14)
+        self.assertTrue(w.latest and w.control)
+        self.assertIn("核对工作区", w.reason.text())
+        w.device.update_system()
+        self.assertIn("版本不匹配", w.device.system[3].text())
+        for commit in (app13, app14, parameters.ALIGNMENT_FIRMWARE):
+            pair = dict(w.identity, firmware_commit=commit, a53_commit=commit, r5_commit=commit)
+            if commit == parameters.ALIGNMENT_FIRMWARE:
+                pair["r5_commit"] = app14
+            self.assertFalse(parameters.version_matches(pair) or parameters.power_ready(pair))
+            client = MotorControlClient.__new__(MotorControlClient)
+            client._e4_identity = pair
+            with self.assertRaisesRegex(RequestError, "核对工作区"):
+                client.command(Action.PREPARE)
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
 
     def test_default_denied_and_stop(self):
         w, wire = self.setup_ui(False)

@@ -3,7 +3,7 @@
 from collections import deque
 from datetime import datetime
 from time import monotonic
-from .parameters import E4_APP, E4_BUILD, config_for, matched, describe
+from .parameters import E4_APP, E4_BUILD, config_for, version_matches, describe
 from .ch5 import CH5_MODE
 from .e4 import E4Panel, ACTIONS as E4_ACTIONS, CHECKS as E4_CHECKS
 from PySide6.QtWidgets import QPlainTextEdit
@@ -1021,7 +1021,7 @@ class Studio(QMainWindow):
         preview = self.identity.get("application_id") == 0x41585208 and self.identity.get("t11_preview") is True
         drive = self.identity.get("mbdl4_control") is True
         real = profile in (2, 3) and not (preview or drive)
-        confirmed = (drive or self.e3.enabled) and connected and matched(self.identity)
+        confirmed = (drive or self.e3.enabled) and connected and version_matches(self.identity)
         cfg = config_for(self.identity)
         if self.params.property("confirmed") != confirmed or self.params.property("source") != cfg["fingerprint"]:
             self.params.setProperty("source", cfg["fingerprint"])
@@ -1278,7 +1278,7 @@ class Studio(QMainWindow):
             if calibrated:
                 calibration = "三相及 CH5 已回读" if self.an706_panel.applied.mask & 16 else "三相已回读"
             if not trip and alarm == 8:
-                protection = "已配置" if matched(self.identity) else "配套不匹配"
+                protection = "已配置" if version_matches(self.identity) else "配套不匹配"
         checks = (("电流校准", calibration),
                   ("编码器反馈", "有效" if enc else "等待反馈" if sample.get("qep_buffer_requested") else "未开启" if sample else "未知"),
                   ("保护条件", protection), ("行程与对齐", alignment))
@@ -1440,7 +1440,7 @@ class Studio(QMainWindow):
         detail = " · ".join(f"{REFERENCE_LABELS[key]} {value:g}" for key, value in values.items())
         if self.e4.active:
             prompt = E4_CHECKS.get(action, DRIVE_CHECKS.get(action))
-            if action != Action.RELAY and prompt and not approved:
+            if action not in (Action.RELAY, Action.ENABLE) and prompt and not approved:
                 if action in (Action.START, Action.ALIGN_START):
                     choice = self.confirmed_selection()
                     if not choice or choice.values is None:

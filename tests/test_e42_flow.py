@@ -230,13 +230,9 @@ class Flow(unittest.TestCase):
         self.run_unified(False, bus=True, normal_end=True)
 
     @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
-    def test_app14_delivery(self):
-        # Keep the exact compiled pair identity when only Studio/docs changed.
-        subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
-        with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
-            for case in ("correct", "reference", "trend", "wrong"):
-                self.run_unified(False, bus=True, normal_end=True, power=True, delivery=case)
+    def test_app15_delivery(self):
+        for case in ("correct", "reference", "trend", "wrong"):
+            self.run_unified(False, bus=True, normal_end=True, power=True, delivery=case)
 
     def test_power_current_sum(self):
         self.run_unified(False, bus=True, normal_end=True, power=True)
@@ -643,7 +639,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app14 rejected G24+1, unsaved", flush=True)
+            print("PASS app15 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -662,7 +658,16 @@ class Flow(unittest.TestCase):
             confirm(w.quick_prep["确认行程零点"])
             until(lambda: w.control["e4"]["flags"] & 4)
         until(w.actions[Action.PREPARE].isEnabled)
-        print("PASS app14", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
+        current = w.identity
+        old = "fe0577a1317f035ce21c63d96cd11456c574cb80"
+        w.identity = dict(current, firmware_commit=old, a53_commit=old, r5_commit=old)
+        e.refresh()
+        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+        self.assertIn("核对工作区", w.reason.text())
+        w.identity = current
+        e.refresh()
+        self.assertTrue(w.actions[Action.PREPARE].isEnabled())
+        print("PASS app15", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
         if case != "correct":
             return
         confirm(w.actions[Action.PREPARE])
@@ -705,13 +710,16 @@ class Flow(unittest.TestCase):
         """Run the C target through formal power states with an offset in all three phases."""
         e = w.e4
 
+        reminder = "已等待 10 秒，请现场核实预充状态"
+        warning = "超出本次 48 V 实验参考范围 44～50 V"
+
         def act(action):
             button = w.actions[action]
             until(lambda: button.isEnabled() and w.fresh_status() and e.fresh_sample())
             self.assertTrue(button.isVisible(), action)
             start = len(traffic)
             button.click()
-            if action == Action.RELAY:
+            if action in (Action.RELAY, Action.ENABLE):
                 self.assertFalse(e.pending or e.confirmation.isVisible())
             if e.pending:
                 self.assertTrue(e.confirm.isEnabled(), e.prompt.text())
@@ -744,10 +752,18 @@ class Flow(unittest.TestCase):
         act(Action.CONFIRM)
         with board.lock:
             if window:
-                board.c.fixture_e4_raw(14217)
+                board.c.fixture_e4_raw(round(36 * 2**24 / 57638 + 16013616 / 65536))
             else:
                 board.c.fixture_e4_bus(48000)
         exercise(3)
+        self.assertNotIn(reminder, w.reason.text())
+        if window:
+            self.assertAlmostEqual(w.latest["vdc_v"], 36, places=2)
+            with board.lock:
+                board.c.fixture_advance(100000, 0)
+            until(lambda: reminder in w.reason.text())
+            self.assertEqual(w.reason.text().count(reminder), 1)
+            self.assertNotIn(warning, w.reason.text())
         act(Action.CLEAR)
         act(Action.ARM)
         exercise(4)
@@ -758,15 +774,23 @@ class Flow(unittest.TestCase):
         self.assertTrue(e.bus_voltage.isVisible())
         self.assertIn(f"{w.latest['vdc_v']:.3f} V · 有效", e.bus_voltage.text())
         self.assertIn("电源侧", w.reason.text())
+        self.assertEqual(w.reason.text().count(reminder), int(window))
+        self.assertNotIn(warning, w.reason.text())
         act(Action.RELAY)
         exercise(5)
+        self.assertNotIn(reminder, w.reason.text())
         self.assertEqual(w.control["drive_status"] & 15, 1)
         self.assertTrue(w.control["e4"]["flags"] & 32)
         self.assertFalse(w.actions[Action.ENABLE].isEnabled())
         self.assertEqual(sum(r.get("action") == Action.RELAY for r in traffic), 1)
         act(Action.CONTACT)
+        until(w.actions[Action.ENABLE].isEnabled)
+        self.assertIn(f"实测 Udc {w.latest['vdc_v']:.3f} V", w.reason.text())
+        self.assertEqual(warning in w.reason.text(), window)
+        print("PASS before ENABLE", w.reason.text(), flush=True)
         act(Action.ENABLE)
         exercise(6)
+        self.assertNotIn(warning, w.reason.text())
         if window:
             self.assertEqual(w.control["drive_status"] & 15, 3)
             w.records.start.click()
@@ -800,9 +824,21 @@ class Flow(unittest.TestCase):
             return
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
         w.refs["speed_mm_s"].setValue(5)
-        for action in (Action.SELECT, Action.CONFIRM, Action.ENABLE, Action.START):
-            act(action)
+        act(Action.SELECT)
+        act(Action.CONFIRM)
+        with board.lock:
+            board.c.fixture_e4_bus(51000)
+        until(lambda: warning in w.reason.text() and w.actions[Action.ENABLE].isEnabled())
+        act(Action.ENABLE)
+        act(Action.START)
         exercise(9)
+        for volts in (48, 51, 43):
+            with board.lock:
+                board.c.fixture_e4_bus(volts * 1000)
+            until(lambda: abs(w.latest["vdc_v"] - volts) < .01)
+            self.assertEqual(w.latest["e4"]["state"], 9)
+            self.assertNotIn(warning, w.reason.text())
+        print("PASS READY re-enable at 51 V, RUN 48 -> 51 -> 43 V", flush=True)
         act(Action.PAUSE)
         exercise(8)
         self.assertFalse(w.actions[Action.START].isEnabled())
@@ -812,8 +848,12 @@ class Flow(unittest.TestCase):
         root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
-        lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=ROOT / ".runtime/e4/r13/profiles/formal")
+        # Use the actual dual build identity only with its exact firmware sources.
+        subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
+                        "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
+        with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
+            lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                                run=ROOT / ".runtime/e4/r13/profiles/formal")
         if delivery:
             target = root / "records/CH5标定/待下发/P3.json"
             target.parent.mkdir(parents=True)
