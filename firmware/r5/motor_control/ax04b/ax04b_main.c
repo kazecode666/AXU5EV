@@ -1066,6 +1066,7 @@ static void frame_interrupt(void *unused)
 #endif
 #ifdef E4_CONTROL
             if (encoded) encoded = ax04b_bind_test_reference(&effective, &reference);
+            if (encoded) e4_bind_position(&effective, &result, &reference);
             if (e4.state == E4_STOPPING && e4.step >= E4_PWM_OFF)
                 reference.word[6] |= E4_NORMAL_EXIT;
 #endif

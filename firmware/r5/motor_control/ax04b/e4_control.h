@@ -26,6 +26,8 @@ static struct {
     uint32_t peak, low_count, precharge_age, cal_age, previous_state;
     uint32_t sent, adopted, version;
     uint32_t sent_revision, adopted_revision, sent_mode, adopted_mode;
+    uint32_t position_id_q24;
+    double position_id_a;
     bool sent_fixed, adopted_fixed;
     uint32_t alignment_start_id;
     uint8_t stage_readback;
@@ -303,6 +305,24 @@ static StopReason e4_adoption(uint32_t status)
     return AX04B_STOP_NONE;
 }
 
+/* The position Host can withdraw Ready in the IRQ that receives a MOVE.
+ * The ERT routes id independently. Keep the entire rejected transaction
+ * out of the PL, while leaving the old position loop's iq response live.
+ * Status 5 (same target) still permits an intentional id-only update. */
+static void e4_bind_position(Ax04bCommand *c, const Ax04bModelResult *r, Ax04bReference *ref)
+{
+    if (c->online_mode != AX05A_POSITION || !c->online_revision ||
+        !(ref->word[6] & AX04B_PWM_ENABLE)) return;
+    if (r->host_status == 3 || r->host_status == 4 || r->host_status == 6 || r->host_status == 7) {
+        ref->word[0] = drive.position_id_q24;
+        c->frame[AX04B_CMD_ID_REF] = drive.position_id_a;
+        c->online_revision = drive.adopted_revision;
+    } else {
+        drive.position_id_q24 = ref->word[0];
+        drive.position_id_a = c->frame[AX04B_CMD_ID_REF];
+    }
+}
+
 /* This IRQ's ERT inputs describe the *next* packet. A request receipt,
  * matched dispatch or COMMIT alone says nothing about the active pair.
  * Attribute it only to the exact previous packet now active at P0. */
@@ -317,9 +337,6 @@ static void e4_publish_adoption(Ax05aPsFrame *s, const Ax04bCommand *c,
         /* Before a MOVE this is the current hold point, not the zero
          * placeholder in SELECT. A rejected MOVE keeps the old target. */
         s->selected_position_mm = r->target_accepted_mm;
-        if (drive.sent_revision && (r->host_status == 3 || r->host_status == 4 ||
-            r->host_status == 6 || r->host_status == 7))
-            drive.sent_revision = drive.adopted_revision;
     }
     if (!ps_count || !s->p0_valid || (s->stage_readback & 7u) != 7u) return;
     const Ax05aPsFrame *p = &ps_history[(ps_next + PS_HISTORY - 1u) % PS_HISTORY];
