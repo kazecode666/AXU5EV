@@ -18,6 +18,8 @@ PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 设计为
 REFERENCE_FIELDS = {"speed_ref_mm_s": "speed_mm_s", "position_ref_mm": "position_mm",
                     "id_ref_a": "id_a", "iq_ref_a": "iq_a"}
 MEANINGS = {
+    "ud_ref_v": "d 轴试验电压", "uq_ref_v": "q 轴试验电压", "electrical_angle_rad": "FOC 采用电角度",
+    "adopted_speed_mm_s": "速度目标", "adopted_position_mm": "位置目标",
     "speed_ref_mm_s": "速度参考", "speed_mm_s": "实际速度",
     "position_ref_mm": "位置参考", "position_mm": "相对位置",
     "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相电流和",
@@ -48,16 +50,20 @@ PANELS = (
     ("位置", "mm", (
         ("x_rel", "position_mm", 1, "position_valid", CURVE_COLORS[0]),
         ("x_ref", "position_ref_mm", 1, "position_valid", CURVE_COLORS[1]),
+        ("x_target", "adopted_position_mm", 1, None, CURVE_COLORS[3]),
     )),
     ("速度", "mm/s", (
         ("v", "speed_mm_s", 1, "speed_valid", CURVE_COLORS[0]),
         ("v_ref", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
+        ("v_target", "adopted_speed_mm_s", 1, None, CURVE_COLORS[3]),
     )),
     ("控制器计算电压（非端电压）", "V", (
-        ("Ud 限幅前", "ud_raw_v", 8, None, CURVE_COLORS[1]),
-        ("Uq 限幅前", "uq_raw_v", 8, None, CURVE_COLORS[2]),
-        ("Ud 限幅后", "ud_v", 8, None, CURVE_COLORS[0]),
-        ("Uq 限幅后", "uq_v", 8, None, CURVE_COLORS[3]),
+        ("ud_raw", "ud_raw_v", 8, None, CURVE_COLORS[1]),
+        ("uq_raw", "uq_raw_v", 8, None, CURVE_COLORS[2]),
+        ("ud", "ud_v", 8, None, CURVE_COLORS[0]),
+        ("uq", "uq_v", 8, None, CURVE_COLORS[3]),
+        ("ud_ref", "ud_ref_v", 4, None, "#6C50B8"),
+        ("uq_ref", "uq_ref_v", 4, None, "#9D6200"),
     )),
     ("母线电流", "A", (("idc", "idc_a", 2, None, CURVE_COLORS[0]),)),
     ("母线电压", "V", (
@@ -67,7 +73,8 @@ PANELS = (
 )
 ENCODER_PANELS = (
     ("累计计数", "count", (("QEP", "qep_count", 0, None, CURVE_COLORS[0]),)),
-    ("编码器电角度", "rad", (("θe", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),)),
+    ("电角度", "rad", (("θe (QEP)", "encoder_angle_rad", 0, "encoder_angle_valid", CURVE_COLORS[3]),
+                     ("θe (FOC)", "electrical_angle_rad", 4, None, CURVE_COLORS[0]))),
 )
 # Separate panel at the end of the existing list to preserve saved panel indices.
 E4_PANELS = (("控制状态 · 逻辑回读", "编号", tuple(
@@ -85,7 +92,7 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
              "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
              "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24",
-             "speed_trip_enabled")
+             "speed_trip_enabled", "first_phase", "first_signed_q24")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -95,16 +102,20 @@ ADC_PANELS = tuple(
                         for index, (label, color) in enumerate(zip(ADC_LABELS, (*CURVE_COLORS[:4], "#8055A6")), 1)))
     for title, unit, suffix in (("AN706 ADC 原码", "count", "raw"), ("AN706 ADC 名义输入电压（±5 V）", "V", "input_v"))
 )
-SERIES = tuple(line for _, _, lines in PANELS for line in lines)
+SERIES = tuple(line for _, _, lines in PANELS for line in lines) + (ENCODER_PANELS[1][2][-1],)
+ADOPTION_FIELDS = ("adopted_mode", "adopted_revision", "adopted_id_a", "adopted_iq_a", "adopted_ud_v", "adopted_uq_v",
+                   "adopted_angle_rad",
+                   "fixed_angle", "command_revision", "p0_version", "p0_target", "p0_valid", "pwm_receipt",
+                   "stage_readback", "control_state", "foc_reference_version", "alignment_state")
 ADC_SERIES = tuple(line for _, _, lines in ADC_PANELS for line in lines)
 ADC_FLAT_COLUMNS = tuple(f"{line[1]} [{unit}]" for _, unit, lines in ADC_PANELS for line in lines)
 
 TREND_FLAGS = ("current_valid", "position_valid", "speed_valid")
 TREND_COLUMNS = tuple(
     f"{line[1]} [{unit}]" for _, unit, lines in PANELS for line in lines
-)
+) + ("electrical_angle_rad [rad]",)
 AN706_CHANNEL_BITS = {"ia_a": 0, "ib_a": 1, "ic_a": 2, "idc_a": 3, "vdc_v": 4, "current_sum_a": 5}
-AN706_COLUMNS = {"idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
+AN706_COLUMNS = {"adopted_speed_mm_s", "adopted_position_mm", "ud_ref_v", "uq_ref_v", "electrical_angle_rad", "idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
 AN706_CSV_FIELDS = ("adc_schema", "adc_quality", "valid_mask", "raw_valid", "active_enable", "measurement_fault",
                     "cal_samples", "foc_vdc_valid", "convst_count", "encoder_version", "phase_count",
                     "qep_buffer_requested", "qep_receiver_ready", "qep_feedback_qualified", "qep_feedback_epoch",
@@ -169,6 +180,10 @@ def first_peak_q24(e):
     # words for diagnostics but never interpret them as real measurements.
     peak = e.get("first_peak_q24")
     valid = e.get("first_current_valid")
+    signed = e.get("first_signed_q24")
+    if (e.get("first_phase") in (1, 2, 3) and type(signed) is int and -(1 << 31) <= signed < 1 << 31
+            and type(valid) is int and valid == 1 and type(peak) is int and peak == abs(signed)):
+        return peak
     if type(valid) is int and valid == 1 and type(peak) is int and 0 <= peak < 1 << 27:
         return peak
     return None
@@ -230,6 +245,9 @@ def measured(sample, series):
         return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
         return None
+    if field in ("adopted_speed_mm_s", "adopted_position_mm") and (
+            not sample.get("adopted_revision") or sample.get("adopted_mode") != (2 if field == "adopted_speed_mm_s" else 3)):
+        return None
     if sample.get("e4") and field in ("vdc_v", "foc_vdc_v"):
         valid = bus_valid(sample) if field == "vdc_v" else foc_bus_valid(sample)
         if valid is not True:
@@ -250,7 +268,7 @@ def display_value(sample, series):
     key = series[1]
     if key == "position_error_mm":
         # Derived display only. Keep the wire format and the raw CSV schema unchanged.
-        actual, reference = (display_value(sample, line) for line in PANELS[2][2])
+        actual, reference = (display_value(sample, line) for line in PANELS[2][2][:2])
         return reference - actual if reference is not None and actual is not None else None
     if sample and key in REFERENCE_FIELDS:
         if "stage_readback" in sample and key in ("id_ref_a", "iq_ref_a"):
@@ -261,7 +279,7 @@ def display_value(sample, series):
             return None
     if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
         from scripts.motor_control_client import Mode
-        if sample.get("mode") != (Mode.SPEED if key == "speed_ref_mm_s" else Mode.POSITION):
+        if sample.get("mode") not in ((Mode.SPEED, Mode.POSITION) if key == "speed_ref_mm_s" else (Mode.POSITION,)):
             return None
     return measured(sample, series)
 
@@ -307,6 +325,7 @@ class TrendCsv:
             self.writer.writerow(("pl_tick [50 MHz ticks]", "sample_id", "groups", *TREND_FLAGS,
                                   *(f"{line[1]}_valid" for line in SERIES), *TREND_COLUMNS, *AN706_CSV_FIELDS, "mode", "reference_permitted",
                                   *(col for col, _ in self.adc_columns),
+                                  *(ADOPTION_FIELDS if e4 else ()),
                                   *(("e4_" + key for key in E4_FIELDS) if e4 else ()),
                                   *(("e4_ch5_converted_valid", "e4_ch5_foc_valid", "e4_precharged",
                                      "e4_ch5_manual_permit", "e4_events") if e4 else ())))
@@ -321,6 +340,7 @@ class TrendCsv:
                               *(int(value is not None) for value in values), *values, *an706_csv(sample),
                               sample.get("mode"), sample.get("reference_permitted"),
                               *(adc_value(sample, line[1]) for _, line in self.adc_columns),
+                              *(tuple(sample.get(key) for key in ADOPTION_FIELDS) if self.e4 else ()),
                               *(e4_csv(sample) if self.e4 else ())))
         self.count += 1
 
@@ -414,12 +434,14 @@ def load_record(path):
                         or not 0 <= row["groups"] <= 15):
                     raise ValueError("采样身份或有效组无效")
                 if info.get("channel_mask") == 31:
-                    if any(type(row.get(key)) is not int for key in ("stage_readback", "control_state",
-                                                                     "duty_u_q30", "duty_v_q30", "duty_w_q30")):
-                        raise ValueError("对齐短窗缺少阶段或占空比")
+                    if row["groups"] & 1 and any(type(row.get(key)) is not int for key in ("stage_readback", "control_state")):
+                        raise ValueError("高速短窗缺少阶段")
+                    if row.get("pwm_receipt") and row["groups"] & 8 and any(
+                            type(row.get(f"duty_{axis}_q30")) is not int for axis in "uvw"):
+                        raise ValueError("高速短窗缺少占空比")
                     if row.get("pwm_receipt") and row["groups"] & 8 and any(
                             type(row.get(key)) not in (int, float) for key in ("ud_raw_v", "uq_raw_v", "ud_v", "uq_v")):
-                        raise ValueError("对齐短窗缺少 dq 电压")
+                        raise ValueError("高速短窗缺少 dq 电压")
         except (AttributeError, KeyError, StopIteration, TypeError) as error:
             raise ValueError("缺少记录元数据或采样字段") from error
     return info, rows
@@ -432,7 +454,8 @@ def flat_adc_values(sample):
 ALIGN_FIELDS = ("pl_sequence", "p0_valid", "p0_target", "p0_version", "foc_reference_version",
                 "control_state", "alignment_state", "alignment_done", "stage_readback", "pwm_receipt",
                 "fault", "stop_reason", "speed_trip_enabled")
-ALIGN_DERIVED = ("pwm_en", "electrical_angle_rad", "duty_u", "duty_v", "duty_w", "dq_limit_observed")
+ALIGN_FIELDS += tuple(k for k in ADOPTION_FIELDS if k not in ALIGN_FIELDS)
+ALIGN_DERIVED = ("pwm_en", "duty_u", "duty_v", "duty_w", "dq_limit_observed")
 
 
 def alignment_values(row):
@@ -441,7 +464,7 @@ def alignment_values(row):
     # Difference at the observed Q20 resolution, not a hardware trip flag.
     limited = any(row[f"u{k}_raw_v"] != row[f"u{k}_v"] for k in "dq") if valid else None
     return (*(row.get(key) for key in ALIGN_FIELDS), measured(row, E4_PANELS[0][2][-1]),
-            row.get("electrical_angle_rad") if row["groups"] & 4 else None, *duty, limited)
+            *duty, limited)
 
 
 def export_csv(path, info, rows, flat_adc=False):

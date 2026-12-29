@@ -3,7 +3,7 @@
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause
 from .parameters import ALIGNMENT_FIRMWARE
-from .selection import MODES
+from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
 
@@ -42,6 +42,14 @@ def parameters(entry):
                 yield f"CH{i} 零偏", value, "count"
 
 
+def applied_text(sample):
+    mode = sample.get("adopted_mode")
+    if mode not in MODES or not mode or not sample.get("adopted_revision") or not sample.get("p0_valid"):
+        return "采用值未知"
+    readings = "  ".join(f"{FIELDS[k][0]} {v:+.7g} {FIELDS[k][1]}" for k, v in adopted(sample, mode).items())
+    return f"{MODES[mode]} · 采用 #{sample['adopted_revision']}  {readings}".rstrip()
+
+
 def overview(entry):
     device, local, choice = snapshot_groups(entry)
     evidence = entry.get("e42") or {}
@@ -59,10 +67,14 @@ def overview(entry):
         mode = "监测与校准"
     refs = "  ".join(f"{k} {v}" for k, v in choice.get("给定", {}).items() if v is not None)
     motor = entry.get("motor") or local.get("电机") or "未知"
-    cause = first_cause(fault) if fault.get("first_reason") else "未知"
+    cause = first_cause(fault) if fault.get("first_reason") else "未记录"
+    trigger = entry.get("trigger_reference")
+    detail = ("记录开始时确认  " + (refs or "未知")) if refs or not trigger else ""
+    if trigger:
+        detail = (detail + "\n触发拍  " + trigger).strip()
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",
                       entry.get("sampling") or "采样信息未知", f"电机  {motor}    ·    模式  {mode.split(' · ')[-1]}",
-                      "已确认给定  " + (refs or "未知"), f"零偏  {zero}",
+                      detail, f"零偏  {zero}",
                       f"首故障  {cause}    ·    {operation} 逻辑核对  {stop}", "备注  " + (entry.get("note") or "—")))
 
 

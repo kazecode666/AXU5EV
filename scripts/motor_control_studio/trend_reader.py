@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from itertools import count
 
-from .telemetry import (first_peak_q24, AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
+from .telemetry import (first_peak_q24, ADOPTION_FIELDS, AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,11 @@ def read_page(path, start, limit=400):
                 e["first_peak_q24"] = first_peak_q24(e)
             if row.get("e4_events"):
                 sample["e4_events"] = row["e4_events"]
+            for key in ADOPTION_FIELDS:
+                v = row.get(key)
+                if v:
+                    sample[key] = (v == "True" if v in ("True", "False") else
+                                   float(v) if key.startswith("adopted_") and key.endswith(("_a", "_rad", "_v")) else int(v))
             if row.get("mode"):
                 sample["mode"] = int(row["mode"])
             if row.get("reference_permitted") in ("True", "False"):

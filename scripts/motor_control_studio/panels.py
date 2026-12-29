@@ -40,6 +40,13 @@ def capture_summary(data):
         state += " · 已满"
     if data.get("discontinuous"):
         state += " · 帧身份不连续"
+    if data.get("channel_mask") == 31:
+        if data.get("active") and not data.get("triggered"):
+            state = "等待新给定" if data.get("update_trigger") else "等待启动"
+        elif data.get("ended_early"):
+            state = "提前结束"
+        return (f"#{data.get('capture_id')} · {state} · {data['count']}/256 · 采集漏 {data.get('missed', 0)}"
+                f" · 缺控制回读 {data.get('control_missing', '未知')} · 触发采样号 {data.get('trigger_id', '未知')}")
     return (f"记录 #{data.get('capture_id', '—')} ｜{state} ｜{data['count']} / 256 条 ｜"
             f"跳过 {data.get('missed', '—')} ｜重复 {data.get('duplicates', '—')}")
 
@@ -302,7 +309,7 @@ class Records(QWidget):
                              and row.get("current_valid") and row.get("speed_valid")
                              and row.get("position_valid") and row.get("valid_mask", 0) & 16) for row in rows)
             span = ((rows[-1]["tick"] - rows[0]["tick"]) % 2**64) / 50000 if rows else 0
-            profile = f"对齐短窗 · 10 kHz · 有效 {valid}/{len(rows)} · {span:g} ms"
+            profile = f"高速采样 · 10 kHz · 有效 {valid}/{len(rows)} · {span:g} ms"
         self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
         self.export.setEnabled(True)
         self.flat_adc.setVisible(info.get("hardware_profile") == 3)

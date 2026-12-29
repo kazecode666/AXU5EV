@@ -118,8 +118,9 @@ CHANNELS = [f"adc_ch{i}_raw" for i in range(1, 4)]
 PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a", "current_sum_a")}
 COUNTER_NAMES = [k for k, *_ in COUNTERS]
 HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
-COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MBDL4": "ARM",
-            "ALIGN_START": "对齐", "START": "启动", "PAUSE": "暂停", "END": "结束",
+COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "驱动板复位", "CLEAR": "控制器清故障", "ARM_MBDL4": "运行许可",
+            "ENABLE": "驱动使能", "SELECT": "应用模式与给定", "SETPOINT": "更新给定",
+            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "退出模式", "END": "结束实验",
             "PREPARE": "准备预充", "PRECHARGE": "确认预充", "RELAY": "正式吸合", "CONTACT": "触点确认",
             "CH5_ENTER": "进入独立标定", "CH5_RELAY": "请求继电器吸合", "CH5_EXIT": "退出独立标定",
             "an706-bus": "CH5 请求", "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
@@ -161,6 +162,14 @@ def summary(data):
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
                    f" · 三相代数和 {first_sum_text(fault)} · 单相电流峰值 {first_peak_text(fault)} A")
+    if packet := report.get("fault_sample"):
+        row, latch = packet["sample"], packet["latch"]
+        tick = row.get("tick")
+        out.append(f"首故障拍 #{row['sample_id']} · tick {tick if tick is not None else '未知'} · 同拍有效组 {row['groups']:#x}")
+        phase = latch.get("first_phase")
+        if phase in (1, 2, 3):
+            out.append(f"{'ABC'[phase-1]} 相 {latch['first_signed_q24']/2**24:+.5f} Apeak"
+                       f" · 门限 {latch['first_i_limit_q24']/2**24:g} Apeak")
     out.append("CH5 原码 (count) · " + readings(report.get("ch5_raw_count")))
     previews = [x for x in report.get("events", ()) if x.get("kind") == "ch5_preview"]
     if previews:
