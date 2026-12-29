@@ -4,7 +4,7 @@
 
 ## [PR #114](https://github.com/kazecode666/AXU5EV/pull/114) · 首次对齐离线准备
 
-[操作卡](../../verification/experiment/e4/review114/CARD.md) · [复审与验证](../../verification/experiment/e4/review114b/README.md) · [d4/app13](../../verification/experiment/e4/review114b/manifest.json)。承接已合并 #112、#113。本机 CH5 已准备，实机下发与功率放行均为 NOT_RUN。
+[操作卡](../../verification/experiment/e4/review114/CARD.md) · [本轮验证](../../verification/experiment/e4/review114c/README.md) · [d4/app14](../../verification/experiment/e4/review114c/manifest.json)。承接已合并 #112、#113。本机 CH5 已准备，实机下发与功率放行均为 NOT_RUN。
 
 ## [PR #111](https://github.com/kazecode666/AXU5EV/pull/111) · 零偏验收与独立 CH5
 

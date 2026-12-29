@@ -4,7 +4,7 @@
 
 ## E4 · AN706 调度与采用
 
-app13、app12b、app11 与 app10 复用 d4 PL `0x45345004`（旧 d3/app9、app7 和 app6 的 `0x45345003`、app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001` 不能混用），硬件类型 3。P 为 50 MHz 逻辑相位，一拍 20 ns。选中帧 k 的 `sample_id` 加 500，P0 的 64 位 `tick` 加 5000，分别回绕。物理 CONVST、IRQ 序号、模型参考版本和传输版本分开计数。[观察器](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L80-L100) · [调度验证](../../coordination/reports/ax03c_an706_t4_r1.md#联合数字链回归) · [E4 RTL 证据](../../verification/experiment/e4/rtl/README.md)
+app14、app13、app12b、app11 与 app10 复用 d4 PL `0x45345004`（旧 d3/app9、app7 和 app6 的 `0x45345003`、app4 的 `0x45345002` 和 app3 / app2 的 `0x45345001` 不能混用），硬件类型 3。P 为 50 MHz 逻辑相位，一拍 20 ns。选中帧 k 的 `sample_id` 加 500，P0 的 64 位 `tick` 加 5000，分别回绕。物理 CONVST、IRQ 序号、模型参考版本和传输版本分开计数。[观察器](../../hardware/axu5ev/motor_control/rtl/top/ax03c_an706_observer.sv#L80-L100) · [调度验证](../../coordination/reports/ax03c_an706_t4_r1.md#联合数字链回归) · [E4 RTL 证据](../../verification/experiment/e4/rtl/README.md)
 
 | 相位 | 50 MHz 逻辑 | 判断依据 |
 |---|---|---|
@@ -13,19 +13,21 @@ app13、app12b、app11 与 app10 复用 d4 PL `0x45345004`（旧 d3/app9、app7 
 | P334 → P351 | 本帧测量与角度会合，锁存 FOC 输入 | 电流环使用本帧测量和 P0 已采用的给定 |
 | P667 | FOC 结果，后续映射比较值 | 算出占空比不授予输出权限 |
 | P2500 → P2504 | PWM 谷值采用合法整组，返回采用身份 | 另查 PWM_EN、禁止链和物理端子 |
-| P2509 → P2510 | 诊断快照发布 → app13 前台允许读 BEGIN | 与 PWM 回执分开，发布同沿 BEGIN 仍读前一帧快照 |
+| P2509 → P2510 | 诊断快照发布 → app14 前台允许读 BEGIN | 与 PWM 回执分开，发布同沿 BEGIN 仍读前一帧快照 |
 | P4984 / P4985 | 最晚可接受 COMMIT / 已迟交 | 截止按 PL 完成判定计，余 16 拍 |
 | P0[k+1] | 只采用目标 `sample_id[k]+500` 的整包 | 比较 accepted / applied 的版本及目标 |
 
-名义 IRQ 至最晚接受 `(4984 − 300) × 20 ns = 93.68 µs`。AXI 写完、PL 接受、参考采用、PWM 最终许可是四件事。d4/app13 保留正式功率快速封锁与分级门控。初始禁止，配置有效不会发出吸合、使能或 PWM 请求。采样号、目标、版本、阶段采用、PWM_EN 及物理触点应分别记录。见已受理的 END 和 STOP 返回 R5F 回执 tick。退出采样号按 32 位回绕比较，状态 0 可能与上一槽采样共存。[当前证据](../../verification/experiment/e4/review114b/README.md)。
+名义 IRQ 至最晚接受 `(4984 − 300) × 20 ns = 93.68 µs`。AXI 写完、PL 接受、参考采用、PWM 最终许可是四件事。d4/app14 保留正式功率快速封锁与分级门控。初始禁止，配置有效不会发出吸合、使能或 PWM 请求。采样号、目标、版本、阶段采用、PWM_EN 及物理触点应分别记录。见已受理的 END 和 STOP 返回 R5F 回执 tick。退出采样号按 32 位回绕比较，状态 0 可能与上一槽采样共存。[当前证据](../../verification/experiment/e4/review114c/README.md)。
 
 <a id="app12b-首次对齐短窗"></a>
 
-### app13 首次对齐短窗
+<a id="app13-首次对齐短窗"></a>
 
-协议 1、ABI 6 及各结构大小不变。双核必须匹配 [app13 清单](../../verification/experiment/e4/review114b/manifest.json)。`trace-start 15` 仍为普通全组。沿用 `trace-start 31`， 只在 DRIVE_ENABLED、对齐模式、阶段已采用且尚未对齐时受理。位 4 仅选择此次捕获，行内 groups 仍是 1/2/4/8（PS、ADC、FOC 参考、dq）。单次，首次采用阶段 7 触发，等待不提交命令。满 256、撤权退出或 trace-stop 后冻结。沿用 trace-status、解除 ARM 后 trace-read、NDJSON 和 CSV。app11 及更早应用不接收掩码 31。
+### app14 首次对齐短窗
 
-app13 在 PS 帧中保留本次测量判定阶段 `control_state`。A53 随有效 PS 组输出 `speed_trip_enabled`，实际 E4_ALIGNMENT 为 0，其余阶段为 1。阶段 7 的首次 PWM 待采用和正常运行仍判超速。首故障 `first_state=7` 且 `first_v_limit_um_s=0` 表示未启用超速判停，速度有效性另看 `first_speed_valid`。
+协议 1、ABI 6 及各结构大小不变。双核必须匹配 [app14 清单](../../verification/experiment/e4/review114c/manifest.json)。`trace-start 15` 仍为普通全组。沿用 `trace-start 31`， 只在 DRIVE_ENABLED、对齐模式、阶段已采用且尚未对齐时受理。位 4 仅选择此次捕获，行内 groups 仍是 1/2/4/8（PS、ADC、FOC 参考、dq）。单次，首次采用阶段 7 触发，等待不提交命令。满 256、撤权退出或 trace-stop 后冻结。沿用 trace-status、解除 ARM 后 trace-read、NDJSON 和 CSV。app11 及更早应用不接收掩码 31。
+
+app14 在 PS 帧中保留本次测量判定阶段 `control_state`。A53 随有效 PS 组输出 `speed_trip_enabled`，实际 E4_ALIGNMENT 为 0，其余阶段为 1。阶段 7 的首次 PWM 待采用和正常运行仍判超速。首故障 `first_state=7` 且 `first_v_limit_um_s=0` 表示未启用超速判停，速度有效性另看 `first_speed_valid`。
 
 - 复用原 PS 帧和样本的对齐空隙。IRQ 保留当拍读回 `stage_readback`（低 3 位为阶段，bit3 为逻辑 PWM_EN）、`control_state`。回执从 PL 冻结快照补齐。首次阶段 7 可先读到 55，后续为 63。模型 `alignment_state` 与 commit 是 k 生成的状态及下一拍提交，参考采用按 `p0_target == sample_id`、`p0_valid`、`p0_version == foc_reference_version` 对齐。
 - [FOC 调试字](../../hardware/axu5ev/motor_control/rtl/control/motor_foc_control.sv#L181)在诊断字 41 起。57–59 为 U/V/W 无符号 Q30 占空比。63、64 与本拍 ID 一致且通过捕获、禁止及迟到检查才标 `pwm_receipt`，无回执时清 dq 组。73–76、80–81 为 Q20 的 dq 电流、限幅后电压、限幅前电压。CSV 的 `dq_limit_observed` 表示 Q20 前后可见差异，不代表桥臂饱和或实测端电压。
@@ -62,6 +64,10 @@ d4 不依赖外接自动预充信号。R5F 仅在本次命令 26 校验通过后
 观察器诊断 word 2 的 bit12 忙，13 配置拒绝，14 失败，15 超时，16 启动拒绝，17 完成，18 负半码。c4 bit8 合并 14–16。全配前读 c8 bit2，等待 bit1 翻转后才判该事务的结果。忙与 4 帧期限独立。仅在禁止且闲置时显式清配置或新全配清旧结果。c8 bit0 永不置 c4 bit3。详见[事务边界](../../verification/experiment/e4/review13/control.md)。
 
 app11 的 `E4Status` 192 字节，`Snapshot` 1976，`Mailbox` 2176，双核 ABI `0x45340006`。快照偏移 1928 为 R5F 自身 40 位 Git 提交和终止符。A53 每次比对，版本回复含 e4_schema=6、e4_abi、a53_commit、r5_commit、firmware_commit 和 u_q24。旧 ABI 03/04/05 只读公共头，推进的旧发布报告不兼容。命令 21 仅收稳定码 13 和同一编号。码 8 直接累计连续双高，100 帧后人工核灯用 23，正式准备预充用 24 绑定 CH5 版本。
+
+app14 正式流程中，命令 18 保留编号并返回 BAD_REQUEST。原双表字段在 ABI 6 中保留两个字的空位，A53 不再发送这两项。模式选择 0、确认 2 后，CLEAR 11 和 ARM_MBDL4 15 要求 CH5 稳定及原保护条件，不置人工确认。ARM 采用阶段 0 后仍检查有效性、44–50 V、5000 拍内波动不超过 1 V 及从准备起的 100000 拍超时。范围内波动超限重新累计稳定窗口，ARM 后失效或越界撤权。
+
+操作者判断预充完成后单击一次，发 RELAY 13，沿用已确认的模式版本。受理才置 `flags` bit5 并请求阶段 1。采用回读与触点实物分开，核实触点后 CONTACT 19 置 bit6，ENABLE 14 和 ALIGN_START 6 仍分步请求。独立标定继续使用 CH5_RELAY 26，许可不跨模式继承。
 
 app11 在 `Ax05aPsFrame` 原对齐空隙（偏移 76）保存 IRQ 当帧的 `E4_BUS_VALID`，首个 double 仍在 80。沿用四帧历史按 `sample_id` 和 `tick` 同时匹配。仅当 `sample` 回复含匹配的 PS 组时，A53 发送布尔 `e4.sample_bus_valid`，Studio 用它与 ADC `valid_mask` bit4 比对。`e4.flags` bit3 是实时状态，可能已在下一帧。`bus_sample` 只标识配置生效帧。缺少配对位或跨帧变化本身不使已核配置失效，也不授予新的运行许可。配置版本、掩码、增益、偏置和逐帧换算仍各自校验。
 

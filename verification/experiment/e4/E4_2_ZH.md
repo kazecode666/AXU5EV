@@ -2,19 +2,19 @@
 
 **[Vitis 一键 Debug 与双核启动](../../../README.md#e4-vitis-debug) · [现场进度](../../../coordination/HANDOFF.md)**
 
-[E4-2 记录](review109/field.md)已完成三相零偏，CH5 未标定，码 20 和断开告警待查。以下供另获许可后使用，先独立核实故障处置、断能及残压。仅接 24 V 时测点也可带电。[E4-3A 现场记录](e4_3a_field.md)对应 app6。[app7 记录](e4_3a_app7_field.md)另见两次码 20 证据。以下使用 app13，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
+[E4-2 记录](review109/field.md)已完成三相零偏，CH5 未标定，码 20 和断开告警待查。以下供另获许可后使用，先独立核实故障处置、断能及残压。仅接 24 V 时测点也可带电。[E4-3A 现场记录](e4_3a_field.md)对应 app6。[app7 记录](e4_3a_app7_field.md)另见两次码 20 证据。以下使用 app14，保护已配置，功率操作未放行。禁止接入动力、预充、吸合、使能、主动 PWM、对齐或运动。E3 的单项演示不重复。不得写入模拟反馈或人为抬高 CH5。
 
-[三页界面与前轮验收](review13/README.md) · [第 9 节离线复核](app3/review1/README.md) · [app13 配套清单](review114b/manifest.json) · [工程与回退](review114b/README.md) · [桌面 Studio 3](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [接口依据](https://github.com/kazecode666/J16-MBDL4-Module/blob/22e5c67c94de88c4c7b50a6e7286e6700a51fe8e/docs/interface_evidence.md)
+[三页界面与前轮验收](review13/README.md) · [第 9 节离线复核](app3/review1/README.md) · [app14 配套清单](review114c/manifest.json) · [工程与回退](review114c/README.md) · [桌面 Studio 3](../../../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [E3 现场记录](https://github.com/kazecode666/AXU5EV/pull/106) · [接口依据](https://github.com/kazecode666/J16-MBDL4-Module/blob/22e5c67c94de88c4c7b50a6e7286e6700a51fe8e/docs/interface_evidence.md)
 
 ## 开始前
 
 - 现场负责人先核实独立断能、母线物理隔离、电机动力线断开、残余储能和反送电风险。沿用已核对的 AXU5EVB-E、AN706、J16 V0.3 和 FC2.54 26 针同号整口。两侧 5 V 独立。仅在断电并确认安全后处理接线或测点。R90 为跨触点的 47 Ω 预充路径。E3 仅接 24 V 时曾测得 DC1+ 对母线负端约 11.9 V。电位或地参考不清、不能确认隔离和真实零流时停止，不据灯态判断。
-- 按 [app13 清单](review114b/manifest.json)核对配套。不要混用 E2/E3、单核、模拟或旧版参数。
+- 按 [app14 清单](review114c/manifest.json)核对配套。不要混用 E2/E3、单核、模拟或旧版参数。
 - 提前安排独立采集，覆盖初态、启动、缓冲开关和 STOP。U1 的 /OE 应为高，六路 A 侧逻辑低，B 侧为高阻下拉。需核对驱动口 1–6 实际无有效脉冲，7 RELCON、8 ENCON 空闲低，9 F_Reset 空闲高。区分板内 PWM_EN 与最终六路，不能用一个信号代替其余信号。仪器条件不足的项目保留 `NOT_RUN`。
 
 ## Vitis 启动
 
-**首选一键 Debug。** 下载期间只给控制板上电，驱动板 24 V 先关。打开 `D:/Project/AXU5EV/.runtime/e4/d4/app13` 工作区。首次使用按 [README](../../../README.md#首次设置一键-debug)核实 d4 位流，首选 `MBDL4_E4_Unified_Auto`，**Program Device** 已勾选。备用的 `MBDL4_E4_Unified_Manual` 未勾选此项。核对同一 app13 的双核路径，保留 app7、app9、app10、app11 和 app12b 配置供回退。
+**首选一键 Debug。** 下载期间只给控制板上电，驱动板 24 V 先关。打开 `D:/Project/AXU5EV/.runtime/e4/d4/app14` 工作区。首次使用按 [README](../../../README.md#首次设置一键-debug)核实 d4 位流，首选 `MBDL4_E4_Unified_Auto`，**Program Device** 已勾选。备用的 `MBDL4_E4_Unified_Manual` 未勾选此项。核对同一 app14 的双核路径，保留 app7、app9、app10、app11、app12b 和 app13 配置供回退。
 
 1. 在 **FLOW → network** 选择已核实的一键项，点一次 **Debug**。Vitis 自动下载 PL 位流、运行 FSBL 并加载两份 ELF。无需单独下载 PL 或再为 `control` 启动 Debug。
 2. 下载和初始化无报错、两核停在入口后，选 **Cortex-R5 #0**（R5F_0）点 **Continue**。等它显示 **Running**，再选 **Cortex-A53 #0**（A53_0）点 **Continue**。若停在预设的 `main` 断点，在该核再点一次 **Continue**。
@@ -25,10 +25,10 @@
 ## 桌面连接与记录
 
 1. 从 Windows 桌面启动 **Motor Control Studio**，标题固定为“AXU5EV Motor Control Studio”，初始断开。只开一个客户端。“设置”核实已批准的 GEM3 地址及端口（默认 5002），点击一次“连接”。不同时运行命令行客户端。
-2. 在 **设备状态 → 设备概览 → 系统信息** 逐项核对 `mbdl4-e4-unified-3`、App `0x45344106`、PL `0x45345004`、本地参数 **版本匹配**、**保护已配置 · trip_ready = true**、A53_0 / R5F_0。展开启动代号、协议和参数指纹，检查 boot / net_boot、`e4_schema=6`、PL 标识 `803490539`、[完整参数指纹](review114b/manifest.json)、保护来源 `e4-design-v1`，1.5 Apeak、30 mm/s、10 mm/s。在系统信息展开项核对 a53_commit 与 r5_commit 分别匹配清单固件提交、e4_abi=1161035782、u_q24=51200 和 trip_q24=25165824。归档提交可晚于固件提交。在高级诊断和控制区核对采样持续推进、已停止、未许可、无待停机、CTRL_EN 请求关和 PWM_EN 逻辑关。共享缓冲关时 ERRI/ERRU 应为无效。保护缺失、显示离线回环或模拟、标识不符、读数缺失或陈旧时不得继续。若提示旧 ABI 不兼容或握手超时，先核实 R5F 已启动、两份 ELF 来自同一清单，再重新连接。
+2. 在 **设备状态 → 设备概览 → 系统信息** 逐项核对 `mbdl4-e4-unified-3`、App `0x45344106`、PL `0x45345004`、本地参数 **版本匹配**、**保护已配置 · trip_ready = true**、A53_0 / R5F_0。展开启动代号、协议和参数指纹，检查 boot / net_boot、`e4_schema=6`、PL 标识 `803490539`、[完整参数指纹](review114c/manifest.json)、保护来源 `e4-design-v1`，1.5 Apeak、30 mm/s、10 mm/s。在系统信息展开项核对 a53_commit 与 r5_commit 分别匹配清单固件提交、e4_abi=1161035782、u_q24=51200 和 trip_q24=25165824。归档提交可晚于固件提交。在高级诊断和控制区核对采样持续推进、已停止、未许可、无待停机、CTRL_EN 请求关和 PWM_EN 逻辑关。共享缓冲关时 ERRI/ERRU 应为无效。保护缺失、显示离线回环或模拟、标识不符、读数缺失或陈旧时不得继续。若提示旧 ABI 不兼容或握手超时，先核实 R5F 已启动、两份 ELF 来自同一清单，再重新连接。
 3. “实验记录”选目录并为新实验命名，窄窗先展开“新实验”。回到“实时控制 → 记录”，选 ADC 展开列和“长时趋势（PC）”。观察 PC 记录中新帧数增长，先取下方 A 诊断基线。保存接线版本、隔离依据、仪器及时间基准。下图及后续插图均取自[离线实际 Qt 界面](../../../tests/test_e42_flow.py)，双核 C 回环、模拟 PL 和人工灯态输入。图中数值不能填写到现场表。等“未知”更新并核对版本后再操作。
 
-第 13、14 节旧图只用于定位控件。按 app13 清单核对两核的完整提交，均以 `7a2fc91` 开头。
+第 13、14 节旧图只用于定位控件。按 app14 清单核对两核的完整提交，均以 `fe0577a` 开头。
 
 ![上轮离线回环，核对系统信息与统一工程身份](review13/ui/system.png)
 
