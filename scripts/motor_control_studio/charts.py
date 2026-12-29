@@ -1,16 +1,19 @@
 """Linked instrument views shared by the trend monitor and trace reader."""
 
 from html import escape
+import re
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from .diagnostic_values import stop_reason
 from .scope import ScopeTools
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
 from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
+from .telemetry import first_peak_q24, first_speed_um_s
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
 VOLTAGE_PHASES = (4, 0, 11)
@@ -30,6 +33,67 @@ def preset_visible(indices, key):
     if indices == VOLTAGE_PHASES:
         return key in ("ud_v", "uq_v", "ia_a", "ib_a", "ic_a", "current_sum_a")
     return key != "current_sum_a" or 11 in indices
+
+
+def event_marker(text, e):
+    """Classify the event, not the latch which also persists on later STOP rows."""
+    tip = "事件标在下一次 PC 采样处<br>" + escape(text)
+    match = re.search(r"(?:^| · )码 ([0-9]{1,4})(?= · |$)", text)
+    code = int(match[1]) if match else 13 if "相电流超限" in text else None
+    if not code:
+        parts = text.split(" · ")
+        warning = next((p for p in parts if any(word in p.replace("清故障", "")
+                       for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))), None)
+        label = warning or ("STOP" if "STOP" in parts else parts[0])
+        return {"ARM": "运行许可", "CLEAR": "控制器清故障"}.get(label, label), int(bool(warning)), tip
+
+    label = "相电流超限" if code == 13 else stop_reason(code)
+    if e.get("first_reason") == code:
+        latch = [f"首故障锁存值 · 采样 #{e.get('first_sample', '未知')}"]
+        phase, signed = e.get("first_phase"), e.get("first_signed_q24")
+        peak = first_peak_q24(e)
+        known_phase = phase in (1, 2, 3) and e.get("first_current_valid") != 0
+        if code == 13 and known_phase:
+            label = "ABC"[phase-1] + " 相电流超限"
+        if known_phase and type(signed) is int and abs(signed) == peak:
+            latch.append(f"{'ABC'[phase-1]} 相 {signed/2**24:+.6g} Apeak")
+        elif peak is not None:
+            latch.append(f"单相峰值 {peak/2**24:.6g} Apeak")
+        if limit := e.get("first_i_limit_q24"):
+            latch.append(f"相电流门限 {limit/2**24:g} Apeak")
+        speed = first_speed_um_s(e)
+        if speed is not None:
+            latch.append(f"速度 {speed/1000:g} mm/s")
+        if limit := e.get("first_v_limit_um_s"):
+            latch.append(f"速度门限 ±{limit/1000:g} mm/s")
+        tip += "<br>" + " · ".join(latch)
+    return label, 2, tip
+
+
+def event_slot(line, x, box, occupied):
+    """Place the text in scene pixels. The event itself stays at its PC tick."""
+    viewport = box.sceneBoundingRect()
+    width, height = line.label.boundingRect().width(), line.label.boundingRect().height()
+    starts = [max(viewport.left(), min(x - width/2, viewport.right() - width))]
+    lanes = max(1, min(4, int(box.height() / (height + 4))))
+    # A short panel can have just one row beneath the title. A fault
+    # at the right edge must then sit beside the legend, not under it.
+    if line.event_priority == 2:
+        legend = occupied[0]
+        starts.extend((legend.left() - width - 5, legend.right() + 5))
+    for start in starts:
+        if start < viewport.left() or start + width > viewport.right():
+            continue
+        for lane in range(lanes):
+            pos = (lane + .5) / lanes
+            if lane == 0:
+                pos = min(pos, (height/2 + 4) / max(box.height(), 1))
+            top = viewport.top() + box.height() * (1 - pos) - height/2
+            rect = QRectF(start, top, width, height).adjusted(-3, -2, 3, 2)
+            if not any(rect.intersects(other) for other in occupied):
+                occupied.append(rect)
+                return (x - start) / max(width, 1), pos
+    return None
 
 
 class ValueAxis(pg.AxisItem):
@@ -176,6 +240,10 @@ class Charts(ScopeTools, QWidget):
         self.units = {line[1]: unit for _, unit, lines in PLOT_PANELS for line in lines}
         self.curves["current_sum_a"].hide()
         self.setup_scope()
+        # ViewBox resize fires before pyqtgraph re-anchors its legend.
+        for i, plot in enumerate(self.plots):
+            plot.getViewBox().geometryChanged.connect(lambda n=i: self.place_events(n))
+            self.legends[i].geometryChanged.connect(lambda n=i: self.place_events(n))
         self.stats_bar = QWidget()
         bar = QHBoxLayout(self.stats_bar)
         bar.setContentsMargins(0, 0, 0, 0)
@@ -261,6 +329,7 @@ class Charts(ScopeTools, QWidget):
             legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
 
     def choose(self, indices):
+        indices = tuple(indices)
         self.targets.clear()
         for i in indices:
             for _, key, *_ in PLOT_PANELS[i][2]:
@@ -531,47 +600,51 @@ class Charts(ScopeTools, QWidget):
         # Associate a receipt with the next PC sample only. Keep the full
         # event set in the hover text when several occur between samples.
         index = self.indices[0] if self.solo is None else self.solo
-        events = {(index, float(self.x[i]), row["e4_events"]) for i, (_, row) in enumerate(self.rows)
+        events = {(index, float(self.x[i]), row["e4_events"]): event_marker(row["e4_events"], row.get("e4", {}))
+                  for i, (_, row) in enumerate(self.rows)
                   if row and row.get("e4_events")
                   and (self.event_session is None or row.get("e4_session") == self.event_session)}
-        for key in self.event_lines.keys() - events:
-            self.plots[key[0]].removeItem(self.event_lines.pop(key))
-        for key in sorted(events - self.event_lines.keys()):
-            _, x, text = key
-            alert = any(word in text.replace("清故障", "") for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))
-            color = "#B03427" if alert else "#256981"
+        for key, line in tuple(self.event_lines.items()):
+            if key not in events or line.toolTip() != events[key][2]:
+                self.plots[key[0]].removeItem(self.event_lines.pop(key))
+        for key in sorted(events.keys() - self.event_lines.keys()):
+            caption, priority, tooltip = events[key]
+            color = "#B03427" if priority else "#256981"
             # InfLineLabel expects a format string. Historical CSV is data.
-            caption = text.split(" · ")[-1][:8].replace("{", "{{").replace("}", "}}")
-            item = pg.InfiniteLine(pos=x, angle=90, pen=pg.mkPen(color, style=Qt.PenStyle.DashLine),
+            caption = caption.replace("{", "{{").replace("}", "}}")
+            item = pg.InfiniteLine(pos=key[1], angle=90, pen=pg.mkPen(color, style=Qt.PenStyle.DashLine),
                                    label=caption, labelOpts=dict(color=color, fill=(255, 255, 255, 225)))
-            item.setToolTip("下一 PC 样本 · " + escape(text))
-            item.label.setToolTip(item.toolTip())
+            item.event_priority = priority
+            item.setToolTip(tooltip)
+            item.label.setToolTip(tooltip)
             self.plots[index].addItem(item, ignoreBounds=True)
             self.event_lines[key] = item
         self.place_events()
 
-    def place_events(self):
+    def place_events(self, resized=None):
         # Reserve space in screen pixels. Keep every event line and its full
         # tooltip when the text would overlap, and reveal it again on zoom.
         if not self.event_lines:
             return
-        plot = self.plots[next(iter(self.event_lines))[0]]
-        box = plot.getViewBox()
+        index = next(iter(self.event_lines))[0]
+        if resized is not None and resized != index:
+            return
+        box = self.plots[index].getViewBox()
         left, right = box.viewRange()[0]
         scale = box.width() / max(right - left, 1e-12)
-        lanes = max(1, min(4, int(box.height() / 25)))
-        spaces = [float("-inf")] * lanes
-        for key in sorted(self.event_lines):
-            label = self.event_lines[key].label
-            x = (key[1] - left) * scale
-            width = label.boundingRect().width() + 8
-            start = max(0., min(x - width / 2, box.width() - width))
-            lane = next((i for i, end in enumerate(spaces) if start >= end), None)
-            visible = lane is not None and left <= key[1] <= right
-            label.setVisible(visible)
-            if visible:
-                label.setPosition((lane + .6) / (lanes + .4))
-                spaces[lane] = start + width
+        occupied = [self.legends[index].sceneBoundingRect()]
+        lines = sorted(self.event_lines.values(), key=lambda line: (-line.event_priority, line.value()))
+        for line in lines:
+            label = line.label
+            x = box.sceneBoundingRect().left() + (line.value() - left) * scale
+            slot = event_slot(line, x, box, occupied) if left <= line.value() <= right else None
+            if slot:
+                anchor, pos = slot
+                label.anchors = [(anchor, .5)] * 2
+                label.show()
+                label.setPosition(pos)
+            else:
+                label.hide()
 
     def show_rows(self, rows, window=None):
         if self.positions and self.rows != tuple(rows):

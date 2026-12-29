@@ -4,10 +4,11 @@ import uuid
 
 import numpy as np
 from PySide6.QtCore import QEvent
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QHelpEvent
+from PySide6.QtWidgets import QToolTip
 
 from test_e42_recording import QApplication, ROOT, TrendCsv, read_page, PageStart, sample
-from scripts.motor_control_studio.charts import Charts, VOLTAGE_PHASES
+from scripts.motor_control_studio.charts import Charts, VOLTAGE_PHASES, event_marker
 from scripts.motor_control_studio.style import style
 
 
@@ -68,6 +69,71 @@ class Waveforms(unittest.TestCase):
             self.assertIsNotNone(c.legends[4].getLabel(c.curves["ud_raw_v"]))
             c.choose((4, 1, 6))
             self.assertTrue(c.curves["uq_raw_v"].isVisible())
+
+    def test_trip_marker(self):
+        c = self.charts
+        c.choose(VOLTAGE_PHASES)
+        rows = [(n * .0001, dict(sample(n + 1), groups=15, ud_v=.125, uq_v=0)) for n in range(60)]
+        for n in range(45, 59):
+            rows[n][1]["e4_events"] = "更新给定"
+        message = "启动 · 阶段 运行中 · 码 13 · 实测相电流超限 · 三相代数和 -1709.68 mA · 单相电流峰值 1.73396 A"
+        latch = dict(first_current_valid=1, first_reason=13, first_phase=2, first_sample=28700,
+                     first_signed_q24=-29091000, first_peak_q24=29091000, first_i_limit_q24=25165824)
+        rows[-1][1].update(e4_events=message, e4=latch)
+        c.show_rows(rows)
+        event = c.event_lines[4, rows[-1][0], message]
+        self.assertEqual(event.label.toPlainText(), "B 相电流超限")
+        self.assertEqual(event.value(), rows[-1][0])
+        self.assertEqual(event.label.toolTip(), event.toolTip())
+        for text in ("事件标在下一次 PC 采样处", message, "首故障锁存值", "#28700", "B 相 -1.73396", "门限 1.5"):
+            self.assertIn(text, event.toolTip())
+        for size in ((960, 720), (760, 535), (990, 390), (1100, 920)):
+            c.resize(*size)
+            for _ in range(3):
+                self.app.processEvents()
+            self.assertTrue(event.label.isVisible(), size)
+            occupied = [c.legends[4].sceneBoundingRect()]
+            for line in c.event_lines.values():
+                if line.label.isVisible():
+                    rect = line.label.sceneBoundingRect()
+                    self.assertFalse(any(rect.intersects(x) for x in occupied), (size, rect, occupied))
+                    occupied.append(rect)
+        chart = c.plots[4]
+        center = chart.mapFromScene(event.label.sceneBoundingRect().center())
+        hover = QHelpEvent(QEvent.Type.ToolTip, center, chart.viewport().mapToGlobal(center))
+        self.app.sendEvent(chart.viewport(), hover)
+        self.assertEqual(QToolTip.text(), event.toolTip())
+        QToolTip.hideText()
+        # Reopening a different record with the very same text and relative
+        # timestamp must not inherit this record's phase or current sign.
+        rows[-1] = rows[-1][0], dict(rows[-1][1], e4=dict(latch, first_phase=0, first_signed_q24=0))
+        c.show_rows(rows)
+        old = c.event_lines[4, rows[-1][0], message]
+        self.assertEqual(old.label.toPlainText(), "相电流超限")
+        self.assertNotIn("B 相", old.toolTip())
+        self.assertIn("单相峰值 1.73396", old.toolTip())
+        self.assertEqual(len(c.x), len(rows))
+        np.testing.assert_allclose(c.curves["ib_a"].yData, -.12)
+
+    def test_marker_compatibility(self):
+        e = dict(first_reason=13, first_current_valid=1, first_peak_q24=25379397, first_i_limit_q24=25165824)
+        old = "对齐 · 阶段 对齐中 · 码 13 · 实测相电流超限 · 三相代数和 +182.15 mA · 单相电流峰值 1.51273 A"
+        label, _, tip = event_marker(old, e)
+        self.assertEqual(label, "相电流超限")
+        self.assertIn(old, tip)
+        self.assertIn("门限 1.5", tip)
+        self.assertEqual(event_marker(old, dict(e, first_phase=1))[0], "A 相电流超限")
+        self.assertEqual(event_marker(old, dict(e, first_phase=3, first_current_valid=0))[0], "相电流超限")
+        self.assertEqual(event_marker("STOP 停机待确认 · STOP · STOP 停机核对通过", e)[0], "STOP")
+        self.assertEqual(event_marker("控制器清故障", e)[1], 0)
+        self.assertEqual(event_marker("启动 · 采样中断", {})[0], "采样中断")
+        self.assertNotIn("首故障锁存值", event_marker("更新给定", e)[2])
+        speed = dict(first_reason=14, first_speed_valid=1, first_speed_um_s=-30200, first_v_limit_um_s=30000)
+        label, _, tip = event_marker("启动 · 阶段 运行中 · 码 14 · 实测速度超限", speed)
+        self.assertIn("速度超限", label)
+        self.assertIn("-30.2 mm/s", tip)
+        self.assertIn("±30 mm/s", tip)
+        self.assertNotIn("-30.2", event_marker("码 14", dict(speed, first_speed_valid=0))[2])
 
 
 if __name__ == "__main__":
