@@ -4,11 +4,11 @@
 
 ## 证据范围
 
-离线验证使用固件源 `de97f17601f5295a11c6954be5d05b8e0777b0de`、测试增量 `fb38be0` 和 d5 参数指纹 `160c997c53cd8f60104f814f7cdc65dc1dc892d6533516b89693e9e629d9f999`。在 PC 上编译生产 R5F 中断、既有 ERT 生成代码、A53 命令与共享邮箱。五模式控制、轨迹及保护使用原控制器。MMIO、PL 回执、ADC、QEP 由[主机夹具](../../../../tests/motor_control_ethernet_fixture.c)提供。夹具以平衡 RL 负载和简化的电流调节器演示波形，QEP 只在明确注入计数时移动。真实数字 FOC 另以 RTL 验证。板卡、JTAG、实际 PWM、电机响应及闭环稳定性均为 `NOT_RUN`。
+离线验证使用固件源 `2503e940db4b74a96966135b581ac57afabb230a`、测试增量 `231f56bc8faa43a076c768cd367f050b46a6076e` 和 d5 参数指纹 `160c997c53cd8f60104f814f7cdc65dc1dc892d6533516b89693e9e629d9f999`。在 PC 上编译生产 R5F 中断、既有 ERT 生成代码、A53 命令与共享邮箱。五模式控制、轨迹及保护使用原控制器。MMIO、PL 回执、ADC、QEP 由[主机夹具](../../../../tests/motor_control_ethernet_fixture.c)提供。夹具以平衡 RL 负载和简化的电流调节器演示波形，QEP 只在明确注入计数时移动。真实数字 FOC 另以 RTL 验证。板卡、JTAG、实际 PWM、电机响应及闭环稳定性均为 `NOT_RUN`。
 
 ## 给定与采用
 
-[54 个中断用例](../../../../tests/e4_control.c)逐个以成功状态退出。五模式连续运行仅一次零偏和运行许可，70,703 帧、70,703 次 ACK、69,442 次提交，最终无故障。双核回环另外验证命令、确认版本、P0 和采样回读。下表的反馈均为离线值。
+[61 个中断用例](../../../../tests/e4_control.c)逐个以成功状态退出。五模式连续运行仅一次零偏和运行许可，70,703 帧、70,703 次 ACK、69,442 次提交，最终无故障。双核回环另外验证命令、确认版本、P0 和采样回读。下表的反馈均为离线值。
 
 | 模式 | 核验结果 |
 |---|---|
@@ -38,15 +38,31 @@
 
 `trace-delay` 在 STOP 后继续推进 30 帧并再次 STOP，前台恢复时保留原 9 点。控制帧同采样号但 tick 不符的 1 点记作缺控制组，采集漏帧仍为 0。`current-negative` 在首故障后延迟超过 512 帧才首次读取，硬件首因寄存器仍保留有效相电流、原码与 Udc，未知 tick 不以实时值补齐。
 
+### 取得运行许可前的过流证据
+
+修复前，反馈检查阶段在 −1.5 A 已触发停机，却缺少同拍的 B 相及带符号电流，见 `r5-8-before/formal/feedback-current.log`。修复后仍先向 PL 写入 STOP。未取得运行许可时，只有 R5F 独立判定单相过流，且 PL 锁存的原因是过流、采样号与中断一致、27 位绝对峰值完全相符，才读取锁存相别和带符号电流。该检查不增加正常帧的寄存器读取。已有运行许可时仍沿用 PL 的首因记录。
+
+| 中断用例 | 采样号 | 核验结果 |
+|---|---|---|
+| `feedback-current`，反馈检查 | 675500 | B 相 −1.5 A，Q24 为 −25165824 |
+| `ch5-current`，CH5 已请求闭合继电器，尚未确认触点 | 676500 | C 相 +1.5 A，Q24 为 +25165824 |
+| `precharge-current`，正式预充 | 626500 | B 相 −1.5 A，Q24 为 −25165824 |
+| `feedback-old-id` | 1558000 | 确认上次故障并重新标定，PL 仍保留采样号 675500。新故障保留本次峰值，未引用上次相别 |
+| `feedback-old-peak`、`feedback-old-reason` | 675500 | 分别将锁存峰值增加 1 个 Q24 计数、将锁存原因改为测量失效，均拒绝补入相别 |
+| `feedback-bad-version` | 675500 | 标定版本不符。即使锁存信息一致，仍保留 R5F 配置故障 24 |
+
+每例均校验本拍中断应答、输出撤销，再次 STOP 并经过 513 帧后才首次读取快照。前三例保留同拍 ADC 电流，tick 未知。后四例均未从被拒绝的锁存补入带符号电流或生成过期快照。
+
 ## 本地复现
 
-原始输出位于本工作树的 `.runtime/e4/review115/`。中断日志在 `r5-7/formal/`，连续控制记录在 `pair-11/interrupts.csv` 与 `pair-11/transactions.json`，740 次请求及回包在 `pair-12/mode-wire.json`，后者 SHA-256 为 `0fc5698729e9957322a368c35875114ec1c0fe40d00c42851e10db9ee7bc8e40`。重新编译使用当前提交标识，记录哈希会随之改变。
+原始输出位于本工作树的 `.runtime/e4/review115/`。中断日志在 `r5-11/formal/`，连续控制记录在 `pair-13/interrupts.csv` 与 `pair-13/transactions.json`，740 次请求及回包在 `pair-14/mode-wire.json`，后者 SHA-256 为 `6cb0307fed2f2822de100ecc66aa7d5aacfd15c8a9419e775b0251a9fff1bba5`。重新编译使用当前提交标识，记录哈希会随之改变。
 
 ```powershell
 $cc = 'C:/ProgramData/MATLAB/SupportPackages/R2026b/3P.instrset/mingw_w64.instrset/bin/gcc.exe'
 $package = 'D:/Project/AXU5EV/.runtime/e4/d5/package'
 $target = '.runtime/e4/review115/repeat-' + [guid]::NewGuid().ToString('N')
 $plan = @'
+feedback-current feedback-old-id feedback-old-peak feedback-old-reason feedback-bad-version ch5-current precharge-current
 five-modes voltage-travel current-travel voltage-speed current-speed voltage-stop current-stop current-negative
 voltage-reject cal-sum feedback-sum feedback-recal formal-sum cancel-align cancel-start rebound-pwm
 rebound-relay precharge-before precharge-after precharge-fault-under precharge-fault-over precharge-fault-invalid run-fault-under run-fault-over
