@@ -1,7 +1,6 @@
 """Read-only build parameters, checked against R5 on connection."""
 import hashlib
 import json
-import re
 from pathlib import Path
 
 from scripts.motor_control_client import e4_firmware_matches
@@ -9,6 +8,7 @@ from scripts.motor_control_client import e4_firmware_matches
 E4_BUILD = "mbdl4-e4-unified-3"
 E4_APP = 0x45344106
 E4_PL = 0x45345004
+ALIGNMENT_FIRMWARE = "2e5613c80e7d9da27fe2144b660ad296213fbffb"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -49,36 +49,15 @@ def matched(info):
     return all(info.get(k) == cfg[v] for k, v in (("params", "fingerprint"), ("pl_hash", "pl_hash")))
 
 
-def bench_review(info):
-    """No path from a command-line option, settings or operator controls."""
-    if not matched(info) or info.get("build_id") != E4_BUILD:
-        return None
-    cfg = config_for(info)
-    root = Path(__file__).resolve().parents[2] / "coordination/reports/e4_bench"
-    path = root / (cfg["fingerprint"] + ".json")
-    if not path.is_file():
-        return None
-    try:
-        review = json.loads(path.read_bytes())
-        daily = {k: v for k, v in cfg["values"].items() if k != "e4"}
-        digest = hashlib.sha256(json.dumps(daily, indent=2).encode()).hexdigest()
-        if not (review["source"] == "bench-v1" and review["approved"] is True and
-                re.fullmatch(r"reviewed:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", review["record"]) and
-                info["application_id"] == E4_APP and info["pl_interface_id"] == E4_PL and info["e4_schema"] == 6 and
-                re.fullmatch(r"[a-f0-9]{40}", info["firmware_commit"]) and
-                review["reviewer"].strip() and review["board"] == "AXU5EV-MBDL4-AN706-AQM30B2-parallel-ABI51X-v1" and
-                all(review[k] == info[k] for k in ("firmware_commit", "a53_commit", "r5_commit", "u_q24", "e4_abi")) and
-                review["params_sha256"] == digest and review["fingerprint"] == cfg["fingerprint"] and review["pl_sha256"] == cfg["pl_sha256"] and
-                review["policy"] == cfg["values"]["e4"] and isinstance(review["evidence"], dict) and review["evidence"]):
-            return None
-        for name, digest in review["evidence"].items():
-            evidence = (root / name).resolve()
-            if not evidence.is_relative_to(root.resolve()) or not evidence.stat().st_size or (
-                    hashlib.sha256(evidence.read_bytes()).hexdigest() != digest):
-                return None
-        return review["record"]
-    except (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
-        return None
+def power_ready(info):
+    return (info.get("build_id") == E4_BUILD and info.get("application_id") == E4_APP
+            and info.get("pl_interface_id") == E4_PL and info.get("trip_ready") is True
+            and info.get("firmware_commit") == ALIGNMENT_FIRMWARE and matched(info))
+
+
+def version_matches(info):
+    # Compatible older E4 pairs can still report status and receive STOP.
+    return power_ready(info) if info.get("build_id") == E4_BUILD else matched(info)
 
 
 # Labels describe build constants. Live calibration belongs to diagnostics.
@@ -98,14 +77,14 @@ def describe(confirmed, cfg=CONFIG):
              "增益是名义值，实际通道和零偏请查设备状态。", cfg["fingerprint"]]
     values = cfg["values"]
     if values.get("protection_source") == "e4-design-v1":
-        lines.append("simulation/MotorControl/e4.json · 工程初值，现场放行另核 bench-v1")
+        lines.append("simulation/MotorControl/e4.json · 工程初值，预充由操作者现场判断")
     if values.get("protection_source") == "offline-only":
         lines.append("仅限离线模拟，禁止实机使用")
     elif values.get("protection_source") == "bench-v1":
         lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
         lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
-                     f"速度 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
+                     f"常规速度阈值 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
     else:
         lines.append("实测电流、速度保护未配置，禁止启动")
     for title, fields in GROUPS:

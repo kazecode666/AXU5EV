@@ -120,7 +120,7 @@ COUNTER_NAMES = [k for k, *_ in COUNTERS]
 HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
 COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "复位", "CLEAR": "CLEAR", "ARM_MBDL4": "ARM",
             "ALIGN_START": "对齐", "START": "启动", "PAUSE": "暂停", "END": "结束",
-            "PREPARE": "准备预充", "PRECHARGE": "确认预充", "CONTACT": "触点确认",
+            "PREPARE": "准备预充", "PRECHARGE": "确认预充", "RELAY": "正式吸合", "CONTACT": "触点确认",
             "CH5_ENTER": "进入独立标定", "CH5_RELAY": "请求继电器吸合", "CH5_EXIT": "退出独立标定",
             "an706-bus": "CH5 请求", "qep-feedback": "开反馈", "an706-config": "配置", "an706-zero": "校准",
             "an706-clear": "清配置", "an706-abort": "取消"}
@@ -175,7 +175,9 @@ def summary(data):
     in_ch5 = False
     for event in report.get("events", ()):
         kind = event.get("kind")
-        if kind == "ch5_manual_request":
+        if kind == "relay_request":
+            out.append("人工判断预充完成 · 单击请求继电器吸合")
+        elif kind == "ch5_manual_request":
             out.append(f"手动请求继电器吸合 · 人工确认预充 · 三相校准 #{event.get('cal_version', '未知')}")
         elif kind == "feedback":
             standalone = bool((event.get("flags") or 0) & CH5_MODE)
@@ -195,7 +197,7 @@ def summary(data):
             out.append(f"CH5 {action} · {event.get('measurement') or '测点未知'} · {event.get('chain') or '测量链未知'}"
                        f" · {event.get('record') or event.get('source') or '来源未知'}")
         if kind != "receipt" or event.get("operation") not in (
-                "PREPARE", "PRECHARGE", "CONTACT", "END", "CH5_ENTER", "CH5_RELAY", "CH5_EXIT"):
+                "PREPARE", "PRECHARGE", "RELAY", "CONTACT", "END", "CH5_ENTER", "CH5_RELAY", "CH5_EXIT"):
             continue
         decision = "受理" if event.get("decision") == 0 and not event.get("error") else "未确认"
         values = event.get("request", {}).get("values") or {}
@@ -337,6 +339,8 @@ class Evidence:
         label = COMMANDS.get(operation)
         if row.get("error") or row.get("decision"):
             label = "拒绝" + (label or "")
+        elif operation == "RELAY" and row.get("decision") == 0:
+            label = "正式吸合受理"
         self.event("receipt", label, operation=operation, request=request, **fields)
         self.status(row, operation == "CAUSE_CLEARED" and row.get("decision") == 0 and not row.get("error"))
 
@@ -431,7 +435,7 @@ class Evidence:
         point = pick(s, "tick sample_id r5_frame qep_buffer_requested qep_feedback_qualified measurement_fault "
                         "raw_valid active_enable valid_mask cal_samples")
         point.update(pick(e, "state flags reset_fault reset_epoch drive_status cal_version first_reason "
-                             "bus_version bus_sample bus_gain_q24 bus_pending supply_mv capacitor_mv target step"))
+                             "bus_version bus_sample bus_gain_q24 bus_pending target step"))
         point.update(adc_lanes=s.get("adc_lanes"), vdc_v=s.get("vdc_v") if bus_valid(s) else None)
         raw = adc_value(s, "adc_ch5_raw")
         point.update(ch5_raw=raw, ch5_converted=bus_valid(s), ch5_foc=foc_bus_valid(s))

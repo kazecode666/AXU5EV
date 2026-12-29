@@ -16,7 +16,7 @@ from .ch5 import CH5_MODE
 from .diagnostic_values import stop_reason
 from .telemetry import adc_value, bus_valid, foc_bus_valid
 from .e3_variables import values as e3_values
-from .parameters import config_for, matched
+from .parameters import config_for, matched, version_matches
 from .panels import button, label
 from .style import set_alert
 
@@ -180,12 +180,10 @@ class Device(QSplitter):
                                 w.profile_badge.text() if info else "", f"{w.host.text()}  /  {w.port.value()}" if info else ""))))
         self.health.setText(w.global_state.text() + "   ·   " + w.workspace.drive.fault.text()
                             if info else "连接后可核对设备身份、故障输入和版本。")
-        revision = "版本匹配" if matched(info) else "版本不匹配" if "params" in info else "未核对"
+        revision = "版本匹配" if version_matches(info) else "版本不匹配，请核对工作区" if "params" in info else "未核对"
         power = ("禁止驱动 · trip_ready = false" if info.get("trip_ready") is False else
                  "保护已配置 · trip_ready = true" if info.get("trip_ready") else
                  "只读" if info.get("read_only") else "—")
-        if w.e4.active and matched(info):
-            power += " · " + (w.e4.review or "现场未放行")
         fields = (info.get("build_id", "—"), *[f"0x{info[k]:08X}" if k in info else "—"
                   for k in ("application_id", "pl_interface_id")], revision, power,
                   "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),
@@ -527,10 +525,8 @@ class Device(QSplitter):
             self.show_bus(self.bus.isChecked())
             lane = (sample.get("adc_lanes") or [{}]*5)[4]
             valid = bus_valid(sample)
-            policy = config_for(w.identity)["values"]["e4"]
-            in_range = valid and policy["vdc_lo_mv"] <= 1000 * sample["vdc_v"] <= policy["vdc_hi_mv"]
             value = ("未知" if not sample else "未标定" if not active & 16 else "当前无效" if not valid
-                     else f"{sample['vdc_v']:.5f} V · " + ("工作范围内" if in_range else "未在工作范围"))
+                     else f"{sample['vdc_v']:.5f} V · 有效")
             cfg = w.an706_panel.applied
             if active & 16:
                 if cfg and cfg.bus_version and cfg.matches(sample):

@@ -287,7 +287,8 @@ class Records(QWidget):
         self.png.setEnabled(bool(rows))
         self.loaded = info, rows
         self.opened.emit(path, info)
-        timeline = Timeline(frequency=info["pl_ticks_hz"], gap=0.03)
+        alignment = info.get("channel_mask") == 31
+        timeline = Timeline(frequency=info["pl_ticks_hz"], gap=0.00015 if alignment else 0.03)
         for row in rows:
             timeline.append(row)
         self.charts.frequency = info["pl_ticks_hz"]
@@ -296,6 +297,12 @@ class Records(QWidget):
         self.charts.restore()
         self.page_ready.emit(path, 1)
         profile = PROFILES.get(info.get("hardware_profile"), "未知候选")
+        if alignment:
+            valid = sum(bool(row.get("pwm_receipt") and row.get("p0_valid") and row["groups"] == 15
+                             and row.get("current_valid") and row.get("speed_valid")
+                             and row.get("position_valid") and row.get("valid_mask", 0) & 16) for row in rows)
+            span = ((rows[-1]["tick"] - rows[0]["tick"]) % 2**64) / 50000 if rows else 0
+            profile = f"对齐短窗 · 10 kHz · 有效 {valid}/{len(rows)} · {span:g} ms"
         self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
         self.export.setEnabled(True)
         self.flat_adc.setVisible(info.get("hardware_profile") == 3)

@@ -44,6 +44,11 @@ static void publish_step(Publisher *p, uint32_t frame)
             urgent = service_request(s, &r, frame);
         }
     }
+#ifdef E4_CONTROL
+    if (e4_trace_active()) {
+        if (!urgent && frame != p->trace_frame && ax05a_trace_poll()) p->trace_frame = frame;
+    } else
+#endif
     if (!urgent && frame - p->trace_frame >= 20U) {
         p->trace_frame = frame;
         (void)ax05a_trace_poll();

@@ -61,7 +61,8 @@ def read_page(path, start, limit=400):
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
             if row.get("e4_r5_frame"):
                 sample["r5_frame"] = int(row["e4_r5_frame"])
-                sample["e4"] = {key: int(row["e4_" + key]) for key in E4_FIELDS[1:] if row.get("e4_" + key)}
+                sample["e4"] = {key: int(row["e4_" + key]) for key in (*E4_FIELDS[1:], "supply_mv", "capacitor_mv")
+                                if row.get("e4_" + key)}
                 e = sample["e4"]
                 e.setdefault("first_peak_raw_q24", e.get("first_peak_q24"))
                 e["first_peak_q24"] = first_peak_q24(e)

@@ -80,7 +80,7 @@ class DriveStrip(QWidget):
                    "on" if valid and err == 8 else "fault" if valid else "off")
         disabled = w.identity.get("trip_ready") is False or w.identity.get("read_only")
         show_value(self.power, "禁止驱动" if disabled else
-                   "运行已许可" if s.get("armed") else "未许可" if s else "功率 —",
+                   "已 ARM" if s.get("armed") else "未许可" if s else "功率 —",
                    "on" if not disabled and s.get("armed") else "off")
         pwm = bits is not None and bits & 8
         show_value(self.pwm, "PWM_EN " + ("—" if bits is None else "开" if pwm else "关"), "on" if pwm else "off")

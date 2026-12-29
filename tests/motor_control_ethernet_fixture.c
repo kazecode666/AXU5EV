@@ -121,7 +121,7 @@ static void adc_step(void)
     if (zero_frames && !--zero_frames) zero_version = an706_shadow[11];
 }
 
-/* The P300 IRQ can precede the P2504 diagnostic latch in the same slot.
+/* The P300 IRQ can precede the P2509 diagnostic latch in the same slot.
  * Leave the previous observation intact until fixture_advance(0, 0). */
 EXPORT void fixture_e4_irq_before_diag(int counts)
 {
@@ -465,9 +465,26 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 #endif
 #ifdef E4_CONTROL
         adc_step();
+        const uint32_t p0_id_ref = pl.offered_id;
 #endif
         frame(true);
 #ifdef E4_CONTROL
+        if (e4_trace_active()) {
+            /* One synthetic P2509 publication per IRQ, with independent
+             * P0 identity and a deterministic injected FOC response. */
+            observe();
+            pl.phase = 2510;
+            observation[41] = 3;
+            observation[42] = observation[63] = observation[64] = pl.feedback.id;
+            observation[43] = observation[4];
+            observation[44] = observation[5];
+            observation[45] = pl.applied_version;
+            observation[49] = p0_id_ref;
+            observation[55] = simulated_e4.bus;
+            observation[57] = observation[58] = observation[59] = 1u << 29;
+            observation[73] = p0_id_ref >> 4;
+            ax05a_trace_poll();
+        }
         if (irq_log) {
             fprintf(irq_log, "%u,%u,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
                 counters.frames, drive.id, (unsigned long long)pl.feedback.tick, e4.state, e4.step,

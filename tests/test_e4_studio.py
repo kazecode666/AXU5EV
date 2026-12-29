@@ -20,6 +20,7 @@ from scripts.motor_control_studio.worker import candidate, RequestError
 class Wire:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.commit = parameters.ALIGNMENT_FIRMWARE
         self.requests = []
         self.timings = []
         self.frame = 1000
@@ -61,7 +62,8 @@ class Wire:
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
                     e4_schema=6, e4_abi=0x45340006, u_q24=c["u_q24"],
-                    firmware_commit="a"*40, a53_commit="a"*40, r5_commit="a"*40, i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
+                    firmware_commit=self.commit, a53_commit=self.commit, r5_commit=self.commit,
+                    i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
 
     def select(self, mode, revision):
@@ -81,10 +83,9 @@ class Wire:
             self.phase = 4
         elif action == Action.RELAY:
             self.phase = 5
+            self.charge = True
         elif action == Action.ENABLE:
             self.phase = 6
-        elif action == Action.PRECHARGE:
-            self.charge = True
         elif action == Action.CONTACT:
             self.contact = True
         elif action == Action.ALIGN_START:
@@ -137,10 +138,8 @@ class Wire:
         active = phase not in (0, 11)
         armed = 4 <= phase <= 10
         drive = (0, 0, 0, 32, 48, 49, 51, 63, 49, 63, 63, 0)[phase]
-        flags = (31 + (32 if self.charge else 0) + (64 if self.contact else 0)
+        flags = (15 + (32 if self.charge else 0) + (64 if self.contact else 0)
                  + (128 if self.run or phase == 8 or self.mode in (2, 3) else 0)) if active else 0
-        if not self.cfg["values"]["trip_ready"]:
-            flags &= ~16
         healthy = self.cfg["values"]["e4"]["settle_n"] if active else 0
         if phase == 1:
             healthy = 0 if reset_fault else self.high_frames
@@ -158,7 +157,7 @@ class Wire:
         e = dict(state=phase, step=self.step, drive_status=drive, target=drive & 7, flags=flags, wait=0,
                  healthy=healthy, cal_version=2 if 3 <= phase <= 10 else 0, settled=0,
                  bus_version=3 if 3 <= phase <= 10 else 0, bus_pending=0, bus_sample=0,
-                 heartbeat=4950 if armed else 0, stable=5000 if active and self.cfg["values"]["trip_ready"] else 0,
+                 heartbeat=4950 if armed else 0, stable=0,
                  first_reason=self.fault, first_sample=117000 if self.fault else 0, first_peak_q24=self.first_peak or 0,
                  first_current_valid=int(self.first_peak is not None),
                  first_i_limit_q24=25165824 if self.fault else 0, first_fault=8 if self.fault else 0,
@@ -168,8 +167,7 @@ class Wire:
                  exit_sample=self.frame if phase == 10 else 0, pwm_off_sample=0, en_off_sample=0, relay_off_sample=0,
                  align_frames=42000 if self.aligned else 0, hold_count=2**32-2 if self.aligned else 0,
                  drop_count=3 if self.aligned else 0, hold_speed_um_s=0, drop_speed_um_s=0,
-                 angle_switched=int(self.aligned), supply_mv=48000 if self.charge else 0,
-                 capacitor_mv=48000 if self.charge else 0)
+                 angle_switched=int(self.aligned))
         if phase == 1:
             e["cal_version"] = self.cal_version
         reply = dict(id=int(seq), boot=101, net_boot=202, r5_frame=self.frame, e4=e)
@@ -247,10 +245,11 @@ class E4Studio(unittest.TestCase):
         cls.root.mkdir(parents=True)
         print("Isolated Studio results", cls.root, flush=True)
 
-    def setup_ui(self, offline):
+    def setup_ui(self, offline, commit=parameters.ALIGNMENT_FIRMWARE):
         cfg = parameters.load_config(ROOT / (".runtime/e4/r13/profiles/formal/motor.json" if offline else
                                             "scripts/motor_control_studio/e4_motor.json"))
         self.wire = wire = Wire(cfg)
+        wire.commit = commit
         settings = QSettings(str(self.root / (self._testMethodName + ".ini")), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(self.root / "experiments"))
         for h in (patch.object(parameters, "E4_CONFIG", cfg),
@@ -288,7 +287,7 @@ class E4Studio(unittest.TestCase):
             until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
                   monotonic() - w.monitor.received < .2)
         except AssertionError:
-            print("Blocked", action.name, w.notice.text(), w.reason.text(), w.e4.busy, w.e4.review,
+            print("Blocked", action.name, w.notice.text(), w.reason.text(), w.e4.busy,
                   w.an706_panel.applied, w.accepted_selection, vars(w.e4.gate), w.an706_panel.summary.text(), flush=True)
             raise
         self.assertTrue(btn.isVisible(), action)
@@ -297,17 +296,9 @@ class E4Studio(unittest.TestCase):
         btn.click()
         if w.e4.pending:
             self.assertEqual(wire.actions(), before)
-            if action == Action.PRECHARGE:
-                self.assertFalse(w.e4.confirm.isEnabled())
-                w.e4.meters[0].setValue(46)
-                w.e4.meters[1].setValue(48)
-                self.assertFalse(w.e4.confirm.isEnabled())
-                w.e4.meters[0].setValue(48)
-                screenshot = w.grab()
+            self.assertNotIn(action, (Action.RELAY, Action.ENABLE))
             self.assertTrue(w.e4.confirm.isEnabled())
             w.e4.confirm.click()
-            if action == Action.PRECHARGE:
-                self.assertTrue(screenshot.save(str(self.root / "precharge.png")))
         try:
             until(lambda: w.e4.busy is None and len(wire.actions()) > len(before))
         except AssertionError:
@@ -604,6 +595,27 @@ class E4Studio(unittest.TestCase):
         self.assert_startup_stop()
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP])
 
+    def test_old_pair_status_and_stop(self):
+        from scripts.motor_control_client import MotorControlClient
+        app13 = "7a2fc9172998be95914f71f96283f16cb46d95f5"
+        app14 = "fe0577a1317f035ce21c63d96cd11456c574cb80"
+        w, wire = self.setup_ui(False, app14)
+        self.assertTrue(w.latest and w.control)
+        self.assertIn("核对工作区", w.reason.text())
+        w.device.update_system()
+        self.assertIn("版本不匹配", w.device.system[3].text())
+        for commit in (app13, app14, parameters.ALIGNMENT_FIRMWARE):
+            pair = dict(w.identity, firmware_commit=commit, a53_commit=commit, r5_commit=commit)
+            if commit == parameters.ALIGNMENT_FIRMWARE:
+                pair["r5_commit"] = app14
+            self.assertFalse(parameters.version_matches(pair) or parameters.power_ready(pair))
+            client = MotorControlClient.__new__(MotorControlClient)
+            client._e4_identity = pair
+            with self.assertRaisesRegex(RequestError, "核对工作区"):
+                client.command(Action.PREPARE)
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
+
     def test_default_denied_and_stop(self):
         w, wire = self.setup_ui(False)
         for mismatch in (dict(pl_hash=0), dict(trip_q24=1), dict(protection_source="bench-v1"),
@@ -614,10 +626,10 @@ class E4Studio(unittest.TestCase):
             with self.assertRaises(RequestError):
                 candidate(dict(w.identity, **mismatch))
         from scripts.motor_control_client import MotorControlClient
-        self.assertIsNone(parameters.bench_review(w.identity))
+        self.assertTrue(parameters.power_ready(w.identity))
         client = MotorControlClient.__new__(MotorControlClient)
-        client._e4_identity = dict(w.identity)
-        with self.assertRaisesRegex(RequestError, "放行依据"):
+        client._e4_identity = dict(w.identity, trip_q24=1)
+        with self.assertRaisesRegex(RequestError, "保护配置不匹配"):
             client.request("command", Action.PREPARE)
         # Only ERRI low is the known startup latch on this inhibited setup.
         self.open_feedback((13, 38))
@@ -656,7 +668,7 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for a in (Action.SELECT, Action.CONFIRM, Action.PREPARE, Action.CLEAR, Action.PRECHARGE, Action.ARM, Action.ENABLE):
+        for a in (Action.SELECT, Action.CONFIRM, Action.PREPARE, Action.CLEAR, Action.ARM, Action.ENABLE):
             self.assertFalse(w.actions[a].isEnabled(), a)
             w.actions[a].click()
         self.assertEqual(wire.actions(), [Action.CAUSE_CLEARED, Action.LAMP])
@@ -762,8 +774,7 @@ class E4Studio(unittest.TestCase):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
 
-    @patch("scripts.motor_control_studio.e4.bench_review", return_value="test double only")
-    def test_hold_and_exit(self, _review):
+    def test_hold_and_exit(self):
         w, wire = self.setup_ui(True)
         w.trend_window.setCurrentIndex(w.trend_window.findData(10))
         w.library.category.setCurrentIndex(2)
@@ -778,7 +789,7 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for action in (Action.SELECT, Action.CONFIRM, Action.PRECHARGE, Action.CLEAR, Action.ARM,
+        for action in (Action.SELECT, Action.CONFIRM, Action.CLEAR, Action.ARM,
                        Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
             self.action(action)
         self.phase(7)
@@ -790,7 +801,7 @@ class E4Studio(unittest.TestCase):
         t.filter.setCurrentText("控制与联锁")
         # Rebuilding the table can outlive a status refresh on the offscreen backend.
         until(lambda: w.fresh_status() and t.table.item(t.rows["e4.relay"], 1).text() == "1 / 1")
-        self.assertIn("带电待机", w.reason.text())
+        self.assertIn("继电器保持，无位置保持", w.reason.text())
         self.assertFalse(w.an706_panel.zero.isEnabled())
         self.assertFalse(w.actions[Action.RELAY].isEnabled())
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
@@ -854,7 +865,9 @@ class E4Studio(unittest.TestCase):
         self.assertNotIn("CH5 更新", detail)
         self.assertFalse(any(item["kind"] == "diagnostic_error" for item in record["e42"]["events"]))
         self.assertIn("触点确认 · 受理", detail)
-        self.assertIn("电源侧 48", detail)
+        self.assertIn("人工判断预充完成 · 单击请求继电器吸合", detail)
+        self.assertIn("正式吸合 · 受理", detail)
+        self.assertNotIn("电容侧", detail)
         self.assertEqual(wire.actions().count(Action.RELAY), 1)
         self.assertEqual(wire.actions()[-1], Action.END)
         self.assertEqual(read_page(path, PageStart())[0][-1][1]["e4"]["state"], 0)

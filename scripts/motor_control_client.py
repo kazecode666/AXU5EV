@@ -35,7 +35,7 @@ class Action(IntEnum):
     ARM_MBDL4 = 15
     REFERENCE = 16
     PAUSE = 17
-    PRECHARGE = 18
+    PRECHARGE = 18  # Retired. Keep the wire numbers of subsequent actions.
     CONTACT = 19
     END = 20
     CAUSE_CLEARED = 21
@@ -83,9 +83,9 @@ class MotorControlClient:
 
     def request(self, verb, *args):
         if verb == "command" and args and int(args[0]) == Action.PREPARE:
-            from scripts.motor_control_studio.parameters import bench_review
-            if not bench_review(getattr(self, "_e4_identity", {})):
-                raise RequestError("E4 现场放行依据缺失或不匹配")
+            from scripts.motor_control_studio.parameters import power_ready
+            if not power_ready(getattr(self, "_e4_identity", {})):
+                raise RequestError("E4 配套或保护配置不匹配，请核对工作区")
         self._request_id = self._request_id % 0xFFFFFFFF + 1
         line = " ".join(map(str, (self._request_id, verb, *args))) + "\n"
         try:
@@ -123,7 +123,7 @@ class MotorControlClient:
             if "error" not in response:
                 if (verb == "version" and response.get("build_id") == "mbdl4-e4-unified-3"
                         and response.get("data_valid") is True and not e4_firmware_matches(response)):
-                    raise ConnectionError("E4 双核固件版本缺失或不匹配")
+                    raise ConnectionError("E4 双核固件版本缺失或不匹配，请核对工作区")
                 boots = (response.get("net_boot"), response.get("boot"))
                 if self._boots is not None:
                     frame = response.get("r5_frame")

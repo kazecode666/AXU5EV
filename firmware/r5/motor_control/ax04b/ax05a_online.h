@@ -45,16 +45,20 @@ typedef enum {
 
 #ifdef E4_CONTROL
 #define E4_CH5_MODE 32768u
+enum {
+    E4_STOP, E4_FEEDBACK, E4_CALIBRATION, E4_PRECHARGE, E4_ARMED,
+    E4_RELAY_ON, E4_DRIVE_ENABLED, E4_ALIGNMENT, E4_READY, E4_RUN, E4_STOPPING, E4_FAULT
+};
 bool e4_relay_requested(void);
 /* Published as part of the versioned dual-core snapshot. Never put compiler-
  * sized enums, pointers or bitfields in the shared DDR ABI. */
 typedef struct {
     uint32_t state, step, target, wait, flags;
-    uint32_t healthy, stable, settled, heartbeat, cal_version;
+    uint32_t healthy, stable, settled, heartbeat, cal_version; /* stable reserved, ABI 6 */
     uint32_t first_reason, first_sample, first_peak_q24, first_i_limit_q24;
     uint32_t first_v_limit_um_s, first_fault;
     uint32_t align_frames, hold_count, drop_count, angle_switched;
-    uint32_t supply_mv, capacitor_mv;
+    uint32_t reserved_meters[2]; /* retain ABI 6 offsets */
     uint32_t exit_sample, pwm_off_sample, en_off_sample, relay_off_sample;
     int32_t first_speed_um_s, hold_speed_um_s, drop_speed_um_s;
     uint32_t first_speed_valid, reset_fault, reset_epoch;
@@ -101,6 +105,19 @@ enum {
     AX05A_ALL = AX05A_PS | AX05A_ADC | AX05A_FOC_REF | AX05A_DQ
 };
 
+#ifdef E4_CONTROL
+#define E4_ALIGN_TRACE (16u | AX05A_ALL)
+bool e4_trace_active(void);
+#endif
+
+static inline bool ax05a_trace_mask_valid(uint32_t groups)
+{
+#ifdef E4_CONTROL
+    if (groups == E4_ALIGN_TRACE) return true;
+#endif
+    return groups && !(groups & ~AX05A_ALL);
+}
+
 enum { AN706_LANES = 5, AN706_DIAG_SCHEMA = 2 };
 #define AN706_DIAG_IDENT UINT32_C(0x41374331)
 #define AN706_DIAG_EPOCH UINT32_C(0x41374301)
@@ -125,7 +142,10 @@ typedef struct {
     uint32_t commit_version, commit_target, commit_result, accepted_version, accepted_target;
     uint32_t p0_version, p0_target, host_status, host_receipt_revision;
 #ifdef E4_CONTROL
-    bool sample_bus_valid; /* IRQ value paired by matching_ps_frame(), before double alignment. */
+    bool sample_bus_valid;
+    /* E4 Trace uses only ABI 6 alignment gaps. Keep double offsets unchanged. */
+    uint8_t stage_readback, control_state;
+    bool pwm_receipt;
 #endif
     double position_mm, speed_mm_s, position_ref_mm, speed_ref_mm_s, position_loop_speed_ref_mm_s;
     double selected_position_mm, selected_speed_mm_s, selected_id_a, selected_iq_a;
@@ -138,13 +158,22 @@ typedef struct {
 typedef struct {
     uint32_t schema, groups, pl_sequence, dq_extension_id;
     uint32_t sample_id;
+#ifdef E4_CONTROL
+    uint32_t duty_u_q30;
+#endif
     uint64_t tick;
     Ax05aPsFrame ps;
     uint32_t adc_quality, adc_calibration_version;
     bool current_valid, calibration_done_a, calibration_done_b, encoder_angle_valid;
+#ifdef E4_CONTROL
+    uint32_t duty_v_q30;
+#endif
     double ia_a, ib_a, ic_a, offset_a_counts, offset_b_counts;
     double encoder_angle_rad;
     uint32_t foc_reference_version;
+#ifdef E4_CONTROL
+    uint32_t duty_w_q30;
+#endif
     double id_ref_a, iq_ref_a, electrical_angle_rad;
     double id_a, iq_a, ud_v, uq_v;
 #ifdef MBDL4_CONTROL

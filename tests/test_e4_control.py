@@ -62,9 +62,13 @@ if __name__ == "__main__":
                     "feedback-sum", "feedback-gain", "feedback-invalid", "feedback-version", "feedback-torn", "feedback-recal", "formal-sum",
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
-                    "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
-                         "precharge", "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
-                         "speed+", "speed-", "speed-run", "speed-ready", "travel",
+                    "trace", "trace-gap", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
+                         "precharge", "precharge-before", "precharge-after", "precharge-stop",
+                         "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
+                         "run-fault-under", "run-fault-over", "run-fault-invalid",
+                         "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
+                         "pending+", "pending-", "rise+", "rise-", "exit-speed", "exit-speed-",
+                         "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-ready", "travel",
                          "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
         ("short", ["short-cal", "missing-cal"]))
     unknown = set(options.cases or ()) - {name for _, cases in plans for name in cases}

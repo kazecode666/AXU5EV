@@ -2,6 +2,7 @@
 
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause
+from .parameters import ALIGNMENT_FIRMWARE
 from .selection import MODES
 from .tuning import PARAMS
 
@@ -30,6 +31,8 @@ def parameters(entry):
         field, _, unit = key.partition(" [")
         if isinstance(value, (int, float, str)):
             name, units = PARAMS.get(field, LIMITS.get(field, (field, unit.rstrip("]"))))
+            if field == "v_trip" and device.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+                name = "速度保护（初始对齐除外）"
             if field in LIMITS and local.get("trip_ready", device.get("trip_ready")) is False:
                 value = "未配置"
             yield "本地 · " + name, f"{value:.8g}" if isinstance(value, float) else value, units

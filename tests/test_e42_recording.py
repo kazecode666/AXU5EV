@@ -324,17 +324,18 @@ class Recording(unittest.TestCase):
         pc, trace = capture(), capture()
         view = SimpleNamespace(pc=pc, trace=trace, w=SimpleNamespace(
             an706_panel=SimpleNamespace(verified_for=lambda _: None)))
-        for action in (Action.PREPARE, Action.PRECHARGE, Action.CONTACT):
+        for action in (Action.PREPARE, Action.RELAY, Action.CONTACT):
             Experiments.observe_packet(view, "reply", (action, dict(decision=0, r5_frame=20),
-                                       0, 5, dict(position_mm=48, speed_mm_s=48)))
+                                       0, 5, {}))
         row = sample(25)
         Experiments.observe_packet(view, "sample", row)
-        self.assertEqual(row["e4_events"].count("确认预充"), 1)
+        self.assertEqual(row["e4_events"].count("正式吸合受理"), 1)
         for cap in (pc, trace):
             data = cap.evidence.report
             self.assertEqual(len([e for e in data["events"] if e["kind"] == "receipt"]), 3)
             detail = "\n".join(summary(dict(e42=data)))
-            self.assertIn("电源侧 48 V · 电容侧 48 V", detail)
+            self.assertIn("正式吸合 · 受理", detail)
+            self.assertNotIn("电容侧", detail)
             self.assertIn("触点确认 · 受理", detail)
         trace.duration = 2
         Experiments.observe_packet(view, "sample_gap", None)
@@ -465,14 +466,19 @@ class Recording(unittest.TestCase):
                  first_sample_flags=7 << 10, first_expected_enable=15)
         self.assertIn("CH5 独立标定", first_fault(e))
         self.assertIn("实际 7 / 期望 15", first_fault(e))
+        e.update(first_state=7, first_flags=0, first_reason=13, first_v_limit_um_s=0, first_speed_valid=1, first_speed_um_s=-40000)
+        self.assertIn("-40 / 对齐期间超速判停未启用", first_fault(e))
+        self.assertIn("不可用 / 对齐期间超速判停未启用", first_fault(dict(e, first_speed_valid=0)))
         path = self.root / "first_frame.csv"
         writer = TrendCsv(path, e4=True)
         row = sample(1)
         row["e4"].update(e)
+        row["speed_trip_enabled"] = 0
         writer.append(row)
         writer.close()
         restored = read_page(path, PageStart())[0][0][1]["e4"]
         self.assertEqual(first_fault(restored), first_fault(e))
+        self.assertEqual(restored["speed_trip_enabled"], 0)
         e.update(first_flags=0, first_reason=25, first_detail=9, first_sum_valid=0)
         self.assertIn("三相采样异常", first_fault(e))
         self.assertNotIn("校准失败", first_fault(e))

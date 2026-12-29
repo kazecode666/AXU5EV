@@ -1,5 +1,7 @@
 """Unified E4, real Qt controls and both C endpoints. In-process PL stimuli, localhost only."""
 import json
+import os
+import subprocess
 from pathlib import Path
 from time import monotonic
 import unittest
@@ -9,7 +11,7 @@ import uuid
 from test_motor_control_studio import (Action, QApplication, QFontDatabase, QSettings, ROOT,
                                        Studio, csv_rows, style, until, native_compiler, Loopback, build_fixture)
 from scripts.motor_control_client import Mode
-from scripts.motor_control_studio.parameters import config_for
+from scripts.motor_control_studio.parameters import ALIGNMENT_FIRMWARE, config_for
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QFont
 
@@ -110,8 +112,7 @@ class Flow(unittest.TestCase):
             self.assertFalse(a.operation or form.draft or form.apply.isEnabled())
             self.assertEqual(form.revoke.isEnabled(), bool(mask & 16))
             self.assertTrue(w.stop_trend_button.isEnabled() and w.actions[Action.STOP].isEnabled())
-            self.assertFalse(point["foc_vdc_valid"] or w.actions[Action.PREPARE].isEnabled()
-                             or w.actions[Action.PRECHARGE].isEnabled())
+            self.assertFalse(point["foc_vdc_valid"] or w.actions[Action.PREPARE].isEnabled())
 
         for version, recover in ((3, False), (5, True)):
             w.recover = False
@@ -227,6 +228,11 @@ class Flow(unittest.TestCase):
 
     def test_end_with_c(self):
         self.run_unified(False, bus=True, normal_end=True)
+
+    @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
+    def test_app15_delivery(self):
+        for case in ("correct", "reference", "trend", "wrong"):
+            self.run_unified(False, bus=True, normal_end=True, power=True, delivery=case)
 
     def test_power_current_sum(self):
         self.run_unified(False, bus=True, normal_end=True, power=True)
@@ -601,9 +607,111 @@ class Flow(unittest.TestCase):
         self.assertEqual([r["action"] for r in traffic if r["verb"] == "command"],
                          [Action.LAMP, *sequence, Action.CH5_EXIT, *sequence, Action.STOP])
 
-    def power_sequence(self, w, board, traffic, replies, phase_offset, samples):
+    def check_delivery(self, w, board, traffic, replies, confirm, samples, phase_offset, new_trend, case):
+        from scripts.motor_control_studio.telemetry import export_csv, load_record
+        a, e = w.an706_panel, w.e4
+        before = a.applied
+        until(lambda: e.apply_bus.isVisible() and e.apply_bus.isEnabled())
+        self.assertEqual(w.identity["firmware_commit"], ALIGNMENT_FIRMWARE)
+        if case == "reference":
+            confirm(w.quick_prep["确认行程零点"])
+            until(lambda: w.control["e4"]["flags"] & 4 and e.busy is None)
+        elif case == "trend":
+            previous = w.experiments.pc
+            e.apply_bus.click()
+            self.assertTrue(e.pending)
+            new_trend("CH5 重开记录")
+            self.assertIsNot(previous, w.experiments.pc)
+            self.assertFalse(e.pending)
+        until(lambda: e.apply_bus.isVisible() and e.apply_bus.isEnabled())
+        self.assertIs(a.bus.context[-1], w.experiments.pc)
+        self.assertEqual(a.applied, before)
+        e.apply_bus.click()
+        self.assertTrue(e.pending and "同一套实物" in e.prompt.text() and "57638" in e.prompt.text())
+        e.cancel()
+        samples(2)
+        self.assertFalse(any(x["verb"] == "an706-bus" for x in traffic))
+        if case == "wrong":
+            with board.lock:
+                board.c.fixture_e4_gain_error(1)
+        confirm(e.apply_bus)
+        if case == "wrong":
+            until(lambda: w.latest["e4"]["state"] == 11)
+            self.assertEqual(w.latest["e4"]["first_detail"], 12)
+            self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
+            print("PASS app15 rejected G24+1, unsaved", flush=True)
+            return
+        until(lambda: not a.operation and a.applied and a.applied.mask == 23)
+        samples(2)
+        self.assertEqual(sum(x["verb"] == "an706-bus" for x in traffic), 1)
+        self.assertEqual((before.cal_version, before.biases[:3]), (a.applied.cal_version, a.applied.biases[:3]))
+        self.assertEqual((w.latest["e4"]["bus_gain_q24"], a.applied.biases[4]), (57638, 16013616))
+        lane = w.latest["adc_lanes"][4]
+        self.assertEqual((lane["active_version"], lane["sample_version"]), (3, 3))
+        self.assertAlmostEqual(w.latest["vdc_v"], (lane["raw"] - 16013616/65536)*57638/2**24, places=6)
+        until(lambda: bool(list((w.library.root / "CH5标定").glob("*.json"))))
+        from scripts.motor_control_studio.ch5_store import load_calibration
+        history = load_calibration(w.library.root, w.identity, "")
+        self.assertFalse(history["reviewed"] or history["eligible"])
+        self.assertTrue(all(p["firmware_commit"] != ALIGNMENT_FIRMWARE for p in history["windows"]))
+        if case != "reference":
+            confirm(w.quick_prep["确认行程零点"])
+            until(lambda: w.control["e4"]["flags"] & 4)
+        until(w.actions[Action.PREPARE].isEnabled)
+        current = w.identity
+        old = "fe0577a1317f035ce21c63d96cd11456c574cb80"
+        w.identity = dict(current, firmware_commit=old, a53_commit=old, r5_commit=old)
+        e.refresh()
+        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+        self.assertIn("核对工作区", w.reason.text())
+        w.identity = current
+        e.refresh()
+        self.assertTrue(w.actions[Action.PREPARE].isEnabled())
+        print("PASS app15", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
+        if case != "correct":
+            return
+        confirm(w.actions[Action.PREPARE])
+        until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+        self.power_sequence(w, board, traffic, replies, phase_offset, samples, window=True)
+        self.assertEqual(w.control["drive_status"] & 15, 1)
+        w.actions[Action.END].click()
+        until(lambda: a.stop_check and a.stop_check.closed)
+        events = w.experiments.pc.evidence.report["events"]
+        self.assertEqual(sum(ev["kind"] == "relay_request" for ev in events), 1)
+        self.assertEqual([(ev["operation"], ev["decision"]) for ev in events
+                          if ev.get("operation") in ("RELAY", "PRECHARGE", "CONTACT", "CH5_RELAY")
+                          and ev["kind"] == "receipt"], [("RELAY", 0), ("CONTACT", 0)])
+        self.assertFalse(any("supply_mv" in ev or "capacitor_mv" in ev for ev in events))
+        self.assertEqual(a.stop_check.result, "passed")
+        self.assertFalse(a.applied or a.bus.draft or e.pending)
+        until(w.records.download.isEnabled)
+        w.records.download.click()
+        until(lambda: w.records.loaded and not w.records.downloading, 30)
+        info, rows = load_record(w.records.saved_file)
+        self.assertEqual((info["channel_mask"], info["missed"], len(rows)), (31, 0, 256))
+        self.assertEqual(rows[-1]["tick"] - rows[0]["tick"], 1275000)
+        for i, row in enumerate(rows):
+            self.assertEqual((row["groups"], row["p0_target"], row["foc_reference_version"]),
+                             (15, row["sample_id"], row["p0_version"]))
+            self.assertTrue(row["pwm_receipt"] and row["p0_valid"])
+            self.assertEqual(row["tick"], rows[0]["tick"] + 5000*i)
+            self.assertEqual(row["sample_id"], rows[0]["sample_id"] + 500*i)
+        csv = w.records.saved_file.with_suffix(".csv")
+        export_csv(csv, info, rows)
+        read = csv_rows(csv)
+        self.assertEqual((len(read), read[-1]["duty_u"], read[-1]["pwm_en"]), (256, "0.5", "1"))
+        self.assertEqual(read[-1]["speed_trip_enabled"], "0")
+        self.assertTrue(all(r["speed_trip_enabled"] == ("0" if r["control_state"] == "7" else "1")
+                            for r in read))
+        self.assertIn("256/256", w.records.file_state.text())
+        print("PASS manual ALIGN -> READY -> END, downloaded, reopened and exported 256/256", flush=True)
+
+    def power_sequence(self, w, board, traffic, replies, phase_offset, samples, window=False):
         """Run the C target through formal power states with an offset in all three phases."""
         e = w.e4
+
+        reminder = "已等待 10 秒，请现场核实预充状态"
+        warning = "超出本次 48 V 实验参考范围 44～50 V"
 
         def act(action):
             button = w.actions[action]
@@ -611,10 +719,9 @@ class Flow(unittest.TestCase):
             self.assertTrue(button.isVisible(), action)
             start = len(traffic)
             button.click()
+            if action in (Action.RELAY, Action.ENABLE):
+                self.assertFalse(e.pending or e.confirmation.isVisible())
             if e.pending:
-                if action == Action.PRECHARGE:
-                    for meter in e.meters:
-                        meter.setValue(48)
                 self.assertTrue(e.confirm.isEnabled(), e.prompt.text())
                 e.confirm.click()
             until(lambda: e.busy is None and any(x["verb"] == "command" for x in traffic[start:]))
@@ -644,35 +751,113 @@ class Flow(unittest.TestCase):
         act(Action.SELECT)
         act(Action.CONFIRM)
         with board.lock:
-            board.c.fixture_e4_bus(48000)
+            if window:
+                board.c.fixture_e4_raw(round(36 * 2**24 / 57638 + 16013616 / 65536))
+            else:
+                board.c.fixture_e4_bus(48000)
         exercise(3)
-        for action in (Action.PRECHARGE, Action.CLEAR, Action.ARM):
-            act(action)
+        self.assertNotIn(reminder, w.reason.text())
+        if window:
+            self.assertAlmostEqual(w.latest["vdc_v"], 36, places=2)
+            with board.lock:
+                board.c.fixture_advance(100000, 0)
+            until(lambda: reminder in w.reason.text())
+            self.assertEqual(w.reason.text().count(reminder), 1)
+            self.assertNotIn(warning, w.reason.text())
+        act(Action.CLEAR)
+        act(Action.ARM)
         exercise(4)
+        self.assertEqual(w.control["drive_status"] & 15, 0)
+        self.assertFalse(w.control["e4"]["target"] or w.control["e4"]["flags"] & 32)
+        self.assertFalse(any(r.get("action") in (Action.RELAY, Action.PRECHARGE, Action.CH5_RELAY)
+                             for r in traffic))
+        self.assertTrue(e.bus_voltage.isVisible())
+        self.assertIn(f"{w.latest['vdc_v']:.3f} V · 有效", e.bus_voltage.text())
+        self.assertIn("电源侧", w.reason.text())
+        self.assertEqual(w.reason.text().count(reminder), int(window))
+        self.assertNotIn(warning, w.reason.text())
         act(Action.RELAY)
         exercise(5)
+        self.assertNotIn(reminder, w.reason.text())
+        self.assertEqual(w.control["drive_status"] & 15, 1)
+        self.assertTrue(w.control["e4"]["flags"] & 32)
+        self.assertFalse(w.actions[Action.ENABLE].isEnabled())
+        self.assertEqual(sum(r.get("action") == Action.RELAY for r in traffic), 1)
         act(Action.CONTACT)
+        until(w.actions[Action.ENABLE].isEnabled)
+        self.assertIn(f"实测 Udc {w.latest['vdc_v']:.3f} V", w.reason.text())
+        self.assertEqual(warning in w.reason.text(), window)
+        print("PASS before ENABLE", w.reason.text(), flush=True)
         act(Action.ENABLE)
         exercise(6)
+        self.assertNotIn(warning, w.reason.text())
+        if window:
+            self.assertEqual(w.control["drive_status"] & 15, 3)
+            w.records.start.click()
+            until(lambda: w.records.info.get("channel_mask") == 31 and w.records.info.get("active"))
+            start = w.actions[Action.ALIGN_START]
+            received, cfg, sample = w.monitor.received, w.an706_panel.applied, w.latest
+            for reason in ("反馈过期", "三相校准", "CH5 无效"):
+                if reason == "反馈过期":
+                    w.monitor.received = monotonic() - 1
+                elif reason == "三相校准":
+                    w.an706_panel.applied = None
+                else:
+                    w.latest = dict(sample, e4=dict(sample["e4"], sample_bus_valid=False))
+                e.refresh()
+                self.assertFalse(start.isEnabled())
+                self.assertIn(reason, w.reason.text())
+                self.assertNotIn("开始对齐", w.reason.text())
+                w.monitor.received, w.an706_panel.applied, w.latest = received, cfg, sample
+                e.refresh()
+                self.assertTrue(start.isEnabled())
+                self.assertIn("短窗已就绪，手动开始对齐", w.reason.text())
         act(Action.ALIGN_START)
         exercise(7)
+        if window:
+            self.assertEqual(w.latest["speed_trip_enabled"], 0)
+            self.assertIn("超速判停未启用", w.reason.text())
         exercise(8)
+        if window:
+            self.assertEqual(w.latest["speed_trip_enabled"], 1)
+            until(lambda: w.records.info.get("full"))
+            return
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
         w.refs["speed_mm_s"].setValue(5)
-        for action in (Action.SELECT, Action.CONFIRM, Action.ENABLE, Action.START):
-            act(action)
+        act(Action.SELECT)
+        act(Action.CONFIRM)
+        with board.lock:
+            board.c.fixture_e4_bus(51000)
+        until(lambda: warning in w.reason.text() and w.actions[Action.ENABLE].isEnabled())
+        act(Action.ENABLE)
+        act(Action.START)
         exercise(9)
+        for volts in (48, 51, 43):
+            with board.lock:
+                board.c.fixture_e4_bus(volts * 1000)
+            until(lambda: abs(w.latest["vdc_v"] - volts) < .01)
+            self.assertEqual(w.latest["e4"]["state"], 9)
+            self.assertNotIn(warning, w.reason.text())
+        print("PASS READY re-enable at 51 V, RUN 48 -> 51 -> 43 V", flush=True)
         act(Action.PAUSE)
         exercise(8)
         self.assertFalse(w.actions[Action.START].isEnabled())
 
     def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False,
-                    ch4=False, fractional=False, direct=False, relay=False, power=False):
+                    ch4=False, fractional=False, direct=False, relay=False, power=False, delivery=None):
         root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
-        lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=ROOT / ".runtime/e4/r13/profiles/formal")
+        # Use the actual dual build identity only with its exact firmware sources.
+        subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
+                        "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
+        with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
+            lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                                run=ROOT / ".runtime/e4/r13/profiles/formal")
+        if delivery:
+            target = root / "records/CH5标定/待下发/P3.json"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(Path(os.environ["E4_TEST_PENDING"]).read_bytes())
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -834,7 +1019,7 @@ class Flow(unittest.TestCase):
                 self.assertEqual(w.identity["pl_interface_id"], 0x45345004)
                 self.assertEqual(w.identity["e4_schema"], 6)
                 self.assertTrue(w.identity["trip_ready"])
-                self.assertFalse(e.review)
+                self.assertNotIn(Action.PRECHARGE, w.actions)
                 w.library.name.setText("E4-3A 离线模拟 · 无实板" if direct else "E4-2 离线模拟 · 无实板")
                 w.trend_flat_adc.setChecked(True)
                 w.trend_window.setCurrentIndex(w.trend_window.findData(10))
@@ -947,6 +1132,8 @@ class Flow(unittest.TestCase):
                     self.assertTrue(e.calibrated(w.fresh_status(), e.fresh_sample()))
                     self.assertTrue(a.apply.isEnabled())
                     self.assertIn("CH5", w.reason.text())
+                    if delivery:
+                        return self.check_delivery(w, board, traffic, replies, confirm, samples, phase_offset, new_trend, delivery)
                     if relay:
                         self.relay_cycles(w, board, samples, phase_offset, root, traffic, confirm, relay)
                         break
@@ -1066,22 +1253,13 @@ class Flow(unittest.TestCase):
                         w.nav[0].click()
                         confirm(w.quick_prep["确认行程零点"])
                         until(lambda: w.fresh_status() and w.control["e4"]["flags"] & 4)
-                        self.assertFalse(w.actions[Action.PREPARE].isEnabled())
+                        until(w.actions[Action.PREPARE].isEnabled)
                         self.assertTrue(w.actions[Action.END].isHidden())
                         if normal_end:
-                            # Local test doubles only for the two field-review readers.
-                            # The real dispatcher, R5F state and readbacks are never patched.
-                            with patch("scripts.motor_control_studio.e4.bench_review", return_value="test double only"), \
-                                    patch("scripts.motor_control_studio.parameters.bench_review", return_value="test double only"):
-                                e.review_identity = None
-                                e.refresh()
-                                confirm(w.actions[Action.PREPARE])
-                                until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
-                                if power:
-                                    self.power_sequence(w, board, traffic, replies, phase_offset, samples)
-                            e.review_identity = None
-                            e.refresh()
-                            self.assertFalse(e.review)
+                            confirm(w.actions[Action.PREPARE])
+                            until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+                            if power:
+                                self.power_sequence(w, board, traffic, replies, phase_offset, samples)
                             self.assertTrue(w.actions[Action.STOP].isEnabled())
                             until(w.actions[Action.END].isEnabled)
                             w.actions[Action.END].click()

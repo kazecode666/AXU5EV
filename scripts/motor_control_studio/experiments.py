@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, button, label
-from .parameters import config_for, matched
+from .parameters import config_for, version_matches
 from .selection import Selection
 from .style import CURVE_COLORS, PLOT_BG, AXIS_TEXT
 from .telemetry import Timeline, display_value, load_record, REFERENCE_FIELDS, meaning
@@ -53,10 +53,9 @@ def snapshot(w):
                                                         "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin")})
         device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
-        device["bench_review"] = w.e4.review
         local.update({k: c[k] for k in ("i_trip", "v_trip", "v_margin", "e4")})
         local["host_ms [ms]"] = c["e4"]["heartbeat_n"] / 10
-    match = "标识匹配" if matched(w.identity) else "未核对"
+    match = "标识匹配" if version_matches(w.identity) else "未核对"
     selection = Selection.confirmed(status, w.accepted_selection)
     return {"开始时已确认的给定": selection.snapshot() if selection else "未知 · 无有效确认",
             "设备回读 · null 表示未知": device, "本机构建 · " + match: local}
@@ -720,12 +719,19 @@ class Experiments(QSplitter):
         if r.info.get("active") and r.connected and not self.trace_pending and monotonic() >= self.next_poll:
             self.trace_pending = True
             self.w.send("request", "trace-status")
+        fast = bool(self.w.identity) and self.library.alignment_window()
+        self.w.trace_buttons["开始 Trace"].setText("对齐短窗 · 10 kHz" if fast else "高速记录（控制器 Trace）")
+        r.start.setText("对齐短窗 · 10 kHz" if fast else "开始记录")
         if r.info.get("schema"):
             state = "下载中" if r.downloading else "采集中" if r.info.get("active") else "已满" if r.info.get("full") else "已结束"
             elapsed = (f"PC {self.trace.elapsed():.1f} s" if self.trace and
                        self.trace.capture_id == r.info["capture_id"] else "时长未知")
             if self.trace and hasattr(self.trace, "record") and not r.downloading and not r.info.get("active"):
                 state = self.trace.record["state"]
+            if r.info.get("channel_mask") == 31:
+                elapsed = f"10 kHz · 缺 {r.info.get('missed', 0)}"
+                if r.info.get("active") and not r.info["count"]:
+                    state = "等待对齐"
             text = f"Trace {state} · {elapsed} · {r.info['count']} 帧"
         else:
             text = "控制器 · 等待读取"

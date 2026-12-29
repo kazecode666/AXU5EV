@@ -8,16 +8,12 @@ _Static_assert(MC_SETTLE_N > 1 && MC_EXIT_N > MC_SETTLE_N && MC_HEARTBEAT_N > 0,
 enum { E4_ZERO_SAMPLES = 1024, E4_CAL_WINDOW = 2048, E4_FEEDBACK_LIMIT = 5000 };
 _Static_assert(MC_TRIP_READY && MC_TRIP_Q24 > 21810381u, "Missing E4 PL trip");
 _Static_assert(MC_U_Q24 > 0 && MC_U_Q24 <= INT32_MAX, "Invalid CH5 slope");
-enum {
-    E4_STOP, E4_FEEDBACK, E4_CALIBRATION, E4_PRECHARGE, E4_ARMED,
-    E4_RELAY_ON, E4_DRIVE_ENABLED, E4_ALIGNMENT, E4_READY, E4_RUN, E4_STOPPING, E4_FAULT
-};
 enum { E4_IDLE, E4_DECEL, E4_UNLOAD, E4_PWM_OFF, E4_EN_OFF, E4_RELAY_OFF };
 enum {
     E4_HEALTHY = 1, E4_CALIBRATED = 2, E4_REFERENCED = 4, E4_BUS_VALID = 8,
-    E4_STABLE = 16, E4_PRECHARGED = 32, E4_CONTACT = 64, E4_ALIGNED = 128,
+    E4_PRECHARGED = 32, E4_CONTACT = 64, E4_ALIGNED = 128,
     E4_RESET_LOW = 256, E4_RESET_SPENT = 512, E4_LATCHED = 1024, E4_HOLD = 2048,
-    E4_LAMP = 8192, E4_REOPEN = 16384,
+    E4_LAMP = 8192, E4_REOPEN = 16384, E4_PRECHARGE_REMINDER = 65536,
     E4_RESET_ACCEPTED = 4096  /* PL toggle, independent of subsequent recovery */
 };
 
@@ -28,15 +24,24 @@ static bool same_power;  /* history only, never inherits lamp/config or a reset 
 static struct {
     uint32_t id, fault, phase, sample_flags, config, expected_enable;
     uint32_t peak, low_count, precharge_age, cal_age, previous_state;
-    uint32_t sent, adopted, version, low_mv, high_mv;
+    uint32_t sent, adopted, version;
+    uint32_t alignment_start_id;
+    uint8_t stage_readback;
     uint32_t feedback_age, detail, cal_version, bus_version;
     int32_t sum_q24;
     bool expect, calibration_seen, first_pwm, speed_valid, feedback_seen, recovered;
     int32_t bus_bias, bus_gain, phase_bias[3];
     uint32_t bus_age;
     bool phase_saved, config_pending, expected_tag;
-    double speed, bus_mv;
+    double speed;
 } drive;
+
+/* Only e4_adoption enters ALIGNMENT, after the matching PWM readback.
+ * Zero disables the magnitude trip only. Feedback must remain valid. */
+static double speed_trip_limit(void)
+{
+    return e4.state == E4_ALIGNMENT ? 0.0 : MC_V_TRIP;
+}
 
 static void e4_flag(uint32_t bit, bool on)
 {
@@ -138,7 +143,7 @@ static void e4_revoke(StopReason reason)
             ? um_s(drive.speed) : INT32_MIN;
         e4.first_speed_valid = speed != INT32_MIN;
         e4.first_speed_um_s = e4.first_speed_valid ? speed : 0;
-        e4.first_v_limit_um_s = (uint32_t)um_s(MC_V_TRIP);
+        e4.first_v_limit_um_s = (uint32_t)um_s(speed_trip_limit());
         e4.first_i_limit_q24 = MC_TRIP_Q24;
         trip_latch = reason;
     }
@@ -149,7 +154,7 @@ static void e4_revoke(StopReason reason)
     e4.state = e4.first_reason ? E4_FAULT : E4_STOP;
     e4.flags &= E4_RESET_SPENT | E4_RESET_ACCEPTED;
     if (e4.first_reason) e4.flags |= E4_LATCHED;
-    e4.target = e4.healthy = e4.stable = 0;
+    e4.target = e4.healthy = drive.precharge_age = 0;
     e4.reset_fault = e4.reset_epoch = 0;
     if (!e4.first_reason) e4.wait = e4.step = 0;
     drive.expect = false;
@@ -247,6 +252,8 @@ static StopReason e4_adoption(uint32_t status)
     if (!(status & AX04B_ACTIVE_VALID) || read_rt(AX04B_APPLIED_TARGET) != drive.id ||
         read_rt(AX04B_APPLIED_VERSION) != drive.version ||
         (d != expected && !(first_pwm && d == 55u))) return AX04B_STOP_STAGE;
+    drive.stage_readback = (uint8_t)d;
+    if (first_pwm && selected.online_mode == AX05A_ALIGNMENT) drive.alignment_start_id = drive.id;
     drive.first_pwm = first_pwm;
     drive.adopted = stage;
     if (e4.state == E4_STOPPING) {
@@ -371,8 +378,8 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
     if (e4.bus_version && !bus_match) return e4_issue(AX04B_STOP_CONFIG, E4_BUS_VERSION);
     if (e4.bus_version && !gain_match) return e4_issue(AX04B_STOP_CONFIG, E4_GAIN_MISMATCH);
     if (e4.state >= E4_PRECHARGE && !(e4.flags & E4_BUS_VALID)) {
-        /* No substitute voltage. The invalid frame resets stability below
-         * and consumes the ordinary timeout even at the ADC zero crossing. */
+        /* Only the known half-count crossing may wait with all outputs off.
+         * This is not a valid CH5 sample for CLEAR or ARM. */
         if (e4.state != E4_PRECHARGE || (e4.flags & E4_PRECHARGED) ||
             !(e4.flags & E4_CALIBRATED) || !bus_match || !(drive.expected_enable & 16u) ||
             (f & 8u) || !(read_rt(E4_SAMPLE_AUX) & 1u) || !e4_idle_outputs())
@@ -401,26 +408,12 @@ static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
             return AX04B_STOP_STAGE;
         return AX04B_STOP_NONE;
     }
-    if (e4.state == E4_PRECHARGE && !(e4.flags & E4_PRECHARGED)) {
-        if (++drive.precharge_age > MC_PRECHARGE_TIMEOUT) return AX04B_STOP_TIMEOUT;
-        const uint32_t mv = (uint32_t)drive.bus_mv;
-        if (!(f & 8u) || drive.bus_mv < MC_VDC_LO_MV || drive.bus_mv > MC_VDC_HI_MV ||
-            !ax04b_current_qualified(fb)) {
-            e4.stable = 0;
-        } else {
-            if (!e4.stable) drive.low_mv = drive.high_mv = mv;
-            if (drive.low_mv > mv) drive.low_mv = mv;
-            if (drive.high_mv < mv) drive.high_mv = mv;
-            if (drive.high_mv - drive.low_mv > MC_VDC_DIFF_MV) e4.stable = 0;
-            else if (e4.stable < MC_PRECHARGE_N) ++e4.stable;
-        }
-        e4_flag(E4_STABLE, e4.stable == MC_PRECHARGE_N);
-    }
-    if (e4.flags & E4_PRECHARGED) {
-        if (!(f & 8u) || drive.bus_mv < MC_VDC_LO_MV || drive.bus_mv > MC_VDC_HI_MV)
-            return AX04B_STOP_BUS;
-        if (!ax04b_current_qualified(fb)) return AX04B_STOP_MEASUREMENT;
-    }
+    /* One advisory per PREPARE, across ARM. Never grants or revokes power. */
+    if ((e4.state == E4_PRECHARGE || e4.state == E4_ARMED) && !(e4.flags & E4_PRECHARGED) &&
+        drive.precharge_age < MC_PRECHARGE_TIMEOUT && ++drive.precharge_age == MC_PRECHARGE_TIMEOUT)
+        e4.flags |= E4_PRECHARGE_REMINDER;
+    if ((safety.armed || (e4.flags & E4_PRECHARGED)) && !ax04b_current_qualified(fb))
+        return AX04B_STOP_MEASUREMENT;
 #endif
     return safety.armed ? e4_adoption(status) : AX04B_STOP_NONE;
 }
@@ -548,7 +541,7 @@ bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t ga
         (e4.flags & E4_CALIBRATED) && (enable & 15u) == (drive.expected_enable & 15u) &&
         version != drive.config && version != e4.cal_version && version != e4.bus_version;
     if (ok) {
-        e4.flags &= ~(E4_BUS_VALID | E4_STABLE | E4_PRECHARGED | E4_CONTACT);
+        e4.flags &= ~(E4_BUS_VALID | E4_PRECHARGED | E4_CONTACT);
         e4.bus_pending = 1;
         e4.bus_version = version;
         e4.bus_sample = drive.bus_age = 0;
@@ -629,7 +622,7 @@ static bool e4_calibration(uint32_t op, uint32_t version)
 static bool e4_enter_power(void)
 {
     return MC_TRIP_READY && feedback_safe && e4.state == E4_PRECHARGE &&
-        (e4.flags & E4_PRECHARGED) && referenced &&
+        (e4.flags & E4_BUS_VALID) && referenced &&
         selection_confirmed && selected.online_mode == AX05A_ALIGNMENT &&
         !safety.stop_pending && !trip_latch && !safety.armed && e4_quiet();
 }
@@ -685,7 +678,7 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
             !(e4.flags & E4_CALIBRATED) || !(e4.flags & E4_BUS_VALID) || !e4_quiet() ||
             req->selected_revision != e4.bus_version || !travel_allowed(AX05A_ALIGNMENT, last_feedback.raw_count))
             return AX05A_NOT_READY;
-        drive.precharge_age = e4.stable = 0;
+        drive.precharge_age = 0;
         e4.state = E4_PRECHARGE;
         return AX05A_ACCEPTED;
     case AX05A_ACK_FAULT:
@@ -721,20 +714,8 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
         e4.flags |= E4_RESET_ACCEPTED;
         return AX05A_ACCEPTED;
     }
-    case AX05A_PRECHARGE: {
-        if (!MC_TRIP_READY || !referenced || e4.state != E4_PRECHARGE ||
-            !(e4.flags & E4_STABLE) || (e4.flags & E4_PRECHARGED) || !feedback_safe ||
-            !e4_quiet()) return AX05A_NOT_READY;
-        const double supply = req->position_mm * 1000, cap = req->speed_mm_s * 1000;
-        if (!isfinite(supply) || !isfinite(cap) || supply < MC_VDC_LO_MV ||
-            supply > MC_VDC_HI_MV || cap < MC_VDC_LO_MV || cap > MC_VDC_HI_MV ||
-            fabs(supply - cap) > MC_VDC_DIFF_MV || fabs(cap - drive.bus_mv) > MC_VDC_DIFF_MV)
-            return AX05A_OUT_OF_RANGE;
-        e4.supply_mv = (uint32_t)(supply + .5);
-        e4.capacitor_mv = (uint32_t)(cap + .5);
-        e4.flags |= E4_PRECHARGED;
-        return AX05A_ACCEPTED;
-    }
+    case AX05A_PRECHARGE:  /* Retired command number, never a relay request. */
+        return AX05A_BAD_REQUEST;
     case AX05A_CONTACT:
         if ((e4.flags & E4_CONTACT) || e4.wait) return AX05A_NOT_READY;
         if (e4.flags & E4_CH5_MODE) {
@@ -787,9 +768,9 @@ static bool e4_allowed(const Ax05aRequest *req)
     case AX05A_CONFIRM:
         return e4.state == E4_PRECHARGE || e4.state == E4_READY;
     case AX05A_RELAY:
-        return e4.state == E4_ARMED && e4_quiet();
+        return e4.state == E4_ARMED && (e4.flags & E4_BUS_VALID) && feedback_safe && e4_quiet();
     case AX05A_ENABLE:
-        return (e4.flags & E4_CONTACT) && e4_quiet() &&
+        return (e4.flags & E4_CONTACT) && feedback_safe && e4_quiet() &&
             ((e4.state == E4_RELAY_ON && selected.online_mode == AX05A_ALIGNMENT) ||
              (e4.state == E4_READY && aligned && selected.online_mode != AX05A_ALIGNMENT));
     case AX05A_START:
@@ -808,6 +789,10 @@ static bool e4_allowed(const Ax05aRequest *req)
 
 static void e4_accepted(Ax05aAction action)
 {
+    if (action == AX05A_RELAY) {
+        e4.flags &= ~E4_PRECHARGE_REMINDER;
+        e4.flags |= E4_PRECHARGED;
+    }
     if (action == AX05A_RELAY || action == AX05A_ENABLE ||
              action == AX05A_ALIGN_START || action == AX05A_START) {
         e4.target = action == AX05A_RELAY ? 1 : action == AX05A_ENABLE ? 3 : 7;

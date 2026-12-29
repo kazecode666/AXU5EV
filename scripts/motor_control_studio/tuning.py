@@ -14,7 +14,7 @@ from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
-from .parameters import E4_BUILD, CONFIG, config_for, matched
+from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, CONFIG, config_for, matched, version_matches
 from .telemetry import first_peak_text
 from .e4 import CH5_MODE, RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
 
@@ -89,6 +89,8 @@ def e4_values(w):
     if not status:
         return values
     e, bits = status["e4"], status["drive_status"]
+    if e["state"] == 7 and w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+        values["e4.v_trip"] = "对齐期间未启用"
     f = e["flags"]
     values.update({"e4.state": "CH5 独立标定" if f & CH5_MODE else state_name(DISPLAY_STATES, e["state"]),
                    "e4.step": state_name(STEPS, e["step"]) if e["state"] == 10 else "—",
@@ -483,7 +485,7 @@ class Tuning(QFrame):
         local = any(k in PARAMS for k in self.rows)
         self.source.setVisible(local or bool({"e4.trip", "e4.i_trip", "e4.v_trip", "e4.v_margin"} & self.rows.keys()))
         known = self.w.identity.get("params") is not None
-        self.source.setText("本地参数 · 版本匹配" if matched(self.w.identity) else
+        self.source.setText("本地参数 · 版本匹配" if version_matches(self.w.identity) else
                             "本地参数 · 版本不匹配" if known else "本地参数 · 未核对")
         self.source.setToolTip("本机构建参数只读，未从设备读取数值。")
         self.wave.setEnabled(self.selected() in LIVE or self.selected() in ("e4.raw", "e4.adc"))

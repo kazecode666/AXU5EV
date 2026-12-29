@@ -414,7 +414,9 @@ class An706Panel(QGroupBox):
             return
         bias, gain = (draft["bias_q16"], draft["gain_q24"]) if enable else (0, 0)
         mask = (old.mask & 15) | (16 if enable else 0)
-        question = ("已核对同一测量链、三组同窗记录并接受独立复核结果？" if enable else "撤销本轮母线换算？")
+        question = (f"确认仍为同一套实物、测量链和量程？\n{draft['source']} · {draft['measurement']}\n"
+                    f"增益 {float(draft['g']):.10g} V/count · 零偏 {float(draft['b']):.7g} count"
+                    if enable else "撤销本轮母线换算？")
         if not self.confirm_for(source, "CH5", f"{question}\n仅改 CH5 · Q16 {bias} · Q24 {gain} · 掩码 {mask}"):
             return
         if not self.bus.recheck(enable) or self.applied != old:
@@ -662,7 +664,7 @@ class An706Panel(QGroupBox):
             self.feedback.setText("位置为本次反馈相对位移 · 接线与方向以实测为准")
         self.update_controls()
         op = self.operation
-        # P2504 may still expose the preceding slot when GEM3 sends the reply.
+        # The P2509 snapshot may still expose the preceding slot when GEM3 sends the reply.
         # Two P0 slots after its IRQ watermark are beyond the request boundary.
         if op is None or not op.acknowledged or not 10000 <= (sample["tick"] - op.receipt_tick) & MASK64 < 2**63:
             return
