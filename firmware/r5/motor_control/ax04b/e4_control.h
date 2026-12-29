@@ -25,6 +25,8 @@ static struct {
     uint32_t id, fault, phase, sample_flags, config, expected_enable;
     uint32_t peak, low_count, precharge_age, cal_age, previous_state;
     uint32_t sent, adopted, version;
+    uint32_t sent_revision, adopted_revision, sent_mode, adopted_mode;
+    bool sent_fixed, adopted_fixed;
     uint32_t alignment_start_id;
     uint8_t stage_readback;
     uint32_t feedback_age, detail, cal_version, bus_version;
@@ -124,6 +126,12 @@ static void e4_revoke(StopReason reason)
         e4.first_reason = reason;
         e4.first_sample = pl_reason ? read_rt(E4_TRIP_ID) : drive.id;
         e4.first_peak_q24 = pl_reason ? read_rt(E4_TRIP_PEAK) : drive.peak;
+        if (pl_reason == 1) {
+            /* Read the independent PL latch only after STOP. A missing
+             * phase must not be reconstructed from a later live sample. */
+            e4.first_phase = read_rt(E4_TRIP_PHASE) & 3u;
+            if (e4.first_phase) e4.first_signed_q24 = (int32_t)read_rt(E4_TRIP_SIGNED);
+        }
         e4.first_fault = drive.fault;
         const bool same = coherent && drive.id == e4.first_sample;
         e4.first_state = e4.state;
@@ -190,6 +198,7 @@ static void e4_exit(bool hold)
 {
     const bool motion = drive.sent == 7;
     const bool alignment = selected.online_mode == AX05A_ALIGNMENT;
+    const bool decelerate = selected.online_mode == AX05A_SPEED || selected.online_mode == AX05A_POSITION;
     e4.state = E4_STOPPING;
     e4.wait = 0;
     e4.exit_sample = drive.id;
@@ -200,7 +209,7 @@ static void e4_exit(bool hold)
      * any in-flight start which could produce its first PWM edge. */
     consumed_start = command_slots[active_command].start_ticket;
     if (alignment && !aligned) forget_alignment();
-    if (motion) e4_step(alignment ? E4_UNLOAD : E4_DECEL, 7);
+    if (motion) e4_step(decelerate ? E4_DECEL : E4_UNLOAD, 7);
     else if (drive.sent == 3) e4_step(E4_PWM_OFF, 3);
     else if (drive.sent == 1) e4_step(E4_EN_OFF, 1);
     else e4_step(E4_RELAY_OFF, 0);
@@ -209,16 +218,21 @@ static void e4_exit(bool hold)
 /* Keep the normal AXI stream alive until the final relay-off receipt.
  * Position exits drop the position loop and its MOVE edge first. The
  * generated speed reference limiter decelerates both modes toward zero.
- * For an interrupted alignment there is no calibrated commutation angle.
- * Drop alignment permission, reset PI and request zero dq, never engage ASR. */
+ * Independent voltage/current runs retain their own angle and command zero
+ * in their own units. Never engage ASR during direct-test withdrawal. */
 static void e4_exit_command(Ax04bCommand *c)
 {
     if (e4.state != E4_STOPPING) return;
+    c->online_revision = 0;
+    c->ud_v = c->uq_v = 0;
     c->frame[AX04B_CMD_POSITION_LOOP] = 0;
+    c->frame[AX04B_CMD_POSITION] = 0;
     c->frame[AX04B_CMD_SPEED_LOOP] = e4.step == E4_DECEL;
+    c->frame[AX04B_CMD_IQ_TEST] = e4.step != E4_DECEL;
     c->frame[AX04B_CMD_SPEED] = c->frame[AX04B_CMD_ID_REF] = 0;
     c->frame[AX04B_CMD_IQ_TEST_REF] = c->frame[AX04B_CMD_ALIGN_ENABLE] = 0;
-    c->frame[AX04B_CMD_PI_RESET] = e4.step != E4_DECEL && !aligned;
+    c->frame[AX04B_CMD_PI_RESET] = c->online_mode == AX05A_VOLTAGE ||
+        (c->online_mode == AX05A_ALIGNMENT && !aligned);
     c->frame[AX04B_CMD_PWM] = e4.target == 7;
     c->relcon = e4.target != 0;
     c->encon = e4.target >= 3;
@@ -256,6 +270,9 @@ static StopReason e4_adoption(uint32_t status)
     if (first_pwm && selected.online_mode == AX05A_ALIGNMENT) drive.alignment_start_id = drive.id;
     drive.first_pwm = first_pwm;
     drive.adopted = stage;
+    drive.adopted_revision = drive.sent_revision;
+    drive.adopted_mode = drive.sent_mode;
+    drive.adopted_fixed = drive.sent_fixed;
     if (e4.state == E4_STOPPING) {
         if (++e4.wait > MC_EXIT_N) return AX04B_STOP_TIMEOUT;
         if (stage != e4.target) return AX04B_STOP_NONE;
@@ -278,6 +295,39 @@ static StopReason e4_adoption(uint32_t status)
         }
     } else if (stage != e4.target) return AX04B_STOP_STAGE;
     return AX04B_STOP_NONE;
+}
+
+/* This IRQ's ERT inputs describe the *next* packet. A request receipt,
+ * matched dispatch or COMMIT alone says nothing about the active pair.
+ * Attribute it only to the exact previous packet now active at P0. */
+static void e4_publish_adoption(Ax05aPsFrame *s, const Ax04bCommand *c,
+                                const Ax04bModelResult *r)
+{
+    if (c->online_mode == AX05A_VOLTAGE) {
+        s->selected_id_a = c->ud_v;
+        s->selected_iq_a = c->uq_v;
+    }
+    if (c->online_mode == AX05A_POSITION) {
+        /* Before a MOVE this is the current hold point, not the zero
+         * placeholder in SELECT. A rejected MOVE keeps the old target. */
+        s->selected_position_mm = r->target_accepted_mm;
+        if (drive.sent_revision && (r->host_status == 3 || r->host_status == 4 ||
+            r->host_status == 6 || r->host_status == 7))
+            drive.sent_revision = drive.adopted_revision;
+    }
+    if (!ps_count || !s->p0_valid || (s->stage_readback & 7u) != 7u) return;
+    const Ax05aPsFrame *p = &ps_history[(ps_next + PS_HISTORY - 1u) % PS_HISTORY];
+    if (!p->commit_accepted || p->accepted_version != s->p0_version ||
+        p->accepted_target != s->sample_id || s->tick - p->tick != AX04B_TICK_STEP)
+        return;
+    s->adopted_revision = drive.adopted_revision;
+    s->adopted_mode = drive.adopted_mode;
+    s->fixed_angle = drive.adopted_fixed;
+    s->adopted_angle_rad = p->fine_phase_rad;
+    s->adopted_id_a = p->selected_id_a;
+    s->adopted_iq_a = p->selected_iq_a;
+    s->adopted_speed_mm_s = p->selected_speed_mm_s;
+    s->adopted_position_mm = p->selected_position_mm;
 }
 
 static StopReason e4_check_frame(const Ax04bFeedback *fb, uint32_t status)
@@ -430,7 +480,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     if (trip != AX04B_STOP_NONE) return trip;
     if (!r->value[7] || r->model_sample != drive.id || r->drives[4])
         return AX04B_STOP_LIVE;
-    if (e4.state == E4_READY && !aligned) return AX04B_STOP_LIVE;
+    if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
     /* The model ran with the target selected before this measurement.
      * Finishing a dwell only selects the next IRQ's command. Recheck its
@@ -449,7 +499,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
             e4_step(E4_PWM_OFF, 3);
     } else if (e4.step == E4_EN_OFF && drive.adopted == 1 && e4_dwell(unloaded)) {
         if (e4.flags & E4_HOLD) {
-            if (!aligned || !r->alignment_done || !(e4.flags & E4_CONTACT))
+            if (aligned != r->alignment_done || !(e4.flags & E4_CONTACT))
                 return AX04B_STOP_STAGE;
             Ax04bCommand hold = stopped_command();
             hold.relcon = true;
@@ -619,11 +669,30 @@ static bool e4_calibration(uint32_t op, uint32_t version)
     return ok;
 }
 
+/* Mechanical travel always needs a qualified, confirmed reference. Only
+ * commutated modes need the completed electrical alignment as well. */
+static bool e4_mode_ready(uint32_t mode)
+{
+    if (!referenced || !an706_qep.qualified || !travel_allowed(mode, last_feedback.raw_count))
+        return false;
+    switch (mode) {
+    case AX05A_VOLTAGE:
+    case AX05A_CURRENT:
+        return true;
+    case AX05A_ALIGNMENT:
+        return !aligned && !safety.model_alignment_done;
+    case AX05A_SPEED:
+    case AX05A_POSITION:
+        return aligned && safety.model_alignment_done;
+    default:
+        return false;
+    }
+}
+
 static bool e4_enter_power(void)
 {
     return MC_TRIP_READY && feedback_safe && e4.state == E4_PRECHARGE &&
-        (e4.flags & E4_BUS_VALID) && referenced &&
-        selection_confirmed && selected.online_mode == AX05A_ALIGNMENT &&
+        (e4.flags & E4_BUS_VALID) && selection_confirmed && e4_mode_ready(selected.online_mode) &&
         !safety.stop_pending && !trip_latch && !safety.armed && e4_quiet();
 }
 
@@ -726,7 +795,8 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
         e4.flags |= E4_CONTACT;
         return AX05A_ACCEPTED;
     case AX05A_PAUSE:
-        if (!aligned || e4.state != E4_RUN || e4.wait) return AX05A_NOT_READY;
+        if ((e4.state != E4_RUN && e4.state != E4_DRIVE_ENABLED) || e4.wait)
+            return AX05A_NOT_READY;
         e4_exit(true);
         return AX05A_ACCEPTED;
     case AX05A_END: {
@@ -758,25 +828,26 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
 static bool e4_allowed(const Ax05aRequest *req)
 {
     if (e4.wait || safety.stop_pending || e4.state == E4_STOPPING) return false;
+    const bool can_select = e4.state == E4_PRECHARGE || e4.state == E4_ARMED ||
+        e4.state == E4_RELAY_ON || e4.state == E4_READY;
     switch (req->action) {
     case AX05A_REFERENCE:
         return e4_feedback_only() && (e4.flags & E4_CALIBRATED);
     case AX05A_SELECT:
-        if (e4.state == E4_PRECHARGE) return req->mode == AX05A_ALIGNMENT;
-        if (e4.state != E4_READY || !aligned || !referenced) return false;
-        return req->mode == AX05A_SPEED || (req->mode == AX05A_POSITION && req->position_mm == 0);
+        return can_select && e4_mode_ready(req->mode) &&
+            (req->mode != AX05A_POSITION || req->position_mm == 0);
     case AX05A_CONFIRM:
-        return e4.state == E4_PRECHARGE || e4.state == E4_READY;
+        return can_select && e4_mode_ready(selected.online_mode);
     case AX05A_RELAY:
-        return e4.state == E4_ARMED && (e4.flags & E4_BUS_VALID) && feedback_safe && e4_quiet();
+        return e4.state == E4_ARMED && e4_mode_ready(selected.online_mode) &&
+            (e4.flags & E4_BUS_VALID) && feedback_safe && e4_quiet();
     case AX05A_ENABLE:
         return (e4.flags & E4_CONTACT) && feedback_safe && e4_quiet() &&
-            ((e4.state == E4_RELAY_ON && selected.online_mode == AX05A_ALIGNMENT) ||
-             (e4.state == E4_READY && aligned && selected.online_mode != AX05A_ALIGNMENT));
+            (e4.state == E4_RELAY_ON || e4.state == E4_READY) && e4_mode_ready(selected.online_mode);
     case AX05A_START:
-        return e4.state == E4_DRIVE_ENABLED && aligned && e4_quiet();
     case AX05A_ALIGN_START:
-        return e4.state == E4_DRIVE_ENABLED && !aligned && e4_quiet();
+        return e4.state == E4_DRIVE_ENABLED && feedback_safe && e4_quiet() &&
+            e4_mode_ready(selected.online_mode);
     case AX05A_SETPOINT:
         return e4.state == E4_RUN;
     case AX05A_ALIGN_RESET:

@@ -50,6 +50,11 @@ typedef struct {
 #ifdef AX05A_ONLINE
     uint32_t online_revision, online_mode, pi_reset_ticket;
     double fine_phase_rad;
+#ifdef E4_CONTROL
+    /* Voltage never enters the ERT current reference ports. */
+    double ud_v, uq_v;
+    bool fixed_test_angle;
+#endif
 #endif
 } Ax04bCommand;
 
@@ -72,6 +77,9 @@ typedef struct {
     double position_mm, speed_mm_s, position_ref_mm, speed_ref_mm_s, position_loop_speed_ref_mm_s;
     uint32_t host_status, host_accept_count, host_reject_count;
     bool host_ready;
+#ifdef E4_CONTROL
+    double target_accepted_mm;
+#endif
 #endif
 } Ax04bModelResult;
 
@@ -95,6 +103,10 @@ void ax04b_safe_reference(uint32_t feedback_id, uint32_t version,
     Ax04bReference *reference);
 bool ax04b_encode_reference(const Ax04bModelResult *model, uint32_t feedback_id,
     uint32_t version, bool allow_drive, Ax04bReference *reference);
+#ifdef E4_CONTROL
+enum { E4_OPEN_VOLTAGE = 1u << 9, E4_TEST_ANGLE = 1u << 10 };
+bool ax04b_bind_test_reference(const Ax04bCommand *command, Ax04bReference *reference);
+#endif
 
 void ax04b_model_initialize(void);
 void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,

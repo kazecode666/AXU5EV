@@ -29,7 +29,7 @@ bool motor_control_parse_request(const char *line, Ax05aRequest *request)
     while (isspace((unsigned char)*read_from)) {
         ++read_from;
     }
-    if (*read_from != '\0' || header[0] > AX05A_LAST_ACTION || header[1] > AX05A_ALIGNMENT) {
+    if (*read_from != '\0' || header[0] > AX05A_LAST_ACTION || header[1] > AX05A_LAST_MODE) {
         return false;
     }
     request->action = (Ax05aAction)header[0];
