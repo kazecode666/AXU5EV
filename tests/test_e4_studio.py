@@ -35,6 +35,8 @@ class Wire:
         self.position = 0.
         self.target = 0.
         self.position_id = 0.
+        self.position_revisions = iter(())
+        self.position_sample = {}
         self.fault = 0
         self.lamp = False
         self.reset_pair = (0, 0)
@@ -135,7 +137,8 @@ class Wire:
                 if int(args[0]) == Action.START:
                     self.position_id = 0.
                 elif int(args[0]) == Action.SETPOINT:
-                    self.target, self.position_id, self.run = float(args[3]), float(args[5]), self.frame
+                    self.target, self.position_id = float(args[3]), float(args[5])
+                    self.run = next(self.position_revisions, self.frame)
         elif verb == "qep-feedback":
             assert self.phase == 0 and args == ["enable"] and self.startup_pair is not None
             self.phase, self.reset_pair, self.reset_ack = 1, self.startup_pair, False
@@ -218,6 +221,7 @@ class Wire:
                                      alignment_state=0, ia_a=0, ib_a=0, ic_a=0, current_sum_a=0, id_a=0, iq_a=0,
                                      id_ref_a=0, iq_ref_a=0, ud_raw_v=0, uq_raw_v=0, ud_v=0, uq_v=0,
                                      speed_ref_mm_s=0, position_ref_mm=0, vdc_v=vdc, foc_vdc_valid=bool(vdc), foc_vdc_v=vdc))
+            reply["sample"].update(self.position_sample)
             if self.config and phase == 1:
                 if not self.cal_version:
                     reply["sample"].update(cal_samples=0, adc_quality=0)
@@ -930,6 +934,93 @@ class E4Studio(unittest.TestCase):
             wire.phase, wire.step = 8, 0
             self.phase(8)
             self.assertEqual(left.value(), 0)
+
+    def test_position_rejected_update(self):
+        w, wire = self.setup_ui(True)
+        wire.phase, wire.charge, wire.contact = 8, True, True
+        self.phase(8)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        tuning = w.workspace.tuning
+        tuning.filter.setCurrentText("控制给定")
+        w.e4.deck.buttons[Mode.POSITION].click()
+        for action in (Action.SELECT, Action.ENABLE, Action.START):
+            self.action(action)
+        self.phase(9)
+        wire.pos_ready = True
+        wire.position_revisions = iter((47, 48, 49, 50))
+        x, current = w.refs["position_mm"], w.refs["id_a"]
+        update = w.actions[Action.SETPOINT]
+        until(update.isEnabled)
+
+        def enter(spin, text):
+            self.assertTrue(spin.isEnabled() and spin.isVisible())
+            spin.setFocus()
+            spin.selectAll()
+            QTest.keyClicks(spin, text)
+            self.assertEqual(spin.cleanText(), text)
+
+        def submit(revision, target, amps):
+            self.action(Action.SETPOINT)
+            args = next(a for v, a, _ in reversed(wire.requests) if v == "command")
+            self.assertEqual(w.edits.revision, revision)
+            self.assertEqual((float(args[3]), float(args[5])), (target, amps))
+            print("Qt SETPOINT", revision, "position_mm", args[3], "id_a", args[5], flush=True)
+
+        def check(target, amps):
+            self.assertEqual((x.value(), current.value()), (target, amps))
+            self.assertEqual((tuning.editors["position_ref_mm"].value(), tuning.editors["id_ref_a"].value()),
+                             (target, amps))
+
+        def baseline():
+            return w.edits.baseline["position_mm"], w.edits.baseline["id_a"]
+
+        enter(current, ".125")
+        submit(47, 0, .125)
+        until(lambda: w.latest["adopted_revision"] == 47 and "已采用" in w.stage.text())
+        # Hold the sampled P0 at 47 while the command reply accepts 48.
+        wire.position_sample = {key: w.latest[key] for key in
+                                ("adopted_revision", "adopted_position_mm", "adopted_id_a")}
+        enter(x, "1")
+        enter(tuning.editors["id_ref_a"], ".375")
+        submit(48, 1, .375)
+        self.assertEqual(baseline(), (0, .125))
+        self.assertIn("等待采样", w.stage.text())
+        before = wire.actions()
+        wire.pos_ready = False
+        wire.position_sample.update(host_receipt_revision=48, host_status=3)
+        until(lambda: "未采用" in w.stage.text() and not update.isEnabled())
+        self.assertIn("x_ref +1 mm", w.stage.text())
+        self.assertIn("id_ref +0.375 Apeak", w.stage.text())
+        check(0, .125)
+        wire.pos_ready = True
+        until(update.isEnabled)
+        check(0, .125)
+        enter(tuning.editors["position_ref_mm"], "2")
+        enter(current, ".2")
+        tick = w.latest["tick"]
+        until(lambda: w.latest["tick"] > tick)
+        check(2, .2)
+        tuning.editors["position_ref_mm"].undo.trigger()
+        current.undo.trigger()
+        check(0, .125)
+        self.assertEqual(wire.actions(), before)
+
+        enter(current, "-.25")
+        submit(49, 0, -.25)
+        wire.position_sample.clear()
+        until(lambda: baseline() == (0, -.25) and "已采用" in w.stage.text())
+        wire.position_sample = {key: w.latest[key] for key in
+                                ("adopted_revision", "adopted_position_mm", "adopted_id_a")}
+        enter(tuning.editors["position_ref_mm"], "1")
+        submit(50, 1, -.25)
+        self.assertEqual(baseline(), (0, -.25))
+        wire.position_sample.clear()
+        until(lambda: baseline() == (1, -.25) and "已采用" in w.stage.text())
+        enter(x, "3")
+        x.undo.trigger()
+        check(1, -.25)
+        self.assertEqual(wire.actions(), before + [Action.SETPOINT, Action.SETPOINT])
 
     def test_hold_and_exit(self):
         w, wire = self.setup_ui(True)

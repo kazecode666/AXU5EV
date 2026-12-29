@@ -87,7 +87,9 @@ class Edits:
             if not self.revision:
                 self.phase = Phase.UNKNOWN
                 return
-            self.baseline.update(sent)
+            # E4 MOVE can still reject both position and id_ref after acceptance.
+            if not ("e4" in reply and action == Action.SETPOINT and mode == Mode.POSITION):
+                self.baseline.update(sent)
             self.phase = Phase.SELECTED if action == Action.SELECT else Phase.WAITING
         elif action == Action.CONFIRM and self.revision:
             if reply["decision"]:
@@ -117,8 +119,8 @@ class Edits:
             if (self.mode == Mode.POSITION and sample.get("host_receipt_revision") == self.revision
                     and sample.get("host_status") in (3, 4, 6, 7)):
                 self.phase = Phase.REJECTED
-                self.detail = "位置控制器未接受目标，原目标仍在使用"
-                return
+                self.detail = f"位置控制器拒绝 {format_values(self.attempt)}，原给定仍生效"
+                return self.attempt
             matched = (self.revision == state.get("dispatched_revision") == sample.get("adopted_revision")
                        and self.mode == state.get("selected_mode") == sample.get("adopted_mode")
                        and state.get("selection_confirmed") and sample.get("groups", 0) & 1)
@@ -129,6 +131,8 @@ class Edits:
                 self.applied = {k for k, value in self.attempt.items() if k in values and
                                 isclose(value, values[k], rel_tol=1e-6, abs_tol=1e-6)}
                 self.phase = Phase.APPLIED if self.applied == self.attempt.keys() else Phase.UNKNOWN
+                if self.mode == Mode.POSITION and self.phase == Phase.APPLIED and not self.awaiting_hold:
+                    self.baseline.update(values)
             elif self.phase == Phase.APPLIED:
                 self.phase = Phase.UNKNOWN
             return

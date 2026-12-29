@@ -1244,7 +1244,13 @@ class Studio(QMainWindow):
         confirmed = state.get("selection_confirmed")
         selected = state.get("selected_revision")
         readback = self.e4.fresh_sample() if self.e4.active else sample
-        self.edits.readback(state, readback, self.e4.active)
+        rejected = self.edits.readback(state, readback, self.e4.active)
+        if rejected:
+            # Restore only once, leaving any newer or incomplete edits intact.
+            for field, sent in rejected.items():
+                spin = self.refs[field]
+                if field not in self.edits.invalid and spin.draft_value() == sent:
+                    spin.restore()
         if self.edits.awaiting_hold and self.edits.phase == Phase.APPLIED:
             # START holds the current position. Replace the protocol's zero
             # placeholder exactly once so an id-only change cannot request zero.

@@ -161,7 +161,9 @@ class Setpoints:
                           else "已选 " + MODES.get(selected, "未知") if chosen else "未启动" if status else "状态未知"))
         w.actual.setToolTip("按控制器选择回执与当前采样判断，PWM 状态见顶栏")
         edits = w.edits
-        dirty = any(w.refs[k].draft_value() != edits.baseline[k] for k in fields)
+        # A pending MOVE is already sent, but is not yet the undo baseline.
+        prior = edits.attempt if edits.phase == Phase.WAITING else edits.baseline
+        dirty = any(w.refs[k].draft_value() != prior.get(k, edits.baseline[k]) for k in fields)
         incomplete = edits.invalid.intersection(fields)
         expected = fields if phase == 9 else ()
         if incomplete:
