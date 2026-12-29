@@ -230,9 +230,17 @@ class Flow(unittest.TestCase):
         self.run_unified(False, bus=True, normal_end=True)
 
     @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
-    def test_app15_delivery(self):
+    def test_app16_delivery(self):
         for case in ("correct", "reference", "trend", "wrong"):
             self.run_unified(False, bus=True, normal_end=True, power=True, delivery=case)
+
+    @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
+    def test_five_modes(self):
+        self.run_unified(False, bus=True, normal_end=True, power=True, delivery="modes")
+
+    @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
+    def test_voltage_fault_trace(self):
+        self.run_unified(False, bus=True, normal_end=True, power=True, delivery="fault")
 
     def test_power_current_sum(self):
         self.run_unified(False, bus=True, normal_end=True, power=True)
@@ -639,7 +647,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app15 rejected G24+1, unsaved", flush=True)
+            print("PASS app16 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -667,11 +675,14 @@ class Flow(unittest.TestCase):
         w.identity = current
         e.refresh()
         self.assertTrue(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app15", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
-        if case != "correct":
+        print("PASS app16", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
+        if case not in ("correct", "modes", "fault"):
             return
         confirm(w.actions[Action.PREPARE])
         until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
+        if case in ("modes", "fault"):
+            from e44_controls import commission
+            return commission(self, w, board, traffic, replies, samples, capture, fault=case == "fault")
         self.power_sequence(w, board, traffic, replies, phase_offset, samples, window=True)
         self.assertEqual(w.control["drive_status"] & 15, 1)
         w.actions[Action.END].click()
@@ -725,7 +736,14 @@ class Flow(unittest.TestCase):
                 self.assertTrue(e.confirm.isEnabled(), e.prompt.text())
                 e.confirm.click()
             until(lambda: e.busy is None and any(x["verb"] == "command" for x in traffic[start:]))
-            command, = [x for x in traffic[start:] if x["verb"] == "command"]
+            commands = [x for x in traffic[start:] if x["verb"] == "command"]
+            if action == Action.SELECT:
+                self.assertEqual([x["action"] for x in commands], [Action.SELECT, Action.CONFIRM])
+                self.assertEqual(replies[commands[0]["id"]]["selected_revision"],
+                                 replies[commands[1]["id"]]["confirmed_revision"])
+            else:
+                self.assertEqual(len(commands), 1)
+            command = commands[0]
             expected = Action.ARM_MBDL4 if action == Action.ARM else action
             self.assertEqual(command["action"], expected)
             reply = replies[command["id"]]
@@ -748,8 +766,8 @@ class Flow(unittest.TestCase):
                 self.assertEqual(w.latest["e4"]["first_reason"], 0)
             print("PASS +125/-198 mA steady and single-IRQ pulses in state", stage, flush=True)
 
+        w.e4.deck.buttons[Mode.ALIGNMENT].click()
         act(Action.SELECT)
-        act(Action.CONFIRM)
         with board.lock:
             if window:
                 board.c.fixture_e4_raw(round(36 * 2**24 / 57638 + 16013616 / 65536))
@@ -811,7 +829,7 @@ class Flow(unittest.TestCase):
                 w.monitor.received, w.an706_panel.applied, w.latest = received, cfg, sample
                 e.refresh()
                 self.assertTrue(start.isEnabled())
-                self.assertIn("短窗已就绪，手动开始对齐", w.reason.text())
+                self.assertIn("短窗已就绪", w.reason.text())
         act(Action.ALIGN_START)
         exercise(7)
         if window:
@@ -825,7 +843,6 @@ class Flow(unittest.TestCase):
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
         w.refs["speed_mm_s"].setValue(5)
         act(Action.SELECT)
-        act(Action.CONFIRM)
         with board.lock:
             board.c.fixture_e4_bus(51000)
         until(lambda: warning in w.reason.text() and w.actions[Action.ENABLE].isEnabled())
@@ -853,7 +870,7 @@ class Flow(unittest.TestCase):
                         "firmware/r5/motor_control", "generated/experiment/e4_01"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=ROOT / ".runtime/e4/r13/profiles/formal")
+                                run=ROOT / ".runtime/pr115/export")
         if delivery:
             target = root / "records/CH5标定/待下发/P3.json"
             target.parent.mkdir(parents=True)
@@ -864,7 +881,9 @@ class Flow(unittest.TestCase):
             lib.fixture_e2_stream(1)
             lib.fixture_e4_fault(8 if direct else 13)
             replies, traffic = {}, []
+            trip_pending = delivery == "fault"
             def advance_poll(packet):
+                nonlocal trip_pending
                 # About 0.05 s of PL time per PC poll, or 0.1 s for the long invalid window.
                 # Explicitly step recovery and busy calibration below.
                 row = json.loads(packet)
@@ -872,6 +891,12 @@ class Flow(unittest.TestCase):
                     replies[row["id"]] = row
                 if "sample" in row:
                     e4 = row["e4"]
+                    if e4["state"] == 9 and trip_pending:
+                        # Keep the short window below 256 points. Only one
+                        # simulated PL frame sees this B-channel overcurrent.
+                        lib.fixture_advance(50, 0)
+                        lib.fixture_e4_trip(2, 500)
+                        trip_pending = False
                     if e4["state"] == 0 or (e4["state"] == 1 and
                                             (e4["flags"] & 1 or not e4["flags"] & 512)):
                         lib.fixture_advance(970 if fractional else 470, 0)
@@ -1015,12 +1040,14 @@ class Flow(unittest.TestCase):
                 until(lambda: w.control and w.latest)
                 w.worker.event.connect(lambda topic, data: traffic.append(data) if topic == "traffic" else None)
                 boots = w.identity["boot"], w.identity["net_boot"]
-                self.assertEqual(w.identity["application_id"], 0x45344106)
-                self.assertEqual(w.identity["pl_interface_id"], 0x45345004)
-                self.assertEqual(w.identity["e4_schema"], 6)
+                self.assertEqual(w.identity["application_id"], 0x45344107)
+                self.assertEqual(w.identity["pl_interface_id"], 0x45345005)
+                self.assertEqual(w.identity["e4_schema"], 7)
                 self.assertTrue(w.identity["trip_ready"])
                 self.assertNotIn(Action.PRECHARGE, w.actions)
-                w.library.name.setText("E4-3A 离线模拟 · 无实板" if direct else "E4-2 离线模拟 · 无实板")
+                w.library.name.setText("电压开环单相保护" if delivery == "fault" else
+                                       "五模式连续调试" if delivery == "modes" else
+                                       "E4-3A 离线模拟 · 无实板" if direct else "E4-2 离线模拟 · 无实板")
                 w.trend_flat_adc.setChecked(True)
                 w.trend_window.setCurrentIndex(w.trend_window.findData(10))
                 until(lambda: w.quick_prep["开启编码器反馈"].isEnabled() and
