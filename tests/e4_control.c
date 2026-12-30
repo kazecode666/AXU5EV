@@ -719,11 +719,10 @@ static void cancel_before_pwm(bool alignment)
     }
 }
 
-static void rebound_at_commit(bool pwm)
+static void rebound_at_commit(bool pwm, bool noise)
 {
     startup();
-    /* Automatic alignment is exempt only during the PWM-off handoff.
-     * Exercise current-loop shutdown and READY relay release separately. */
+    /* Exercise current-loop shutdown and READY relay release separately. */
     advance_frames(MC_ALIGN_N - 1);
     assert(e4.state == E4_STOPPING && e4.step == E4_UNLOAD && e4.settled == 0);
     advance_frames(2 * MC_SETTLE_N + 10);
@@ -736,17 +735,33 @@ static void rebound_at_commit(bool pwm)
         advance_frames(10);
         ok(AX05A_PAUSE);
     } else ok(AX05A_END);
+    if (noise) {
+        for (unsigned i = 0; i <= MC_EXIT_N && drive.sent == 7 && safety.armed; ++i) {
+            test_peak = 0x80000000u | ((i % 2 ? 1660944u : 1694499u) << 4);
+            advance_frames(1);
+        }
+        printf("noise state=%u wait=%u step=%u reason=%u sent=%u adopted=%u mask=%u\n",
+               e4.state, e4.wait, e4.step, e4.first_reason, drive.sent, drive.adopted, e4.break_mask);
+        assert(drive.sent == 3 && safety.armed && !e4.first_reason);
+        return;
+    }
     advance_frames(MC_SETTLE_N);
     assert(e4.step == (pwm ? E4_PWM_OFF : E4_RELAY_OFF));
     assert(e4.target == (pwm ? 3u : 0u) && drive.sent == (pwm ? 7u : 1u));
     const uint32_t before = pl.commits, stops = pl.stops;
     test_peak = 0x80000000u | (3355443u << 4);  /* 0.2 A on the actual commit IRQ */
     advance_frames(1);
+    if (pwm) {
+        assert(pl.commits == before + 1 && drive.sent == 3 && drive.adopted == 7);
+        test_peak = 0x80000000u;
+        advance_frames(MC_SETTLE_N + 5);
+        assert(e4.state == E4_READY && safety.armed && !e4.first_reason);
+        return;
+    }
     assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_EXIT_CONDITION &&
            e4.first_peak_q24 == 3355443u && e4.first_sample == pl.feedback.id);
     assert(pl.stops == stops + 1 && pl.commits == before && !(simulated_drive & 31u) &&
            !pl.io_enable && !safety.armed && !e4.relay_off_sample);
-    if (pwm) assert(!e4.pwm_off_sample);
     assert(e4.first_speed_valid && e4.first_speed_um_s == 0);
     printf("FAULT valid_zero=1 frame=%u sample=%u peak=%u reason=%u downgrade_commits=0\n",
            counters.frames, e4.first_sample, e4.first_peak_q24, e4.first_reason);
@@ -835,7 +850,7 @@ static bool exit_case(const char *name)
     if (!strcmp(name, "cancel-align") || !strcmp(name, "cancel-start"))
         cancel_before_pwm(!strcmp(name, "cancel-align"));
     else if (!strcmp(name, "rebound-pwm") || !strcmp(name, "rebound-relay"))
-        rebound_at_commit(!strcmp(name, "rebound-pwm"));
+        rebound_at_commit(!strcmp(name, "rebound-pwm"), false);
     else return false;
     printf("PASS %s\n", name);
     return true;
@@ -1347,6 +1362,7 @@ int main(int argc, char **argv)
     bad_mask = !strcmp(name, "cal-mask");
     if (!strncmp(name, "ch5-", 4) || !strncmp(name, "feedback-", 9)) feedback_case = name;
     calibrate();
+    if (!strcmp(name, "noise")) { rebound_at_commit(true, true); return 0; }
     if (!strcmp(name, "precharge-current")) {
         unarmed_current(name);
         puts("PASS precharge-current");
@@ -1761,17 +1777,16 @@ int main(int argc, char **argv)
             assert(!safety.armed && !pl.io_enable && !(simulated_drive & 31));
         } else if (!strcmp(name, "timeout")) {
             relay_required = false;
-            test_peak = 0x80000000u | (3355443u << 4);  /* 0.2 A, not quiet */
+            advance_frames(905);  /* PWM and EN off, keep disturbing post-off dwell */
+            assert(e4.step == E4_EN_OFF && drive.adopted == 1);
+            test_peak = 0x80000000u | (3355443u << 4);
             advance_frames(MC_EXIT_N + 2);
             assert(e4.first_reason == AX04B_STOP_TIMEOUT && !pl.io_enable);
         } else {
-            test_peak = 0x80000000u | (3355443u << 4);  /* delay decay for 30 extra frames */
-            advance_frames(830);
-            assert(e4.step == E4_UNLOAD && !e4.settled && (simulated_drive & 15u) == 15u);
-            test_peak = 0x80000000u | (838861u << 4);
-            advance_frames(99);
+            test_peak = 0x80000000u | (3355443u << 4);
+            advance_frames(899);
             assert(e4.step == E4_UNLOAD && e4.settled == 99 && (simulated_drive & 15u) == 15u);
-            advance_frames(41);
+            advance_frames(2);
             test_peak = 0x80000000u;
             advance_frames(330);
             assert(e4.state == E4_READY && !selection_confirmed && !selected.online_revision);

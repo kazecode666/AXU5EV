@@ -67,7 +67,7 @@ if __name__ == "__main__":
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
                     "unload", "unload-invalid", "unload-stop", "unload-trip", "unload-post", "unload-timeout",
-                    "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
+                    "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "noise", "rebound-pwm", "rebound-relay",
                          "precharge", "precharge-before", "precharge-after", "precharge-stop",
                          "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
                          "run-fault-under", "run-fault-over", "run-fault-invalid",

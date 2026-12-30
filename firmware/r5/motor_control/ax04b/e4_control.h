@@ -570,17 +570,16 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     /* The model ran with the target selected before this measurement.
      * Finishing a dwell only selects the next IRQ's command. Recheck its
      * conditions on that IRQ before letting it reach AXI COMMIT. */
-    /* Only completed alignment has already ramped to zero under its own
-     * supervision. Exempt the peak-current quiet check for the 7 -> 3
-     * handoff, including the actual COMMIT. Once PWM is off, require all
-     * conditions again. The independent current trip always applies. */
-    const bool aligned_release = e4.exit_mode == AX05A_ALIGNMENT && aligned &&
-        e4.angle_switched && drive.adopted == 7 && (e4.step == E4_UNLOAD || e4.step == E4_PWM_OFF);
+    /* While PWM is still active the phase samples include switching
+     * ripple. Test zero commands and motion through the 7 -> 3 COMMIT.
+     * Restore the quiet-current check from the first actual stage 3. */
+    const bool before_off = drive.adopted == 7 &&
+        (e4.step == E4_UNLOAD || e4.step == E4_PWM_OFF);
     uint32_t broken = 0;
     if (!(fabs(drive.speed) * 1000.0 <= MC_ZERO_UM_S)) broken |= 2u;
     if (!(fabs(r->speed_ref_mm_s) * 1000.0 <= MC_ZERO_UM_S)) broken |= 4u;
     if (e4.step != E4_DECEL) {
-        if (!aligned_release && drive.peak * 0x1p-24 * 1000.0 > MC_ZERO_MA) broken |= 1u;
+        if (!before_off && drive.peak * 0x1p-24 * 1000.0 > MC_ZERO_MA) broken |= 1u;
         if (r->value[0] || r->value[1]) broken |= 8u;
     }
     if (broken) {
