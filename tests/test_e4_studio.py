@@ -890,6 +890,9 @@ class E4Studio(unittest.TestCase):
         self.phase(4)
         self.assertEqual(wire.actions(), [Action.ARM_MBDL4])
 
+    def test_app20_readonly_stop(self):
+        self.check_readonly(parameters.APP20)
+
     def test_app19_readonly_stop(self):
         self.check_readonly(parameters.APP19)
 
