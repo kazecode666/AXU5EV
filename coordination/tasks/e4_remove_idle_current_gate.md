@@ -9,3 +9,5 @@
 - [原主机用例](../../tests/e4_control.c) 需要随要求更新。同步处理 [CH5 复用](../../scripts/motor_control_studio/ch5_form.py) 和 [给定输入](../../scripts/motor_control_studio/e4_setpoints.py) 的现场反馈。
 
 建单仅含本索引。后续实现、离线验证和现场复测分开记录。
+
+[PR #118](https://github.com/kazecode666/AXU5EV/pull/118) · [app19 离线交付与故障核对](../../verification/experiment/e4/review118/README.md) · [操作卡](../../verification/experiment/e4/review118/CARD.md) · [清单](../../verification/experiment/e4/review118/manifest.json)。保持 Draft，等待人工复审。实机 NOT_RUN。

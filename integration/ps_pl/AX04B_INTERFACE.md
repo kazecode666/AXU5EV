@@ -4,20 +4,21 @@
 
 ## E4 · AN706 调度与采用
 
-### d6/app18 当前配套
+### d6/app19 当前配套
 
-协议 1，`mbdl4-e4-unified-4`，应用 `0x45344108`，PL `0x45345006`，schema 8，ABI `0x45340008`。双核源提交 `86a90d8`，Studio 核对双核身份、PL、参数指纹和保护值。app15/16/17 在本版仅观察及 STOP。见[清单](../../verification/experiment/e4/review117/manifest.json)、[布局断言](../../firmware/a53_ro/link_ro.h)、[新状态机](../../firmware/r5/motor_control/ax04b/e4_control.h)。PL 沿用 d5 的接线、极性和下表寄存器，重建时使用本版策略摘要和接口版本。
+协议 1，`mbdl4-e4-unified-4`，应用 `0x45344108`，PL `0x45345006`，schema 8，ABI `0x45340008`。双核源提交 `d88ea35`，Studio 核对双核身份、PL、参数指纹和保护值。app15/16/17/18 在本版仅观察及 STOP。见[清单](../../verification/experiment/e4/review118/manifest.json)、[布局断言](../../firmware/a53_ro/link_ro.h)、[新状态机](../../firmware/r5/motor_control/ax04b/e4_control.h)。PL 沿用 d5 的接线、极性和下表寄存器，重建时使用本版策略摘要和接口版本。
 
 | 接口 | d6 语义 |
 |---|---|
 | 双核 | 字节大小 `E4Plan=56`、`Call=168`、`Request=184`、`E4Status=592`、`Snapshot=2624`、`Mailbox=2880`。Snapshot 内 diag、result、e4、r5_commit 分别在 752、1200、1984、2576。 |
 | 供电与控制 | 未选模式可 PREPARE 24、CLEAR 11、ARM_MBDL4 15、RELAY 13、CONTACT 19，供电校验仍在。SELECT、CONFIRM 和给定版本用于模式应用、使能、启动、更新。PAUSE 17 回 READY，END 20 正常退级并释放继电器。STOP 4 抢占。 |
-| 正式使能 | SERVO 31 仅携带目标模式，数值给定均须为零。继电器及触点已确认后，可从 RELAY_ON、READY 或 EN 已开且 PWM 已关的阶段显式授权。按需对齐，独立对齐正常退到 READY，正式闭环切角确认后保持阶段 7 接管。电压及固定角调试仍走原分步路径。 |
-| 临时操作 | PWM_OFF 32 使运行阶段 7 退至 3，保留 EN 和继电器，清旧选择。HALT 33 在速度或位置环内减速停稳，位置按实测重新保持。PAUSE 17 退到 1，END 20 退到 0，STOP 4 直接抢占。 |
+| 正式使能 | Studio 在 RELAY_ON 或 READY 获得一次授权。SERVO 31 仅携带目标模式，数值给定均为零。自动按 1→3→7 使能，按需对齐。独立对齐正常回 READY，正式闭环切角确认后保持 7 接管。电压及固定角调试用原 SELECT→CONFIRM→ENABLE→START，按版本和回读推进，不自动对齐。 |
+| 临时操作 | HALT 33 受控减速，恢复零速或按当前位置保持。PAUSE 17 退至 1，END 20 退到 0，STOP 4 直接抢占。PWM_OFF 32 的 7→3 语义保留用于协议兼容，Studio 不再提供此入口。 |
 | 扩展状态 | e4.flags 位 17 为本次伺服授权，18 为正在单关 PWM，19 为正在受控停止运动，20 为本轮已连续接管。命令与 PL 回读分列，drive_status 位 3 为 PWM 输出逻辑，位 1 为 ENCON，位 0 为 RELCON，触点另由人工确认。 |
 | 速度 | LIMIT 28 申请正上限 1～30 mm/s。应用后读 `v_limit`、`v_transition`、有符号采用目标和最终参考。实测速度有效且绝对值 ≥100 mm/s 判停，含对齐。分阶段速度峰值保留符号、采样号和保护状态，测速使用 50 个 100 µs 间隔。 |
 | 位置 | PTP 29 传入绝对点位或 A/B、次数、停留及 V/A/J、位置环上限。就绪后才接受。R5F 按实际到位和停留换段。CANCEL_PTP 30 取消后续段，当前返程到 A 后仍计一次。PS 侧复用双核快照 3 个预留字，`e4.ptp.arrival_revision` 非零时，`arrival_leg` 与 `arrival_sample` 给出最近完成的段与到位采样号。按实际采用时刻、方向、计数和轨迹回读对时，`v_plan`、位置环限速、位置环输出与最终参考见[模型](../../verification/experiment/e4/review116/MODEL.md)。 |
-| 对齐与故障 | 切角和正常退出分别回报。退出前保留来源，卸流及 7→3 提交前同条件复核。各模式在 PWM 仍开时均不要求相峰值 ≤0.1 A，保留零给定、低速与反馈检查。关 PWM 后退级仍检查电流。首故障锁存退出步骤、等待、连续达标、中断条件和采样号。首拍无效速度留空，硬件读回与当前状态分列。 |
+| 正常退出 | 速度与位置保留斜坡。归零、关 PWM、撤 ENCON、按需释放 RELCON 逐级核对命令采用及输出。无静止单相电流门槛，无连续 100 拍放行条件。保留命令失配、阶段超时、反馈失效及独立保护。 |
+| 诊断 | app19 的 `break_mask` 为本次 `exit_sample` 内告警并集。2 为实测速度，4 为速度参考，8 为应归零的 d/q 给定残留。`break_sample` 指最后新增告警位的样本。旧版 17、22 仍按原中断项解释，位 1 指当时的单相电流条件。首故障独立锁存。[保护边界](../../verification/experiment/e4/review118/README.md) |
 | Trace | 单窗最多 256 拍。掩码 31 等启动或新给定实际采用，47 等进入卸流。准备下一窗需回送已保存的 capture_id。R5F 在读时再核实稳定 READY、无过渡、驱动和 PWM 关闭、捕获结束。保留停机、故障停机下载，命令与心跳优先。PL tick 每拍差 5000，按同一启动标识关联，不用 32 位采样号直接排序。 |
 
 ### d5/app16 回退配套

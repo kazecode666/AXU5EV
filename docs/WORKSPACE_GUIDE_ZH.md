@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#117 交付索引](../coordination/tasks/e4_servo_exit_and_scope.md) · [操作卡](../verification/experiment/e4/review117/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app18 沿用同测量链重算和手动应用。新版本上板与真实回读 `NOT_RUN`。
+[#118 交付索引](../coordination/tasks/e4_remove_idle_current_gate.md) · [操作卡](../verification/experiment/e4/review118/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app19 自动带出已复核的同链结果，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
 
 | 位置 | 使用方式 |
 |---|---|
-| 桌面入口原工作树 t11 | PR #117 分支 `codex/e4-servo-exit-and-scope`，Studio 起始目录不变。 |
+| 桌面入口原工作树 t11 | PR #118 分支 `codex/e4-remove-idle-current-gate`，Studio 起始目录不变。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
-| `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 和 `e4_motor.json` 按[清单](../verification/experiment/e4/review117/manifest.json)配套。 |
-| `d6/app18` | 当前 Vitis 2026.1 工作区，沿用 d6 和 e4_03。双核源 `86a90d8`，见[配套清单](../verification/experiment/e4/review117/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
+| `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 和 `e4_motor.json` 按[清单](../verification/experiment/e4/review118/manifest.json)配套。 |
+| `d6/app19` | 当前 Vitis 2026.1 工作区，沿用 d6 和 e4_03。双核源 `d88ea35`，见[配套清单](../verification/experiment/e4/review118/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
+| `d6/app18` | [上版清单](../verification/experiment/e4/review117/manifest.json)，双核源 `86a90d8`。回退配对 e4 根下 `app18-studio-c45aff8/Motor Control Studio app18.lnk`，不覆盖桌面入口。新入口对 app18 仅监测与 STOP。 |
 | `d6/app17` | [原配套](../verification/experiment/e4/review116/r1/manifest.json)，双核源 `090ed6f`。完整回退使用该工作区及本机 e4 根下 `app17-studio-f504832/Motor Control Studio app17.lnk`。当前桌面入口对 app17 仅监测与 STOP。 |
 | `d5/app16` | [回退清单](../verification/experiment/e4/review115/manifest.json)，schema 7，双核 `2503e94`。同时使用 d5 的硬件、平台、FSBL、双核和 `D:/Project/AXU5EV/.runtime/e4/app16-studio-b354031/Motor Control Studio app16.lnk`。该目录保留原 Studio、P3 和 `launch.original.json`，原工作区的启动文件与清单差异见[回退说明](../verification/experiment/e4/review116/README.md)。新版 Studio 对 app16 仅观察与 STOP。 |
 | `d4/app15` | [回退清单](../verification/experiment/e4/review114d/manifest.json)及[旧操作卡](../verification/experiment/e4/review114/CARD.md)，schema 6，双核 `2e5613c`，保留原启动项。新版 Studio 对其只读并可 STOP。完整回退要同时使用 d4 硬件、平台、双核，关闭 Studio、备份当前提案，再把 `D:/Project/AXU5EV/.runtime/e4/app15-studio-4601fd7/P3.json` 复制回待下发路径，使用该快照的 `Motor Control Studio app15.lnk`，保留桌面原入口。 |
