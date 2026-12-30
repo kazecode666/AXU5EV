@@ -20,13 +20,23 @@ VOLTAGE_PHASES = (4, 0, 11)
 SPEED_RESPONSE = (3, 12, 1)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
            ("电压指令与三相电流", VOLTAGE_PHASES),
-           ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", SPEED_RESPONSE), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)))
+           ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", SPEED_RESPONSE), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)),
+           ("速度环分解", (15, 16, 17)), ("积分与起步补偿", (16, 18, 17)))
 # Keep the original combined views for legacy records. Move the actual curves
 # between plots instead of maintaining two copies of each sample stream.
 PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
     ("三相电流和", "A", ()), ("q 轴电流", "A", ()),
 ) + E4_PANELS + (
     ("位置误差 · x_ref − x_rel", "mm", (("x_err", "position_error_mm", 1, None, "#007B74"),)),
+    ("控制拍速度", "mm/s", (("r", "loop_r", 1, None, "#067b74"), ("v", "loop_v", 1, None, "#2760ad"),
+                            ("e", "loop_e", 1, None, "#b75314"))),
+    ("控制拍电流", "A", (("P", "loop_p", 1, None, "#356bc4"), ("I 本拍", "loop_i", 1, None, "#007b74"),
+                          ("F", "loop_f", 1, None, "#be4c13"), ("u", "loop_u", 1, None, "#905fbd"),
+                          ("q", "loop_q", 1, None, "#983452"))),
+    ("本段位移", "mm", (("Δx", "loop_dx", 1, None, "#167976"),)),
+    ("控制拍状态", "标志", (("饱和", "loop_saturated", 1, None, "#c05825"),
+                             ("清 I", "loop_clear_i", 1, None, "#8055a6"),
+                             ("dq 对应", "loop_dq_match", 1, None, "#217f71"))),
 )
 
 

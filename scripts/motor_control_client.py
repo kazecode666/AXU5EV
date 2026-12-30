@@ -1,6 +1,8 @@
 """GEM3 motor-control console and record downloader for the no-power profiles."""
 
 import argparse
+from math import isfinite
+from sys import float_info
 from enum import IntEnum
 import json
 from pathlib import Path
@@ -13,10 +15,30 @@ E4_BUILD = "mbdl4-e4-unified-4"
 E4_PREVIOUS = "mbdl4-e4-unified-3"
 
 
+def validate_tuning(action, values):
+    if not values or len(values) != (5 if action == Action.SPEED_CONFIG else 1):
+        raise ValueError("调参字段不完整")
+    if not all(map(isfinite, values)):
+        raise ValueError("请填写有限数值")
+    if action == Action.POSITION_CONFIG:
+        if not 4 <= values[0] <= 6:
+            raise ValueError("位置 Kp 范围 4～6")
+        return
+    kp, ki, limit, enable, amp = values
+    if enable not in (0, 1):
+        raise ValueError("起步补偿开关应为 0 或 1")
+    if min(kp, ki) <= 0:
+        raise ValueError("Kp 和 Ki 必须为正数")
+    if not all(float_info.min <= x <= float_info.max / 2**63 for x in (kp, ki * .001)):
+        raise ValueError("增益超出双精度控制运算范围")
+    if not .1 <= limit <= .6 or not 0 <= amp <= .1:
+        raise ValueError("L 范围 0.10～0.60，起步幅值 0～0.10 Apeak")
+
+
 def e4_firmware_matches(info, *, legacy=False):
     commit = info.get("a53_commit")
     schema = info.get("e4_schema")
-    return ((schema in (6, 7) if legacy else schema == 8) and info.get("e4_abi") == 0x45340000 + schema
+    return ((schema in (6, 7) if legacy else schema in (8, 9)) and info.get("e4_abi") == 0x45340000 + schema
             and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
             and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
@@ -56,6 +78,8 @@ class Action(IntEnum):
     SERVO = 31
     PWM_OFF = 32
     HALT = 33
+    SPEED_CONFIG = 34
+    POSITION_CONFIG = 35
 
 
 class Mode(IntEnum):
@@ -181,7 +205,15 @@ class MotorControlClient:
 
     def command(self, action, mode=Mode.IDLE, revision=0, *,
                 position_mm=0.0, speed_mm_s=0.0, id_a=0.0, iq_a=0.0, fine_phase_rad=0.0,
-                b_mm=0., v_pos=0., v_traj=0., a_traj=0., j_traj=0., repeat=0, cycles=0, dwell_ms=0):
+                tuning=None, b_mm=0., v_pos=0., v_traj=0., a_traj=0., j_traj=0., repeat=0, cycles=0, dwell_ms=0):
+        if action in (Action.SPEED_CONFIG, Action.POSITION_CONFIG):
+            if mode or revision or any((position_mm, speed_mm_s, id_a, iq_a, fine_phase_rad, b_mm,
+                                        v_pos, v_traj, a_traj, j_traj, repeat, cycles, dwell_ms)):
+                raise ValueError("调参不可携带运动字段")
+            if getattr(self, "_e4_identity", {}).get("e4_schema") != 9:
+                raise RequestError("当前固件不支持环路调参")
+            validate_tuning(action, tuning)
+            return self.request("command", int(action), 0, 0, *tuning, *([0] * (5 - len(tuning))))
         task = (b_mm, v_pos, v_traj, a_traj, j_traj, int(repeat), cycles, dwell_ms) if action == Action.PTP else ()
         return self.request("command", int(action), int(mode), revision, position_mm,
                             speed_mm_s, id_a, iq_a, fine_phase_rad, *task)

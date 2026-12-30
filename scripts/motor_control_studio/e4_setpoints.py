@@ -6,6 +6,7 @@ from scripts.motor_control_client import Mode
 from .charts import SPEED_RESPONSE
 from .monitor import LIVE
 from .motion_limit import MotionLimit
+from .loop_tuning import LoopTuning, SPEED
 from .panels import button, label
 from .selection import FIELDS, MODES, Phase, adopted
 from .style import set_alert
@@ -67,6 +68,8 @@ class Setpoints:
         layout.insertWidget(5, self.meter)
         self.limit = MotionLimit(w)
         layout.addWidget(self.limit)
+        self.tuning = LoopTuning(w, SPEED)
+        layout.addWidget(self.tuning)
         self.limit.hide()
         self.grid.hide()
         self.limits.hide()
@@ -128,8 +131,9 @@ class Setpoints:
     def refresh(self, status, sample, mode, phase, same, editable, outside=False):
         w = self.w
         self.grid.setVisible(w.e4.active)
-        self.limit.setVisible(w.identity.get("e4_schema") == 8 and mode in (Mode.SPEED, Mode.POSITION))
+        self.limit.setVisible(w.identity.get("e4_schema") in (8, 9) and mode in (Mode.SPEED, Mode.POSITION))
         self.limit.refresh(status, sample)
+        self.tuning.refresh(sample)
         if not w.e4.active:
             self.limits.hide()
             self.meter.hide()

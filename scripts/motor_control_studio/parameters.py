@@ -5,7 +5,8 @@ from pathlib import Path
 
 from scripts.motor_control_client import E4_BUILD, E4_PREVIOUS, e4_firmware_matches
 
-E4_APP = 0x45344108
+APP22_ID = 0x45344108
+E4_APP = 0x45344109
 E4_PL = 0x45345006
 D5_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
 APP17 = "090ed6fa8052e39fbe80bfa543312b73a9924d12"
@@ -13,8 +14,9 @@ APP18 = "86a90d82d4f87398efd71af8f55db0a3c7a995b5"
 APP19 = "d88ea3505d60251519f0230f2ca9dc41d243da0a"
 APP20 = "0aa9b1a9f260bcc5fd472bfcfe270356020a4e67"
 APP21 = "ea188a7eef1a9214c0ab398f3c9712e212ff87b1"
-ALIGNMENT_FIRMWARE = "53cdaa9f03974b63a6258ed91cf9253118076722"
-EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, ALIGNMENT_FIRMWARE)
+ALIGNMENT_FIRMWARE = "5aafad7d810654daee0840b3d72265a24592e456"
+APP22 = "53cdaa9f03974b63a6258ed91cf9253118076722"
+EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, ALIGNMENT_FIRMWARE)
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -30,6 +32,7 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+APP22_CONFIG = load_config(Path(__file__).with_name("e4_motor_app22.json"))
 D5_CONFIG = load_config(Path(__file__).with_name("e4_motor_d5.json"))
 D4_CONFIG = load_config(Path(__file__).with_name("e4_motor_d4.json"))
 
@@ -40,6 +43,8 @@ def config_for(info):
         return D4_CONFIG if info.get("e4_schema") == 6 else D5_CONFIG
     if info.get("build_id") != E4_BUILD:
         return CONFIG
+    if info.get("e4_schema") == 8:
+        return APP22_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG
@@ -60,9 +65,11 @@ def matched(info):
 
 
 def power_ready(info):
-    return (info.get("build_id") == E4_BUILD and info.get("application_id") == E4_APP
+    pair = {8: (APP22_ID, APP22), 9: (E4_APP, ALIGNMENT_FIRMWARE)}
+    return (info.get("build_id") == E4_BUILD
+            and (info.get("application_id"), info.get("firmware_commit")) == pair.get(info.get("e4_schema"))
             and info.get("pl_interface_id") == E4_PL and info.get("trip_ready") is True
-            and info.get("firmware_commit") == ALIGNMENT_FIRMWARE and matched(info))
+            and matched(info))
 
 
 def version_matches(info):
@@ -95,7 +102,7 @@ def describe(confirmed, cfg=CONFIG):
     elif values.get("protection_source") == "bench-v1":
         lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
-        lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
+        lines.append(f"构建保护值 · 实测相电流过流阈值 {values['i_trip']:g} A峰值，"
                      f"超速保护 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
     else:
         lines.append("实测电流、速度保护未配置，禁止启动")

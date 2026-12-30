@@ -274,6 +274,7 @@ class Evidence:
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
         self.pending = []
+        self.loop_events = {}
         self.motion = self.anchor = self.last_arrival = self.last_warning = None
         self.report["markers"] = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
@@ -514,6 +515,17 @@ class Evidence:
             self.pending.append(label)
             self.report["markers"].append(dict(label=label, tick=tick, sample_id=sample, revision=rev,
                                                exact=tick is not None, observed=now, observed_sample_id=sid, **details))
+
+        loops = s.get("loops")
+        if paired and loops:
+            for name, key, counter in (("速度环", "speed", "speed_version"),
+                                       ("位置环", "position", "position_version"),
+                                       ("补偿开始", "start", "starts"), ("补偿结束", "end", "ends")):
+                value = loops[counter]
+                if value and value != self.loop_events.get(key):
+                    mark(f"{name} #{value}", tick=loops[key + "_tick"], sample=loops.get(key + "_sample"),
+                         loop=key, count=value, request=loops.get(key + "_request"))
+                self.loop_events[key] = value
 
         ptp = e.get("ptp") or {}
         settled = ptp.get("arrival_revision")

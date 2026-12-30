@@ -11,7 +11,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLineEdit, QMenu, QPushButton, QWidget)
 
-from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD
+from .parameters import APP22, ALIGNMENT_FIRMWARE, E4_BUILD
 from .archive import (CATEGORIES, DEFAULT_ROOT, META, Jobs, TrendWriter, bundle_sources, discover,
                       reserve, safe, unused_file, write_bundle, write_manifest)
 
@@ -283,7 +283,7 @@ class Library(QWidget):
     def fast_window(self):
         w = self.w
         state = w.fresh_status().get("e4", {})
-        if (w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and not state.get("wait")
+        if (w.identity.get("firmware_commit") in (APP22, ALIGNMENT_FIRMWARE) and not state.get("wait")
                 and state.get("state") in (5, 6, 7, 8, 9) and state.get("flags", 0) & 64):
             return state["state"]
         return None
@@ -370,7 +370,7 @@ class Library(QWidget):
                 w.trace_state.setText("等待高速采样回执")
                 info = w.records.info
                 saved = ()
-                if identity.get("e4_schema") == 8 and info.get("count"):
+                if identity.get("e4_schema") in (8, 9) and info.get("count"):
                     if not self.verified_trace(info):
                         self.pending_trace = None
                         self.checkpoint(cap, "未开始 · 上一窗未保存")
@@ -400,7 +400,7 @@ class Library(QWidget):
     def download(self):
         cap = self.e.trace
         r = self.w.records
-        recover = self.w.identity.get("e4_schema") == 8 and r.info.get("count")
+        recover = self.w.identity.get("e4_schema") in (8, 9) and r.info.get("count")
         if recover and (prior := self.verified_trace(r.info)):
             self.w.report(f"已下载 · {prior}")
             return

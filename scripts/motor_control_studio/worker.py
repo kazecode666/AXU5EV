@@ -9,7 +9,7 @@ from PySide6.QtCore import QThread, Signal
 from scripts.motor_control_client import e4_firmware_matches, Action, Mode, MotorControlClient, RequestError
 from .ch5 import CH5_MODE
 from .e3_session import BUILD, E3Session, validate_identity
-from .parameters import E4_APP, E4_BUILD, E4_PREVIOUS, E4_PL, config_for, matched
+from .parameters import APP22_ID, E4_APP, E4_BUILD, E4_PREVIOUS, E4_PL, config_for, matched
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
@@ -28,7 +28,7 @@ def stop_unconfirmed(reply):
 def previous_e4(info):
     from .parameters import APP17, APP18, APP19, APP20, APP21
     if info.get("firmware_commit") in (APP17, APP18, APP19, APP20, APP21) and info.get("build_id") == E4_BUILD:
-        return (info.get("application_id") == E4_APP and info.get("pl_interface_id") == E4_PL
+        return (info.get("application_id") == APP22_ID and info.get("e4_schema") == 8 and info.get("pl_interface_id") == E4_PL
                 and matched(info))
     if info.get("build_id") != E4_PREVIOUS or not e4_firmware_matches(info, legacy=True):
         return False
@@ -52,7 +52,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and not previous_e4(info) and (info.get("build_id") != E4_BUILD or info.get("e4_schema") != 8 or info.get("application_id") != E4_APP
+    if e4 and not previous_e4(info) and (info.get("build_id") != E4_BUILD or (info.get("e4_schema"), info.get("application_id")) not in ((8, APP22_ID), (9, E4_APP))
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -202,7 +202,7 @@ class Connection(QThread):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
                     if not matched(identity):
                         raise RequestError("本地参数与控制器版本不匹配")
-                    expected_app = E4_APP if e4 else 0x4158520d
+                    expected_app = (APP22_ID if identity.get("e4_schema") == 8 else E4_APP) if e4 else 0x4158520d
                     client.timeout = 0.35
                 elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584205:
                     raise RequestError("未识别的驱动输出工程")
@@ -237,6 +237,8 @@ class Connection(QThread):
                         priority, sequence, kind, args, queued = job
                         if (kind == "command" and priority > _STOP and
                                 sequence < exit_sequence and priority >= exit_priority):
+                            if args[0] in (Action.SPEED_CONFIG, Action.POSITION_CONFIG):
+                                self.event.emit("loop_cancelled", args[0])
                             continue
                         # Alternate due E4 samples with ordinary work under load.
                         poll_at = deadline if e4 and sample_turn else next_status
@@ -272,6 +274,8 @@ class Connection(QThread):
                         # requests alive behind it, including a pending first trip.
                         evidence = kind == "request" and args in (("fault-sample",), ("trace-status",))
                         if kind not in ("poll", "download") and sequence < stop_sequence and not evidence:
+                            if kind == "command" and args[0] in (Action.SPEED_CONFIG, Action.POSITION_CONFIG):
+                                self.event.emit("loop_cancelled", args[0])
                             if args == ("diagnostics",):
                                 self.event.emit("diagnostic_error", "STOP 优先，本次读取已取消")
                             elif kind == "request" and args[:1] == ("trace-start",):
@@ -424,6 +428,8 @@ class Connection(QThread):
                                 self.event.emit("status", state)
                                 transfer_turn = True
                     except RequestError as error:
+                        if kind == "command" and args[0] in (Action.SPEED_CONFIG, Action.POSITION_CONFIG):
+                            self.event.emit("loop_cancelled", args[0])
                         if kind == "request" and args == ("fault-sample",):
                             self.event.emit("fault-sample", {"error": error.code})
                             continue
