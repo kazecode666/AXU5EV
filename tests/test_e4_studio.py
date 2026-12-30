@@ -320,6 +320,8 @@ class E4Studio(unittest.TestCase):
 
     def action(self, action):
         w, wire = self.w, self.wire
+        if action == Action.SELECT and not w.e4.stepped.isChecked():
+            w.e4.stepped.click()
         btn = w.actions[action]
         try:
             until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
@@ -334,16 +336,17 @@ class E4Studio(unittest.TestCase):
         btn.click()
         if w.e4.pending:
             self.assertEqual(wire.actions(), before)
-            self.assertNotIn(action, (Action.RELAY, Action.ENABLE))
+            self.assertNotIn(action, (Action.ARM, Action.RELAY, Action.ENABLE))
             self.assertTrue(w.e4.confirm.isEnabled())
             w.e4.confirm.click()
         try:
-            until(lambda: w.e4.busy is None and len(wire.actions()) > len(before))
+            until(lambda: w.e4.busy is None and w.e4.permit is None and len(wire.actions()) > len(before))
         except AssertionError:
             print(action, wire.actions(), w.notice.text(), w.reason.text(), w.e4.busy, flush=True)
             raise
         sent = Action.ARM_MBDL4 if action == Action.ARM else action
-        self.assertEqual(wire.actions(), before + ([sent, Action.CONFIRM] if action == Action.SELECT else [sent]))
+        self.assertEqual(wire.actions(), before + ([sent, Action.CONFIRM] if action == Action.SELECT else
+                                                   [Action.CLEAR, sent] if action == Action.ARM else [sent]))
 
     def test_default_c_studio(self):
         cc = native_compiler()
@@ -831,6 +834,60 @@ class E4Studio(unittest.TestCase):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
 
+    def permit_page(self, cleared=False):
+        w, wire = self.setup_ui(True)
+        wire.phase = 3
+        wire.clear = cleared
+        self.phase(3)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        button = w.actions[Action.ARM]
+        until(lambda: button.isEnabled() and button.isVisible() and w.control["clear_confirmed"] == cleared)
+        return w, wire, button
+
+    def test_permit_no_late_arm(self):
+        w, wire, button = self.permit_page()
+        e = w.e4
+        for case in ("reject", "timeout", "disconnect", "fault", "restart", "lost", "stop"):
+            with self.subTest(case=case):
+                until(lambda: button.isEnabled() and w.fresh_status() and e.fresh_sample())
+                s = w.fresh_status()
+                with patch.object(w, "send") as send:
+                    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+                    self.assertFalse(e.pending)
+                    self.assertEqual(button.text(), "正在申请…")
+                    receipt = dict(permit_ticket=e.permit_serial, r5_frame=s["r5_frame"], decision=0)
+                    if case == "reject":
+                        e.permit_packet("reply", (Action.CLEAR, dict(receipt, decision=3)))
+                    elif case == "timeout":
+                        e.permit_deadline = 0
+                    elif case == "disconnect":
+                        w.disconnecting = True
+                    elif case == "fault":
+                        e.permit_packet("status", dict(s, e4=dict(s["e4"], first_reason=13)))
+                    elif case == "restart":
+                        e.permit_packet("status", dict(s, boot=s["boot"]+1))
+                    elif case == "lost":
+                        e.permit_packet("sample_gap", {})
+                    else:
+                        e.before_send("command", (Action.STOP,))
+                    e.permit_packet("reply", (Action.CLEAR, receipt))
+                    w.disconnecting = False
+                    e.permit_packet("status", dict(s, clear_confirmed=True, r5_frame=s["r5_frame"]+1))
+                    self.assertIsNone(e.permit)
+                    self.assertNotIn("正在申请", e.permit_note)
+                    self.assertEqual([c.args[1] for c in send.call_args_list if c.args[0] == "command"], [Action.CLEAR])
+                w.refresh_controls()
+        self.assertEqual(wire.actions(), [])
+
+    def test_permit_single_click_after_clear(self):
+        w, wire, button = self.permit_page(True)
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        self.assertFalse(w.e4.pending or w.e4.confirmation.isVisible())
+        self.assertEqual(button.text(), "正在申请…")
+        self.phase(4)
+        self.assertEqual(wire.actions(), [Action.ARM_MBDL4])
+
     def test_rejected_selection(self):
         w, wire = self.setup_ui(True)
         wire.phase = 3
@@ -846,7 +903,7 @@ class E4Studio(unittest.TestCase):
         until(lambda: "未采用" in w.stage.text())
         self.assertIn("操作条件未满足", w.stage.text())
         self.assertEqual(wire.actions(), [Action.SELECT])
-        self.assertFalse(w.actions[Action.ARM].isEnabled())
+        self.assertTrue(w.actions[Action.ARM].isEnabled())
         self.assertFalse(w.actions[Action.CLEAR].isEnabled())
         self.assertIsNone(w.accepted_selection)
         self.capture("rejected")
@@ -1086,7 +1143,7 @@ class E4Studio(unittest.TestCase):
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
         w.e4.deck.buttons[Mode.ALIGNMENT].click()
-        for action in (Action.SELECT, Action.CLEAR, Action.ARM,
+        for action in (Action.SELECT, Action.ARM,
                        Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
             self.action(action)
         self.phase(7)
@@ -1162,7 +1219,7 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(any(item["kind"] == "diagnostic_error" for item in record["e42"]["events"]))
         self.assertIn("触点确认 · 受理", detail)
         self.assertIn("人工判断预充完成 · 单击请求继电器吸合", detail)
-        self.assertIn("正式吸合 · 受理", detail)
+        self.assertIn("请求继电器吸合 · 受理", detail)
         self.assertNotIn("电容侧", detail)
         self.assertEqual(wire.actions().count(Action.RELAY), 1)
         self.assertEqual(wire.actions()[-1], Action.END)

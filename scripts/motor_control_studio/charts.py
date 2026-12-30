@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from .diagnostic_values import stop_reason
+from .diagnostic_values import history_text, stop_reason
 from .scope import DEFAULT_COLORS, REFERENCES, ScopeTools, signal_pen
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
 from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, display_value, meaning
@@ -37,6 +37,7 @@ def preset_visible(indices, key):
 
 def event_marker(text, e):
     """Classify the event, not the latch which also persists on later STOP rows."""
+    text = history_text(text)
     tip = "事件标在下一次 PC 采样处<br>" + escape(text)
     match = re.search(r"(?:^| · )码 ([0-9]{1,4})(?= · |$)", text)
     code = int(match[1]) if match else 13 if "相电流超限" in text else None
@@ -45,7 +46,7 @@ def event_marker(text, e):
         warning = next((p for p in parts if any(word in p.replace("清故障", "")
                        for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))), None)
         label = warning or ("STOP" if "STOP" in parts else parts[0])
-        return {"ARM": "运行许可", "CLEAR": "控制器清闭锁"}.get(label, label), int(bool(warning)), tip
+        return {"ARM": "运行许可", "CLEAR": "申请许可 · 解除锁定"}.get(label, label), int(bool(warning)), tip
 
     label = "相电流超限" if code == 13 else stop_reason(code)
     if e.get("first_reason") == code:
@@ -181,6 +182,7 @@ class Charts(ScopeTools, QWidget):
         self.markers = []
         self.event_lines = {}
         self.event_session = None
+        self.fault_tick = None
         self.frames = []
         self.rows = ()
         self.x = np.array([])
@@ -622,6 +624,15 @@ class Charts(ScopeTools, QWidget):
                   for i, (_, row) in enumerate(self.rows)
                   if row and row.get("e4_events")
                   and (self.event_session is None or row.get("e4_session") == self.event_session)}
+        if self.fault_tick is not None:
+            # Position the latch on the controller timebase. Do not synthesize
+            # a measurement at that time or assign it to the nearest PC row.
+            anchor = next(((i, row) for i, (_, row) in enumerate(self.rows) if row), None)
+            if anchor:
+                i, row = anchor
+                at = self.x[i] + (self.fault_tick - row["tick"]) / self.frequency
+                if self.x[0] <= at <= self.x[-1]:
+                    events[index, float(at), "latch"] = ("首故障", 1, f"控制器锁存 tick {self.fault_tick}")
         for key, line in tuple(self.event_lines.items()):
             target = (index, *key[1:])
             keep = target in events and line.toolTip() == events[target][2]
@@ -716,6 +727,17 @@ class Charts(ScopeTools, QWidget):
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
 
+    def focus_tick(self, tick):
+        anchor = next(((i, row) for i, (_, row) in enumerate(self.rows) if row), None)
+        if anchor and tick is not None:
+            i, row = anchor
+            t = self.x[i] + (tick - row["tick"]) / self.frequency
+            self.follow = False
+            for n in self.indices:
+                self.plots[n].setXRange(t-5, t+2, padding=0)
+            self.synced_x = tuple(self.plots[self.indices[0]].viewRange()[0])
+            self.update_stats()
+
     def update_hints(self):
         for i in self.indices:
             has_data = any(self.curves[k].isVisible() and self.curves[k].yData is not None and
@@ -775,7 +797,7 @@ class Charts(ScopeTools, QWidget):
             self.stats.set_groups(("—",))
             return
         channel = self.selection.currentText().split("  /  ")[0]
-        fields = [f"{left:.4g} 至 {right:.4g} s", f"{channel} 有效 {len(values)} 点",
+        fields = [f"{left:.8g} 至 {right:.8g} s", f"{channel} 有效 {len(values)} 点",
                   f"最小 {values.min():.7g}", f"最大 {values.max():.7g}", f"均值 {values.mean():.7g}"]
         if self.more.isChecked():
             fields.extend((f"峰峰 {np.ptp(values):.4g}", f"总体 σ {values.std():.6g}",

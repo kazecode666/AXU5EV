@@ -53,6 +53,9 @@ class Action(IntEnum):
     LIMIT = 28
     PTP = 29
     CANCEL_PTP = 30
+    SERVO = 31
+    PWM_OFF = 32
+    HALT = 33
 
 
 class Mode(IntEnum):

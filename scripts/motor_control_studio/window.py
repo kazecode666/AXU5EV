@@ -15,7 +15,7 @@ from PySide6.QtCore import QEvent, QTimer, QSettings, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QStackedWidget, QSplitter, QSizePolicy,
-    QVBoxLayout, QWidget, QToolButton, QApplication,
+    QVBoxLayout, QWidget, QToolButton, QApplication, QMenu,
 )
 
 from scripts.motor_control_client import Action, Mode
@@ -206,6 +206,9 @@ class Studio(QMainWindow):
         self.experiments = Experiments(self)
         self.tabs.addWidget(self.experiments)
         self.library = self.experiments.library
+        variables = self.workspace.tuning.layout()
+        variables.insertWidget(2, self.trend_flat_adc)
+        variables.insertWidget(3, self.live_adc)
         self.e3 = E3Panel(self)
         self.position_page = PositionPage(self)
         self.tabs.addWidget(self.position_page)
@@ -484,8 +487,10 @@ class Studio(QMainWindow):
         if self.identity and urgent:
             self.alert_line.setText(self.an706_panel.summary.text() if operation or not stopping else "STOP · 停机待确认")
         self.alert_line.setVisible(bool(self.identity and urgent))
-        self.history_tag.setVisible(bool(not self.identity and self.timeline.rows))
+        self.history_tag.setText("故障回看" if self.fault_capture.key and self.pause_draw.isChecked() else "历史波形")
+        self.history_tag.setVisible(bool(self.timeline.rows and (not self.identity or self.pause_draw.isChecked())))
         self.watch.refresh()
+        self.update_cards()
         self.update_run()
         self.position_page.refresh()
         self.experiments.refresh()
@@ -595,7 +600,7 @@ class Studio(QMainWindow):
         checks = QVBoxLayout(conditions)
         checks.setSpacing(3)
         heading = QHBoxLayout()
-        expand = fold_button("运行条件")
+        expand = fold_button("供电与运行")
         heading.addWidget(expand)
         self.sections.append(expand)
         heading.addStretch()
@@ -684,7 +689,7 @@ class Studio(QMainWindow):
         intro.addWidget(label("开始监测", "sectionTitle"))
         intro.addWidget(label("右上角连接设备后，按当前设备能力显示可用操作。"))
         intro.addWidget(button("离线打开记录", lambda: self.navigate(2)))
-        self.prep_summary = fold_button("实验准备")
+        self.prep_summary = fold_button("反馈与校准")
         self.prep_summary.setChecked(True)
         self.sections.append(self.prep_summary)
         prepare.addWidget(self.prep_summary)
@@ -715,10 +720,13 @@ class Studio(QMainWindow):
         scroll.setMinimumWidth(265)
         scroll.setMaximumWidth(900)
         def set_wide(wide):
-            if scroll.property("wide") == wide:
+            e4 = hasattr(self, "e4") and self.e4.active
+            if scroll.property("wide") == wide and scroll.property("e4") == e4:
                 return
             scroll.setProperty("wide", wide)
-            for n, box in enumerate((prep, commands, conditions, self.legacy_state, self.welcome)):
+            scroll.setProperty("e4", e4)
+            cards = (prep, conditions, commands) if e4 else (prep, commands, conditions)
+            for n, box in enumerate((*cards, self.legacy_state, self.welcome)):
                 row, col = (n//2, n%2) if wide else (n, 0)
                 controls.addWidget(box, row, col, Qt.AlignmentFlag.AlignTop)
             controls.setColumnStretch(0, 1)
@@ -740,6 +748,7 @@ class Studio(QMainWindow):
             """ if compact else "")
         scroll.set_compact = set_compact
         scroll.set_wide = set_wide
+        self.update_cards = lambda: set_wide(scroll.property("wide"))
         set_wide(False)
         page.addWidget(scroll)
         trend = QWidget()
@@ -755,7 +764,7 @@ class Studio(QMainWindow):
         self.trend_window.setCurrentIndex(self.trend_window.findData(20))
         self.pause_draw = QToolButton()
         self.pause_draw.setCheckable(True)
-        self.pause_draw.setText("暂停显示")
+        self.pause_draw.setText("暂停画面")
         icon_button(self.pause_draw, "pause", "暂停或继续显示，采集保持运行")
         self.pause_draw.toggled.connect(self.resume_drawing)
         self.charts = Charts()
@@ -772,16 +781,16 @@ class Studio(QMainWindow):
         trend_bar.addWidget(self.plot_config)
         trend_bar.addStretch()
         trend_bar.addWidget(self.trend_window)
-        trend_bar.addWidget(self.charts.mode_button)
+        self.charts.mode_button.hide()
         trend_bar.addWidget(self.pause_draw)
-        self.fit = restore = button("继续跟随", self.return_live)
-        restore.setIcon(QIcon("studioicons:fit.svg"))
-        restore.setToolTip("继续绘图，跟随当前时间窗并自动调整纵轴")
-        trend_bar.addWidget(restore)
+        self.session_record = button("开始记录", self.toggle_recording)
+        trend_bar.addWidget(self.session_record)
+        self.fast_capture = self.capture_menu()
+        trend_bar.addWidget(self.fast_capture)
         self.record_button = QToolButton()
         self.record_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.record_button.setText("记录")
-        icon_button(self.record_button, "record", "长时趋势、控制器高速记录与实验目录")
+        self.record_button.setText("更多")
+        icon_button(self.record_button, "record", "实验名称、波形工具与归档")
         # The same button still hosts the native E3 menu. Draw its arrow only once.
         self.record_button.setStyleSheet("""
             QToolButton { background-image: url(studioicons:down.svg);
@@ -791,7 +800,7 @@ class Studio(QMainWindow):
         self.record_panel = RecordPanel(self)
         options = QVBoxLayout(self.record_panel)
         options.setSpacing(7)
-        self.start_trend_button = button("长时趋势（PC）", self.choose_trend_file, "primary")
+        self.start_trend_button = button("开始记录", self.choose_trend_file, "primary")
         self.start_trend_button.setToolTip("PC 约 10 Hz 轮询，按 PL tick 保存实际时间。直到手动结束或断开，写入实验目录 trend.csv。")
         self.start_trend_button.clicked.connect(self.record_panel.hide)
         self.trend_flat_adc = QCheckBox("展开 ADC 列")
@@ -804,12 +813,15 @@ class Studio(QMainWindow):
         self.record_name.setMaxLength(50)
         self.record_name.textEdited.connect(lambda name: self.library.name.setText(name))
         options.addWidget(self.record_name)
-        options.addWidget(self.trend_flat_adc)
+        self.trend_flat_adc.setText("展开 ADC 原码与电压")
         self.live_adc = QLabel()
         self.live_adc.setWordWrap(True)
         self.live_adc.hide()
         self.trend_flat_adc.toggled.connect(self.show_adc)
-        options.addWidget(self.live_adc)
+        options.addWidget(button("查看本次实验", lambda: self.experiments.current_round()))
+        options.addWidget(button("导出本次实验", lambda: self.experiments.current_round(export=True)))
+        options.addWidget(button("导出当前视野…", self.charts.export_view))
+        options.addWidget(button("恢复当前片段", self.charts.restore))
         options.addWidget(self.start_trend_button)
         self.trace_trigger = QComboBox()
         self.trace_trigger.addItem("短窗触发 · 启动 / 新给定生效", 31)
@@ -829,7 +841,6 @@ class Studio(QMainWindow):
         config = button("管理分类与目录…", lambda: self.open_tool(self.records), "link")
         config.clicked.connect(self.record_panel.hide)
         options.addWidget(config)
-        trend_bar.addWidget(self.record_button)
         self.full_plot = button("最大化", lambda: self.workspace.maximize())
         icon_button(self.full_plot, "expand", "最大化波形 / 还原三栏")
         icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
@@ -843,6 +854,7 @@ class Studio(QMainWindow):
         self.trend_window.setToolTip("实时趋势时间窗")
         trend_bar.setSpacing(5)
         trend_bar.addWidget(self.full_plot)
+        trend_bar.addWidget(self.record_button)
         trend_layout.addLayout(trend_bar)
         recording_bar = QHBoxLayout()
         self.stop_trend_button = button("结束趋势", self.stop_trend)
@@ -858,16 +870,21 @@ class Studio(QMainWindow):
         recording_bar.addWidget(self.history_tag)
         recording_bar.addWidget(self.trend_status, 1)
         recording_bar.addWidget(self.stop_trend_button)
-        self.fast_capture = button("10 kHz 短窗", lambda: self.library.begin("Trace", require_fast=True))
         self.fast_capture.hide()
-        recording_bar.addWidget(self.fast_capture)
+        self.round_link = button("查看本次实验", lambda: self.experiments.current_round(), "link")
+        self.view_capture = button("查看波形", self.view_saved_capture, "link")
+        self.view_capture.hide()
+        recording_bar.addWidget(self.view_capture)
+        self.round_link.hide()
+        recording_bar.addWidget(self.round_link)
         recording_bar.addWidget(self.trace_state, 2)
         recording_bar.addWidget(self.trace_buttons["结束"])
-        self.download_now = button("下载", self.records.download.click)
+        self.download_now = button("重试保存", self.records.download.click)
         self.shortcuts.append((self.download_now, self.records.download))
         recording_bar.addWidget(self.download_now)
         self.fault_capture = FaultCapture(self)
-        recording_bar.addWidget(self.fault_capture)
+        self.charts.locked.connect(self.fault_capture.freeze_view)
+        self.header_tools.addWidget(self.fault_capture)
         self.sample_line.setParent(trend)
         self.sample_line.hide()
         trend_layout.addLayout(recording_bar)
@@ -1089,7 +1106,7 @@ class Studio(QMainWindow):
         if not self.e4.active:
             self.actions[Action.PAUSE].setVisible(drive)
             self.quick_prep["确认行程零点"].setVisible(drive)
-        for action in (Action.ARM, Action.RELAY, Action.ENABLE):
+        for action in (() if self.e4.active else (Action.ARM, Action.RELAY, Action.ENABLE)):
             title = (DRIVE_ACTIONS if drive else ACTION_NAMES)[action]
             if self.actions[action].text() != title:
                 self.actions[action].setText(title)
@@ -1102,7 +1119,10 @@ class Studio(QMainWindow):
             self.an706_panel.setEnabled(ready)
             self.an706_panel.update_controls()
         self.start_trend_button.setVisible(self.trend_file is None)
-        self.stop_trend_button.setVisible(self.trend_file is not None)
+        self.stop_trend_button.setVisible(not self.e4.active and self.trend_file is not None)
+        self.session_record.setVisible(not self.e3.enabled)
+        self.session_record.setText("结束记录" if self.trend_file else "开始记录")
+        self.session_record.setEnabled(connected or bool(self.trend_file))
         self.connect_button.setVisible(self.worker is None)
         self.disconnect_button.setVisible(self.worker is not None)
         self.connect_button.setEnabled(self.worker is None)
@@ -1213,7 +1233,9 @@ class Studio(QMainWindow):
         self.record_group.setCurrentIndex(self.library.category.currentIndex())
         self.record_group.setToolTip(str(self.library.root))
         self.record_name.setText(self.library.name.text())
-        self.trace_buttons["下载"].setVisible(self.records.download.isEnabled())
+        for name in ("开始 Trace", "读取"):
+            self.trace_buttons[name].setVisible(not self.e4.active)
+        self.trace_buttons["下载"].setVisible(not self.e4.active and self.records.download.isEnabled())
 
     def empty_reason(self, index):
         if not self.identity:
@@ -1234,9 +1256,46 @@ class Studio(QMainWindow):
             return "等待校准"
         return "暂无有效采样"
 
+    def toggle_recording(self):
+        if self.trend_file:
+            self.stop_trend()
+        else:
+            self.record_panel.toggle()
+
+    def view_saved_capture(self):
+        if path := self.library.verified_trace(self.records.info):
+            self.nav[2].click()
+            self.experiments.select_path(str(path))
+            self.records.open_record(path)
+        else:
+            self.report("单次捕获文件缺失或已变更，请重试保存。")
+
+    def capture_menu(self):
+        control = QToolButton(text="单次捕获")
+        menu = QMenu(control)
+        control.setMenu(menu)
+        control.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+
+        def populate():
+            menu.clear()
+            stage = self.fresh_status().get("e4", {}).get("state")
+            for mask, title, phases in ((31, "启动时", (5, 6, 8)), (31, "下次给定生效时", (9,)),
+                                        (47, "开始卸流时", (6, 7, 9))):
+                if stage in phases:
+                    menu.addAction(title, lambda checked=False, m=mask: self.capture_once(m, stage))
+        menu.aboutToShow.connect(populate)
+        return control
+
+    def capture_once(self, mask, stage):
+        if stage != self.fresh_status().get("e4", {}).get("state"):
+            self.report("运行状态已变化，请重新选择捕获事件。")
+            return
+        self.trace_trigger.setCurrentIndex(self.trace_trigger.findData(mask))
+        self.library.begin("Trace", require_fast=True)
+
     def return_live(self):
         self.pause_draw.setChecked(False)
-        self.charts.restore()
+        self.charts.follow = self.redraw = True
 
     def show_adc(self):
         expanded = self.trend_flat_adc.isChecked() and not self.trend_flat_adc.isHidden()
@@ -1494,6 +1553,10 @@ class Studio(QMainWindow):
             self.worker.submit(kind, *args)
 
     def action_name(self, action):
+        if self.e4.active and action == Action.ARM_MBDL4:
+            return "申请运行许可"
+        if self.e4.active and action == Action.CLEAR:
+            return "申请运行许可 · 解除控制器锁定"
         if action == Action.LAMP:
             return "人工确认灯灭"
         if action in (Action.CH5_ENTER, Action.CH5_RELAY, Action.CH5_EXIT):
@@ -1544,7 +1607,13 @@ class Studio(QMainWindow):
         detail = " · ".join(f"{REFERENCE_LABELS.get(key, key)} {value:g}" for key, value in values.items())
         if self.e4.active:
             prompt = E4_CHECKS.get(action, DRIVE_CHECKS.get(action))
-            if action not in (Action.RELAY, Action.ENABLE) and prompt and not approved:
+            if action == Action.SERVO:
+                mode = Mode(self.mode.currentData())
+                if mode == Mode.ALIGNMENT:
+                    prompt = "允许输出 PWM 独立对齐？完成后关闭驱动，继电器保持。"
+                else:
+                    prompt = MODES[mode] + " · " + prompt
+            if action not in (Action.ARM, Action.RELAY, Action.ENABLE) and prompt and not approved:
                 if action in (Action.START, Action.ALIGN_START):
                     choice = self.confirmed_selection()
                     if not choice or choice.values is None:
@@ -1553,8 +1622,14 @@ class Studio(QMainWindow):
                     prompt = choice.prompt(mode, self.draft_values(mode), hold=True) + "\n" + prompt
                 self.e4.ask(action, prompt)
                 return
+            if action == Action.ARM:
+                self.e4.request_permit()
+                self.e4.refresh()
+                return
             if action in E4_ACTIONS:
                 mode, revision = Mode.IDLE, 0
+            if action == Action.SERVO:
+                mode = Mode(self.mode.currentData())
             if action == Action.PREPARE:
                 revision = self.an706_panel.applied.bus_version
             elif action == Action.CAUSE_CLEARED:
@@ -1567,9 +1642,6 @@ class Studio(QMainWindow):
                 values = dict(position_mm=fault)
                 detail = f"故障码 {fault} · 本次故障 #{revision}"
             self.e4.busy = action
-            if action == Action.ARM:
-                action = Action.ARM_MBDL4
-                self.e4.busy = action
             self.e4.refresh()
         elif self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
             worker = self.worker
@@ -1704,7 +1776,9 @@ class Studio(QMainWindow):
                                          t11=app_id in (0x41585208, 0x4158520d, E4_APP), mbdl4=app_id in (0x4158520d, E4_APP), e4=self.e4.active)
             self.an706_panel.reset("等待反馈")
             self.trend_flat_adc.setToolTip("查看 CH1–5 原码和 ADC 端名义电压，录制文件列固定，导出时可选精简或展开")
-            self.trace_trigger.setVisible(self.e4.active and not data.get("read_only"))
+            self.trace_trigger.hide()
+            for control in self.trace_buttons.values():
+                control.setHidden(self.e4.active)
             if app_id in self.drafts and not self.e4.active:
                 self.an706_panel.load_biases = False
                 for (use, bias, gain), values in zip(self.an706_panel.columns, self.drafts[app_id]):
@@ -1787,7 +1861,7 @@ class Studio(QMainWindow):
                 decision = "等待 PL 采用上一步，请核对输出后重试"
             if action == Action.CAUSE_CLEARED:
                 detail = f"原始码 {sent['position_mm']} · 故障 #{revision}"
-                self.experiments.log(f"F_Reset 命令 · {decision} · {detail}")
+                self.experiments.log(f"驱动板复位（F_Reset） · {decision} · {detail}")
             elif self.e4.active and action in self.e4.ch5_buttons and (
                     action != Action.CONTACT or reply["e4"]["flags"] & CH5_MODE):
                 detail = f"RELCON 逻辑回读 {reply['drive_status'] & 1}"
@@ -1819,6 +1893,15 @@ class Studio(QMainWindow):
                 self.position_page.reply(action, reply, sent, decision)
             elif not index and action in (Action.START, Action.SETPOINT, Action.PAUSE, Action.STOP, Action.END):
                 self.position_page.clear_task()
+            if action in (Action.SERVO, Action.HALT, Action.PWM_OFF) and not index:
+                self.accepted_selection = None
+                self.edits.invalid.clear()
+                for key, spin in self.refs.items():
+                    self.edits.baseline[key] = 0.
+                    spin.setValue(0)
+                self.position_page.clear_task()
+            if action == Action.HALT:
+                mode = self.mode.currentData()  # HALT carries IDLE on the wire, retains the active loop.
             rejected = self.edits.reply(action, reply, mode, sent, decision)
             self.restore_rejected_position(rejected)
             self.workspace.tuning.refresh()
@@ -1866,6 +1949,7 @@ class Studio(QMainWindow):
                 # Logging received packets is independent of eligibility for live display.
                 return
             self.latest = data
+            self.fault_capture.append(self.timeline)
             if self.live_adc.isVisible():
                 self.show_adc()
             self.experiments.sample(data)
@@ -1938,6 +2022,8 @@ class Studio(QMainWindow):
             self.experiments.trace = self.library.pending_trace or Capture(self)
             self.library.pending_trace = None
             self.experiments.trace.capture_id = data
+            if self.experiments.trace.evidence:
+                self.experiments.trace.evidence.prior_fault = self.fault_capture.key
             self.library.checkpoint(self.experiments.trace, "高速记录中")
         elif topic == "trace":
             self.experiments.trace_response(data)
@@ -1946,8 +2032,9 @@ class Studio(QMainWindow):
         elif topic == "progress":
             self.records.update_progress(*data)
         elif topic == "downloaded":
-            self.records.finish_download(data)
-            self.report(f"已下载 {data['count']} 条实验记录。")
+            self.records.finish_download(data, self.experiments.background_capture
+                                         if self.experiments.trace and self.experiments.auto_attempt else None)
+            self.experiments.refresh()
         elif topic == "download_error":
             self.library.checkpoint(self.experiments.trace, "下载失败 · 待重试")
             self.records.finish_download(None)
@@ -2049,7 +2136,7 @@ class Studio(QMainWindow):
             f"已选 {mode} · {ready}\n给定编号（选择 / 确认 / 下发）"
             f"{status['selected_revision']} / {status['confirmed_revision']} / {status['dispatched_revision']}\n"
             f"运行许可{'已授予' if status['armed'] else '未授予'} · "
-            f"故障清除{'已确认' if status['clear_confirmed'] else '未确认'}"
+            + ("" if status["armed"] else f"输出锁定{'已解除' if status['clear_confirmed'] else '待解除'}")
             + (" · 正在停机" if status['stop_pending'] else ""))
         self.refresh_controls()
 
@@ -2094,9 +2181,11 @@ class Studio(QMainWindow):
         self.frame_receipt.setToolTip("PL 接收依据 COMMIT 应答。当前使用依据 P0 生效记录。")
 
     def resume_drawing(self, paused):
-        self.pause_draw.setText("恢复跟随" if paused else "暂停显示")
+        self.pause_draw.setText("回到实时" if paused else "暂停画面")
         self.pause_draw.setToolTip("已暂停显示，采集与控制继续。点击跟到最新数据。" if paused else "实时跟随 · 暂停只冻结显示")
         if not paused:
+            self.fault_capture.freeze_view()
+            self.charts.fault_tick = None
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()
             self.charts.follow = True
@@ -2125,7 +2214,7 @@ class Studio(QMainWindow):
             return
         self.experiments.begin_pc(cap or Capture(self))
         self.trend_status.setToolTip(str(path))
-        self.trend_status.setText("PC 记录中 · 0.0 s · 0 新帧")
+        self.trend_status.setText("已记录 0 分 00 秒")
         self.refresh_controls()
 
     def save_trend_sample(self, sample):
@@ -2149,6 +2238,8 @@ class Studio(QMainWindow):
     def refresh_trend_stop(self):
         waiting = self.an706_panel.bus_check is not None
         self.stop_trend_button.setEnabled(self.trend_file is not None and not waiting)
+        if self.trend_file:
+            self.session_record.setEnabled(not waiting)
         self.stop_trend_button.setToolTip("CH5 正在核对，请等待结果。STOP 和断开仍可用。" if waiting else "")
 
     def stop_trend(self):

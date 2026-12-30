@@ -120,9 +120,10 @@ CHANNELS = [f"adc_ch{i}_raw" for i in range(1, 4)]
 PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a", "current_sum_a")}
 COUNTER_NAMES = [k for k, *_ in COUNTERS]
 HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
-COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "驱动板复位", "CLEAR": "控制器清闭锁", "ARM_MBDL4": "运行许可",
+COMMANDS = {"STOP": "STOP", "SERVO": "伺服使能", "PWM_OFF": "单独关闭 PWM", "HALT": "停止运动",
+            "CAUSE_CLEARED": "驱动板复位（F_Reset）", "CLEAR": "申请许可 · 解除锁定", "ARM_MBDL4": "运行许可",
             "ENABLE": "驱动使能", "SELECT": "应用模式与给定", "SETPOINT": "更新给定",
-            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "退出模式", "END": "结束本轮",
+            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "伺服下使能", "END": "结束本轮",
             "PREPARE": "准备预充", "PRECHARGE": "确认预充", "RELAY": "请求继电器吸合", "CONTACT": "触点确认",
             "LIMIT": "申请运行上限", "PTP": "位置任务", "CANCEL_PTP": "取消后续段",
             "CH5_ENTER": "进入独立标定", "CH5_RELAY": "请求继电器吸合", "CH5_EXIT": "退出独立标定",
@@ -264,6 +265,7 @@ class Evidence:
         self.existing = existing
         self.last_applied = None
         self.boots = pick(identity, "boot net_boot")
+        self.prior_fault = None
         self.report = dict(boot_ids=self.boots, firmware_commit=identity.get("firmware_commit"),
                            a53_commit=identity.get("a53_commit"), r5_commit=identity.get("r5_commit"),
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
@@ -288,6 +290,9 @@ class Evidence:
         self.report["fault_i_observation"] = message
         self.event("operator_note", "灯态确认", text=message)
 
+    def prior_latch(self, e):
+        return self.prior_fault == (self.boots["boot"], self.boots["net_boot"], e.get("first_sample"))
+
     def status(self, r, accepted_reset=False):
         e = r.get("e4", {})
         flags, frame, state = e.get("flags"), r.get("r5_frame"), e.get("state")
@@ -299,12 +304,16 @@ class Evidence:
         same_frame = accepted_reset and frame == self.frame and flags == self.flags
         if self.frame is not None and not same_frame and not 0 < (frame - self.frame) % 2**32 < 2**31:
             return
+        if e.get("first_reason") == 0 and state != 11:
+            self.prior_fault = None
         first = self.flags is None
         if first:
             self.report["baseline"] = dict(
                 r5_frame=frame, state=state, flags=flags, healthy=e.get("healthy"),
                 reset_fault=e.get("reset_fault"), reset_epoch=e.get("reset_epoch"),
                 origin="本轮复位回执" if accepted_reset else "记录开始前已存在")
+            if self.prior_latch(e):
+                self.report["baseline"].update(pick(e, "first_reason first_sample"))
         # The PL toggle survives STOP. Only an accepted command in this
         # recording can attribute recovery to a reset.
         reset = flags & (RESET_SPENT | RESET_PL)
@@ -336,7 +345,7 @@ class Evidence:
         self.frame = frame
         if not zero_feedback(e):
             self.window = None
-        if e.get("first_reason") and not self.report["first_fault"]:
+        if e.get("first_reason") and not self.report["first_fault"] and not self.prior_latch(e):
             fault = {k: v for k, v in e.items() if k.startswith("first_") or k in EXIT_EVIDENCE}
             fault["first_sum_q24"] = first_sum_q24(e)
             fault.update(pick(e, "cal_version bus_version"))
@@ -486,6 +495,9 @@ class Evidence:
             if 0 < delta <= TREND_GAP * TICK_HZ and frame_match(delta, sid - self.anchor[1]):
                 span = delta // 5000
         self.anchor = (now, sid) if paired else None
+        if phase == 11 and self.prior_latch(e):
+            # Keep the time anchor without consuming the next fault transition.
+            return
 
         def mark(label, *, tick=None, sample=None, rev=revision, **details):
             if tick is not None:
@@ -516,7 +528,8 @@ class Evidence:
         # A zero-dwell reversal may already be adopted at this observation.
         if new_leg and settled != revision:
             endpoint()
-        if phase not in (7, 9):
+        if phase not in (7, 9) or (phase == 9 and previous == 7):
+            # Direct takeover starts a new closed loop without an intermediate READY.
             adopted, arrived = None, False
         if revision and mode in range(1, len(MODES)):
             if revision != adopted:

@@ -22,6 +22,10 @@ _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
 def previous_e4(info):
+    from .parameters import APP17
+    if info.get("firmware_commit") == APP17 and info.get("build_id") == E4_BUILD:
+        return (info.get("application_id") == E4_APP and info.get("pl_interface_id") == E4_PL
+                and matched(info))
     if info.get("build_id") != E4_PREVIOUS or not e4_firmware_matches(info, legacy=True):
         return False
     cfg = config_for(info)
@@ -121,7 +125,7 @@ class Connection(QThread):
             priority = _DISCONNECT
         elif kind == "command" and args[0] == Action.STOP:
             priority = _STOP
-        elif self._e4 and kind == "command" and args[0] in (Action.END, Action.PAUSE):
+        elif self._e4 and kind == "command" and args[0] in (Action.END, Action.PAUSE, Action.HALT, Action.PWM_OFF):
             priority = _END if args[0] == Action.END else _PAUSE
         elif kind == "request" and args == ("diagnostics",):
             priority = _DIAGNOSTICS
@@ -290,7 +294,7 @@ class Connection(QThread):
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
                                 raise
                             finally:
-                                if e4 and action in (Action.END, Action.PAUSE, Action.STOP):
+                                if e4 and action in (Action.END, Action.PAUSE, Action.STOP, Action.HALT, Action.PWM_OFF):
                                     # Drop overtaken motion jobs, including requests queued
                                     # during the reply. A subsequent END can escalate PAUSE.
                                     exit_sequence, exit_priority = next(self._sequence), priority
@@ -310,7 +314,10 @@ class Connection(QThread):
                                 if reply["decision"] == 0 or not reply["armed"]:
                                     operator = False
                                 next_status = monotonic()
-                            if operation_ticket:
+                            if operation_ticket and action in (Action.CLEAR, Action.ARM_MBDL4):
+                                reply = dict(reply, permit_ticket=operation_ticket[0])
+                                next_status = monotonic()
+                            elif operation_ticket:
                                 result = reply if reply["decision"] == 0 else {"error": "STOP_DENIED"}
                                 self.event.emit("an706-operation-reply", (operation_ticket[0], "stop", result))
                                 next_status = monotonic()

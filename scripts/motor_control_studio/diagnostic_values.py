@@ -26,13 +26,18 @@ STOP_REASONS = (
 DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
                   "驱动使能", "对齐中", "待运行", "运行中", "停机中", "故障停机")
 
+
+def history_text(text):
+    return text.replace("READY", DISPLAY_STATES[8]).replace("PC 趋势", "全程记录").replace("Trace", "单次捕获")
+
+
 # Wire values in e4_control.h. Earlier revisions multiplexed several
 # independent failures onto code 20 and did not latch the triggering sum.
 FAULT_DETAILS = {
     1: "配置回读超时", 2: "配置请求被拒", 3: "零偏采集超时", 4: "零偏采集失败或被拒",
     5: "采样点数异常", 6: "三相版本不符", 7: "CH5 版本不符", 8: "通道掩码不符",
     9: "采样有效标志异常", 10: "相电流峰值无效", 11: "零偏验收时 |i_sum| 超过 100 mA",
-    12: "CH5 生效增益与请求不符",
+    12: "CH5 生效增益与请求不符", 13: "驱动使能后启动条件失效", 14: "切角后目标闭环未就绪",
 }
 
 
@@ -48,6 +53,12 @@ def first_cause(e):
             and e.get("align_frames") == 42000 and e.get("exit_mode", 4) == 4
             and not e.get("pwm_off_sample")):
         return "初始对齐已完成，退出时卸流等待超时 · 码 17"
+    if code == 17 and state == 10:
+        mode = ("待机", "电流闭环", "速度闭环", "位置闭环", "初始对齐", "电压开环")
+        name = mode[e["exit_mode"]] if e.get("exit_mode") in range(len(mode)) else "当前模式"
+        step = EXIT_STEPS[e["step"]] if e.get("step") in range(len(EXIT_STEPS)) else "阶段回读"
+        action = "停止" if (e.get("first_flags") or 0) & (1 << 19) else "退出"
+        return f"{action}{name}时，等待{step}超时 · 码 17"
     cause = stop_reason(code)
     if code == 20:
         if e.get("first_state") != 2 or detail not in (3, 4, 5, 11):
@@ -109,7 +120,8 @@ def alignment_text(e, sample, *, history=False):
     if complete:
         ok = e.get("alignment_exit_ok")
         result = "成功" if ok else "失败" if e.get("first_state") == 10 and e.get("exit_mode", 4) == 4 else "未确认"
-        lines.append(f"控制器已完成 42000 拍并切角 · 正常退出 {result} · 磁极与偏置重复性待实机复核")
+        outcome = "闭环接管成功" if (e.get("flags", 0) | e.get("first_flags", 0)) & (1 << 20) else f"正常退出 {result}"
+        lines.append(f"控制器已完成 42000 拍并切角 · {outcome} · 磁极与偏置重复性待实机复核")
         positions = {}
         for key, label in (("hold", "保持末"), ("drop", "降流末")):
             count = e.get(key + "_count")

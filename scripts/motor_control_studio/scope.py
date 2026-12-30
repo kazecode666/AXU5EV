@@ -4,9 +4,9 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.graphicsItems.LegendItem import ItemSample
 from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QPainter, QShortcut
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-                               QFormLayout, QMenu, QToolButton, QButtonGroup, QFileDialog, QHBoxLayout, QMessageBox)
+                               QFormLayout, QMenu, QToolButton, QFileDialog, QMessageBox)
 
 from .style import AXIS_TEXT, CURVE_COLORS
 from .telemetry import REFERENCE_FIELDS
@@ -71,7 +71,7 @@ class ScopeTools:
         self.targets = {}
         self.hint = None
         self.styles = {}
-        self.mode_button = QToolButton()
+        self.mode_button = QToolButton(self)
         self.mode_button.setText("游标")
         self.mode_button.setToolTip("悬停查看，单击固定读数 · 两次单击设置 A、B 游标")
         self.mode_button.setCheckable(True)
@@ -110,30 +110,15 @@ class ScopeTools:
         self.drag_mode("平移")
 
     def tools(self):
-        bar = QHBoxLayout()
-        bar.setContentsMargins(0, 0, 0, 0)
-        bar.setSpacing(4)
         self.drag_buttons = {}
-        group = QButtonGroup(self)
-        for title, mode in (("平移", "平移"), ("框选", "框选放大"), ("仅 X", "仅横轴"), ("仅 Y", "仅纵轴")):
-            item = QToolButton(text=title, checkable=True)
-            item.setToolTip(mode + " · 滚轮以鼠标位置为中心缩放")
-            item.clicked.connect(lambda _, name=mode: self.drag_mode(name))
+        group = QActionGroup(self)
+        for mode in ("平移", "框选放大", "仅横轴", "仅纵轴"):
+            item = QAction(mode, self, checkable=True)
+            item.triggered.connect(lambda _, name=mode: self.drag_mode(name))
             self.drag_buttons[mode] = item
-            group.addButton(item)
-            bar.addWidget(item)
-        self.fit_view = QToolButton(text="恢复视图")
-        self.fit_view.setToolTip("恢复当前波形的坐标范围，暂停时仍保持暂停")
-        self.fit_view.clicked.connect(self.restore)
-        bar.addWidget(self.fit_view)
-        self.unpin = QToolButton(text="清除读数")
-        self.unpin.clicked.connect(self.clear_cursor)
-        bar.addWidget(self.unpin)
-        bar.addStretch()
-        self.save_view = QToolButton(text="导出 PNG")
-        self.save_view.clicked.connect(self.export_view)
-        bar.addWidget(self.save_view)
-        self.layout().insertLayout(0, bar)
+            group.addAction(item)
+        self.escape = QShortcut(Qt.Key.Key_Escape, self)
+        self.escape.activated.connect(self.clear_cursor)
 
     def snapshot(self):
         image = QImage(self.size() * 2, QImage.Format.Format_RGB32)
@@ -172,6 +157,25 @@ class ScopeTools:
                 used.append(QColor(color).getRgb()[:3])
 
     def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.Wheel, QEvent.Type.MouseButtonDblClick):
+            for i in self.indices:
+                plot = self.plots[i]
+                if watched is not plot.viewport():
+                    continue
+                view = plot.getViewBox()
+                point = plot.mapToScene(event.position().toPoint())
+                if not view.sceneBoundingRect().contains(point):
+                    break
+                if event.type() == QEvent.Type.MouseButtonDblClick:
+                    self.restore()
+                    return True
+                if self.drag != "仅纵轴" and event.angleDelta().y():
+                    center = view.mapSceneToView(point).x()
+                    left, right = view.viewRange()[0]
+                    scale = .82 ** (event.angleDelta().y() / 120.)
+                    plot.setXRange(center + (left-center)*scale, center + (right-center)*scale, padding=0)
+                    self.manual_view(i, (True, False))
+                    return True
         if event.type() == QEvent.Type.Leave and not self.pinned:
             self.hide_tip()
         return super().eventFilter(watched, event)
@@ -224,7 +228,19 @@ class ScopeTools:
             vertical.setValue(at)
             vertical.show()
             horizontal.setVisible(i == index)
-            tip.setVisible(i == index)
+            tip.setVisible(True)
+            if i != index:
+                bounds = self.plots[i].getViewBox().viewRect()
+                values = []
+                for name, k, *_ in self.series[i]:
+                    curve = self.curves[k]
+                    y = curve.yData
+                    if curve.isVisible() and y is not None and n < len(y) and np.isfinite(y[n]):
+                        values.append(f"{name} {y[n]:.6g} {self.units[k]}")
+                tip.setVisible(bool(values))
+                tip.setAnchor((1 if at > bounds.center().x() else 0, .5))
+                tip.setText("\n".join(values))
+                tip.setPos(at, bounds.center().y())
             if i == index:
                 horizontal.setValue(value)
                 center = view.viewRect().center()
@@ -340,12 +356,12 @@ class ScopeTools:
 
     def context(self, index, pos):
         menu = QMenu(self)
-        for name in ("框选放大", "平移", "仅横轴", "仅纵轴"):
-            a = menu.addAction(name, lambda checked=False, m=name: self.drag_mode(m))
-            a.setCheckable(True)
-            a.setChecked(self.drag == name)
+        menu.addActions(list(self.drag_buttons.values()))
         menu.addAction("手动设置轴限…", lambda: self.axes(index))
-        menu.addAction("恢复视图", self.restore)
+        menu.addAction("恢复当前片段", self.restore)
+        menu.addAction("纵轴自动缩放", lambda: self.plots[index].enableAutoRange(axis=pg.ViewBox.YAxis))
+        menu.addAction("清除游标  Esc", self.clear_cursor)
+        menu.addAction("导出当前视野…", self.export_view)
         menu.addAction(self.stats_action)
         if not self.position_view:
             menu.addAction(self.timebase)

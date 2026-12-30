@@ -83,6 +83,9 @@ class Handshake(unittest.TestCase):
     def test_app16_rollback(self):
         self.check_rollback("d5", "app16", "b354031", "2503e940db4b74a96966135b581ac57afabb230a", -1)
 
+    def test_app17_rollback(self):
+        self.check_rollback("d6", "app17", "f504832", "090ed6fa8052e39fbe80bfa543312b73a9924d12", -1)
+
     def check_rollback(self, profile, app, source, commit, sign):
         """Compile the historical A53/R5 pair with the corresponding original package."""
         from scripts.motor_control_studio.parameters import config_for

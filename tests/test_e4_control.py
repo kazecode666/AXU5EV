@@ -55,7 +55,8 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
+        ("formal", ["servo-current", "servo-speed", "servo-position", "servo-pause", "servo-abort", "servo-invalid",
+                    "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
                     "retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",
                     "zero-invalid", "zero-version", "reset-timeout", "reset-stop", "reset-return", "reset-loss",
@@ -67,7 +68,7 @@ if __name__ == "__main__":
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
                     "unload", "unload-invalid", "unload-stop", "unload-trip", "unload-post", "unload-timeout",
-                    "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
+                    "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "noise", "rebound-pwm", "rebound-relay",
                          "precharge", "precharge-before", "precharge-after", "precharge-stop",
                          "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
                          "run-fault-under", "run-fault-over", "run-fault-invalid",

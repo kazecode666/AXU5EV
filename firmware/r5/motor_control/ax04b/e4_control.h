@@ -14,6 +14,8 @@ enum {
     E4_PRECHARGED = 32, E4_CONTACT = 64, E4_ALIGNED = 128,
     E4_RESET_LOW = 256, E4_RESET_SPENT = 512, E4_LATCHED = 1024, E4_HOLD = 2048,
     E4_LAMP = 8192, E4_REOPEN = 16384, E4_PRECHARGE_REMINDER = 65536,
+    E4_SERVO = 1u << 17, E4_PWM_ONLY = 1u << 18, E4_HALTING = 1u << 19,
+    E4_TAKEN_OVER = 1u << 20,
     E4_RESET_ACCEPTED = 4096  /* PL toggle, independent of subsequent recovery */
 };
 
@@ -112,17 +114,22 @@ void e4_status(E4Status *s)
     irq_unlock(lock);
 }
 
-static void e4_forget_selection(void)
+static void e4_cancel_motion(void)
 {
     cancel_ptp();
-    selected = (Ax04bCommand){0};
-    confirmed_revision = 0;
-    have_selection = selection_confirmed = false;
     if (move_pending_revision != 0) {
         host_receipt_revision = move_pending_revision;
         host_receipt_status = 7;  /* cancelled, not adopted */
         move_pending_revision = 0;
     }
+}
+
+static void e4_forget_selection(void)
+{
+    e4_cancel_motion();
+    selected = (Ax04bCommand){0};
+    confirmed_revision = 0;
+    have_selection = selection_confirmed = false;
 }
 
 /* Invoke after the urgent PL STOP write. A later STOP/disconnect keeps
@@ -221,18 +228,21 @@ static void e4_step(uint32_t step, uint32_t target)
 static void e4_exit(bool hold)
 {
     const bool motion = drive.sent == 7;
-    const bool alignment = selected.online_mode == AX05A_ALIGNMENT;
-    const bool decelerate = selected.online_mode == AX05A_SPEED || selected.online_mode == AX05A_POSITION;
+    const uint32_t mode = command_slots[active_command].online_mode;
+    const bool alignment = mode == AX05A_ALIGNMENT;
+    const bool decelerate = mode == AX05A_SPEED || mode == AX05A_POSITION;
     e4.state = E4_STOPPING;
     e4.wait = 0;
     e4.exit_sample = drive.id;
-    e4.exit_mode = selected.online_mode;
+    e4.exit_mode = mode;
+    e4.flags &= ~(E4_SERVO | E4_PWM_ONLY);
     e4.v_transition = 0;
     e4.break_mask = e4.break_sample = 0;
     if (!motion || !trigger.unload) end_trigger(drive.id);
     e4.pwm_off_sample = e4.en_off_sample = e4.relay_off_sample = 0;
     e4_flag(E4_HOLD, hold);
-    e4_forget_selection();
+    if (e4.flags & E4_HALTING) e4_cancel_motion();
+    else e4_forget_selection();
     /* Cancel a still-unsubmitted upward request. END has already revoked
      * any in-flight start which could produce its first PWM edge. */
     consumed_start = command_slots[active_command].start_ticket;
@@ -295,7 +305,7 @@ static StopReason e4_adoption(uint32_t status, uint64_t tick)
         read_rt(AX04B_APPLIED_VERSION) != drive.version ||
         (d != expected && !(first_pwm && d == 55u))) return AX04B_STOP_STAGE;
     drive.stage_readback = (uint8_t)d;
-    if (first_pwm && selected.online_mode == AX05A_ALIGNMENT) drive.alignment_start_id = drive.id;
+    if (first_pwm && drive.sent_mode == AX05A_ALIGNMENT) drive.alignment_start_id = drive.id;
     drive.first_pwm = first_pwm;
     drive.adopted = stage;
     if (drive.adopted_revision != drive.sent_revision)
@@ -308,7 +318,7 @@ static StopReason e4_adoption(uint32_t status, uint64_t tick)
         if (stage != e4.target) return AX04B_STOP_NONE;
         if (e4.step == E4_PWM_OFF) {
             e4.pwm_off_sample = drive.id;
-            e4_step(E4_EN_OFF, 1);
+            if (!(e4.flags & E4_PWM_ONLY)) e4_step(E4_EN_OFF, 1);
         } else if (e4.step == E4_EN_OFF && !e4.en_off_sample) {
             e4.en_off_sample = drive.id;
         } else if (e4.step == E4_RELAY_OFF) {
@@ -321,9 +331,15 @@ static StopReason e4_adoption(uint32_t status, uint64_t tick)
             if (stage == 1) e4.state = E4_RELAY_ON;
             if (stage == 3) e4.state = E4_DRIVE_ENABLED;
             if (stage == 7)
-                e4.state = selected.online_mode == AX05A_ALIGNMENT ? E4_ALIGNMENT : E4_RUN;
+                e4.state = drive.adopted_mode == AX05A_ALIGNMENT ? E4_ALIGNMENT : E4_RUN;
+            if (e4.state == E4_RUN) e4.flags &= ~E4_SERVO;
         }
     } else if (stage != e4.target) return AX04B_STOP_STAGE;
+    if (e4.state == E4_ALIGNMENT && aligned && drive.adopted_mode != AX05A_ALIGNMENT) {
+        if (drive.adopted_mode != selected.online_mode || stage != 7) return AX04B_STOP_STAGE;
+        e4.state = E4_RUN;
+        e4.flags = (e4.flags & ~E4_SERVO) | E4_TAKEN_OVER;
+    }
     return AX04B_STOP_NONE;
 }
 
@@ -550,6 +566,32 @@ static void e4_record_peak(const Ax04bModelResult *r)
         *p = (E4Peak){speed, drive.id, e4.state, step, 1, 1};
 }
 
+static uint32_t next_revision(void);
+static bool e4_mode_ready(uint32_t mode);
+
+/* No MOVE edge, stale goal, fixed test angle or PI reset across handover.
+ * The generated Host captures measured position on position-loop entry. */
+static void e4_zero_start(uint32_t mode)
+{
+    Ax04bCommand c = stopped_command();
+    c.online_mode = mode;
+    c.online_revision = next_revision();
+    c.relcon = c.encon = true;
+    c.oe_disable = false;
+    c.frame[AX04B_CMD_PWM] = 1;
+    c.frame[AX04B_CMD_PI_RESET] = 0;
+    c.frame[AX04B_CMD_IQ_TEST] = mode == AX05A_CURRENT;
+    c.frame[AX04B_CMD_SPEED_LOOP] = mode == AX05A_SPEED || mode == AX05A_POSITION;
+    c.frame[AX04B_CMD_POSITION_LOOP] = mode == AX05A_POSITION;
+    if (mode == AX05A_ALIGNMENT) {
+        forget_alignment();
+        c.frame[AX04B_CMD_ALIGN_ENABLE] = 1;
+        ++c.start_ticket;
+    }
+    drive.ptp_revision = 0;
+    publish_command(&c);
+}
+
 static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
 {
     drive.speed = r->speed_mm_s;
@@ -566,21 +608,28 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     if (!r->value[7] || r->model_sample != drive.id || r->drives[4])
         return AX04B_STOP_LIVE;
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
+    if (e4.state == E4_DRIVE_ENABLED && !e4.wait && (e4.flags & E4_SERVO)) {
+        const uint32_t mode = aligned ? selected.online_mode : AX05A_ALIGNMENT;
+        if (!feedback_safe || !e4_quiet() || !e4_mode_ready(mode) || !selection_confirmed ||
+            !(e4.flags & E4_CONTACT)) return e4_issue(AX04B_STOP_STAGE, 13);
+        e4_zero_start(mode);
+        e4.target = 7;
+        e4.wait = 1;
+    }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
     /* The model ran with the target selected before this measurement.
      * Finishing a dwell only selects the next IRQ's command. Recheck its
      * conditions on that IRQ before letting it reach AXI COMMIT. */
-    /* Only completed alignment has already ramped to zero under its own
-     * supervision. Exempt the peak-current quiet check for the 7 -> 3
-     * handoff, including the actual COMMIT. Once PWM is off, require all
-     * conditions again. The independent current trip always applies. */
-    const bool aligned_release = e4.exit_mode == AX05A_ALIGNMENT && aligned &&
-        e4.angle_switched && drive.adopted == 7 && (e4.step == E4_UNLOAD || e4.step == E4_PWM_OFF);
+    /* While PWM is still active the phase samples include switching
+     * ripple. Test zero commands and motion through the 7 -> 3 COMMIT.
+     * Restore the quiet-current check from the first actual stage 3. */
+    const bool before_off = drive.adopted == 7 &&
+        (e4.step == E4_UNLOAD || e4.step == E4_PWM_OFF);
     uint32_t broken = 0;
     if (!(fabs(drive.speed) * 1000.0 <= MC_ZERO_UM_S)) broken |= 2u;
     if (!(fabs(r->speed_ref_mm_s) * 1000.0 <= MC_ZERO_UM_S)) broken |= 4u;
     if (e4.step != E4_DECEL) {
-        if (!aligned_release && drive.peak * 0x1p-24 * 1000.0 > MC_ZERO_MA) broken |= 1u;
+        if (!before_off && drive.peak * 0x1p-24 * 1000.0 > MC_ZERO_MA) broken |= 1u;
         if (r->value[0] || r->value[1]) broken |= 8u;
     }
     if (broken) {
@@ -593,11 +642,26 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     if (e4.step == E4_RELAY_OFF && drive.adopted == 0)
         return unloaded ? AX04B_STOP_REQUEST : AX04B_STOP_EXIT_CONDITION;
     if (e4.step == E4_DECEL) {
-        if (e4_dwell(unloaded))
-            e4_step(E4_UNLOAD, 7);
+        if (e4_dwell(unloaded)) {
+            if (e4.flags & E4_HALTING) {
+                e4_zero_start(e4.exit_mode);
+                e4.state = E4_RUN;
+                e4.step = e4.wait = 0;
+                e4.flags &= ~(E4_HALTING | E4_HOLD);
+            } else e4_step(E4_UNLOAD, 7);
+        }
     } else if (e4.step == E4_UNLOAD) {
         if (e4_dwell(unloaded))
             e4_step(E4_PWM_OFF, 3);
+    } else if (e4.step == E4_PWM_OFF && drive.adopted == 3 && (e4.flags & E4_PWM_ONLY)) {
+        Ax04bCommand idle = stopped_command();
+        idle.relcon = idle.encon = true;
+        idle.oe_disable = false;
+        publish_command(&idle);
+        end_trigger(drive.id);
+        e4.state = E4_DRIVE_ENABLED;
+        e4.step = e4.wait = 0;
+        e4.flags &= ~(E4_HOLD | E4_PWM_ONLY);
     } else if (e4.step == E4_EN_OFF && drive.adopted == 1 && e4_dwell(unloaded)) {
         if (e4.flags & E4_HOLD) {
             if (aligned != r->alignment_done || !(e4.flags & E4_CONTACT))
@@ -623,7 +687,10 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
 static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
                          const Ax04bCommand *command, uint32_t status, bool was_done)
 {
-    if (aligned || e4.state == E4_STOPPING || command->online_mode != AX05A_ALIGNMENT) return;
+    /* On the final withdrawal IRQ command still points to the preceding
+     * slot, even if e4_measure has already published the READY hold. */
+    if (aligned || command->online_mode != AX05A_ALIGNMENT ||
+        (e4.state != E4_DRIVE_ENABLED && e4.state != E4_ALIGNMENT)) return;
     if (drive.adopted == 7 && !drive.first_pwm) {
         ++running_frames;
         e4.align_frames = running_frames;
@@ -643,7 +710,15 @@ static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
             aligned = true;
             pending_done = false;
             e4.angle_switched = 1;
-            e4_exit(true);
+            if (!(e4.flags & E4_SERVO) || selected.online_mode == AX05A_ALIGNMENT) {
+                e4_exit(true);
+            } else if (!selection_confirmed || !feedback_safe || !e4_mode_ready(selected.online_mode) ||
+                       !(e4.flags & E4_CONTACT) || !(rec->flags & AX04B_PWM_ENABLE) ||
+                       (rec->flags & AX04B_FIXED_ANGLE) || r->value[0] || r->value[1]) {
+                revoke_permission(e4_issue(AX04B_STOP_STAGE, 14), status, command);
+            } else {
+                e4_zero_start(selected.online_mode);
+            }
         }
     } else if (!was_done && r->alignment_done) {
         if (alignment_stages != 30u || running_frames != MC_ALIGN_N - 1 ||
@@ -803,8 +878,6 @@ static bool e4_enter_power(void)
         !safety.stop_pending && !trip_latch && !safety.armed && e4_quiet();
 }
 
-static uint32_t next_revision(void);
-
 /* Only the running speed target changes when lowering the limit. The
  * existing reference slew is in the model. A later increase cannot revive
  * the discarded target, or start a move. */
@@ -935,7 +1008,7 @@ static void e4_ptp_step(const Ax05aPsFrame *s)
     publish_command(&next);
 }
 
-static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
+static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status, uint32_t *revision)
 {
     switch (req->action) {
     case AX05A_LIMIT:
@@ -1041,15 +1114,55 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status)
         } else if (e4.state != E4_RELAY_ON || (mbdl4_status() & 127u) != 49u) return AX05A_NOT_READY;
         e4.flags |= E4_CONTACT;
         return AX05A_ACCEPTED;
+    case AX05A_SERVO: {
+        const bool enabled = e4.state == E4_DRIVE_ENABLED;
+        if (req->mode < AX05A_CURRENT || req->mode > AX05A_ALIGNMENT || req->id_a ||
+            req->iq_a || req->position_mm || req->speed_mm_s || req->fine_phase_rad)
+            return AX05A_BAD_REQUEST;
+        if (!safety.armed || safety.stop_pending || e4.wait || !(e4.flags & E4_CONTACT) ||
+            !(e4.flags & E4_BUS_VALID) || !feedback_safe || !e4_quiet() ||
+            (!enabled && e4.state != E4_RELAY_ON && e4.state != E4_READY) ||
+            (mbdl4_status() & 127u) != (enabled ? 51u : 49u) ||
+            !e4_mode_ready(aligned ? req->mode : AX05A_ALIGNMENT)) return AX05A_NOT_READY;
+        e4_forget_selection();
+        selected.online_mode = req->mode;
+        *revision = selected.online_revision = confirmed_revision = next_revision();
+        selection_confirmed = have_selection = true;
+        e4.flags |= E4_SERVO;
+        e4.ptp = (E4Ptp){0};
+        e4.arrival_revision = drive.ptp_revision = 0;
+        if (!enabled) {
+            Ax04bCommand c = stopped_command();
+            c.relcon = c.encon = true;
+            c.oe_disable = false;
+            publish_command(&c);
+        }
+        e4.target = 3;
+        e4.wait = 1;
+        return AX05A_ACCEPTED;
+    }
+    case AX05A_HALT:
+        if (e4.state != E4_RUN || e4.wait ||
+            (selected.online_mode != AX05A_SPEED && selected.online_mode != AX05A_POSITION))
+            return AX05A_NOT_READY;
+        e4.flags |= E4_HALTING;
+        e4_exit(true);
+        return AX05A_ACCEPTED;
+    case AX05A_PWM_OFF:
+        if (e4.state != E4_RUN || e4.wait) return AX05A_NOT_READY;
+        e4_exit(true);
+        e4.flags |= E4_PWM_ONLY;
+        return AX05A_ACCEPTED;
     case AX05A_PAUSE:
-        if ((e4.state != E4_RUN && e4.state != E4_DRIVE_ENABLED) || e4.wait)
+        if ((e4.state != E4_RUN && e4.state != E4_DRIVE_ENABLED && e4.state != E4_ALIGNMENT) || e4.wait)
             return AX05A_NOT_READY;
         e4_exit(true);
         return AX05A_ACCEPTED;
     case AX05A_END: {
         if (e4.state == E4_FAULT) return AX05A_STOP_FIRST;
         if (e4.state == E4_STOPPING) {
-            e4.flags &= ~E4_HOLD;
+            if (e4.flags & E4_HALTING) e4_forget_selection();
+            e4.flags &= ~(E4_HOLD | E4_HALTING | E4_PWM_ONLY);
             return AX05A_ACCEPTED;
         }
         /* P0 stage 7 is not proof of motion. Even after its first P300

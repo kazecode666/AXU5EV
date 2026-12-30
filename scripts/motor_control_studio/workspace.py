@@ -54,7 +54,7 @@ class Workspace(QWidget):
         bar.setSpacing(8)
         self.drive = DriveStrip(w)
         self.quick = self.drive.quick
-        w.header_tools.addWidget(self.drive)
+        w.header_tools.insertWidget(0, self.drive)
         w.header_tools.addStretch()
         self.layouts = QComboBox()
         self.layouts.setMinimumWidth(127)
@@ -177,15 +177,14 @@ class Workspace(QWidget):
         self.w.plot_config.setText("布局" if compact else "波形布局")
         self.w.plot_config.setAccessibleName("波形布局")
         self.w.full_plot.setVisible(sizes[1] >= 675)
-        for item in (self.w.pause_draw, self.w.fit, self.w.charts.mode_button):
-            item.setVisible(sizes[1] >= 565)
+        self.w.pause_draw.setVisible(True)
+        self.w.plot_config.setVisible(sizes[1] >= 575)
         self.w.charts.more.setVisible(sizes[1] >= 565)
 
         if compact != self.compact:
             self.compact = compact
-            self.w.fit.setText("跟随" if compact else "继续跟随")
             self.w.trend_window.setFixedWidth(92 if compact else 108)
-            for item in (self.w.fit, self.w.charts.mode_button, self.w.pause_draw, self.w.plot_config,
+            for item in (self.w.pause_draw, self.w.plot_config,
                          self.w.record_button, self.w.trend_window, self.w.channel_menu):
                 item.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
 
@@ -360,9 +359,8 @@ class Workspace(QWidget):
         menu, c = self.plot_menu, self.charts
         menu.clear()
         menu.addAction("最大化波形 / 还原", self.maximize)
-        for item in (self.w.pause_draw, self.w.fit, self.w.charts.mode_button):
-            if item.isHidden():
-                menu.addAction(item.text(), item.click)
+        menu.addAction("恢复当前片段", c.restore)
+        menu.addAction("导出当前视野…", c.export_view)
         menu.addAction(c.stats_action)
         for pos, i in enumerate(c.indices):
             sub = menu.addMenu(f"图 {pos+1} · {PLOT_PANELS[i][0]}")

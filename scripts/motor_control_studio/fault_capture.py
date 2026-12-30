@@ -1,9 +1,10 @@
 """The controller's latched observation is independent of the two recorders."""
 import json
+from pathlib import Path
 
 from PySide6.QtWidgets import QPushButton
 
-from .archive import unused_file
+from .archive import META, unused_file, write_manifest
 from .diagnostic_values import first_cause, EXIT_EVIDENCE
 
 
@@ -63,7 +64,12 @@ class FaultCapture(QPushButton):
         self.reset()
 
     def reset(self):
-        self.key = self.saved = self.packet = self.folder = None
+        self.key = self.saved = self.packet = None
+        self.owners = []
+        self.context = []
+        self.follow_fault = False
+        self.chart = None
+        self.until = None
         self.hide()
 
     def observe(self, topic, data):
@@ -75,19 +81,38 @@ class FaultCapture(QPushButton):
         if topic in ("status", "sample"):
             e = data.get("e4", {})
             if not e.get("first_reason"):
-                self.reset()
+                if self.key and topic == "status" and e.get("first_reason") == 0 and e.get("state") != 11:
+                    self.reset()
                 return
             key = (w.identity["boot"], w.identity["net_boot"], e["first_sample"])
             if key == self.key:
                 return
             self.reset()
             self.key = key
+            # Pin the original recordings before requesting the sample. A
+            # reply or retry can arrive after close or a new recording.
+            self.owners = [cap for cap in (w.experiments.pc, w.experiments.trace)
+                           if cap and cap.duration is None and cap.evidence and hasattr(cap, "record")
+                           and all(cap.record["device"].get(k) == w.identity[k]
+                                   for k in ("boot", "net_boot", "firmware_commit"))]
+            rows = w.timeline.rows
+            now = rows[-1][0] if rows else 0
+            self.context = [r for r in rows if r[0] >= now - 10]
+            self.until = now + 2
+            p = w.position_page
+            if w.tabs.currentWidget() is w.live and not w.pause_draw.isChecked():
+                self.chart = w.charts
+                w.pause_draw.setChecked(True)
+            elif w.tabs.currentWidget() is p and p.view.currentIndex() and not p.pause.isChecked():
+                self.chart = p.charts
+                p.pause.setChecked(True)
+            self.follow_fault = self.chart is not None
             self.show()
             self.setToolTip(f"#{key[-1]} · {first_cause(e)}。独立读取故障拍，缺少的组保持未知。")
             self.action()
         elif topic == "fault-sample" and self.key:
             self.setEnabled(True)
-            self.setText("读取故障拍")
+            self.setText("重试读取故障详情")
             if data.get("error"):
                 self.setToolTip("尚无同拍记录。首故障锁存仍可查阅，点击重新读取。")
                 return
@@ -100,31 +125,85 @@ class FaultCapture(QPushButton):
             if row["sample_id"] != self.key[-1]:
                 return
             self.packet = packet
-            self.setText("保存故障拍")
+            self.setText("正在保存故障详情…")
             tick = row.get("tick")
             self.setToolTip(f"采样号 {row['sample_id']} · tick {tick if tick is not None else '未知'} · 保存独立 JSON")
-            for cap in (w.experiments.pc, w.experiments.trace):
-                if not cap or not cap.evidence or cap.duration is not None or not hasattr(cap, "record"):
-                    continue
-                if cap.evidence.report["first_fault"] and cap.evidence.report["first_fault"]["first_sample"] != self.key[-1]:
-                    continue
-                self.folder = self.folder or cap.path.parent
-                cap.evidence.report["fault_sample"] = packet
-                w.library.checkpoint(cap, cap.record["state"])
+            self.action()
+            if self.follow_fault:
+                self.present()
+
+    def append(self, timeline):
+        if not self.key or self.until is None or not timeline.rows:
+            return
+        row = timeline.rows[-1]
+        if row[0] > self.until:
+            self.until = None
+            return
+        if len(timeline.rows) > 1 and timeline.rows[-2][1] is None:
+            self.context.append(timeline.rows[-2])
+        self.context.append(row)
+        if self.follow_fault:
+            self.present()
+
+    def freeze_view(self):
+        self.follow_fault = False
+
+    def present(self):
+        if not self.context:
+            return
+        c = self.chart
+        tick = self.packet and self.packet["sample"].get("tick")
+        c.fault_tick = tick
+        c.show_rows(self.context)
+        c.focus_tick(tick)
+
+    def review(self):
+        w = self.w
+        tick = self.packet and self.packet["sample"].get("tick")
+        if tick is not None and not any(row and row["tick"] < tick for _, row in self.context):
+            for path, data in w.experiments.index.items():
+                packet = (data.get("e42") or {}).get("fault_sample") or {}
+                if (data.get("source") == "PC 趋势" and data.get("file") and packet == self.packet):
+                    w.nav[2].click()
+                    w.experiments.select_path(path)
+                    w.records.locate_tick(Path(path), tick)
+                    return
+            w.report("本轮缺少故障前的有效曲线。首次故障详情已保存。")
+        if self.context:
+            w.nav[0].click()
+            self.chart = w.charts
+            w.pause_draw.setChecked(True)
+            self.present()
+        else:
+            w.report("缺少本轮故障前后采样，仅能查看首次故障详情。")
 
     def action(self):
         if self.saved:
-            self.w.report(f"故障拍已保存 · {self.saved}")
+            self.review()
         elif not self.packet:
             self.setEnabled(False)
             self.setText("读取中…")
             self.w.send("request", "fault-sample")
         else:
             key, packet = self.key, self.packet
-            folder = self.folder or self.w.library.root / "首故障"
+            owners = [cap for cap in self.owners
+                      if (cap.evidence.report.get("first_fault") or {}).get("first_sample", key[-1]) == key[-1]]
+            folder = owners[0].path.parent if owners else self.w.library.root / "首故障"
             self.setEnabled(False)
+            for cap in owners:
+                cap.evidence.report["fault_sample"] = packet
+                cap.record["e42"] = cap.evidence.report
 
             def write():
+                # The archive queue serializes checkpoints and finalization.
+                # Patch only the packet, preserving the writer's final state.
+                for cap in owners:
+                    parent = cap.path.parent
+                    record = json.loads((parent / META).read_bytes())
+                    if record.get("round_id") != cap.record.get("round_id"):
+                        raise ValueError("原实验清单已更换")
+                    record.setdefault("e42", {})["fault_sample"] = packet
+                    write_manifest(parent, record)
                 folder.mkdir(parents=True, exist_ok=True)
                 path = unused_file(folder, f"fault_{key[0]}_{key[-1]}", ".json")
                 with path.open("x", encoding="utf8") as stream:
@@ -135,11 +214,18 @@ class FaultCapture(QPushButton):
                 if self.key == key:
                     self.setEnabled(True)
                     self.saved = path
-                    self.setText("故障拍已保存")
+                    self.setText("查看故障前后")
                     self.setToolTip(str(path))
-                self.w.report(f"故障拍已保存 · {path}")
+                if any(self.w.experiments.selected() == str(cap.path.absolute()) for cap in owners):
+                    self.w.experiments.show_entry()
+                self.w.report("首次故障已保存 · 查看故障前后")
 
             def failed(message):
+                for cap in owners:
+                    cap.evidence.report.pop("fault_sample", None)
+                if self.key != key:
+                    return
+                self.setText("重试保存故障")
                 self.setEnabled(True)
                 self.w.report(message)
 

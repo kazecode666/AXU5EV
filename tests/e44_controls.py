@@ -14,7 +14,7 @@ from scripts.motor_control_studio.charts import VOLTAGE_PHASES
 from scripts.motor_control_studio.telemetry import load_record, export_csv
 
 
-def commission(test, w, board, traffic, replies, samples, capture, *, fault=False, continuous=False):
+def commission(test, w, board, traffic, replies, samples, capture, *, fault=False, continuous=False, servo=False):
     """Exercise real input, controls, selection handshake and P0 adoption."""
     e, t = w.e4, w.workspace.tuning
     trend = w.trend_file.path
@@ -39,14 +39,17 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         start = len(traffic)
         try:
             touch(w.actions[action])
+            if action == Action.ARM:
+                test.assertFalse(e.pending or e.confirmation.isVisible())
+                test.assertEqual(w.actions[action].text(), "正在申请…")
             if e.pending:
                 test.assertNotIn(action, (Action.RELAY, Action.ENABLE, Action.SELECT, Action.SETPOINT))
                 touch(e.confirm)
-            until(lambda: e.busy is None and any(x["verb"] == "command" for x in traffic[start:]))
+            until(lambda: e.busy is None and e.permit is None and any(x["verb"] == "command" for x in traffic[start:]))
             commands = [x for x in traffic[start:] if x["verb"] == "command"]
             test.assertEqual([x["action"] for x in commands],
                              [Action.SELECT, Action.CONFIRM] if action == Action.SELECT else
-                             [Action.ARM_MBDL4 if action == Action.ARM else action])
+                             [Action.CLEAR, Action.ARM_MBDL4] if action == Action.ARM else [action])
             for cmd in commands:
                 test.assertEqual(replies[cmd["id"]]["decision"], 0, (action, replies[cmd["id"]]))
             if action == Action.SELECT:
@@ -127,7 +130,8 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
 
     def shot(name, caption):
         samples(2)
-        w.charts.show_rows(w.timeline.rows, w.trend_window.currentData())
+        if not w.pause_draw.isChecked():
+            w.charts.show_rows(w.timeline.rows, w.trend_window.currentData())
         pairs = {
             Mode.VOLTAGE: ("ud_ref_v", "uq_ref_v", "ud_v", "uq_v", "id_a", "iq_a", "vdc_v", "foc_vdc_v"),
             Mode.CURRENT: ("id_ref_a", "iq_ref_a", "id_a", "iq_a", "ud_raw_v", "uq_raw_v", "ud_v", "uq_v"),
@@ -155,6 +159,9 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         pick(mode)
         enter(values)
         draft = w.draft_values(mode)
+        if mode != Mode.VOLTAGE and not e.stepped.isChecked():
+            QTest.mouseClick(e.stepped, Qt.MouseButton.LeftButton, pos=QPoint(8, e.stepped.height()//2))
+            test.assertTrue(e.stepped.isChecked())
         act(Action.SELECT, draft)
         test.assertFalse(w.control["drive_status"] & 8)
         act(Action.ENABLE)
@@ -162,19 +169,20 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(w.control["drive_status"] & 15, 3)
         test.assertIn("驱动已使能，PWM 未输出", w.reason.text())
         if mode == Mode.VOLTAGE:
-            until(lambda: "尚未开启" in w.trace_state.text())
-            test.assertIn("短窗尚未开启", w.reason.text())
             shot("enable", "驱动已使能 · 仍须手动启动才会输出 PWM")
         if fault:
-            touch(w.fast_capture)
-            until(lambda: w.records.info.get("active") and "已就绪，等待启动" in w.trace_state.text())
+            menu = w.fast_capture.menu()
+            menu.aboutToShow.emit()
+            menu.actions()[0].trigger()
+            until(lambda: w.records.info.get("active") and "等待启动" in w.trace_state.text())
             test.assertNotIn("尚未开启", w.trace_state.toolTip())
             shot("armed", "短窗已就绪 · 等待启动首拍")
             act(Action.START)
             return
         if mask:
-            w.trace_trigger.setCurrentIndex(w.trace_trigger.findData(mask))
-            touch(w.fast_capture)
+            menu = w.fast_capture.menu()
+            menu.aboutToShow.emit()
+            menu.actions()[mask == 47].trigger()
             until(lambda: w.records.info.get("active") and w.records.info.get("channel_mask") == mask)
         if mode == Mode.POSITION:
             test.assertFalse(w.refs["position_mm"].isEnabled())
@@ -197,10 +205,72 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     if continuous:
         capture(w, root / "power.png", "供电准备 · 尚未选择控制模式", stage="E4-4B")
     # Preparing power is independent of mode selection and setpoint drafts.
-    for action in (Action.CLEAR, Action.ARM, Action.RELAY, Action.CONTACT):
+    for action in (Action.ARM, Action.RELAY, Action.CONTACT):
         act(action)
         test.assertFalse(w.control["selection_confirmed"])
     state(5)
+    if servo:
+        before = len(traffic)
+        w.nav[3].click()
+        page = w.position_page
+        until(page.apply.isEnabled)
+        test.assertIn("伺服使能后先对齐，再保持当前位置", page.message.text())
+        touch(page.apply)
+        until(lambda: w.mode.currentData() == Mode.POSITION)
+        samples(2)
+        test.assertIn("伺服使能后先对齐，再保持当前位置", page.message.text())
+        capture(w, root / "before-align.png", "位置闭环已预选 · 触点已确认，尚未对齐", stage="PR117")
+        w.nav[0].click()
+        test.assertFalse(any(x["verb"] == "command" for x in traffic[before:]))
+        test.assertFalse(w.actions[Action.SELECT].isVisible())
+        before = len(traffic)
+        menu = w.fast_capture.menu()
+        menu.aboutToShow.emit()
+        menu.actions()[0].trigger()
+        until(lambda: w.records.info.get("active") and "等待启动" in w.trace_state.text())
+        test.assertFalse(any(x["verb"] == "command" for x in traffic[before:]))
+        capture(w, root / "servo.png", "伺服使能前 · 已预选位置闭环", stage="PR117")
+        act(Action.SERVO, {})
+        state(7)
+        w.nav[3].click()
+        until(lambda: "正在初始对齐" in page.message.text())
+        until(lambda: w.records.info.get("full"))
+        test.assertFalse(w.records.downloading)
+        state(9)
+        until(lambda: "位置环就绪" in page.message.text())
+        w.nav[0].click()
+        check({})
+        test.assertTrue(w.control["e4"]["flags"] & (1 << 20))
+        test.assertAlmostEqual(w.latest["position_mm"], w.latest["position_ref_mm"], places=3)
+        test.assertEqual([x["action"] for x in traffic[before:] if x["verb"] == "command"], [Action.SERVO])
+        act(Action.HALT)
+        state(9)
+        check({})
+        act(Action.PWM_OFF)
+        state(6)
+        test.assertEqual(w.control["drive_status"] & 15, 3)
+        test.assertFalse(w.records.downloading)
+        capture(w, root / "pwm.png", "单独关闭 PWM · ENCON 和 RELCON 逻辑保持", stage="PR117")
+        act(Action.SERVO, {})
+        state(9)
+        check({})
+        test.assertAlmostEqual(w.latest["position_mm"], w.latest["position_ref_mm"], places=3)
+        with patch.object(w.records, "begin_download", side_effect=lambda path: w.records.finish_download(None)) as failed:
+            ready()
+            until(lambda: failed.called and w.download_now.isVisible())
+            samples(3)
+            test.assertEqual(failed.call_count, 1)
+            test.assertFalse(w.fast_capture.isEnabled())
+        touch(w.download_now)
+        until(lambda: w.experiments.saved_capture(w.records.info) and not w.records.downloading, 45)
+        test.assertEqual(w.records.info["count"], 256)
+        until(w.view_capture.isVisible)
+        act(Action.END)
+        state(0)
+        w.session_record.click()
+        until(lambda: not w.library.jobs.pending, 20)
+        print("PASS one SERVO incl. alignment, HALT, PWM off, explicit restart, failed save, retry, END", flush=True)
+        return
     if continuous:
         return motion(test, w, board, traffic, samples, capture, start, ready, state, touch, act, check, update)
     if fault:
@@ -212,6 +282,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(stop["first_i_limit_q24"], 25165824)
         test.assertFalse(stop["drive_status"] & 15)
         until(lambda: w.fault_capture.packet and w.records.info.get("ended_early"), 12)
+        until(lambda: "B 相" in w.reason.text())
         test.assertIn("B 相", w.reason.text())
         test.assertIn("1.5 Apeak", w.reason.text())
         shot("fault", "模拟 B 相过流 · 控制器保护停机，短窗提前结束")
@@ -223,16 +294,18 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         until(lambda: w.an706_panel.stop_check and w.an706_panel.stop_check.closed)
         test.assertEqual(w.an706_panel.stop_check.result, "passed")
         test.assertEqual(w.control["e4"]["first_sample"], stop["first_sample"])
+        until(lambda: w.fault_capture.saved, 15)
+        test.assertTrue(w.pause_draw.isChecked())
         touch(w.fault_capture)
-        until(lambda: w.fault_capture.saved)
+        test.assertTrue(w.fault_capture.context)
+        test.assertEqual(w.charts.fault_tick, w.fault_capture.packet["sample"]["tick"])
         saved = json.loads(w.fault_capture.saved.read_bytes())
         row = saved["sample"]
         test.assertEqual(row["sample_id"], stop["first_sample"])
         test.assertEqual(row["adc_lanes"][1]["raw"], 10812 + 500)
         test.assertAlmostEqual(row["ib_a"], stop["first_signed_q24"] / 2**24)
         test.assertIsNone(row["duty_u_q30"])
-        touch(w.download_now)
-        until(lambda: w.records.loaded and not w.records.downloading, 30)
+        until(lambda: w.experiments.saved_capture(w.records.info) and not w.records.downloading, 30)
         path = w.records.saved_file
         info, rows = load_record(path)
         test.assertTrue(info["triggered"] and info["ended_early"] and not info["full"])
@@ -251,7 +324,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         w.records.open_record(path)
         until(lambda: w.records.raw_path == path and w.records.loaded)
         span = f"{(rows[-1]['tick'] - rows[0]['tick']) * 1000 / info['pl_ticks_hz']:g} ms"
-        test.assertIn(span, w.experiments.heading.text())
+        test.assertIn(span.replace(" ms", " 毫秒"), w.experiments.heading.text())
         test.assertIn(span, w.experiments.overview.toPlainText())
         test.assertIn(f"完整帧 {len(rows)-1}/{len(rows)}", w.records.file_state.text())
         graph = w.records.charts
@@ -289,7 +362,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         return
     pick(Mode.SPEED)
     test.assertFalse(w.actions[Action.SELECT].isEnabled())
-    test.assertIn("先完成初始对齐", e.deck.limits.text())
+    test.assertIn("先对齐再接管", e.deck.limits.text())
     start(Mode.VOLTAGE, dict(ud_v=.125, uq_v=0))
     test.assertIsNone(w.latest.get("adopted_id_a"))
     test.assertIsNone(w.latest.get("adopted_iq_a"))
@@ -329,6 +402,19 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     shot("invalid", "越界草稿拦截 · 仍采用 iq_ref 0.18 Apeak")
     test.assertFalse(any(x["verb"] == "command" for x in traffic[mark:]))
     update(dict(id_a=0, iq_a=0), fixed=True)
+    act(Action.PWM_OFF)
+    state(6)
+    test.assertFalse(w.control["e4"]["flags"] & 128)
+    test.assertFalse(w.actions[Action.SERVO].isEnabled() or w.actions[Action.SERVO].isVisible())
+    test.assertIn("PWM 已关闭，请先伺服下使能，再重新选择调试模式并启动", w.reason.text())
+    test.assertTrue(all(w.actions[a].isEnabled() for a in (Action.PAUSE, Action.END, Action.STOP)))
+    mark = len(traffic)
+    w.actions[Action.SERVO].click()
+    samples(2)
+    test.assertFalse(e.pending or any(x["verb"] == "command" for x in traffic[mark:]))
+    capture(w, root / "fixed-off.png", "固定角电流调试 · 单独关闭 PWM", stage="PR117")
+    ready()
+    start(Mode.CURRENT, dict(id_a=.05))
     ready()
     start(Mode.ALIGNMENT, {})
     w.trend_window.setCurrentIndex(w.trend_window.findData(5))
@@ -337,8 +423,16 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     state(8)
     test.assertTrue(w.control["e4"]["flags"] & 128)
     test.assertEqual(w.control["drive_status"] & 15, 1)
+    w.nav[3].click()
+    until(lambda: "已对齐" in w.position_page.message.text())
+    w.nav[0].click()
     start(Mode.CURRENT, dict(id_a=.08, iq_a=.05))
     test.assertTrue(w.refs["fine_phase_rad"].isHidden())
+    act(Action.PWM_OFF)
+    state(6)
+    act(Action.SERVO, {})
+    state(9)
+    check(dict(id_a=0, iq_a=0))
     ready()
     w.trend_window.setCurrentIndex(w.trend_window.findData(2))
     start(Mode.SPEED, dict(speed_mm_s=5))
@@ -357,7 +451,11 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     until(lambda: w.charts.follow)
     update(dict(speed_mm_s=-12.375))
     shot("speed", "速度闭环 · 比较目标、斜坡参考与静止 QEP 反馈")
-    update(dict(speed_mm_s=0))
+    act(Action.PWM_OFF)
+    state(6)
+    act(Action.SERVO, {})
+    state(9)
+    check(dict(speed_mm_s=0))
     ready()
     with board.lock:
         board.c.fixture_move(2, 125)
@@ -390,8 +488,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     shot("position", "位置闭环 · x_ref 相对本轮行程零点，模拟 QEP 到位后发送下一目标")
     ready()
     start(Mode.CURRENT, dict(id_a=0, iq_a=.03))
-    touch(w.fast_capture)
-    until(lambda: w.records.info.get("active") and "已就绪，等待新给定生效" in w.trace_state.text())
+    menu = w.fast_capture.menu()
+    menu.aboutToShow.emit()
+    menu.actions()[0].trigger()
+    until(lambda: w.records.info.get("active") and "等待下次给定生效" in w.trace_state.text())
     shot("update-ready", "短窗已就绪 · 等待新给定实际生效")
     update(dict(iq_a=-.08))
     until(lambda: w.records.info.get("full"), 12)
@@ -399,8 +499,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     act(Action.END)
     until(lambda: w.an706_panel.stop_check and w.an706_panel.stop_check.closed)
     test.assertEqual(w.an706_panel.stop_check.result, "passed")
-    touch(w.download_now)
-    until(lambda: w.records.loaded and not w.records.downloading, 30)
+    until(lambda: w.experiments.saved_capture(w.records.info) and not w.records.downloading, 30)
     path = w.records.saved_file
     info, rows = load_record(path)
     test.assertEqual((len(rows), info["missed"]), (256, 0))
@@ -421,7 +520,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     w.nav[2].click()
     w.records.open_record(path)
     until(lambda: w.records.raw_path == path and w.records.loaded)
-    test.assertIn("25.5 ms", w.experiments.heading.text())
+    test.assertIn("25.5 毫秒", w.experiments.heading.text())
     test.assertIn("完整帧 256/256", w.experiments.overview.toPlainText())
     capture(w, root / "history.png", "高速采样回看 · 已保存 256 点", stage="E4-4B")
     (root / "adoption.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf8")
@@ -444,12 +543,9 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
 
     def download(mask):
         state(8)
-        until(lambda: w.experiments.awaiting_download() and w.download_now.isEnabled())
         test.assertTrue(w.control["armed"])
-        test.assertFalse(w.fast_capture.isEnabled())
         mark = len(traffic)
-        touch(w.download_now)
-        until(lambda: not w.experiments.awaiting_download() and not w.records.downloading, 45)
+        until(lambda: w.experiments.saved_capture(w.records.info) and not w.records.downloading, 45)
         test.assertTrue(any(x["verb"] == "drive-heartbeat" for x in traffic[mark:]))
         test.assertTrue(w.control["armed"] and w.control["drive_status"] & 127 == 49)
         path = w.records.saved_file
@@ -465,7 +561,6 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
         w.nav[0].click()
         return info
 
-    w.record_button.click()
     box = w.trend_flat_adc
     test.assertTrue(box.isVisible() and box.isEnabled() and not box.isChecked())
     QTest.mouseClick(box, Qt.MouseButton.LeftButton, pos=QPoint(8, box.height()//2))
@@ -474,7 +569,6 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     test.assertTrue(w.live_adc.isVisible())
     test.assertEqual(w.live_adc.text().count("/"), 6)
     screenshot("adc", "连续录制 · 查看 ADC 原码和端电压")
-    w.record_panel.hide()
     start(Mode.ALIGNMENT, {}, mask=47)
     until(lambda: w.latest["e4"]["align_frames"] >= 13000)
     test.assertEqual(w.latest["speed_trip_enabled"], 1)
@@ -538,13 +632,8 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     touch(page.apply)
     test.assertEqual(w.charts.indices, layout)
     test.assertEqual(w.mode.currentData(), Mode.POSITION)
-    test.assertTrue(w.e4.busy is not None or w.control["selection_confirmed"],
-                    (w.reason.text(), w.actions[Action.SELECT].isEnabled(),
-                     monotonic() - w.monitor.received, monotonic() - w.status_time))
-    until(lambda: w.control["selection_confirmed"])
-    touch(page.proxies[Action.ENABLE])
-    state(6)
-    touch(page.proxies[Action.START])
+    test.assertFalse(w.control["selection_confirmed"])
+    touch(page.proxies[Action.SERVO])
     touch(page.confirm)
     state(9)
     until(page.move.isEnabled)
@@ -739,15 +828,17 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
         tick = marker["tick"]
         i = next(i for i in range(1, ex.jump.count()) if ex.jump.itemData(i) == tick
                  and marker["label"] in ex.jump.itemText(i))
-        test.assertIn(f"#{marker['sample_id']}", ex.jump.itemText(i))
+        test.assertIn(f"#{marker['sample_id']}", ex.jump.itemData(i, Qt.ItemDataRole.ToolTipRole))
         ex.jump.setCurrentIndex(i)
         ex.jump.activated.emit(i)
         until(lambda: not w.records.csv_job and w.records.charts.positions)
         chart = w.records.charts
         nearest = chart.rows[chart.positions[0]][1]["tick"]
         test.assertEqual(abs(nearest-tick), min(abs(int(r["pl_tick [50 MHz ticks]"])-tick) for r in rows))
-        test.assertIn(str(tick), w.notice.text())
-        test.assertIn(f"{nearest-tick:+d}", w.notice.text())
+        test.assertIn("已定位到" + marker["label"], w.notice.text())
+        test.assertIn(str(tick), w.records.file_state.toolTip())
+        if nearest != tick:
+            test.assertIn(f"{abs(nearest-tick) / 50000:.3f} 毫秒", w.notice.text())
         print("PASS jump", marker, "nearest", nearest, flush=True)
     screenshot("round", "一轮趋势与两段短窗 · 按 PL 时间定位")
     print("PASS one trend", len(rows), "rows", ex.jump.count()-1, "markers; two READY saves, hold, PTP, END", flush=True)

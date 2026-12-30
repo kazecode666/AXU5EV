@@ -235,6 +235,10 @@ class Flow(unittest.TestCase):
             self.run_unified(False, bus=True, normal_end=True, power=True, delivery=case)
 
     @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
+    def test_servo(self):
+        self.run_unified(False, bus=True, normal_end=True, power=True, delivery="servo")
+
+    @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
     def test_continuous_motion(self):
         self.run_unified(False, bus=True, normal_end=True, power=True, delivery="motion")
 
@@ -651,7 +655,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app17 rejected G24+1, unsaved", flush=True)
+            print("PASS app18 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -679,14 +683,15 @@ class Flow(unittest.TestCase):
         w.identity = current
         e.refresh()
         self.assertTrue(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app17", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
-        if case not in ("correct", "modes", "fault", "motion"):
+        print("PASS app18", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
+        if case not in ("correct", "modes", "fault", "motion", "servo"):
             return
         confirm(w.actions[Action.PREPARE])
         until(lambda: w.control["e4"]["state"] == w.latest["e4"]["state"] == 3)
-        if case in ("modes", "fault", "motion"):
+        if case in ("modes", "fault", "motion", "servo"):
             from e44_controls import commission
-            return commission(self, w, board, traffic, replies, samples, capture, fault=case == "fault", continuous=case == "motion")
+            return commission(self, w, board, traffic, replies, samples, capture, fault=case == "fault", continuous=case == "motion",
+                              servo=case == "servo")
         self.power_sequence(w, board, traffic, replies, phase_offset, samples, window=True)
         self.assertEqual(w.control["drive_status"] & 15, 1)
         w.actions[Action.END].click()
@@ -699,9 +704,9 @@ class Flow(unittest.TestCase):
         self.assertFalse(any("supply_mv" in ev or "capacitor_mv" in ev for ev in events))
         self.assertEqual(a.stop_check.result, "passed")
         self.assertFalse(a.applied or a.bus.draft or e.pending)
-        until(w.records.download.isEnabled)
-        w.records.download.click()
-        until(lambda: w.records.loaded and not w.records.downloading, 30)
+        until(lambda: w.experiments.saved_capture(w.records.info) and not w.records.downloading, 30)
+        w.view_capture.click()
+        until(lambda: w.records.loaded)
         info, rows = load_record(w.records.saved_file)
         self.assertEqual((info["channel_mask"], info["missed"], len(rows)), (31, 0, 256))
         self.assertEqual(rows[-1]["tick"] - rows[0]["tick"], 1275000)
@@ -737,8 +742,11 @@ class Flow(unittest.TestCase):
             if e.pending:
                 self.assertTrue(e.confirm.isEnabled(), e.prompt.text())
                 e.confirm.click()
-            until(lambda: e.busy is None and any(x["verb"] == "command" for x in traffic[start:]))
+            until(lambda: e.busy is None and e.permit is None and any(x["verb"] == "command" for x in traffic[start:]))
             commands = [x for x in traffic[start:] if x["verb"] == "command"]
+            if action == Action.ARM:
+                self.assertEqual([x["action"] for x in commands], [Action.CLEAR, Action.ARM_MBDL4])
+                commands = commands[1:]
             if action == Action.SELECT:
                 self.assertEqual([x["action"] for x in commands], [Action.SELECT, Action.CONFIRM])
                 self.assertEqual(replies[commands[0]["id"]]["selected_revision"],
@@ -769,6 +777,7 @@ class Flow(unittest.TestCase):
             print("PASS +125/-198 mA steady and single-IRQ pulses in state", stage, flush=True)
 
         w.e4.deck.buttons[Mode.ALIGNMENT].click()
+        w.e4.stepped.click()
         act(Action.SELECT)
         with board.lock:
             if window:
@@ -784,9 +793,8 @@ class Flow(unittest.TestCase):
             until(lambda: reminder in w.reason.text())
             self.assertEqual(w.reason.text().count(reminder), 1)
             self.assertEqual(w.reason.text().splitlines()[1], reminder)
-            self.assertIn("控制器清闭锁", w.reason.text().splitlines()[0])
+            self.assertIn("申请运行许可", w.reason.text().splitlines()[0])
             self.assertNotIn(warning, w.reason.text())
-        act(Action.CLEAR)
         act(Action.ARM)
         exercise(4)
         self.assertEqual(w.control["drive_status"] & 15, 0)
@@ -838,7 +846,7 @@ class Flow(unittest.TestCase):
                 w.monitor.received, w.an706_panel.applied, w.latest = received, cfg, sample
                 e.refresh()
                 self.assertTrue(start.isEnabled())
-                self.assertIn("短窗已就绪", w.reason.text())
+                self.assertIn("等待启动", w.trace_state.text())
         act(Action.ALIGN_START)
         exercise(7)
         if window:
