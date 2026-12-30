@@ -65,6 +65,7 @@ static void fixture_prior_header(uint32_t abi, uint32_t app)
 
 EXPORT void fixture_app4_header(void) { fixture_prior_header(0x45340003u, 0x45344104u); }
 EXPORT void fixture_app7_header(void) { fixture_prior_header(0x45340004u, 0x45344105u); }
+EXPORT void fixture_app16_header(void) { fixture_prior_header(0x45340007u, 0x45344107u); }
 EXPORT void fixture_app15_header(void) { fixture_prior_header(0x45340006u, 0x45344106u); }
 EXPORT void fixture_app9_header(void) { fixture_prior_header(0x45340005u, 0x45344105u); }
 

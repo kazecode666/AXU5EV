@@ -25,7 +25,7 @@ def build(folder, run, cc):
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_SCENARIO",
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
-                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344107u",
+                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344108u",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
                     str(ROOT / "tests/e4_control.c"), str(firmware / "ax04b_adapter.c"),
                     *map(str, sorted(generated.glob("*.c"))), "-lm", "-o", str(binary)], check=True)
@@ -49,7 +49,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--params", type=Path, required=True, help="E4 d5 package with motor_params.h and r5/")
+    parser.add_argument("--params", type=Path, required=True, help="E4 d6 package with motor_params.h and r5/")
     parser.add_argument("--cases", nargs="+", help="Run selected directed scenarios only")
     options = parser.parse_args()
     if Path(options.cc).is_absolute():
@@ -66,13 +66,16 @@ if __name__ == "__main__":
                     "feedback-bad-version", "ch5-current", "precharge-current",
                     "ch5-relay", "ch5-stop", "ch5-loss", "ch5-timeout", "ch5-denied", "ch5-fault",
                     "ch5-reentry", "ch5-ramp", "ch5-exit-reject",
+                    "unload", "unload-invalid", "unload-stop", "unload-trip", "unload-post", "unload-timeout",
                     "trace", "trace-gap", "trace-delay", "cancel-align", "cancel-start", "rebound-pwm", "rebound-relay",
                          "precharge", "precharge-before", "precharge-after", "precharge-stop",
                          "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
                          "run-fault-under", "run-fault-over", "run-fault-invalid",
                          "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
-                         "pending+", "pending-", "rise+", "rise-", "exit-speed", "exit-speed-",
-                         "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-ready", "travel",
+                         "pending+", "pending-", "rise+", "rise-", "hold+", "hold-", "drop+", "drop-",
+                         "switch+", "switch-", "exit-speed", "exit-speed-", "speed-over+", "speed-over-",
+                         "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-run+", "speed-ready", "travel",
+                         "ptp-stop", "ptp-fault", "ptp-loss",
                          "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
         ("short", ["short-cal", "missing-cal"]))
     unknown = set(options.cases or ()) - {name for _, cases in plans for name in cases}

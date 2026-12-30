@@ -9,7 +9,7 @@ from PySide6.QtCore import QThread, Signal
 from scripts.motor_control_client import e4_firmware_matches, Action, Mode, MotorControlClient, RequestError
 from .ch5 import CH5_MODE
 from .e3_session import BUILD, E3Session, validate_identity
-from .parameters import D4_CONFIG, E4_APP, E4_BUILD, E4_PL, matched
+from .parameters import E4_APP, E4_BUILD, E4_PREVIOUS, E4_PL, config_for, matched
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
@@ -22,11 +22,13 @@ _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
 def previous_e4(info):
-    return (info.get("build_id") == E4_BUILD and e4_firmware_matches(info, legacy=True)
-            and info.get("application_id") == 0x45344106 and info.get("pl_interface_id") == 0x45345004
+    if info.get("build_id") != E4_PREVIOUS or not e4_firmware_matches(info, legacy=True):
+        return False
+    cfg = config_for(info)
+    pair = (0x45344106, 0x45345004) if info["e4_schema"] == 6 else (0x45344107, 0x45345005)
+    return ((info.get("application_id"), info.get("pl_interface_id")) == pair
             and info.get("hardware_profile") == 3 and info.get("adc_schema") == 2
-            and info.get("pl_hash") == D4_CONFIG["pl_hash"]
-            and info.get("params") == D4_CONFIG["fingerprint"])
+            and info.get("pl_hash") == cfg["pl_hash"] and info.get("params") == cfg["fingerprint"])
 
 
 def candidate(info):
@@ -36,13 +38,13 @@ def candidate(info):
     if not RO_ID.keys() & info.keys():
         return False
     readonly = info.get("read_only")
-    e4 = info.get("build_id") == E4_BUILD
-    expected = E4_ID if e4 else RO_ID if readonly else E2_ID
+    e4 = info.get("build_id") in (E4_BUILD, E4_PREVIOUS)
+    expected = dict(E4_ID, build_id=info["build_id"]) if e4 else RO_ID if readonly else E2_ID
     if type(readonly) is not bool or not expected.items() <= info.items():
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and not previous_e4(info) and (info.get("e4_schema") != 7 or info.get("application_id") != E4_APP
+    if e4 and not previous_e4(info) and (info.get("build_id") != E4_BUILD or info.get("e4_schema") != 8 or info.get("application_id") != E4_APP
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -52,6 +54,11 @@ def candidate(info):
             or type(info.get("r5_frame")) is not int):
         raise RequestError("A53 控制器身份或参数无效")
     return True
+
+
+def ready_download(state):
+    return (state.get("armed") and not state.get("stop_pending") and state.get("drive_status", 0) & 127 == 49
+            and state.get("e4", {}).get("state") == 8 and not state["e4"].get("wait") and state["e4"].get("target") == 1)
 
 
 def check_frame(identity, reply, previous):
@@ -134,7 +141,7 @@ class Connection(QThread):
                     self.event.emit("waiting", build)
                     client.timeout = 0.35
                     while not identity["data_valid"]:
-                        remaining = deadline - monotonic() if build == E4_BUILD else .35
+                        remaining = deadline - monotonic() if build in (E4_BUILD, E4_PREVIOUS) else .35
                         if remaining <= 0:
                             raise TimeoutError(E4_WAIT_ERROR)
                         try:
@@ -142,17 +149,17 @@ class Connection(QThread):
                                 return
                         except Empty:
                             pass
-                        if build == E4_BUILD:
+                        if build in (E4_BUILD, E4_PREVIOUS):
                             client.timeout = min(.35, deadline - monotonic())
                             if client.timeout <= 0:
                                 raise TimeoutError(E4_WAIT_ERROR)
                         try:
                             identity = client.request("version")
                         except TimeoutError as error:
-                            if build == E4_BUILD:
+                            if build in (E4_BUILD, E4_PREVIOUS):
                                 raise TimeoutError(E4_WAIT_ERROR) from error
                             raise
-                        if build == E4_BUILD and monotonic() >= deadline:
+                        if build in (E4_BUILD, E4_PREVIOUS) and monotonic() >= deadline:
                             raise TimeoutError(E4_WAIT_ERROR)
                         if not candidate(identity) or identity["build_id"] != build:
                             raise RequestError("A53 身份改变")
@@ -334,13 +341,13 @@ class Connection(QThread):
                             else:
                                 self.event.emit(topic, data)
                         elif kind == "download":
-                            if operator or sequence < stop_sequence:
+                            if (operator and not (e4 and ready_download(state))) or sequence < stop_sequence:
                                 self.event.emit("download_error", "请停驱动后重新下载历史数据")
                             elif transfer is None:
                                 transfer = client.download_steps(args[0])
                         else:
                             now = monotonic()
-                            if transfer is not None and (transfer_turn or now < deadline):
+                            if transfer is not None and (not operator or now < next_status) and (transfer_turn or now < deadline):
                                 transfer_turn = False
                                 try:
                                     self.event.emit("progress", next(transfer))

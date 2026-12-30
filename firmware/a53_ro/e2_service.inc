@@ -63,6 +63,9 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
             .schema = AX05A_SCHEMA, .action = (Ax05aAction)c->arg,
             .mode = (Ax05aMode)c->value, .selected_revision = c->revision,
             .position_mm = c->position, .speed_mm_s = c->speed,
+#ifdef E4_CONTROL
+            .plan = c->plan,
+#endif
             .id_a = c->id, .iq_a = c->iq, .fine_phase_rad = c->phase
         });
         out->firmware_id = reply.request_id;
@@ -103,15 +106,22 @@ static void execute(Snapshot *s, const Call *c, uint32_t frame, bool stop)
         break;
 #endif
     case E2_TRACE_START:
+#ifdef E4_CONTROL
+        out->ok = e4_start_capture(c->arg, c->value);
+#else
         out->ok = ax05a_trace_start(c->arg);
+#endif
         break;
     case E2_TRACE_STOP:
         ax05a_trace_stop();
         out->ok = 1;
         break;
     case E2_TRACE_READ:
-        if (!ax05a_control_status().armed)
-            out->ok = ax05a_trace_read(c->arg, c->value, &out->record);
+#ifndef E4_CONTROL
+        if (ax05a_control_status().armed) break;
+#endif
+        /* E4 checks live ARM, stage and capture ownership on R5 itself. */
+        out->ok = ax05a_trace_read(c->arg, c->value, &out->record);
         break;
     }
     out->tick = ax05a_an706_receipt_tick();

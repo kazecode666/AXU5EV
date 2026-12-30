@@ -13,6 +13,10 @@ for index=1:numel(names)
     assignin(workspace,name,parameters.(name));
 end
 if strcmp(model,'AXU5EV_Motor_Control_System')
+    % Independent E4 ceiling. Legacy commands still use v_ref_max/V_pos_max_mmps.
+    source=fileparts(fileparts(fileparts(mfilename('fullpath'))));
+    e4=jsondecode(fileread(fullfile(source,'MotorControl','e4.json')));
+    assignin(workspace,'E4_Speed_Max_mmps',e4.v_max);
     signals={'Init_Done','Init_State_Num','id_init_ref','Angle_Init_EN', ...
         'Theta_Offset_auto','x_align_mm_latch'};
     for index=1:numel(signals)

@@ -1,7 +1,8 @@
 {
   "u_test_limit": 0.5,
   "i_trip": 1.5,
-  "v_trip": 30,
+  "v_trip": 100,
+  "v_max": 30,
   "v_margin": 10,
   "u_gain": 0.0030517578125,
   "policy": {

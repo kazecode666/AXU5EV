@@ -2,9 +2,9 @@
 import json
 from unittest.mock import patch
 from zipfile import ZipFile
-from math import isclose
+from math import isclose, isnan
 from time import monotonic
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -14,7 +14,7 @@ from scripts.motor_control_studio.charts import VOLTAGE_PHASES
 from scripts.motor_control_studio.telemetry import load_record, export_csv
 
 
-def commission(test, w, board, traffic, replies, samples, capture, *, fault=False):
+def commission(test, w, board, traffic, replies, samples, capture, *, fault=False, continuous=False):
     """Exercise real input, controls, selection handshake and P0 adoption."""
     e, t = w.e4, w.workspace.tuning
     trend = w.trend_file.path
@@ -28,9 +28,11 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
 
     def touch(item):
         until(lambda: item.isEnabled() and item.isVisible() and w.fresh_status() and e.fresh_sample()
-              and monotonic() - w.monitor.received < .12)
+              and monotonic() - min(w.monitor.received, w.status_time) < .15, 12)
         QTest.mousePress(item, Qt.MouseButton.LeftButton)
         w.update_shared()
+        test.assertTrue(item.isDown(), (item.text(), w.reason.text(), item.isEnabled(),
+                                         monotonic() - w.monitor.received, monotonic() - w.status_time))
         QTest.mouseRelease(item, Qt.MouseButton.LeftButton)
 
     def act(action, expected=None):
@@ -149,25 +151,12 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         act(Action.SETPOINT, draft)
         check(draft, fixed=fixed)
 
-    def start(mode, values):
+    def start(mode, values, mask=None):
         pick(mode)
         enter(values)
         draft = w.draft_values(mode)
         act(Action.SELECT, draft)
         test.assertFalse(w.control["drive_status"] & 8)
-        if w.control["e4"]["state"] == 3:
-            # A changed, unsubmitted draft must invalidate the old start path.
-            enter(dict(ud_v=-.125))
-            test.assertFalse(w.actions[Action.CLEAR].isEnabled())
-            test.assertFalse(w.actions[Action.ARM].isEnabled())
-            test.assertIn("未发送", w.stage.text())
-            enter(values)
-            act(Action.CLEAR)
-            act(Action.ARM)
-            state(4)
-            act(Action.RELAY)
-            state(5)
-            act(Action.CONTACT)
         act(Action.ENABLE)
         state(6)
         test.assertEqual(w.control["drive_status"] & 15, 3)
@@ -183,6 +172,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             shot("armed", "短窗已就绪 · 等待启动首拍")
             act(Action.START)
             return
+        if mask:
+            w.trace_trigger.setCurrentIndex(w.trace_trigger.findData(mask))
+            touch(w.fast_capture)
+            until(lambda: w.records.info.get("active") and w.records.info.get("channel_mask") == mask)
         if mode == Mode.POSITION:
             test.assertFalse(w.refs["position_mm"].isEnabled())
         act(Action.ALIGN_START if mode == Mode.ALIGNMENT else Action.START)
@@ -201,6 +194,15 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     samples(3)
     state(3)
     w.trend_window.setCurrentIndex(w.trend_window.findData(2))
+    if continuous:
+        capture(w, root / "power.png", "供电准备 · 尚未选择控制模式", stage="E4-4B")
+    # Preparing power is independent of mode selection and setpoint drafts.
+    for action in (Action.CLEAR, Action.ARM, Action.RELAY, Action.CONTACT):
+        act(action)
+        test.assertFalse(w.control["selection_confirmed"])
+    state(5)
+    if continuous:
+        return motion(test, w, board, traffic, samples, capture, start, ready, state, touch, act, check, update)
     if fault:
         start(Mode.VOLTAGE, dict(ud_v=.125))
         state(11)
@@ -257,9 +259,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         graph.selection.setCurrentIndex(graph.selection.findData("ib_a"))
         test.assertAlmostEqual(graph.curves["ib_a"].yData[-1], row["ib_a"])
         if graph.rows[-2][1] is None:
-            marker = graph.isolated["ib_a"]
-            test.assertTrue(marker.isVisible())
-            test.assertAlmostEqual(marker.getData()[1][-1], row["ib_a"])
+            test.assertIsNone(graph.curves["ib_a"].opts["symbol"])
+            test.assertTrue(isnan(graph.curves["ib_a"].yData[-2]))
+            graph.place(graph.x[-1])
+            test.assertIn("ib · A", graph.cursor.text())
         test.assertIn(f"ib 有效 {len(rows)} 点", graph.stats.text())
         capture(w, root / "fault-history.png", "提前结束 · 采集漏帧为零，保护拍缺控制回读", stage="E4-4B")
         exp = w.experiments
@@ -330,7 +333,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     start(Mode.ALIGNMENT, {})
     w.trend_window.setCurrentIndex(w.trend_window.findData(5))
     until(lambda: w.latest["e4"]["align_frames"] > 12000)
-    shot("alignment", "手动初始对齐 · 仅对齐期间暂停超速判停")
+    shot("alignment", "手动初始对齐 · 超速保护保持启用")
     state(8)
     test.assertTrue(w.control["e4"]["flags"] & 128)
     test.assertEqual(w.control["drive_status"] & 15, 1)
@@ -423,3 +426,328 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
     capture(w, root / "history.png", "高速采样回看 · 已保存 256 点", stage="E4-4B")
     (root / "adoption.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf8")
     print("PASS 5 modes, 256/256, END, saved and reopened", path, flush=True)
+
+
+def motion(test, w, board, traffic, samples, capture, start, ready, state, touch, act, check, update):
+    from scripts.motor_control_studio.telemetry import ADC_FLAT_COLUMNS, export_trend
+
+    root, trend = w.library.root.parent, w.trend_file.path
+    captures = []
+    pc = w.experiments.pc
+
+    def screenshot(name, title):
+        if w.experiments.pc:
+            samples(1)
+        else:
+            QTest.qWait(120)
+        capture(w, root / (name + ".png"), title, stage="E4-4B")
+
+    def download(mask):
+        state(8)
+        until(lambda: w.experiments.awaiting_download() and w.download_now.isEnabled())
+        test.assertTrue(w.control["armed"])
+        test.assertFalse(w.fast_capture.isEnabled())
+        mark = len(traffic)
+        touch(w.download_now)
+        until(lambda: not w.experiments.awaiting_download() and not w.records.downloading, 45)
+        test.assertTrue(any(x["verb"] == "drive-heartbeat" for x in traffic[mark:]))
+        test.assertTrue(w.control["armed"] and w.control["drive_status"] & 127 == 49)
+        path = w.records.saved_file
+        info, rows = load_record(path)
+        test.assertEqual(info["channel_mask"], mask)
+        test.assertTrue(info["triggered"])
+        test.assertEqual(rows[0]["tick"], info["trigger_tick"])
+        test.assertFalse(info["missed"])
+        test.assertEqual(rows[-1]["tick"] - rows[0]["tick"], (len(rows)-1)*5000)
+        test.assertIs(w.experiments.pc, pc)
+        captures.append(path)
+        print("READY saved", info["capture_id"], mask, len(rows), rows[0]["tick"], rows[-1]["tick"], flush=True)
+        w.nav[0].click()
+        return info
+
+    w.record_button.click()
+    box = w.trend_flat_adc
+    test.assertTrue(box.isVisible() and box.isEnabled() and not box.isChecked())
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton, pos=QPoint(8, box.height()//2))
+    test.assertTrue(box.isChecked())
+    samples(2)
+    test.assertTrue(w.live_adc.isVisible())
+    test.assertEqual(w.live_adc.text().count("/"), 6)
+    screenshot("adc", "连续录制 · 查看 ADC 原码和端电压")
+    w.record_panel.hide()
+    start(Mode.ALIGNMENT, {}, mask=47)
+    until(lambda: w.latest["e4"]["align_frames"] >= 13000)
+    test.assertEqual(w.latest["speed_trip_enabled"], 1)
+    screenshot("alignment", "初始对齐 · 等待进入卸流触发")
+    state(8)
+    first = w.control["e4"]
+    test.assertEqual((first["alignment_exit_ok"], first["angle_switched"], first["align_frames"]), (1, 1, 42000))
+    test.assertTrue(download(47)["unload_trigger"])
+    w.nav[1].click()
+    w.device.select(4)
+    screenshot("origin", "两个零点与各阶段速度峰值 · 模拟编码器静止")
+    w.nav[0].click()
+    start(Mode.CURRENT, dict(id_a=.08, iq_a=.05), mask=31)
+    until(lambda: w.records.info.get("full"))
+    test.assertFalse(w.latest["fixed_angle"])
+    update(dict(iq_a=-.04))
+    ready()
+    test.assertEqual(download(31)["count"], 256)
+    test.assertNotEqual(*captures)
+    touch(w.e4.deck.buttons[Mode.SPEED])
+    until(lambda: w.mode.currentData() == Mode.SPEED)
+    limit = w.e4.deck.limit
+
+    def cap(value):
+        limit.request.setText(str(value))
+        try:
+            touch(limit.apply)
+        except AssertionError:
+            print("Limit unavailable", w.reason.text(), w.stage.text(), w.mode.currentData(),
+                  limit.isVisible(), limit.result.text(), w.e4.busy, flush=True)
+            raise
+        until(lambda: w.latest.get("v_limit") == value and w.e4.busy is None)
+        test.assertEqual(limit.effective, value)
+
+    cap(30)
+    start(Mode.SPEED, dict(speed_mm_s=-30))
+    until(lambda: w.latest.get("speed_ref_mm_s") == -30)
+    touch(w.pause_draw)
+    count = pc.count
+    cap(10)
+    until(lambda: w.latest.get("adopted_speed_mm_s") == -10)
+    test.assertGreater(pc.count, count)
+    test.assertTrue(w.pause_draw.isChecked())
+    touch(w.pause_draw)
+    until(lambda: w.latest.get("speed_ref_mm_s") == -10)
+    cap(30)
+    samples(2)
+    check(dict(speed_mm_s=-10))
+    test.assertEqual(w.refs["speed_mm_s"].value(), -10)
+    screenshot("limits", "下调后再上调 · 原目标未恢复")
+    ready()
+    with board.lock:
+        board.c.fixture_move(2, 125)
+    samples(3)
+    page = w.position_page
+    mark = len(traffic)
+    w.nav[3].click()
+    samples(2)
+    test.assertFalse(any(x["verb"] == "command" for x in traffic[mark:]))
+    layout = w.charts.indices
+    touch(page.apply)
+    test.assertEqual(w.charts.indices, layout)
+    test.assertEqual(w.mode.currentData(), Mode.POSITION)
+    test.assertTrue(w.e4.busy is not None or w.control["selection_confirmed"],
+                    (w.reason.text(), w.actions[Action.SELECT].isEnabled(),
+                     monotonic() - w.monitor.received, monotonic() - w.status_time))
+    until(lambda: w.control["selection_confirmed"])
+    touch(page.proxies[Action.ENABLE])
+    state(6)
+    touch(page.proxies[Action.START])
+    touch(page.confirm)
+    state(9)
+    until(page.move.isEnabled)
+    test.assertAlmostEqual(w.latest["adopted_position_mm"], .25)
+    test.assertAlmostEqual(w.refs["position_mm"].value(), .25)
+    page.kind.setCurrentIndex(1)
+    for k, v in dict(position_mm=.25, b_mm=1.25, cycles=1, dwell_ms=300, v_traj=26, v_pos=28).items():
+        spin = page.edits[k]
+        spin.setFocus()
+        spin.selectAll()
+        QTest.keyClicks(spin, str(v))
+    samples(2)
+    test.assertFalse(w.e4.gate.blocked, w.reason.text())
+    screenshot("plan", "有限往复 · 从 A 出发，回到 A 计一次")
+    touch(page.move)
+    until(lambda: w.latest.get("adopted_position_mm") == 1.25 and w.edits.phase == Phase.APPLIED)
+    page.edits["v_traj"].setText("15")
+    samples(3)
+    test.assertEqual(w.control["e4"]["ptp"]["v_traj"], 26)
+    test.assertEqual(w.latest["ptp_cycles"], 0)
+    test.assertFalse(page.move.isEnabled())
+    test.assertEqual(w.refs["position_mm"].value(), 1.25)
+    screenshot("position", "位置任务 · 下一次预览参数不改变本段")
+    with board.lock:
+        board.c.fixture_move(2, 500)
+    until(lambda: w.latest.get("adopted_position_mm") == .25 and w.latest["ptp_phase"] == 1)
+    with board.lock:
+        board.c.fixture_move(-2, 500)
+    until(lambda: w.latest.get("ptp_cycles") == 1 and w.latest.get("ptp_phase") == 3)
+    test.assertEqual(page.edits["v_traj"].text(), "15")
+    test.assertEqual(w.refs["position_mm"].value(), .25)
+    test.assertEqual(w.edits.baseline["position_mm"], .25)
+    test.assertEqual(sum(x.get("action") == Action.PTP for x in traffic), 1)
+    screenshot("arrived", "回到 A · 到位保持")
+    # Repeat with real Qt controls and the C loopback. The second draft must
+    # follow the held endpoint, independent of the operator's chart tools.
+    for tool in ("zoom", "pin"):
+        w.nav[0].click()
+        update(dict(position_mm=0))
+        with board.lock:
+            board.c.fixture_move(-2, 125 if tool == "zoom" else 2000)
+        w.nav[3].click()
+        until(lambda: page.move.isEnabled() and page.origin == 0)
+        test.assertIsNone(page.accepted)
+        test.assertNotIn("理论时长", page.summary.text())
+        mark = len(traffic)
+        page.kind.setCurrentIndex(1)
+        for k, v in dict(position_mm=0, b_mm=10, cycles=1, dwell_ms=20, v_traj=20).items():
+            page.edits[k].setText(str(v))
+        page.view.setCurrentIndex(0)
+        samples(2)
+        touch(page.move)
+        until(lambda: w.latest.get("adopted_position_mm") == 10 and page.accepted)
+        test.assertIn("已采用", page.summary.text())
+        page.kind.setCurrentIndex(0)
+        spin = page.edits["position_mm"]
+        spin.setFocus()
+        spin.selectAll()
+        QTest.keyClicks(spin, "4")
+        page.view.setCurrentIndex(0)
+        samples(2)
+        c = page.charts
+        test.assertEqual(page.plan[3], "10 → 4 mm")
+        test.assertLess(min(c.curves["v_plan_mm_s"].yData), 0)
+        view = c.plots[2].getViewBox()
+        if tool == "zoom":
+            view.setXRange(.04, .18, padding=0)
+            c.manual_view(2, (True, False))
+            span = view.viewRange()[0]
+        else:
+            c.restore()
+            samples(1)
+            pos = view.sceneBoundingRect().center()
+            QTest.mouseClick(c.plots[2].viewport(), Qt.MouseButton.LeftButton,
+                             pos=c.plots[2].mapFromScene(pos))
+            until(lambda: c.pinned)
+            at = c.x[c.positions[0]]
+        for sign in (1, -1):
+            for frames in (2000, 2000, 1000):
+                with board.lock:
+                    board.c.fixture_move(2*sign, frames)
+                samples(2)
+            if sign == 1:
+                until(lambda: w.latest.get("adopted_position_mm") == 0 and not w.latest["host_ready"])
+        until(lambda: page.move.isEnabled() and w.latest.get("ptp_cycles") == 1)
+        samples(2)
+        test.assertEqual(page.plan[3], "0 → 4 mm")
+        test.assertEqual(c.curves["position_ref_mm"].yData[0], 0)
+        test.assertEqual(min(c.curves["v_plan_mm_s"].yData), 0)
+        test.assertGreater(max(c.curves["v_plan_mm_s"].yData), 0)
+        if tool == "zoom":
+            test.assertEqual(view.viewRange()[0], span)
+        else:
+            test.assertTrue(c.pinned)
+            test.assertAlmostEqual(c.x[c.positions[0]], at, delta=.005)
+        screenshot(tool, "返 A 后 · 单次预览 0 → 4 mm")
+        w.nav[0].click()
+        w.nav[3].click()
+        samples(1)
+        test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"], [Action.PTP])
+        touch(page.move)
+        until(lambda: w.latest.get("adopted_position_mm") == 4 and page.accepted and w.latest["v_plan_mm_s"] > 0)
+        test.assertEqual(page.accepted[3], "0 → 4 mm")
+        test.assertIn(page.accepted[2], page.summary.text())
+        test.assertEqual([x["command_args"][3] for x in traffic[mark:] if x["verb"] == "command"], [0, 4])
+        print("PASS", tool, page.accepted[3], "v_plan", w.latest["v_plan_mm_s"],
+              "revision", w.latest["adopted_revision"], flush=True)
+        with board.lock:
+            board.c.fixture_move(2, 2000)
+        until(page.move.isEnabled)
+    screenshot("adopted", "单次 PTP · 已采用 0 → 4 mm")
+    cancelled = {}
+    for count in (2, 0):
+        for leg in (2, 3):
+            for dwell in (False, True):
+                a = w.latest["adopted_position_mm"]
+                page.kind.setCurrentIndex(1)
+                for k, value in dict(position_mm=a, b_mm=round(a+.1, 3), cycles=count, dwell_ms=700).items():
+                    page.edits[k].setText(str(value))
+                samples(1)
+                mark = len(traffic)
+                touch(page.move)
+                until(lambda: w.latest["ptp_phase"] == 1 and w.latest["ptp_leg"] == 2 and page.cancel.isEnabled())
+                if leg == 3:
+                    with board.lock:
+                        board.c.fixture_move(1, 100)
+                    until(lambda: w.latest["ptp_leg"] == 3 and w.latest["ptp_phase"] == 1)
+                revision = w.latest["adopted_revision"]
+                if dwell:
+                    with board.lock:
+                        board.c.fixture_move(1 if leg == 2 else -1, 100)
+                    until(lambda: w.latest["ptp_phase"] == 2)
+                touch(page.cancel)
+                until(lambda: w.latest["ptp_phase"] == 4)
+                if not dwell:
+                    test.assertEqual(w.latest["ptp_cycles"], 0)
+                    with board.lock:
+                        board.c.fixture_move(1 if leg == 2 else -1, 100)
+                until(lambda: page.move.isEnabled() and w.latest["host_ready"])
+                samples(2)
+                test.assertEqual(w.latest["adopted_revision"], revision)
+                test.assertEqual(w.latest["ptp_cycles"], leg-2)
+                test.assertEqual(page.values["已执行"].text(), str(leg-2))
+                test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"],
+                                 [Action.PTP, Action.CANCEL_PTP])
+                cancelled[revision] = leg-2
+                if not count and leg == 3 and not dwell:
+                    screenshot("cancel", "返程取消后续段 · 到 A 后已执行一次")
+    print("PASS cancelled returns in Qt", cancelled, flush=True)
+    touch(page.proxies[Action.PAUSE])
+    state(8)
+    w.nav[0].click()
+    act(Action.END)
+    until(lambda: w.an706_panel.stop_check and w.an706_panel.stop_check.closed)
+    test.assertEqual(w.an706_panel.stop_check.result, "passed")
+    test.assertIs(pc, w.experiments.pc)
+    w.stop_trend_button.click()
+    until(lambda: not w.library.jobs.pending)
+    rows = csv_rows(trend)
+    test.assertTrue(all(set(ADC_FLAT_COLUMNS) <= row.keys() and None not in row for row in rows))
+    test.assertTrue(any(row["e4_v_transition"] == "1" for row in rows))
+    test.assertTrue(any(row["ptp_tick"] and float(row["v_plan_mm_s [mm/s]"] or 0) != 0 for row in rows))
+    slim = root / "slim.csv"
+    export_trend(trend, slim, False)
+    test.assertFalse(set(ADC_FLAT_COLUMNS).intersection(csv_rows(slim)[0]))
+    w.nav[2].click()
+    w.records.open_record(trend)
+    until(lambda: w.experiments.opened_path == str(trend.absolute()))
+    ex = w.experiments
+    ex.choose_round.click()
+    entries = w.library.round_entries(ex.index[ex.selected()])
+    test.assertEqual(set(entries), {str(p.absolute()) for p in [trend, *captures]})
+    test.assertEqual(sum(e.get("state") == "已保存" for e in entries.values()), 3)
+    with patch("scripts.motor_control_studio.library.QFileDialog.getSaveFileName",
+               return_value=(str(root / "round.zip"), "")):
+        touch(w.library.bundle_button)
+    until(lambda: not w.library.jobs.pending, 20)
+    test.assertTrue((root / "round.zip").is_file(), w.notice.text())
+    with ZipFile(root / "round.zip") as z:
+        test.assertEqual(len(z.namelist()), 6)
+    test.assertGreater(ex.jump.count(), 8)
+    saved = json.loads((trend.parent / "experiment.json").read_bytes())["e42"]["markers"]
+    endpoints = [m for m in saved if "leg" in m]
+    test.assertEqual({m["revision"]: m["cycles"] for m in endpoints if m["revision"] in cancelled}, cancelled)
+    test.assertEqual(len(endpoints), len({m["revision"] for m in endpoints}))
+    info, short = load_record(captures[-1])
+    adopted = next(m for m in saved if m["tick"] == info["trigger_tick"] and "已采用" in m["label"])
+    test.assertEqual((adopted["tick"], adopted["sample_id"]), (short[0]["tick"], short[0]["sample_id"]))
+    test.assertGreater(adopted["observed"], adopted["tick"])
+    test.assertNotEqual(adopted["sample_id"], adopted["observed_sample_id"])
+    for marker in (adopted, next(m for m in endpoints if m["cycles"] and m["leg"] == 3)):
+        tick = marker["tick"]
+        i = next(i for i in range(1, ex.jump.count()) if ex.jump.itemData(i) == tick
+                 and marker["label"] in ex.jump.itemText(i))
+        test.assertIn(f"#{marker['sample_id']}", ex.jump.itemText(i))
+        ex.jump.setCurrentIndex(i)
+        ex.jump.activated.emit(i)
+        until(lambda: not w.records.csv_job and w.records.charts.positions)
+        chart = w.records.charts
+        nearest = chart.rows[chart.positions[0]][1]["tick"]
+        test.assertEqual(abs(nearest-tick), min(abs(int(r["pl_tick [50 MHz ticks]"])-tick) for r in rows))
+        test.assertIn(str(tick), w.notice.text())
+        test.assertIn(f"{nearest-tick:+d}", w.notice.text())
+        print("PASS jump", marker, "nearest", nearest, flush=True)
+    screenshot("round", "一轮趋势与两段短窗 · 按 PL 时间定位")
+    print("PASS one trend", len(rows), "rows", ex.jump.count()-1, "markers; two READY saves, hold, PTP, END", flush=True)

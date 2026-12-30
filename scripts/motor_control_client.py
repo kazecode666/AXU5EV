@@ -9,9 +9,14 @@ import socket
 import time
 
 
+E4_BUILD = "mbdl4-e4-unified-4"
+E4_PREVIOUS = "mbdl4-e4-unified-3"
+
+
 def e4_firmware_matches(info, *, legacy=False):
     commit = info.get("a53_commit")
-    return (info.get("e4_schema") == (6 if legacy else 7) and info.get("e4_abi") == (0x45340006 if legacy else 0x45340007)
+    schema = info.get("e4_schema")
+    return ((schema in (6, 7) if legacy else schema == 8) and info.get("e4_abi") == 0x45340000 + schema
             and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
             and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
@@ -45,6 +50,9 @@ class Action(IntEnum):
     CH5_ENTER = 25
     CH5_RELAY = 26
     CH5_EXIT = 27
+    LIMIT = 28
+    PTP = 29
+    CANCEL_PTP = 30
 
 
 class Mode(IntEnum):
@@ -122,9 +130,9 @@ class MotorControlClient:
                                          "R5_COMMIT_MISMATCH", "STOP_UNCONFIRMED", "STALE_REQUEST"):
                 raise ConnectionError(response["error"])
             if "error" not in response:
-                if (verb == "version" and response.get("build_id") == "mbdl4-e4-unified-3"
-                        and response.get("data_valid") is True and not e4_firmware_matches(response)
-                        and not e4_firmware_matches(response, legacy=True)):
+                if (verb == "version" and response.get("build_id") in (E4_BUILD, E4_PREVIOUS)
+                        and response.get("data_valid") is True
+                        and not e4_firmware_matches(response, legacy=response["build_id"] == E4_PREVIOUS)):
                     raise ConnectionError("E4 双核固件版本缺失或不匹配，请核对工作区")
                 boots = (response.get("net_boot"), response.get("boot"))
                 if self._boots is not None:
@@ -136,12 +144,12 @@ class MotorControlClient:
                                 not 0 < (frame - self._sample_frame) % 2**32 < 2**31):
                             raise ConnectionError("R5 采样未推进，请重新连接")
                         self._sample_frame = frame
-                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", "mbdl4-e4-unified-3")
+                elif (verb == "version" and response.get("build_id") in ("mbdl4-e2-1", E4_BUILD, E4_PREVIOUS)
                       and response.get("data_valid") is True):
                     self._boots = boots
-                    if response["build_id"] == "mbdl4-e4-unified-3":
+                    if response["build_id"] in (E4_BUILD, E4_PREVIOUS):
                         self._e4_identity = dict(response)
-                        self._reply_size = 8192
+                        self._reply_size = 12288 if response["build_id"] == E4_BUILD else 8192
         except (OSError, ValueError, KeyError):
             self.close()
             raise
@@ -164,9 +172,11 @@ class MotorControlClient:
         return identity
 
     def command(self, action, mode=Mode.IDLE, revision=0, *,
-                position_mm=0.0, speed_mm_s=0.0, id_a=0.0, iq_a=0.0, fine_phase_rad=0.0):
+                position_mm=0.0, speed_mm_s=0.0, id_a=0.0, iq_a=0.0, fine_phase_rad=0.0,
+                b_mm=0., v_pos=0., v_traj=0., a_traj=0., j_traj=0., repeat=0, cycles=0, dwell_ms=0):
+        task = (b_mm, v_pos, v_traj, a_traj, j_traj, int(repeat), cycles, dwell_ms) if action == Action.PTP else ()
         return self.request("command", int(action), int(mode), revision, position_mm,
-                            speed_mm_s, id_a, iq_a, fine_phase_rad)
+                            speed_mm_s, id_a, iq_a, fine_phase_rad, *task)
 
     def sample(self):
         return self.request("sample")["sample"]

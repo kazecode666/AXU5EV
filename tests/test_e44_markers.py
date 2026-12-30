@@ -104,6 +104,14 @@ class Waveforms(unittest.TestCase):
         self.app.sendEvent(chart.viewport(), hover)
         self.assertEqual(QToolTip.text(), event.toolTip())
         QToolTip.hideText()
+        # Switching layouts preserves the marker and moves it to the new
+        # first plot without rebuilding the label or leaking the old scene.
+        for layout in ((1, 12, 4), (3, 12, 1), VOLTAGE_PHASES):
+            c.choose(layout)
+            self.app.processEvents()
+            self.assertIs(c.event_lines[layout[0], rows[-1][0], message], event)
+            self.assertIs(event.scene(), c.plots[layout[0]].scene())
+            self.assertEqual(len(c.event_lines), 15)
         # Reopening a different record with the very same text and relative
         # timestamp must not inherit this record's phase or current sign.
         rows[-1] = rows[-1][0], dict(rows[-1][1], e4=dict(latch, first_phase=0, first_signed_q24=0))

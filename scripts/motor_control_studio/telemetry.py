@@ -10,6 +10,7 @@ from .ch5 import CH5_MODE
 from .style import CURVE_COLORS
 
 TICK_HZ = 50_000_000
+TREND_GAP = 0.35
 TICK_MASK = (1 << 64) - 1
 PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 设计为功率禁止",
             3: "AN706 · 仅反馈测试，电机不可运行"}
@@ -21,6 +22,7 @@ MEANINGS = {
     "ud_ref_v": "d 轴试验电压", "uq_ref_v": "q 轴试验电压", "electrical_angle_rad": "FOC 采用电角度",
     "adopted_speed_mm_s": "速度目标", "adopted_position_mm": "位置目标",
     "speed_ref_mm_s": "斜坡及保护后的速度参考", "speed_mm_s": "实际速度",
+    "v_plan_mm_s": "轨迹规划速度 · S 曲线解析值",
     "position_loop_speed_ref_mm_s": "位置环 P 输出 · 速度限幅后、斜坡前",
     "position_ref_mm": "位置参考", "position_mm": "相对位置",
     "ia_a": "A 相电流", "ib_a": "B 相电流", "ic_a": "C 相电流", "current_sum_a": "三相电流和",
@@ -57,6 +59,7 @@ PANELS = (
         ("v", "speed_mm_s", 1, "speed_valid", CURVE_COLORS[0]),
         ("v_ref", "speed_ref_mm_s", 1, "speed_valid", CURVE_COLORS[1]),
         ("v_target", "adopted_speed_mm_s", 1, None, CURVE_COLORS[3]),
+        ("v_plan", "v_plan_mm_s", 1, "position_valid", "#ba2d4c"),
         ("v_ref_pos", "position_loop_speed_ref_mm_s", 1, "position_valid", CURVE_COLORS[2]),
     )),
     ("控制器计算电压（非端电压）", "V", (
@@ -94,7 +97,9 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
              "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
              "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24",
-             "speed_trip_enabled", "first_phase", "first_signed_q24")
+             "speed_trip_enabled", "first_phase", "first_signed_q24",
+             "v_limit", "v_transition", "exit_mode", "break_mask", "break_sample", "hold_position_mm",
+             "drop_position_mm", "alignment_exit_ok", "speed_peaks", "ptp")
 
 
 ADC_VOLTS_PER_COUNT = 10 / 65536
@@ -105,7 +110,8 @@ ADC_PANELS = tuple(
     for title, unit, suffix in (("AN706 ADC 原码", "count", "raw"), ("AN706 ADC 名义输入电压（±5 V）", "V", "input_v"))
 )
 SERIES = tuple(line for _, _, lines in PANELS for line in lines) + (ENCODER_PANELS[1][2][-1],)
-ADOPTION_FIELDS = ("adopted_mode", "adopted_revision", "adopted_id_a", "adopted_iq_a", "adopted_ud_v", "adopted_uq_v",
+ADOPTION_FIELDS = ("adopted_tick", "v_limit", "v_pos", "ptp_phase", "ptp_cycles", "ptp_tick", "ptp_leg",
+                   "adopted_mode", "adopted_revision", "adopted_id_a", "adopted_iq_a", "adopted_ud_v", "adopted_uq_v",
                    "adopted_angle_rad",
                    "fixed_angle", "command_revision", "p0_version", "p0_target", "p0_valid", "pwm_receipt",
                    "stage_readback", "control_state", "foc_reference_version", "alignment_state")
@@ -117,7 +123,7 @@ TREND_COLUMNS = tuple(
     f"{line[1]} [{unit}]" for _, unit, lines in PANELS for line in lines
 ) + ("electrical_angle_rad [rad]",)
 AN706_CHANNEL_BITS = {"ia_a": 0, "ib_a": 1, "ic_a": 2, "idc_a": 3, "vdc_v": 4, "current_sum_a": 5}
-AN706_COLUMNS = {"position_loop_speed_ref_mm_s", "adopted_speed_mm_s", "adopted_position_mm", "ud_ref_v", "uq_ref_v", "electrical_angle_rad", "idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
+AN706_COLUMNS = {"v_plan_mm_s", "position_loop_speed_ref_mm_s", "adopted_speed_mm_s", "adopted_position_mm", "ud_ref_v", "uq_ref_v", "electrical_angle_rad", "idc_a", "vdc_v", "foc_vdc_v", "current_sum_a"}
 AN706_CSV_FIELDS = ("adc_schema", "adc_quality", "valid_mask", "raw_valid", "active_enable", "measurement_fault",
                     "cal_samples", "foc_vdc_valid", "convst_count", "encoder_version", "phase_count",
                     "qep_buffer_requested", "qep_receiver_ready", "qep_feedback_qualified", "qep_feedback_epoch",
@@ -248,7 +254,7 @@ def measured(sample, series):
         return value if type(value) in (int, float) and math.isfinite(value) else None
     if not sample or not sample.get("groups", 0) & group:
         return None
-    if field == "position_loop_speed_ref_mm_s" and (sample.get("mode") != 3
+    if field in ("position_loop_speed_ref_mm_s", "v_plan_mm_s") and (sample.get("mode") != 3
             or sample.get("reference_permitted") is not True):
         return None
     if field in ("adopted_speed_mm_s", "adopted_position_mm") and (
@@ -311,7 +317,8 @@ def e4_csv(sample):
             manual_permit = bool(flags & 32)
         else:
             precharged = bool(flags & 32)
-    return (*[values.get(key) for key in E4_FIELDS], bus_valid(sample), foc_bus_valid(sample),
+    return (*[json.dumps(values[key], separators=(",", ":")) if isinstance(values.get(key), (dict, list))
+              else values.get(key) for key in E4_FIELDS], bus_valid(sample), foc_bus_valid(sample),
             precharged, manual_permit, sample.get("e4_events"))
 
 
@@ -322,7 +329,7 @@ class TrendCsv:
         self.path = path
         self.flat_adc = flat_adc
         self.adc_columns = tuple((col, line) for col, line in zip(ADC_FLAT_COLUMNS, ADC_SERIES)
-                                 if flat_adc or e4 and line[1].startswith("adc_ch5_"))
+                                 if flat_adc or e4)
         self.e4 = e4
         self.count = 0
         self.stream = path.open("x", encoding="utf-8-sig", newline="")
@@ -354,10 +361,16 @@ class TrendCsv:
         self.stream.close()
 
 
+def frame_match(ticks, samples):
+    """One control frame advances the PL clock by 5000 and the uint32 ADC ID by 500."""
+    frames, remainder = divmod(ticks, 5000)
+    return remainder == 0 and (samples - frames * 500) % 2**32 == 0
+
+
 class Timeline:
     """Keep integer tick differences until conversion to seconds."""
 
-    def __init__(self, frequency=TICK_HZ, window=None, gap=0.35):
+    def __init__(self, frequency=TICK_HZ, window=None, gap=TREND_GAP):
         self.frequency = frequency
         self.window = window
         self.gap = gap
@@ -409,8 +422,7 @@ class Timeline:
             else:
                 id_mismatch = False
                 if self.last_id is not None and sample_id is not None:
-                    frames, remainder = divmod(delta, 5000)
-                    id_mismatch = remainder != 0 or (sample_id - self.last_id - frames * 500) % 2**32 != 0
+                    id_mismatch = not frame_match(delta, sample_id - self.last_id)
                 if (delta > self.gap * self.frequency or id_mismatch or tick < self.last_tick
                         or qep_epoch != self.last_qep_epoch):
                     self.interrupt()
@@ -439,7 +451,7 @@ def load_record(path):
                         or not 0 <= row["tick"] <= TICK_MASK or not 0 <= row["sample_id"] < 2**32
                         or not 0 <= row["groups"] <= 15):
                     raise ValueError("采样身份或有效组无效")
-                if info.get("channel_mask") == 31:
+                if info.get("channel_mask") in (31, 47):
                     if row["groups"] & 1 and any(type(row.get(key)) is not int for key in ("stage_readback", "control_state")):
                         raise ValueError("高速短窗缺少阶段")
                     if row.get("pwm_receipt") and row["groups"] & 8 and any(
@@ -451,6 +463,31 @@ def load_record(path):
         except (AttributeError, KeyError, StopIteration, TypeError) as error:
             raise ValueError("缺少记录元数据或采样字段") from error
     return info, rows
+
+
+def adc_text(sample):
+    raw = [adc_value(sample, line[1]) for line in ADC_SERIES[:5]]
+    return "  ".join("—" if value is None else f"{value} / {value * ADC_VOLTS_PER_COUNT:+.5f}" for value in raw)
+
+
+def export_trend(source, destination, flat):
+    """Project ADC columns on export. Never rewrite an open recording or interpolate gaps."""
+    with source.open(encoding="utf-8-sig", newline="") as src, destination.open("x", encoding="utf-8-sig", newline="") as dst:
+        reader = csv.DictReader(src)
+        fields = [k for k in reader.fieldnames if k not in ADC_FLAT_COLUMNS]
+        writer = csv.writer(dst)
+        writer.writerow([*fields, *(ADC_FLAT_COLUMNS if flat else ())])
+        for row in reader:
+            extra = []
+            if flat:
+                try:
+                    lanes = json.loads(row.get("adc_lanes") or "[]")
+                except ValueError:
+                    lanes = []
+                sample = {"adc_lanes": lanes, "raw_valid": row.get("raw_valid") in ("True", "1"),
+                          "adc_schema": 2 if row.get("adc_schema") == "2" else 0}
+                extra = [row.get(key) or adc_value(sample, line[1]) for key, line in zip(ADC_FLAT_COLUMNS, ADC_SERIES)]
+            writer.writerow([*(row[key] for key in fields), *extra])
 
 
 def flat_adc_values(sample):
@@ -474,7 +511,7 @@ def alignment_values(row):
 
 
 def export_csv(path, info, rows, flat_adc=False):
-    alignment = info.get("channel_mask") == 31
+    alignment = info.get("channel_mask") in (31, 47)
     fields = ("capture_id", "tick", "sample_id", "groups", "elapsed_s",
               "current_valid", "position_valid", "speed_valid", *(line[1] for line in SERIES), *AN706_CSV_FIELDS)
     with path.open("x", encoding="utf-8-sig", newline="") as stream:

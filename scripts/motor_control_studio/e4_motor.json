@@ -64,7 +64,7 @@
     "iq_start": 0.4,
     "iq_run": 0.05,
     "i_trip": 1.5,
-    "v_trip": 30,
+    "v_trip": 100,
     "v_margin": 10,
     "trip_ready": true,
     "trip_q24": 25165824,
@@ -82,6 +82,7 @@
     "ki_ts_q40": 797145930138.0,
     "kaw_q40": 13510947968.0,
     "u_test_limit": 0.5,
+    "v_max": 30,
     "u_test_q24": 8388608,
     "protection_source": "e4-design-v1",
     "e4": {
@@ -98,8 +99,8 @@
       "vdc_diff_mv": 1000
     }
   },
-  "fingerprint": "160c997c53cd8f60104f814f7cdc65dc1dc892d6533516b89693e9e629d9f999",
-  "pl_hash": 1120944208,
-  "pl_sha256": "c2d040507e6b6ea23d5a01537fff79c07c6c385801bf5fe52b86c24ce0bf5bc5",
-  "r5_sha256": "b69818d6b0cdaf2b5278885dee3f823bbe5fda6e137e95284b23e0fe6e8dff1e"
+  "fingerprint": "bbe2f676b7a7af7929bc99b213adeddc8e9209b2879a7c76cb6d59206414be90",
+  "pl_hash": 968149401,
+  "pl_sha256": "39b4c999052f1275f0e433eb51b194a6813299b717a9a46ec19f75ec469eaca4",
+  "r5_sha256": "cfda36e8401dd956cf04a564e6d9a016f6b619d210425832e97618c2e42f75b6"
 }

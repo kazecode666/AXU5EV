@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from e4_params import SPEC, bus_gain_q24, design, STUDIO, configure, stage, validate, validate_timing
+from e4_params import SPEC, bus_gain_q24, check_ert, design, STUDIO, configure, stage, validate, validate_timing
 
 
 def reject(label, operation, *args, **kwargs):
@@ -33,6 +33,7 @@ def check_timing(c):
 
 def check(frozen, out):
     default = out / "formal"
+    reject("stale ERT", check_ert, frozen)
     normal = stage(frozen, default)
     assert configure(default, verify=True) == normal
     assert (default / "motor.json").read_bytes() == STUDIO.read_bytes()
@@ -41,7 +42,9 @@ def check(frozen, out):
     assert c["phase_sign"] == [-1, -1, -1] and c["i_q24"] == c["dc_q24"] == 58182
     reject("mixed polarity", validate, dict(c, phase_sign=[-1, 1, -1]))
     reject("test voltage", validate, dict(c, u_test_limit=1))
-    assert c["trip_ready"] and c["trip_q24"] == 25165824 and c["v_trip"] == 30 and c["v_margin"] == 10
+    assert c["trip_ready"] and c["trip_q24"] == 25165824 and c["v_trip"] == 100 and c["v_margin"] == 10
+    assert c["v_max"] == 30 and c["v_limit"] == c["v_pos"] == c["v_traj"] == 20
+    validate(dict(c, v_limit=30, v_pos=29, v_traj=28))
     q = 1 << 24
     assert [bus_gain_q24(v/q) for v in (51200.5, 51201.5)] == [51200, 51202]
     for invalid in (0, -1, 0.5/q, 128, 128-.5/q, math.nan):
@@ -65,7 +68,16 @@ def check(frozen, out):
         ("outside envelope", dict(i_trip=2+1/q, trip_q24=2*q+1)),
         ("round up", dict(i_trip=1.5-.1/q)),
         ("zero margin", dict(v_margin=0)),
-        ("speed gap", dict(v_trip=29.999)),
+        ("stale trip", dict(v_trip=30)),
+        ("short margin", dict(v_margin=9.99)),
+        ("speed gap", dict(v_margin=71)),
+        ("invalid speed", dict(v_max=math.nan)),
+        ("excess speed", dict(v_max=30.01)),
+        ("slow deceleration", dict(acc_dn=90)),
+        ("position above limit", dict(v_pos=21)),
+        ("trajectory above position", dict(v_traj=21)),
+        ("zero acceleration", dict(a_traj=0)),
+        ("excess jerk", dict(j_traj=1001)),
         ("false disable", dict(trip_ready=False)),
     ]:
         reject(label, validate, dict(c, **diff))

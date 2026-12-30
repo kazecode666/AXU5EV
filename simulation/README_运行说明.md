@@ -1,14 +1,14 @@
 # Simulink 双入口
 
-[#107](https://github.com/kazecode666/AXU5EV/pull/107) 已合并。当前 [#108](../coordination/tasks/e4_2_preparation.md) 准备 E4-2 禁驱动应用 `app3`，沿用 R5F 模型 1.175 和原 FOC。现场 `NOT_RUN`。**只看结构用双入口，已有配套包不需要启动 MATLAB。** 重新生成前核对对应工作树、同名已加载模型的 `FileName` 和 `Dirty`，保护未保存窗口及主目录中三份本地 SLX。
+[#116 连续实验与位置控制](../coordination/tasks/e4_continuous_motion.md) 使用 `d6/app17`、R5F 模型 1.179 和封存的 T06 FOC。现场 `NOT_RUN`。**只看结构用双入口，已有配套包不需要启动 MATLAB。** 重新生成前核对对应工作树、同名已加载模型的 `FileName` 和 `Dirty`，保护未保存窗口及主目录中三份本地 SLX。
 
 | 工作 | 模型与参数 | 操作 |
 |---|---|---|
 | R5F + PL 纯仿真 | [Hybrid 闭环](closed_loop/AXU5EV_Hybrid_ClosedLoop.slx) 和 [仿真参数](closed_loop/parameters/init_AXU5EV.m) | 运行 [START_SIMULATION.m](START_SIMULATION.m) |
 | 重新生成实机算法 | [R5F 主模型](experiment/AXU5EV_Motor_Control_System.slx)、[PL 电流环](MotorControl/Motor_PL.slx) 和 [实机参数](MotorControl/init_params.m) | 按 [构建说明](MotorControl/README.md) 使用 [generate_motor](MotorControl/generate_motor.m)，会保存两份源模型，默认禁止功率启动 |
 | 实验分区查看与验证 | 同一 R5F 主模型和 [实验 PL 总模型](experiment/pl/AXU5EV_Experiment_PL_HDL.slx) | 运行 [START_EXPERIMENT.m](START_EXPERIMENT.m)，该入口不打开 Motor_PL |
-| E4 打包与构建 | [冻结 T06](MotorControl/T06.md) 的 FOC、[E4 ERT](../generated/experiment/e4_01/r5)、手写两核固件与 PL 联锁 | [生成与部署边界](MotorControl/README.md)说明何时只需生成新的 ELF，何时需要重建硬件。输出另存。 |
-| 使用现成应用 | [app3](../verification/experiment/e4/app3/README.md) 及同版 Studio，保留 [app2](../verification/experiment/e4/review1/manifest.json) 回退 | 仅在现场另行授权后按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对已有工程。无需再次运行生成器。 |
+| E4 打包与构建 | [冻结 T06](MotorControl/T06.md) 的 FOC、[E4 ERT](../generated/experiment/e4_03/r5)、手写两核固件与 PL 联锁 | [生成与部署边界](MotorControl/README.md)说明何时只需生成新的 ELF，何时需要重建硬件。输出另存。 |
+| 使用现成应用 | [d6/app17](../verification/experiment/e4/review116/MODEL.md) 及同版 Studio，保留 [d5/app16](../verification/experiment/e4/review115/README.md) 整套回退 | 仅在现场另行授权后按[本轮索引](../coordination/tasks/e4_continuous_motion.md)核对已有工程。无需再次运行生成器。 |
 
 `closed_loop` 独立维护纯仿真。`experiment` 提供正式 R5F 源、参数映射和生成函数，需与 `MotorControl` 一同保留。不要递归添加整个仓库。根目录的 axu5ev_project_root 和 axu5ev_simulation_paths 供显式入口定位工程。
 
@@ -28,7 +28,7 @@
 
 运行 [START_EXPERIMENT.m](START_EXPERIMENT.m)，打开 [AXU5EV_Motor_Control_System.slx](experiment/AXU5EV_Motor_Control_System.slx)。实机算法、函数和参数位于 `experiment/{r5,pl,parameters,scripts}`，与纯仿真源分别维护。参数快照存入实机模型的 ModelWorkspace。
 
-[axu5ev_experiment_parameters.m](experiment/parameters/axu5ev_experiment_parameters.m)把 [init_params.m](MotorControl/init_params.m) 的值映射到模型参数。`axu5ev_experiment('parameters')` 显式刷新停止且已保存的实机模型，写入内存后可显式保存实机源。普通打开保留已有参数和未保存编辑。
+[axu5ev_experiment_parameters.m](experiment/parameters/axu5ev_experiment_parameters.m)把 [init_params.m](MotorControl/init_params.m) 的值映射到模型参数。R5F 工作区还从 [e4.json](MotorControl/e4.json) 读取工程速度上限，核对[速度分层与生成证据](../verification/experiment/e4/review116/MODEL.md)。`axu5ev_experiment('parameters')` 显式刷新停止且已保存的实机模型，写入内存后可显式保存实机源。普通打开保留已有参数和未保存编辑。
 
 以下均为 **实验分区** 的检查或生成。默认 `generate_pl` 用实验总模型选择 AN706、编码器角、占空比转换、FOC 与控制角等边界。`generate_motor` 则指定 `Motor_PL.slx` 的 FOC 边界，另配 E4 的采样与联锁。两条路径的输出不能直接互换。
 
@@ -45,7 +45,7 @@ axu5ev_experiment('generate', ...
     fullfile(root,'generated','experiment','version_new'))
 ```
 
-本轮 R5F C [1.175](../generated/experiment/e4_01/r5/AXU5EV_Motor_Control_System.h) 与[生成摘要](../generated/experiment/e4_01/generation.json)配套。仅更改应用不需要重新生成。成套部署从[当前交接](../coordination/HANDOFF.md)进入。历史 AX-04B R1 的 [1.173](../generated/experiment/ax04b_r1_01/r5) 与应用 `0x41585203` 仅供对照，参考[当时的首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)。
+本轮 R5F C [1.179](../generated/experiment/e4_03/r5/AXU5EV_Motor_Control_System.h) 与[生成摘要](../generated/experiment/e4_03/generation.json)配套。仅更改应用不需要重新生成。成套部署从[当前交接](../coordination/HANDOFF.md)进入。历史 AX-04B R1 的 [1.173](../generated/experiment/ax04b_r1_01/r5) 与应用 `0x41585203` 仅供对照，参考[当时的首运行指南](../firmware/r5/motor_control/FIRST_RUN_AX04B_ZH.md)。
 
 ## 测试与历史
 

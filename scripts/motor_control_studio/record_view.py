@@ -1,8 +1,8 @@
 """Read-only presentation of archived fields. Never consult the connected controller."""
 
 from .e42_stop import RESULTS
-from .diagnostic_values import first_cause
-from .parameters import ALIGNMENT_FIRMWARE
+from .diagnostic_values import first_cause, alignment_text, exit_text
+from .parameters import D5_FIRMWARE
 from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
@@ -31,7 +31,7 @@ def parameters(entry):
         field, _, unit = key.partition(" [")
         if isinstance(value, (int, float, str)):
             name, units = PARAMS.get(field, LIMITS.get(field, (field, unit.rstrip("]"))))
-            if field == "v_trip" and device.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+            if field == "v_trip" and device.get("firmware_commit") == D5_FIRMWARE:
                 name = "速度保护（初始对齐除外）"
             if field in LIMITS and local.get("trip_ready", device.get("trip_ready")) is False:
                 value = "未配置"
@@ -50,12 +50,31 @@ def applied_text(sample):
     return f"{MODES[mode]} · 采用 #{sample['adopted_revision']}  {readings}".rstrip()
 
 
-def overview(entry):
+def overview(entry, rows=()):
     device, local, choice = snapshot_groups(entry)
     evidence = entry.get("e42") or {}
     windows = evidence.get("phase_windows", [])
     checks = evidence.get("stop_checks") or [{}]
     fault = evidence.get("first_fault") or {}
+    # app16 stored the exit counters in the trend, separate from the latch.
+    sample = next((r for _, r in rows if r and r.get("e4", {}).get("first_reason")
+                   and r["e4"].get("first_sample") == fault.get("first_sample")), {})
+    if sample:
+        fault = {**sample["e4"], **fault}
+    motion = evidence.get("motion") or fault
+    # app16 did not store relative x at the latch. Only the matched fault
+    # frame during alignment exit proves the travel reference for that run.
+    packet = evidence.get("fault_sample") or {}
+    position = packet.get("sample") or {}
+    if not (motion is fault and fault.get("first_state") == 10 and fault.get("exit_mode", 4) == 4
+            and position.get("sample_id") == fault.get("first_sample")
+            and position.get("qep_feedback_epoch") and position.get("qep_feedback_qualified")
+            and all(packet.get(k) == evidence.get("boot_ids", {}).get(k) and packet.get(k)
+                    for k in ("boot", "net_boot"))):
+        position = {}
+    if motion.get("hold_position_mm") is not None:
+        position = next((r for _, r in rows if r and r.get("position_valid")
+                         and r.get("e4", {}).get("hold_position_mm") == motion["hold_position_mm"]), {})
     operation = checks[-1].get("operation", "STOP")
     stop = RESULTS.get(checks[-1].get("result"), "未知")
     zero = "未知"
@@ -71,6 +90,14 @@ def overview(entry):
         refs = ("保持当前位置  " + refs).rstrip()
     motor = entry.get("motor") or local.get("电机") or "未知"
     cause = first_cause(fault) if fault.get("first_reason") else "未记录"
+    if fault:
+        v = fault.get("first_speed_um_s") if fault.get("first_speed_valid") else None
+        limit = fault.get("first_v_limit_um_s")
+        speed = "无效" if v is None else f"{v/1000:g} mm/s"
+        trip = "未知" if limit is None else f"±{limit/1000:g} mm/s" if limit else "未启用"
+        cause += f"\n{exit_text(fault)}\n故障拍速度 {speed} · 超速保护 {trip}"
+    if motion.get("angle_switched") or motion.get("speed_peaks"):
+        cause += "\n" + alignment_text(motion, position, history=True)
     trigger = entry.get("trigger_reference")
     detail = ("启动前确认  " + refs) if refs else ""
     if device.get("start_adoption") and not trigger:
@@ -80,7 +107,7 @@ def overview(entry):
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",
                       entry.get("sampling") or "采样信息未知", f"电机  {motor}    ·    模式  {mode.split(' · ')[-1]}",
                       detail, f"零偏  {zero}",
-                      f"首故障  {cause}    ·    {operation} 逻辑核对  {stop}", "备注  " + (entry.get("note") or "—")))
+                      f"首故障  {cause}\n{operation} 逻辑核对  {stop}", "备注  " + (entry.get("note") or "—")))
 
 
 def time_span(rows, scope):

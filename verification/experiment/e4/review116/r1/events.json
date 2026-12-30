@@ -1,0 +1,324 @@
+{
+  "source": "Offline Qt + A53/R5F C loopback, simulated PL, ERT 1.179",
+  "hardware": "NOT_RUN",
+  "studio": {
+    "head": "ac21924ef46fde35ae9d4e89c2f790bc7d71f6d3",
+    "local_edits": false
+  },
+  "firmware": "090ed6fa8052e39fbe80bfa543312b73a9924d12",
+  "trend_rows": 487,
+  "saved_markers": 62,
+  "qt_jumps": [
+    {
+      "label": "电流启动已采用 #8",
+      "tick": 382120000,
+      "sample_id": 38212000,
+      "revision": 8,
+      "exact": true,
+      "observed": 382160000,
+      "observed_sample_id": 38216000,
+      "nearest_tick": 382160000,
+      "delta_ms": 0.8
+    },
+    {
+      "label": "返 A · 最终保持",
+      "tick": 594465000,
+      "sample_id": 59446500,
+      "revision": 18,
+      "exact": true,
+      "observed": 596035000,
+      "observed_sample_id": 59603500,
+      "leg": 3,
+      "cycles": 1,
+      "nearest_tick": 593585000,
+      "delta_ms": -17.6
+    }
+  ],
+  "poll_cases": {
+    "first-a": [
+      {
+        "label": "首段到 A",
+        "leg": 1,
+        "revision": 20,
+        "sample_id": 61371500,
+        "tick": 613715000,
+        "observed": 613715000,
+        "cycles": 0
+      },
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 21,
+        "sample_id": 64771500,
+        "tick": 647715000,
+        "observed": 647715000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A",
+        "leg": 3,
+        "revision": 22,
+        "sample_id": 68171500,
+        "tick": 681715000,
+        "observed": 681715000,
+        "cycles": 1
+      },
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 23,
+        "sample_id": 71571500,
+        "tick": 715715000,
+        "observed": 715715000,
+        "cycles": 1
+      },
+      {
+        "label": "返 A · 最终保持",
+        "leg": 3,
+        "revision": 24,
+        "sample_id": 74971500,
+        "tick": 749715000,
+        "observed": 749715000,
+        "cycles": 2
+      }
+    ],
+    "dwell-0": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 25,
+        "sample_id": 77771500,
+        "tick": 777715000,
+        "observed": 778965000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A",
+        "leg": 3,
+        "revision": 26,
+        "sample_id": 80721500,
+        "tick": 807215000,
+        "observed": 808215000,
+        "cycles": 1
+      },
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 27,
+        "sample_id": 83621500,
+        "tick": 836215000,
+        "observed": 837465000,
+        "cycles": 1
+      },
+      {
+        "label": "返 A · 最终保持",
+        "leg": 3,
+        "revision": 28,
+        "sample_id": 86571500,
+        "tick": 865715000,
+        "observed": 866715000,
+        "cycles": 2
+      }
+    ],
+    "dwell-20": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 29,
+        "sample_id": 89471500,
+        "tick": 894715000,
+        "observed": 896965000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A",
+        "leg": 3,
+        "revision": 30,
+        "sample_id": 92521500,
+        "tick": 925215000,
+        "observed": 927215000,
+        "cycles": 1
+      },
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 31,
+        "sample_id": 95521500,
+        "tick": 955215000,
+        "observed": 957465000,
+        "cycles": 1
+      },
+      {
+        "label": "返 A · 最终保持",
+        "leg": 3,
+        "revision": 32,
+        "sample_id": 98571500,
+        "tick": 985715000,
+        "observed": 987715000,
+        "cycles": 2
+      }
+    ],
+    "dwell-300": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 33,
+        "sample_id": 101571500,
+        "tick": 1015715000,
+        "observed": 1031965000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A",
+        "leg": 3,
+        "revision": 34,
+        "sample_id": 106021500,
+        "tick": 1060215000,
+        "observed": 1076215000,
+        "cycles": 1
+      },
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 35,
+        "sample_id": 110421500,
+        "tick": 1104215000,
+        "observed": 1120465000,
+        "cycles": 1
+      },
+      {
+        "label": "返 A · 最终保持",
+        "leg": 3,
+        "revision": 36,
+        "sample_id": 114871500,
+        "tick": 1148715000,
+        "observed": 1164715000,
+        "cycles": 2
+      }
+    ],
+    "cancel-2-2-0": [
+      {
+        "label": "到 B · 取消后保持",
+        "leg": 2,
+        "revision": 37,
+        "sample_id": 119271500,
+        "tick": 1192715000,
+        "observed": 1193965000,
+        "cycles": 0
+      }
+    ],
+    "cancel-2-2-1": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 39,
+        "sample_id": 128621500,
+        "tick": 1286215000,
+        "observed": 1287465000,
+        "cycles": 0
+      }
+    ],
+    "cancel-2-3-0": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 41,
+        "sample_id": 137971500,
+        "tick": 1379715000,
+        "observed": 1380965000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A · 取消后保持",
+        "leg": 3,
+        "revision": 42,
+        "sample_id": 142421500,
+        "tick": 1424215000,
+        "observed": 1425215000,
+        "cycles": 1
+      }
+    ],
+    "cancel-2-3-1": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 43,
+        "sample_id": 148821500,
+        "tick": 1488215000,
+        "observed": 1489465000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A",
+        "leg": 3,
+        "revision": 44,
+        "sample_id": 153271500,
+        "tick": 1532715000,
+        "observed": 1533715000,
+        "cycles": 1
+      }
+    ],
+    "cancel-0-2-0": [
+      {
+        "label": "到 B · 取消后保持",
+        "leg": 2,
+        "revision": 45,
+        "sample_id": 159671500,
+        "tick": 1596715000,
+        "observed": 1597965000,
+        "cycles": 0
+      }
+    ],
+    "cancel-0-2-1": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 47,
+        "sample_id": 169021500,
+        "tick": 1690215000,
+        "observed": 1691465000,
+        "cycles": 0
+      }
+    ],
+    "cancel-0-3-0": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 49,
+        "sample_id": 178371500,
+        "tick": 1783715000,
+        "observed": 1784965000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A · 取消后保持",
+        "leg": 3,
+        "revision": 50,
+        "sample_id": 182821500,
+        "tick": 1828215000,
+        "observed": 1829215000,
+        "cycles": 1
+      }
+    ],
+    "cancel-0-3-1": [
+      {
+        "label": "到 B",
+        "leg": 2,
+        "revision": 51,
+        "sample_id": 189221500,
+        "tick": 1892215000,
+        "observed": 1893465000,
+        "cycles": 0
+      },
+      {
+        "label": "返 A",
+        "leg": 3,
+        "revision": 52,
+        "sample_id": 193671500,
+        "tick": 1936715000,
+        "observed": 1937715000,
+        "cycles": 1
+      }
+    ]
+  }
+}

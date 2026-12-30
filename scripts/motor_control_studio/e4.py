@@ -10,11 +10,11 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from scripts.motor_control_client import Action, Mode
 from .an706_panel import CAL_BUSY, ch5_ps_missing
 from .ch5 import CH5_MODE
-from .diagnostic_values import DISPLAY_STATES, first_cause
+from .diagnostic_values import DISPLAY_STATES, first_cause, exit_text
 from .e4_setpoints import Setpoints
 from .selection import MODES
 from .panels import button, label
-from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, config_for, power_ready
+from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, E4_PREVIOUS, config_for, power_ready
 from .style import set_alert
 from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_valid
 
@@ -56,7 +56,10 @@ def first_fault(e):
     phase, signed = e.get("first_phase"), e.get("first_signed_q24")
     current = (f"{'ABC'[phase-1]} 相 {signed/2**24:+.4f} Apeak · "
                if phase in (1, 2, 3) and signed is not None and e.get("first_current_valid") else "")
-    return (f"首故障 #{e['first_sample']} · {first_cause(e)}\n"
+    detail = exit_text(e)
+    if detail:
+        detail += "\n"
+    return (f"首故障 #{e['first_sample']} · {first_cause(e)}\n{detail}"
             f"{current}单相电流峰值 / 阈值 {first_peak_text(e)} / {e['first_i_limit_q24']/2**24:g} Apeak\n"
             f"速度 / 阈值 {first_speed_text(e)} / {protection}\ni_sum {first_sum_text(e)} · 仅供观察")
 
@@ -141,6 +144,10 @@ def permissions(s, sample, mode, same_selection, trip):
         return allowed
     if reset_ticket(s, sample):
         allowed.add(Action.CAUSE_CLEARED)
+    task = e.get("ptp", {}).get("phase") in (1, 2)
+    if phase in (1, 3, 4, 5, 8) or phase == 9 and (mode == Mode.SPEED or
+            mode == Mode.POSITION and not task and position_ready(s, sample)):
+        allowed.add(Action.LIMIT)
     if phase == 1 and off:
         allowed.update((Action.PI_RESET, Action.ALIGN_RESET))
     if not flags & 1 or not sample.get("qep_feedback_qualified"):
@@ -159,11 +166,11 @@ def permissions(s, sample, mode, same_selection, trip):
     if not trip or flags & 6 != 6:
         return allowed
     confirmed = same_selection and s["selection_confirmed"]
-    if initial and flags & 8 and confirmed and (alignment or run):
+    if initial and flags & 8:
         allowed.add(Action.ARM if s["clear_confirmed"] else Action.CLEAR)
     if not s["armed"]:
         return allowed
-    if phase == 4 and flags & 8 and bits & 31 == 16 and confirmed:
+    if phase == 4 and flags & 8 and bits & 31 == 16:
         allowed.add(Action.RELAY)
     if not flags & 32:
         return allowed
@@ -181,9 +188,13 @@ def permissions(s, sample, mode, same_selection, trip):
         allowed.add(Action.PAUSE)
     if phase == 9 and bits & 31 == 31:
         allowed.add(Action.PAUSE)
-        if (mode == s["selected_mode"] and run and s["selection_confirmed"]
-                and (mode != Mode.POSITION or position_ready(s, sample))):
-            allowed.add(Action.SETPOINT)
+        if mode == s["selected_mode"] and run and s["selection_confirmed"]:
+            if mode != Mode.POSITION:
+                allowed.add(Action.SETPOINT)
+            elif task:
+                allowed.add(Action.CANCEL_PTP)
+            elif position_ready(s, sample):
+                allowed.update((Action.SETPOINT, Action.PTP))
     return allowed
 
 
@@ -268,18 +279,17 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             return "CH5 无效或反馈过期 · 禁止吸合。"
         if phase == 4:
             return "输出仍关 · 结合电源侧实测判断预充，无法确认时勿请求吸合。"
-        if not s.get("selection_confirmed"):
-            return "请选择模式并应用给定。"
-        return "控制器已清故障，可申请运行许可。" if s.get("clear_confirmed") else "模式已确认，请点击「控制器清故障」。"
+        return "控制器已清闭锁，可申请运行许可。" if s.get("clear_confirmed") else "请核对供电条件，点击「控制器清闭锁」。"
     if phase == 6:
         return "驱动已使能，PWM 未输出。等待启动条件。"
     if phase == 5:
         return "已人工确认吸合 · 等待使能" if flags & 64 else "继电器触点待现场确认"
     if phase == 7:
-        text = f"对齐中 · {e['align_frames']} / 42000 拍"
-        if sample.get("speed_trip_enabled") == 0:
-            text += " · 超速判停未启用" + ("" if sample.get("speed_valid") else " · 测速无效")
-        return text
+        n = e["align_frames"]
+        stage = "升流" if n < 10000 else "保持" if n < 40000 else "降流" if n < 42000 else "切角"
+        speed = ("测速无效" if not sample.get("speed_valid") else "超速保护 ±100 mm/s"
+                 if sample.get("speed_trip_enabled") else "超速保护未启用或未回读")
+        return f"初始对齐 · {stage} · {n} / 42000 拍 · {speed}"
     if phase == 9:
         if s["selected_mode"] == Mode.POSITION and not position_ready(s, sample):
             if sample.get("host_receipt_revision") and sample.get("host_status") == 2:
@@ -287,7 +297,7 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
             return "位置模式等待就绪，暂不能发送目标。"
         return "更新给定可直接调整。退出本模式保留继电器，不保持位置。"
     return ("禁止态 · 继电器释放后母线仍可能带电。", "核对反馈、采样参数和实际零流。",
-            "核对三相零偏及机械基准。", "应用模式与给定，再点击控制器清故障。",
+            "核对三相零偏及机械基准。", "确认预充条件后清闭锁。",
             "已准备 · 等待继电器请求", "")[phase]
 
 
@@ -430,7 +440,7 @@ class E4Panel:
 
     @property
     def active(self):
-        return self.w.identity.get("build_id") == E4_BUILD
+        return self.w.identity.get("build_id") in (E4_BUILD, E4_PREVIOUS)
 
     def open_bus(self):
         self.w.go_task(1)
@@ -451,6 +461,9 @@ class E4Panel:
     def reset(self):
         self.cancel()
         self.last = self.busy = None
+        self.deck.limit.reset()
+        if hasattr(self.w, "position_page"):
+            self.w.position_page.reset()
         self.gate = FeedbackGate()
         self.w.accepted_selection = None
         self.w.edits.reset()
@@ -594,9 +607,11 @@ class E4Panel:
 
     def ask(self, action, text):
         w = self.w
-        w.tabs.setCurrentWidget(w.live)
-        if not w.workspace.weights[0]:
-            w.workspace.fold(0)
+        on_position = action == Action.START and w.tabs.currentWidget() is w.position_page
+        if not on_position:
+            w.tabs.setCurrentWidget(w.live)
+            if not w.workspace.weights[0]:
+                w.workspace.fold(0)
         ticket = None
         if action == Action.CAUSE_CLEARED:
             ticket = self.current_reset_ticket()
@@ -612,7 +627,8 @@ class E4Panel:
         self.confirmation.show()
         self.refresh()
         w.workspace.drive.refresh("未知")
-        w.columns.widget(0).ensureWidgetVisible(self.confirm)
+        if not on_position:
+            w.columns.widget(0).ensureWidgetVisible(self.confirm)
 
     def fresh_sample(self):
         w = self.w
@@ -723,12 +739,16 @@ class E4Panel:
         self.new[Action.CONTACT].setVisible(phase == 5 and not e["flags"] & 64)
         self.lamp.setVisible(not self.lamp_checked and phase == 1 and self.gate.can_confirm(s, sample))
         allowed = permissions(s, sample, mode, same, trip)
-        if not valid:
+        if not valid or mode == Mode.SPEED and abs(w.refs["speed_mm_s"].draft_value()) > e.get("v_limit", 0):
             allowed.difference_update((Action.SELECT, Action.SETPOINT))
         position = w.refs["position_mm"]
         outside = mode == Mode.POSITION and abs(position.draft_value()) > position.target_limit()
+        if w.edits.awaiting_hold or "id_a" in w.edits.invalid or not w.position_page.valid_task(sample):
+            allowed.discard(Action.PTP)
         if w.edits.awaiting_hold or outside:
             allowed.discard(Action.SETPOINT)
+        if w.records.downloading:
+            allowed.discard(Action.ENABLE)
         if mode == Mode.POSITION and w.refs["position_mm"].value() != 0:
             allowed.discard(Action.SELECT)
         panel = w.an706_panel
@@ -821,9 +841,11 @@ class E4Panel:
         w.prep_result.setVisible(bool(panel.operation and panel.operation.verb not in ("stop", "qep-feedback")))
         for item in w.conditions:
             item.setVisible(w.sections[1].isChecked() and not self.pending)
+        w.actions[Action.CLEAR].setText("控制器清闭锁")
         w.actions[Action.ARM].setVisible(phase == 3)
         w.actions[Action.PAUSE].setVisible(phase in (6, 9))
         w.actions[Action.SETPOINT].setVisible(phase == 9)
+        w.actions[Action.END].setText("结束本轮 · 释放继电器")
         w.actions[Action.SELECT].setVisible(phase in (3, 4, 5, 8))
         w.actions[Action.CONFIRM].hide()
         # A late poll revokes send permissions above. It must not take focus
@@ -846,6 +868,8 @@ class E4Panel:
         if w.conditions[3].text() != alignment:
             w.conditions[3].setText(alignment)
         reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied)
+        if phase == 9 and mode == Mode.POSITION and e.get("ptp", {}).get("phase") in (1, 2):
+            reason = "位置任务进行中 · 参数修改仅用于下次任务。"
         if phase == 9 and w.edits.awaiting_hold:
             reason = "等待控制器回读当前保持位置，此前不能更新给定。"
         if phase == 1 and done and not in_ch5 and panel.applied and not panel.applied.mask & 16:
@@ -853,9 +877,9 @@ class E4Panel:
                 reason = "三相已校准 · 已带出 CH5 实测结果，请确认仅应用 CH5。"
             elif not w.trend_file:
                 reason = "三相已校准 · 请开启 PC 长时趋势，记录 CH5 下发与回读。"
-        if phase in (3, 4, 5, 8) and mode == Mode.IDLE:
-            reason = "请选择控制模式，再应用给定。" if phase != 8 else reason
-        elif phase in (3, 4, 5, 8) and Action.SELECT in allowed and not same:
+        if phase == 5 and e["flags"] & 64 and mode == Mode.IDLE:
+            reason = "已确认触点 · 请选择控制模式，再应用给定。"
+        elif phase in (5, 8) and e["flags"] & 64 and Action.SELECT in allowed and not same:
             reason = "请应用模式与给定。此步不会启动 PWM。"
         elif phase == 4 and Action.RELAY in allowed:
             reason = "确认电源侧预充完成后点「请求继电器吸合」"
@@ -870,9 +894,9 @@ class E4Panel:
         if phase == 6 and allowed.intersection((Action.ALIGN_START, Action.START)):
             reason = "驱动已使能，PWM 未输出。"
             if w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
-                armed = w.records.info.get("active") and w.records.info.get("channel_mask") == 31
+                armed = w.records.info.get("active") and w.records.info.get("channel_mask") in (31, 47)
                 if armed:
-                    reason += "短窗已就绪，等待启动。"
+                    reason += "短窗已就绪，等待卸流。" if w.records.info.get("unload_trigger") else "短窗已就绪，等待启动。"
                 elif w.library.pending_trace:
                     reason += "等待短窗回执。"
                 elif w.experiments.awaiting_download():
@@ -925,7 +949,11 @@ class E4Panel:
         w.reason.setVisible(not self.pending or phase == 11 or remind)
         self.bus_voltage.setVisible(phase in range(3, 11) or phase == 1 and bool(e.get("bus_version")))
         voltage = f"{sample['vdc_v']:.3f} V · 有效" if bus_for_power(sample) else "无效或反馈过期"
-        self.bus_voltage.setText("CH5 母线 · " + voltage)
+        power = ""
+        if s and phase in range(3, 9):
+            power = (f"\n清闭锁 {'已确认' if s['clear_confirmed'] else '未确认'} · 许可 {'有' if s['armed'] else '无'}"
+                     f" · 继电器 请求 {e['target'] & 1} / 回读 {s['drive_status'] & 1}")
+        self.bus_voltage.setText("CH5 母线 · " + voltage + power)
         contact = "触点已人工确认" if e.get("flags", 0) & 64 else "触点待现场确认"
         w.drive_line.setText(f"请求阶段 {e.get('target','—')} · PL 阶段 {s['drive_status'] & 7}\n"
                              f"PWM_EN {s['drive_status'] >> 3 & 1} · {contact}" if s else "回读未知")

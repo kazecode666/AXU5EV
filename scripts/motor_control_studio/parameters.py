@@ -3,12 +3,12 @@ import hashlib
 import json
 from pathlib import Path
 
-from scripts.motor_control_client import e4_firmware_matches
+from scripts.motor_control_client import E4_BUILD, E4_PREVIOUS, e4_firmware_matches
 
-E4_BUILD = "mbdl4-e4-unified-3"
-E4_APP = 0x45344107
-E4_PL = 0x45345005
-ALIGNMENT_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
+E4_APP = 0x45344108
+E4_PL = 0x45345006
+D5_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
+ALIGNMENT_FIRMWARE = "090ed6fa8052e39fbe80bfa543312b73a9924d12"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -24,15 +24,16 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+D5_CONFIG = load_config(Path(__file__).with_name("e4_motor_d5.json"))
 D4_CONFIG = load_config(Path(__file__).with_name("e4_motor_d4.json"))
 
 
 def config_for(info):
     global E4_CONFIG
+    if info.get("build_id") == E4_PREVIOUS:
+        return D4_CONFIG if info.get("e4_schema") == 6 else D5_CONFIG
     if info.get("build_id") != E4_BUILD:
         return CONFIG
-    if info.get("e4_schema") == 6:
-        return D4_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG
@@ -43,7 +44,7 @@ def matched(info):
     if info.get("build_id") == E4_BUILD:
         c = cfg["values"]
         if (not e4_firmware_matches(info) or info.get("u_q24") != c["u_q24"]
-                or any(info.get(k) != c[k] for k in ("i_trip", "v_trip", "v_margin"))
+                or any(info.get(k) != c[k] for k in ("i_trip", "v_trip", "v_margin", "v_max"))
                 or c.get("protection_source") != "e4-design-v1" or not c.get("e4") or info.get("trip_ready") is not c["trip_ready"]
                 or info.get("trip_q24") != c["trip_q24"]
                 or info.get("protection_source") != c.get("protection_source", "disabled")
@@ -67,7 +68,7 @@ def version_matches(info):
 GROUPS = (
     ("系统与反馈", "pwm_hz:Hz dead_us:μs ts_acr:s ts_asr:s ts_pos:s rs:Ω ld:H lq:H tau:mm kf:N/A psi:Wb udc:V名义值 nm_count:nm/计数 delay_n:拍 zero_n:采样点 i_gain:A/count dc_gain:A/count u_gain:V/count phase_sign:三相符号 qep_sign:方向"),
     ("电流环", "id_limit:A给定上限 iq_limit:A给定及速度环输出上限 xi:阻尼 kp_acr:V/A ki_acr:V/(A·s) ki_ts_acr:每拍积分 kaw_acr:抗饱和 mod_max:调制限制"),
-    ("速度环", "kp_asr:A/(mm/s) ki_asr:A/mm ki_ts_asr:每拍积分 kaw_asr:抗饱和 iq_int_limit:A积分限制 v_limit:mm/s给定上限 acc_up:mm/s² acc_dn:mm/s² v_ff_eps:mm/s v_over_eps:mm/s v_zero:mm/s"),
+    ("速度环", "kp_asr:A/(mm/s) ki_asr:A/mm ki_ts_asr:每拍积分 kaw_asr:抗饱和 iq_int_limit:A积分限制 v_limit:mm/s默认给定上限 acc_up:mm/s² acc_dn:mm/s² v_ff_eps:mm/s v_over_eps:mm/s v_zero:mm/s"),
     ("位置与轨迹", "kp_pos:1/s x_dead:mm死区 v_pos:mm/s位置环限幅 v_traj:mm/s轨迹限幅 a_traj:mm/s² j_traj:mm/s³ ready_n:拍 ramp_s:s"),
     ("对齐与保护", "id_align:A对齐电流 rise_n:拍 hold_n:拍 fall_n:拍 theta_align:rad trim:rad x_soft:mm软限位 x_hard:mm故障边界 udc_min:V母线下限 udc_max:V母线上限 host_ms:ms心跳"),
     ("派生量 · motor_config.m", "align_n:拍 x_count:计数 iq_q24:Q24 id_q24:Q24 i_q24:Q24 dc_q24:Q24 u_q24:Q24 kp_q40:Q40 ki_ts_q40:Q40 kaw_q40:Q40"),
@@ -81,13 +82,15 @@ def describe(confirmed, cfg=CONFIG):
     values = cfg["values"]
     if values.get("protection_source") == "e4-design-v1":
         lines.append("simulation/MotorControl/e4.json · 工程初值，预充由操作者现场判断")
+        if "v_max" in values:
+            lines.append(f"运行上限默认 {values['v_limit']:g} mm/s · 可申请 1～{values['v_max']:g} mm/s，生效值看采样回读")
     if values.get("protection_source") == "offline-only":
         lines.append("仅限离线模拟，禁止实机使用")
     elif values.get("protection_source") == "bench-v1":
         lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
         lines.append(f"构建保护值 · 相电流 {values['i_trip']:g} A峰值，"
-                     f"常规速度阈值 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
+                     f"超速保护 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
     else:
         lines.append("实测电流、速度保护未配置，禁止启动")
     for title, fields in GROUPS:

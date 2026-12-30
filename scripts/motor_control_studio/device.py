@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (
 from scripts.motor_control_client import Action
 from .an706_panel import CAL_BUSY
 from .ch5 import CH5_MODE
-from .diagnostic_values import stop_reason
+from .diagnostic_values import stop_reason, alignment_text, PEAK_CAPTION, peak_rows
 from .telemetry import adc_value, bus_valid, foc_bus_valid
 from .e3_variables import values as e3_values
 from .parameters import config_for, matched, version_matches
-from .panels import button, label
+from .panels import button, label, rows, table
 from .style import set_alert
 
 TASKS = ("设备概览", "采样与校准", "编码器", "驱动与保护", "行程与对齐", "高级诊断")
@@ -409,11 +409,21 @@ class Device(QSplitter):
         travel.addWidget(label("相对位置从本次连续有效反馈的起点算起。确认行程零点用于核实机械基准，初始对齐另建电角度基准。"))
         self.travel = label("", "sectionTitle")
         travel.addWidget(self.travel)
+        self.alignment_evidence = label("", "diagValue")
+        self.alignment_evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        travel.addWidget(self.alignment_evidence)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
         row(travel, actions[Action.REFERENCE], compact=True)
         row(travel, button("返回实时控制应用模式与给定", lambda: w.tabs.setCurrentIndex(0)), compact=True)
         self.capabilities = label()
         travel.addWidget(self.capabilities)
+        self.peak_info = label(PEAK_CAPTION, "sectionTitle")
+        self.peak_table = table(("阶段", "峰值 v (mm/s)", "采样号", "超速保护"))
+        self.peak_table.verticalHeader().setDefaultSectionSize(24)
+        self.peak_table.setMinimumHeight(240)
+        travel.addWidget(self.peak_info)
+        travel.addWidget(self.peak_table)
+        self.last_peaks = None
         row(travel, actions[Action.ALIGN_RESET], w.fine, actions[Action.FINE_PHASE], compact=True)
         row(page, actions[Action.DRIVER_RESET], compact=True)
         self.advanced_control = QCheckBox("控制器高级操作")
@@ -507,7 +517,17 @@ class Device(QSplitter):
         zero = result(None if flags is None else flags & 1, "已确认", "未确认")
         limits = config_for(w.identity)["values"]
         travel = f"软限位 ±{limits['x_soft']} mm　故障边界 ±{limits['x_hard']} mm" if matched(w.identity) else "行程参数尚未核对"
-        self.travel.setText(f"机械零点  {zero}      电角度  {align}\n{travel}")
+        peaks = control.get("e4", {}).get("speed_peaks")
+        self.peak_info.setVisible(bool(peaks))
+        self.peak_table.setVisible(bool(peaks))
+        if peaks != self.last_peaks:
+            self.last_peaks = peaks
+            rows(self.peak_table, list(peak_rows(control.get("e4", {}))))
+            self.peak_table.setMinimumHeight(min(440, 44 + 25 * self.peak_table.rowCount()))
+        self.alignment_evidence.setVisible(w.e4.active)
+        if w.e4.active:
+            self.alignment_evidence.setText(alignment_text(control.get("e4", {}), sample))
+        self.travel.setText(f"行程零点  {zero}      初始对齐  {align}\n{travel}")
         self.capabilities.setText("驱动 F_Reset 与软件清锁存独立，见实时控制。微调不可用。" if w.e4.active else
                                   "当前配置不支持驱动复位和手动相位微调。" if drive or readonly else "仅可使用当前工程允许的工具。")
 

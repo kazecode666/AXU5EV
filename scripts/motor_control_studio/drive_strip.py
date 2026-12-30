@@ -85,7 +85,7 @@ class DriveStrip(QWidget):
         pwm = bits is not None and bits & 8
         show_value(self.pwm, "PWM " + ("未知" if bits is None else "输出" if pwm else "未输出"), "on" if pwm else "off")
         clear, status = self.quick[Action.CLEAR]
-        clear.setText("控制器清故障" if w.identity.get("mbdl4_control") or not w.identity else "清除故障")
+        clear.setText("控制器清闭锁" if w.e4.active else "控制器清故障" if w.identity.get("mbdl4_control") or not w.identity else "清除故障")
         clear.setToolTip(("解除控制器输出禁止，保留首故障记录。驱动板复位需单独操作。" if w.e4.active else "控制器清除故障")
                          + (" · 保护阈值未配置" if disabled else ""))
         show_value(status, "已确认" if s.get("clear_confirmed") else "可申请" if clear.isEnabled() else "—")

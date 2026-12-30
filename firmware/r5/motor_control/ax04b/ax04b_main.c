@@ -259,7 +259,7 @@ enum { PS_HISTORY = 512 };
 static unsigned ps_index(uint32_t id) { return (id >> 2) & (PS_HISTORY - 1u); }
 static unsigned window_end;
 static volatile struct {
-    bool waiting, update, triggered, ended;
+    bool waiting, update, unload, triggered, ended;
     uint32_t revision, id, end_id;
     uint64_t tick;
 } trigger;
@@ -402,11 +402,7 @@ static uint32_t alignment_stages, running_frames, done_version;
 static volatile StopReason trip_latch;
 static volatile bool feedback_safe;
 
-#ifdef E4_CONTROL
-static double speed_trip_limit(void);
-#else
 #define speed_trip_limit() MC_V_TRIP
-#endif
 
 static StopReason measured_trip(uint32_t sample, bool valid, double speed)
 {
@@ -489,8 +485,8 @@ static Ax04bCommand stopped_command(void)
 
 static void publish_command(const Ax04bCommand *command)
 {
-    /* Single foreground writer, IRQ reader. While the inactive slot is being
-     * copied the IRQ can see only the old slot. No allocation or retry. */
+    /* Foreground writers and E4 segment changes in the IRQ are serialized
+     * by the IRQ lock. Publish only a complete inactive slot. */
     unsigned next = active_command ^ 1u;
     command_slots[next] = *command;
     barrier();
@@ -910,6 +906,7 @@ static void frame_interrupt(void *unused)
 #ifdef E4_CONTROL
     /* Preserve the phase used for this measurement across DONE or a trip. */
     const uint8_t sample_state = (uint8_t)e4.state;
+    const bool unloading = e4.state == E4_STOPPING && e4.step == E4_UNLOAD;
 #endif
     if (dispatch == AX04B_DUPLICATE) {
         ++counters.duplicate;
@@ -932,6 +929,7 @@ static void frame_interrupt(void *unused)
 #ifdef AX05A_ONLINE
         effective = *command;
 #ifdef E4_CONTROL
+        e4_motion_limits(&effective);
         e4_exit_command(&effective);
 #endif
 #else
@@ -1233,6 +1231,7 @@ static void frame_interrupt(void *unused)
 #ifdef E4_CONTROL
             .sample_bus_valid = (e4.flags & E4_BUS_VALID) != 0u,
             .stage_readback = drive.stage_readback, .control_state = sample_state,
+            .v_limit = e4.v_limit, .v_pos = result.v_pos_mm_s, .v_plan_mm_s = result.v_plan_mm_s,
 #endif
             .host_status = host_receipt_status, .host_receipt_revision = host_receipt_revision,
             .position_mm = result.position_mm, .speed_mm_s = result.speed_mm_s,
@@ -1274,9 +1273,14 @@ static void frame_interrupt(void *unused)
             ps_frame.host_ready = false;
         }
 #ifdef E4_CONTROL
+        e4_ptp_step(&ps_frame);
+        ps_frame.ptp_phase = e4.ptp.phase;
+        ps_frame.ptp_cycles = e4.ptp.cycles;
+        ps_frame.ptp_leg = e4.ptp.leg;
+        ps_frame.ptp_tick = e4.ptp.tick;
         /* After COMMIT and ACK. Latch identity only, never read the diagnostic
          * slave or copy a second sample from the control interrupt. */
-        if (trigger.waiting && ps_frame.p0_valid && (ps_frame.stage_readback & 7u) == 7u &&
+        if (trigger.waiting && (!trigger.unload || unloading) && ps_frame.p0_valid && (ps_frame.stage_readback & 7u) == 7u &&
             (!trigger.update || (ps_frame.adopted_revision &&
                                  ps_frame.adopted_revision != trigger.revision))) {
             trigger.id = feedback.id;
@@ -1417,7 +1421,7 @@ bool motor_control_qep_feedback_enable(void)
     }
 #ifdef E4_CONTROL
     else {
-        e4 = (E4Status){.state = E4_FEEDBACK, .flags = same_power ? E4_REOPEN : 0};
+        e4 = (E4Status){.state = E4_FEEDBACK, .v_limit = MC_V_LIMIT, .flags = same_power ? E4_REOPEN : 0};
         memset(&drive, 0, sizeof(drive));
     }
 #endif
@@ -1748,8 +1752,11 @@ static Ax05aDecision validate_setpoints(const Ax05aRequest *request, Ax05aMode m
     }
     if (request->fine_phase_rad != 0 && (mode != AX05A_CURRENT || aligned))
         return AX05A_BAD_REQUEST;
+    const double v_limit = e4.v_limit;
+#else
+    const double v_limit = MC_V_LIMIT;
 #endif
-    if (fabs(request->position_mm) > MC_X_SOFT || fabs(request->speed_mm_s) > MC_V_LIMIT ||
+    if (fabs(request->position_mm) > MC_X_SOFT || fabs(request->speed_mm_s) > v_limit ||
         fabs(request->id_a) > MC_ID_LIMIT || fabs(request->iq_a) > MC_IQ_LIMIT) {
         return AX05A_OUT_OF_RANGE;
     }
@@ -1889,8 +1896,13 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
 #if defined(T11_PREVIEW) || defined(MBDL4_CONTROL)
     case AX05A_RELAY:
     case AX05A_ENABLE:
-        if (!safety.armed || safety.stop_pending || !selection_confirmed ||
-            request->selected_revision != confirmed_revision ||
+        if (!safety.armed || safety.stop_pending ||
+#ifdef E4_CONTROL
+            (request->action == AX05A_ENABLE &&
+             (!selection_confirmed || request->selected_revision != confirmed_revision)) ||
+#else
+            !selection_confirmed || request->selected_revision != confirmed_revision ||
+#endif
             command.online_mode != AX05A_IDLE || command.encon ||
             (request->action == AX05A_ENABLE) != command.relcon) {
             return AX05A_NOT_READY;
@@ -1932,6 +1944,12 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
             return AX05A_NOT_READY;
 #endif
         if (align) forget_alignment();
+#ifdef E4_CONTROL
+        if (selected.online_mode == AX05A_POSITION) {
+            drive.ptp_revision = e4.arrival_revision = 0;
+            e4.ptp = (E4Ptp){0};
+        }
+#endif
         if (!drive_at(3u)) {
             return AX05A_PENDING;
         }
@@ -1970,6 +1988,9 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
         }
         break;
     }
+#ifdef E4_CONTROL
+    case AX05A_PTP:
+#endif
     case AX05A_SETPOINT: {
         if (ax04b_build_mode == AX04B_REAL) {
             return AX05A_REAL_INHIBITED;
@@ -2005,9 +2026,17 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
                 ready_frame->command_revision != command.online_revision) {
                 return AX05A_NOT_READY;
             }
+#ifdef E4_CONTROL
+            if (request->action == AX05A_PTP && !e4_plan_valid(request))
+                return AX05A_OUT_OF_RANGE;
+            e4_begin_move(request, ready_frame->selected_position_mm);
+#endif
             command.frame[AX04B_CMD_MOVE] = 1.0 - command.frame[AX04B_CMD_MOVE];
         }
         setpoints(&command, request);
+#ifdef E4_CONTROL
+        if (request->action == AX05A_PTP) command.frame[AX04B_CMD_POSITION] = e4.ptp.target_mm;
+#endif
         break;
     }
     case AX05A_ALIGN_RESET:
@@ -2048,6 +2077,9 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
         return AX05A_BAD_REQUEST;
     }
     command.online_revision = next_revision();
+#ifdef E4_CONTROL
+    if (request->action == AX05A_PTP) drive.ptp_revision = move_pending_revision = command.online_revision;
+#endif
     if (request->action == AX05A_SETPOINT && command.online_mode == AX05A_POSITION) {
         move_pending_revision = command.online_revision;
     }
@@ -2102,7 +2134,8 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
         reply.decision = AX05A_NOT_READY;
         return reply;
     }
-    if (request->action == AX05A_PAUSE || request->action >= AX05A_PRECHARGE) {
+    if (request->action == AX05A_PAUSE ||
+        (request->action >= AX05A_PRECHARGE && request->action != AX05A_PTP)) {
         const uint32_t lock = irq_lock();
         const uint32_t status = read_rt(AX04B_STATUS);
         observe_pl_permission(status, &command_slots[active_command]);
@@ -2118,8 +2151,10 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
 #endif
         if (!internal_control()) {
             reply.decision = AX05A_REAL_INHIBITED;
+#ifndef E4_CONTROL
         } else if (!selection_confirmed || request->selected_revision != confirmed_revision) {
             reply.decision = AX05A_NOT_READY;
+#endif
         } else {
             reply.decision = arm_test() ? AX05A_ACCEPTED : AX05A_PL_DENIED;
         }
@@ -2721,17 +2756,29 @@ bool ax05a_an706_calibration(uint32_t operation, uint32_t version)
 #endif
 }
 
+#ifdef E4_CONTROL
 bool ax05a_trace_start(uint32_t groups)
+{
+    return e4_start_capture(groups, 0);
+}
+
+bool e4_start_capture(uint32_t groups, uint32_t saved)
+#else
+bool ax05a_trace_start(uint32_t groups)
+#endif
 {
     if (online_trace.active || !ax05a_trace_mask_valid(groups)) {
         return false;
     }
-    const uint32_t capture_id = online_trace.capture_id + 1u;
+    uint32_t capture_id = online_trace.capture_id + 1u;
+    if (!capture_id) ++capture_id;
     const uint32_t cpsr = irq_lock();
     if (trace_on
 #ifdef E4_CONTROL
-        || (groups == E4_ALIGN_TRACE && (e4.wait ||
-            (e4.state != E4_DRIVE_ENABLED && e4.state != E4_RUN) ||
+        || (online_trace.count && saved != online_trace.capture_id)
+        || ((groups == E4_ALIGN_TRACE || groups == E4_UNLOAD_TRACE) && (e4.wait ||
+            (e4.state != E4_DRIVE_ENABLED && e4.state != E4_RUN &&
+             !(groups == E4_UNLOAD_TRACE && e4.state == E4_ALIGNMENT)) ||
             selected.online_mode == AX05A_IDLE || !selection_confirmed))
 #endif
 #ifdef AX04B_TIMING
@@ -2746,14 +2793,15 @@ bool ax05a_trace_start(uint32_t groups)
     window_end = 0;
     trigger.triggered = false;
     trigger.ended = false;
-    trigger.update = e4.state == E4_RUN;
+    trigger.update = groups == E4_ALIGN_TRACE && e4.state == E4_RUN;
+    trigger.unload = groups == E4_UNLOAD_TRACE;
     trigger.revision = drive.adopted_revision;
-    trigger.waiting = groups == E4_ALIGN_TRACE;
+    trigger.waiting = groups == E4_ALIGN_TRACE || trigger.unload;
 #endif
     irq_unlock(cpsr);
     online_trace = (Ax05aTraceInfo){
 #ifdef E4_CONTROL
-        .update_trigger = trigger.update && groups == E4_ALIGN_TRACE,
+        .update_trigger = trigger.update, .unload_trigger = trigger.unload,
 #endif
         .schema = AX05A_SCHEMA, .application_id = ax04b_application_id,
         .pl_interface_id = AX04B_INTERFACE_ID, .hardware_profile = ax04b_build_mode,
@@ -2940,7 +2988,8 @@ static bool next_window_sample(Ax05aSample *sample)
 
 bool e4_trace_active(void)
 {
-    return online_trace.active && online_trace.channel_mask == E4_ALIGN_TRACE;
+    return online_trace.active && (online_trace.channel_mask == E4_ALIGN_TRACE ||
+        online_trace.channel_mask == E4_UNLOAD_TRACE);
 }
 #endif
 
@@ -3038,6 +3087,10 @@ bool ax05a_trace_read(uint32_t capture_id, uint32_t index, Ax05aSample *sample)
         index >= online_trace.count) {
         return false;
     }
+#ifdef E4_CONTROL
+    /* Check again on R5. A cached A53 READY snapshot cannot grant access. */
+    if (safety.armed && !e4_ready_read(&e4, mbdl4_status())) return false;
+#endif
     *sample = online_records[index];
     return true;
 }

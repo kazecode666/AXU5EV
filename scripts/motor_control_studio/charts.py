@@ -10,9 +10,9 @@ from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from .diagnostic_values import stop_reason
-from .scope import ScopeTools
+from .scope import DEFAULT_COLORS, REFERENCES, ScopeTools, signal_pen
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
-from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, REFERENCE_FIELDS, display_value, meaning
+from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, display_value, meaning
 from .telemetry import first_peak_q24, first_speed_um_s
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
@@ -45,7 +45,7 @@ def event_marker(text, e):
         warning = next((p for p in parts if any(word in p.replace("清故障", "")
                        for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))), None)
         label = warning or ("STOP" if "STOP" in parts else parts[0])
-        return {"ARM": "运行许可", "CLEAR": "控制器清故障"}.get(label, label), int(bool(warning)), tip
+        return {"ARM": "运行许可", "CLEAR": "控制器清闭锁"}.get(label, label), int(bool(warning)), tip
 
     label = "相电流超限" if code == 13 else stop_reason(code)
     if e.get("first_reason") == code:
@@ -64,6 +64,8 @@ def event_marker(text, e):
         speed = first_speed_um_s(e)
         if speed is not None:
             latch.append(f"速度 {speed/1000:g} mm/s")
+        elif e.get("first_speed_valid") == 0:
+            latch.append("故障拍速度无效")
         if limit := e.get("first_v_limit_um_s"):
             latch.append(f"速度门限 ±{limit/1000:g} mm/s")
         tip += "<br>" + " · ".join(latch)
@@ -168,13 +170,13 @@ class Charts(ScopeTools, QWidget):
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(6)
         outer.addWidget(self.splitter, 1)
+        self.planning = self.position_view = False
         self.solo = None
         self.full_sizes = []
         self.previous_stat = None
         self.colors = {}
         self.zoom_buttons = []
         self.plots, self.curves = [], {}
-        self.isolated = {}
         self.series = [lines for _, _, lines in PLOT_PANELS]
         self.markers = []
         self.event_lines = {}
@@ -223,10 +225,9 @@ class Charts(ScopeTools, QWidget):
             chart.showGrid(x=True, y=True, alpha=0.16)
             chart.hideButtons()
             for name, key, _, _, color in series:
-                reference = key in REFERENCE_FIELDS or key in ("ud_ref_v", "uq_ref_v")
-                pen_style = Qt.PenStyle.DashLine if reference else Qt.PenStyle.SolidLine
-                self.colors[key] = color
-                self.curves[key] = chart.plot(pen=pg.mkPen(color, width=1.7, style=pen_style), connect="finite")
+                self.colors[key] = DEFAULT_COLORS.get(color, color)
+                self.curves[key] = chart.plot(pen=signal_pen(key, self.colors[key]), connect="finite", antialias=True)
+                self.curves[key].setZValue(1 if key in REFERENCES else 0)
                 self.selection.addItem(f"{name}  /  {unit}", key)
                 self.selection.setItemData(self.selection.count()-1, meaning(key, name), Qt.ItemDataRole.ToolTipRole)
             chart.getViewBox().sigRangeChangedManually.connect(lambda axes, i=index: self.manual_view(i, axes))
@@ -271,9 +272,10 @@ class Charts(ScopeTools, QWidget):
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
         # Axis drags in pyqtgraph may report both mouse-enabled axes.
+        self.follow = False
+        self.locked.emit()
         if not axes[0] or (left, right) == self.synced_x:
             return
-        self.follow = False
         self.synced_x = left, right
         for index in self.indices:
             if index != source:
@@ -306,14 +308,16 @@ class Charts(ScopeTools, QWidget):
             self.resize_plots(self.full_sizes)
         self.show_events()
 
-    def set_color(self, key, color):
+    def set_color(self, key, color, *, resolve=True):
         if not QColor(color).isValid():
             return
         self.colors[key] = color
         pen = self.curves[key].opts["pen"]
         pen.setColor(QColor(color))
         self.curves[key].setPen(pen)
-        self.update_titles()
+        if resolve:
+            self.resolve_colors()
+            self.update_titles()
 
     def add_signal(self, key):
         index = next(i for i, lines in enumerate(self.series) if any(x[1] == key for x in lines))
@@ -327,13 +331,19 @@ class Charts(ScopeTools, QWidget):
             title = next(line[0] for line in self.series[index] if line[1] == key)
             legend.addItem(self.curves[key], title)
             legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
+            self.fit_legend(index)
 
     def choose(self, indices):
         indices = tuple(indices)
         self.targets.clear()
         for i in indices:
             for _, key, *_ in PLOT_PANELS[i][2]:
-                self.channels[key].setChecked(preset_visible(indices, key))
+                # set_preset refreshes titles, channel toggles and statistics
+                # once. Avoid re-laying out the plots for every single signal.
+                visible = preset_visible(indices, key)
+                with QSignalBlocker(self.channels[key]):
+                    self.channels[key].setChecked(visible)
+                self.curves[key].setVisible(visible)
         self.set_preset(indices)
 
     def set_preset(self, indices):
@@ -350,15 +360,17 @@ class Charts(ScopeTools, QWidget):
         for key, default in desired.items():
             self.move_signal(key, routes.get(key, default))
         self.targets = routes
+        self.resolve_colors()
         indices = tuple(i for i in indices if self.series[i]) or (next(i for i, x in enumerate(self.series) if x),)
         self.indices = indices
         for i, legend in enumerate(self.legends):
             legend.clear()
             if i in indices:
                 for title, key, *_ in self.series[i]:
-                    if preset_visible(indices, key) or self.curves[key].isVisible():
+                    if (not self.position_view and preset_visible(indices, key)) or self.curves[key].isVisible():
                         legend.addItem(self.curves[key], title)
                         legend.getLabel(self.curves[key]).setToolTip(meaning(key, title))
+                self.fit_legend(i)
         for frame in self.frames:
             frame.hide()
         for pos, index in enumerate(indices):
@@ -384,7 +396,8 @@ class Charts(ScopeTools, QWidget):
         if not keys:  # Moving the last signal can temporarily empty the original panel.
             return
         for n in range(self.selection.count()):
-            self.selection.view().setRowHidden(n, self.selection.itemData(n) not in keys)
+            key = self.selection.itemData(n)
+            self.selection.view().setRowHidden(n, key not in keys or self.position_view and not self.curves[key].isVisible())
         visible = [key for key in keys if self.curves[key].isVisible()]
         # Keep a valid field even with all curves off. Its reading will be a dash.
         field = preferred if preferred in visible else (visible or keys)[0]
@@ -398,8 +411,11 @@ class Charts(ScopeTools, QWidget):
             matched = self.presets.get(self.indices)
             title = matched.text() if matched and not custom else "自定义"
             self.signal_button.setText("信号" if self.signal_button.property("compact") else "信号 · " + title)
-        for i, chart in enumerate(self.plots):
+        for i in self.indices:
+            chart = self.plots[i]
             title = PLOT_PANELS[i][0]
+            if self.planning:
+                title = "规划" + title + " · 预览"
             if i == 1 and 12 in self.indices:
                 title = "d 轴电流"
             if i == 2 and getattr(self, "relative", False):
@@ -574,6 +590,8 @@ class Charts(ScopeTools, QWidget):
         self.show_rows(self.rows, self.window)
 
     def clear_cursor(self):
+        self.pinned = False
+        self.hide_tip()
         self.positions.clear()
         if self.scope_range.currentIndex() == 1:
             self.stats.set_groups(("—",))
@@ -594,7 +612,7 @@ class Charts(ScopeTools, QWidget):
         if target < self.x.min() or target > self.x.max():
             self.clear_cursor()
             return
-        self.place(target)
+        self.probe(index, event.scenePos(), pin=True)
 
     def show_events(self):
         # Associate a receipt with the next PC sample only. Keep the full
@@ -605,8 +623,19 @@ class Charts(ScopeTools, QWidget):
                   if row and row.get("e4_events")
                   and (self.event_session is None or row.get("e4_session") == self.event_session)}
         for key, line in tuple(self.event_lines.items()):
-            if key not in events or line.toolTip() != events[key][2]:
-                self.plots[key[0]].removeItem(self.event_lines.pop(key))
+            target = (index, *key[1:])
+            keep = target in events and line.toolTip() == events[target][2]
+            if keep and target == key:
+                continue
+            self.plots[key[0]].removeItem(self.event_lines.pop(key))
+            if keep:
+                # Switching chart groups moves the same event to the new
+                # top plot. Keep the label instead of typesetting it again.
+                self.plots[index].addItem(line, ignoreBounds=True)
+                self.event_lines[target] = line
+            else:
+                # The label is connected to the scene's paint signal.
+                line.deleteLater()
         for key in sorted(events.keys() - self.event_lines.keys()):
             caption, priority, tooltip = events[key]
             color = "#B03427" if priority else "#256981"
@@ -665,27 +694,12 @@ class Charts(ScopeTools, QWidget):
                            any(display_value(sample, line) is not None for line in PANELS[1][2])
                            for _, sample in self.rows)
         for line in (line for i in self.indices for line in self.series[i]):
-            data = np.array([display_value(sample, line) for _, sample in self.rows], dtype=float)
+            data = np.array([sample.get(line[1]) if self.planning else display_value(sample, line)
+                             for _, sample in self.rows], dtype=float)
             curve = self.curves[line[1]]
-            valid = np.isfinite(data)
-            single = np.count_nonzero(valid) == 1
-            curve.setData(self.x, data, connect="finite", symbol="o" if single else None,
-                          symbolSize=5, symbolBrush=self.colors[line[1]], symbolPen=None)
-            # An independent final ADC frame can follow a feedback epoch
-            # boundary. The line must break there, yet the sample itself
-            # must remain visible, even with earlier valid points.
-            lone = valid.copy()
-            lone[1:] &= ~valid[:-1]
-            lone[:-1] &= ~valid[1:]
-            key = line[1]
-            if not single and lone.any():
-                if key not in self.isolated:
-                    marker = self.isolated[key] = pg.ScatterPlotItem(size=7, pen=None)
-                    marker.setParentItem(curve)
-                self.isolated[key].setData(x=self.x[lone], y=data[lone], brush=self.colors[key])
-                self.isolated[key].show()
-            elif key in self.isolated:
-                self.isolated[key].hide()
+            # Keep lone valid samples in the source and cursor/statistics.
+            # No symbols or interpolation across gaps, even in short windows.
+            curve.setData(self.x, data, connect="finite", symbol=None)
         self.update_hints()
         if self.dq_empty != dq_empty:
             self.dq_empty = dq_empty
@@ -697,6 +711,8 @@ class Charts(ScopeTools, QWidget):
             # Scrolling every hidden axis on every poll can starve the UI.
             self.apply_range(visible_only=True)
         self.update_stats()
+        if self.hover_at and not self.pinned:
+            self.probe(*self.hover_at)
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
 
@@ -712,9 +728,9 @@ class Charts(ScopeTools, QWidget):
 
     def restore(self):
         self.follow = True
-        for plot in self.plots:
-            plot.enableAutoRange(axis=pg.ViewBox.YAxis)
-        self.apply_range()
+        for i in self.indices:
+            self.plots[i].enableAutoRange(axis=pg.ViewBox.YAxis)
+        self.apply_range(visible_only=True)
         self.clear_cursor()
         self.update_stats()
 

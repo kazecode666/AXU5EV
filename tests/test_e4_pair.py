@@ -12,8 +12,9 @@ class E4(Direct):
         self.n += 1
         self.c.fixture_e2_poll()
         line = " ".join(map(str, (self.n, *words))).encode()
-        buf = ctypes.create_string_buffer(6144)
+        buf = ctypes.create_string_buffer(12288)
         count = self.c.motor_control_reply(buf, len(buf), line, len(line))
+        self.max_reply = max(getattr(self, "max_reply", 0), count)
         row = json.loads(buf.raw[:count])
         if hasattr(self, "wire"):
             self.wire.append(dict(request=line.decode(), reply=row))
@@ -37,14 +38,14 @@ class E4(Direct):
         v = self.handshake()
         cfg = json.loads((run / "motor.json").read_bytes())
         assert v["params"] == cfg["fingerprint"] and v["pl_hash"] == cfg["pl_hash"]
-        assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24"))
+        assert all(v[k] == cfg["values"][k] for k in ("i_trip", "v_trip", "v_margin", "trip_q24", "v_max"))
         expected = getattr(self, "build_commit", None) or fixture_commit()
         assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == expected
         print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
-        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340007
-        assert v["pl_interface_id"] == 0x45345005
-        assert v["e4_schema"] == 7 and v["application_id"] == 0x45344107
-        assert v["build_id"] == "mbdl4-e4-unified-3" and v["trip_ready"] is cfg["values"]["trip_ready"]
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340008
+        assert v["pl_interface_id"] == 0x45345006
+        assert v["e4_schema"] == 8 and v["application_id"] == 0x45344108
+        assert v["build_id"] == "mbdl4-e4-unified-4" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)
         c.fixture_e4_fault(13 if not getattr(self, "reopen", False) else 8)
@@ -246,7 +247,7 @@ class E4(Direct):
         assert stages == [0,1,3,7,3,1,3,7,3,1,3,7,3,1,0]
         self.events = None
 
-    def priority(self):
+    def priority(self, trace=None):
         c = self.c
         c.EthTxPeek.argtypes = (ctypes.POINTER(ctypes.c_size_t),)
         c.EthTxPeek.restype = ctypes.c_void_p
@@ -257,14 +258,19 @@ class E4(Direct):
             c.EthTxConsume(size.value)
             return json.loads(data)
 
-        first = f"{self.n+1} trace-status\n".encode()
+        initial = f"trace-read {trace} 0" if trace else "trace-status"
+        queued = f"trace-read {trace} 1" if trace else "command 19 0 0 0 0 0 0 0"
+        first = f"{self.n+1} {initial}\n".encode()
         assert c.EthRxTryPush(first, len(first)) == 0 and c.EthNetService() == 1
-        # A complete STOP supersedes a pending contact confirmation without
-        # waiting for the previous TX buffer to drain.
-        second = f"{self.n+2} command 19 0 0 0 0 0 0 0\n{self.n+3} command 4 0 0 0 0 0 0 0\n".encode()
+        # A complete STOP supersedes a pending command or the next block
+        # without waiting for the previous TX buffer to drain.
+        second = f"{self.n+2} {queued}\n{self.n+3} command 4 0 0 0 0 0 0 0\n".encode()
         assert c.EthRxTryPush(second, len(second)) == 0 and c.EthNetService() == 0
         assert c.fixture_e2_last_pc() == self.n + 3
-        assert take()["id"] == self.n + 1 and c.EthNetService() == 1
+        pending = take()
+        assert pending["id"] == self.n + 1 and c.EthNetService() == 1
+        if trace:
+            assert pending["index"] == 0 and pending["capture_id"] == trace and pending["records"]
         reply = take()
         self.n += 3
         assert reply["id"] == self.n and not reply["drive_status"] & 31 and not reply["armed"]

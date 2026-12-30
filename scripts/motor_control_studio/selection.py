@@ -78,6 +78,9 @@ class Edits:
         self.phase = Phase.SENDING
 
     def reply(self, action, reply, mode, sent, decision):
+        if action == Action.PTP:
+            action = Action.SETPOINT
+            sent = {k: sent[k] for k in REFERENCES[Mode.POSITION]}
         if action in (Action.SELECT, Action.SETPOINT):
             self.begin(mode, sent)
             position_update = "e4" in reply and action == Action.SETPOINT and mode == Mode.POSITION
@@ -111,6 +114,28 @@ class Edits:
                     self.awaiting_hold = True
         elif action in (Action.PAUSE, Action.REFERENCE, Action.STOP) and not reply["decision"]:
             self.reset()
+
+    def follow_controller(self, state, sample):
+        """Only P0 can change the baseline on an automatic leg or a lowered speed cap."""
+        mode = state.get("selected_mode")
+        revision = sample.get("adopted_revision")
+        if (not revision or revision != state.get("dispatched_revision") or mode != self.mode
+                or not state.get("selection_confirmed") or state["e4"]["state"] != 9
+                or self.phase in (Phase.IDLE, Phase.SENDING, Phase.REJECTED) or self.awaiting_hold):
+            return
+        values = adopted(sample, mode)
+        if mode == Mode.POSITION and sample.get("ptp_phase") in (1, 2, 3, 4):
+            key = "position_mm"
+        elif mode == Mode.SPEED and revision != self.revision:
+            key = "speed_mm_s"
+        else:
+            return
+        if key not in values or (revision == self.revision and self.attempt.get(key) == values[key]):
+            return
+        old = self.attempt.get(key)
+        self.revision, self.phase = revision, Phase.WAITING
+        self.attempt[key] = self.baseline[key] = values[key]
+        return key, old
 
     def readback(self, state, sample, e4=False):
         self.applied.clear()
@@ -206,10 +231,13 @@ class Selection:
             return accepted
         return cls(Mode(mode), revision, None)
 
-    def prompt(self, draft_mode, draft):
+    def prompt(self, draft_mode, draft, *, hold=False):
         lines = [f"已确认  {MODES[self.mode]}  ·  等待手动启动"]
         if self.values is None:
             lines.append("给定数值未知 · 本次连接没有匹配的提交记录")
+        elif hold and self.mode == Mode.POSITION:
+            lines.append("启动时 x_ref 取当前位置并保持，就绪后另行提交目标。")
+            lines.append(format_values({"id_a": self.values["id_a"]}))
         elif self.values:
             lines.append(format_values(self.values) + "（本机提交）")
         else:

@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QGridLayout, QFrame, QLabel, QSizePolicy, QWidget
 
 from scripts.motor_control_client import Mode
 from .monitor import LIVE
+from .motion_limit import MotionLimit
 from .panels import button, label
 from .selection import FIELDS, MODES, Phase, adopted
 from .style import set_alert
@@ -63,6 +64,9 @@ class Setpoints:
                 row.append(cell)
             self.cells.append(row)
         layout.insertWidget(5, self.meter)
+        self.limit = MotionLimit(w)
+        layout.addWidget(self.limit)
+        self.limit.hide()
         self.grid.hide()
         self.limits.hide()
         self.meter.hide()
@@ -78,7 +82,10 @@ class Setpoints:
                 w.edits.baseline[field] = 0.
                 spin.setValue(0)
             w.mode.setCurrentIndex(w.mode.findData(mode))
-            self.plot()
+            # The position page has its own preview. Rebuilding the hidden
+            # scope here can age the feedback before SELECT and lose its view.
+            if w.tabs.currentWidget() is w.live:
+                self.plot()
         self.buttons[mode].setChecked(True)
 
     def plot(self):
@@ -119,6 +126,8 @@ class Setpoints:
     def refresh(self, status, sample, mode, phase, same, editable, outside=False):
         w = self.w
         self.grid.setVisible(w.e4.active)
+        self.limit.setVisible(w.identity.get("e4_schema") == 8 and mode in (Mode.SPEED, Mode.POSITION))
+        self.limit.refresh(status, sample)
         if not w.e4.active:
             self.limits.hide()
             self.meter.hide()
@@ -135,7 +144,7 @@ class Setpoints:
                 Mode.VOLTAGE: "每轴 ±0.5 V · 矢量限 0.9 Udc/√3\n" + fixed,
                 Mode.CURRENT: "id ±0.5 · iq ±1.2 Apeak\n" + ("角度来自 QEP" if aligned else fixed),
                 Mode.ALIGNMENT: "手动启动后升流、保持、切角、卸流。",
-                Mode.SPEED: "目标 ±20 mm/s · id ±0.5 Apeak",
+                Mode.SPEED: "速度目标受生效上限约束 · id ±0.5 Apeak",
                 Mode.POSITION: "相对本轮行程零点 ±110 mm\nid ±0.5 Apeak · 就绪后再发目标"}
         self.limits.setText(info[mode])
         self.limits.setToolTip(info[mode] + ("\n开环指令矢量最大 0.707 V。显示的是指令电压，非端电压实测值。"
@@ -168,6 +177,8 @@ class Setpoints:
         expected = fields if phase == 9 else ()
         if incomplete:
             text = "输入不完整或越界，请重新输入 " + "、".join(FIELDS[k][0] for k in sorted(incomplete))
+        elif mode == Mode.SPEED and abs(w.refs["speed_mm_s"].draft_value()) > status.get("e4", {}).get("v_limit", float("inf")):
+            text = "目标速度超出已生效上限，请调整给定或先应用新的运行上限。"
         elif outside:
             spin = w.refs["position_mm"]
             value = spin.draft_value()
