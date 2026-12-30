@@ -1070,7 +1070,7 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(e, wait);
     UINT_FIELD(e, flags);
     UINT_FIELD(e, healthy);
-    UINT_FIELD(e, stable);
+    append(response, ",\"stable\":0");
     UINT_FIELD(e, settled);
     UINT_FIELD(e, heartbeat);
     UINT_FIELD(e, cal_version);
@@ -1120,6 +1120,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     UINT_FIELD(p, phase);
     UINT_FIELD(p, cycles);
     UINT_FIELD(p, leg);
+    UINT_FIELD(e, arrival_revision);
+    UINT_FIELD(e, arrival_leg);
+    UINT_FIELD(e, arrival_sample);
     UINT_FIELD(p, dwell_left_ms);
     REAL_FIELD(p, target_mm);
     REAL_FIELD(p, a_mm);

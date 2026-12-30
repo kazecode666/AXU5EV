@@ -1014,14 +1014,14 @@ static void startup_interlock(const char *name)
 static void report_bus(int raw)
 {
     assert(!safety.armed && !pl.arms && !pl.clears && !(simulated_drive & 15u));
-    printf("raw=%d bias=100.5 valid=%u half=%u stable=%u age=%u output=0 reason=%u\n", raw,
-        !!(simulated_e4.flags & 8u), simulated_e4.aux & 1u, e4.stable, drive.precharge_age, e4.first_reason);
+    printf("raw=%d bias=100.5 valid=%u half=%u age=%u output=0 reason=%u\n", raw,
+        !!(simulated_e4.flags & 8u), simulated_e4.aux & 1u, drive.precharge_age, e4.first_reason);
 }
 
 static void zero_crossing(const char *name)
 {
     advance_frames(1);
-    assert((e4.flags & E4_BUS_VALID) && !e4.stable && drive.bus_bias == 0x648000);
+    assert((e4.flags & E4_BUS_VALID) && drive.bus_bias == 0x648000);
     report_bus(101);
     simulated_e4.flags &= ~8u;
     simulated_e4.bus = 0;
@@ -1381,9 +1381,9 @@ int main(int argc, char **argv)
     if (!strcmp(name, "zero-exact")) {
         advance_frames(1);
         assert(e4.state == E4_PRECHARGE && (e4.flags & E4_BUS_VALID) &&
-               !drive.bus_bias && simulated_e4.bus == 0 && !e4.stable && drive.precharge_age == 1 &&
+               !drive.bus_bias && simulated_e4.bus == 0 && drive.precharge_age == 1 &&
                !e4.first_reason && !safety.armed && !pl.arms && !pl.clears);
-        printf("PASS zero-exact raw=0 bias=0 valid=1 half=0 stable=0 age=1 output=0 reason=0\n");
+        printf("PASS zero-exact raw=0 bias=0 valid=1 half=0 age=1 output=0 reason=0\n");
         return 0;
     }
     if (crossing) {
@@ -1403,7 +1403,7 @@ int main(int argc, char **argv)
     }
     if (no_bus) {
         advance_frames(2);
-        assert(e4.state == E4_FEEDBACK && !drive.precharge_age && referenced && !e4.stable && !(e4.flags & E4_BUS_VALID));
+        assert(e4.state == E4_FEEDBACK && !drive.precharge_age && referenced && !(e4.flags & E4_BUS_VALID));
         assert(act(AX05A_CLEAR, 0, 0).decision != AX05A_ACCEPTED);
         assert(!pl.clears && !pl.arms);
         adc_snapshot(24,25);

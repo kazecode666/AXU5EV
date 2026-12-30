@@ -1946,7 +1946,7 @@ static Ax05aDecision apply_command(const Ax05aRequest *request, uint32_t *revisi
         if (align) forget_alignment();
 #ifdef E4_CONTROL
         if (selected.online_mode == AX05A_POSITION) {
-            drive.ptp_revision = 0;
+            drive.ptp_revision = e4.arrival_revision = 0;
             e4.ptp = (E4Ptp){0};
         }
 #endif

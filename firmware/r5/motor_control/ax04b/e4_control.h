@@ -853,7 +853,7 @@ static bool e4_plan_valid(const Ax05aRequest *request)
 
 static void e4_begin_move(const Ax05aRequest *request, double hold)
 {
-    drive.ptp_revision = 0;
+    drive.ptp_revision = e4.arrival_revision = 0;
     e4.ptp = (E4Ptp){0};
     if (request->action != AX05A_PTP) return;
     E4Ptp *p = &e4.ptp;
@@ -902,17 +902,23 @@ static void e4_ptp_step(const Ax05aPsFrame *s)
     }
     if (s->adopted_revision != drive.ptp_revision) return;
     p->tick = s->adopted_tick;
-    if (!ptp_active()) return;
-    if (p->phase == PTP_MOVING) {
-        if (!s->host_ready) return;
+    if (p->phase == PTP_MOVING || p->phase == PTP_CANCELLED) {
+        /* Keep the settled leg across immediate reversals. Cancelling the
+         * queue still lets this MOVE finish, including a return to A. */
+        if (!s->host_ready || e4.arrival_revision == drive.ptp_revision) return;
+        e4.arrival_revision = drive.ptp_revision;
+        e4.arrival_leg = p->leg;
+        e4.arrival_sample = s->sample_id;
         if (p->leg == PTP_TO_A) ++p->cycles;
+        if (p->phase == PTP_CANCELLED) return;
         if (!p->plan.repeat || (p->plan.count && p->cycles == p->plan.count)) {
             p->phase = PTP_DONE;
             return;
         }
         p->phase = PTP_DWELL;
         drive.dwell_frames = p->plan.dwell_ms * 10u;
-    } else if (!s->host_ready) drive.dwell_frames = p->plan.dwell_ms * 10u;
+    } else if (p->phase != PTP_DWELL) return;
+    else if (!s->host_ready) drive.dwell_frames = p->plan.dwell_ms * 10u;
     else if (drive.dwell_frames) --drive.dwell_frames;
     p->dwell_left_ms = (drive.dwell_frames + 9u) / 10u;
     if (drive.dwell_frames || !s->host_ready) return;
