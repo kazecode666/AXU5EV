@@ -12,6 +12,9 @@ static bool send_call(Call call)
 {
     call.pc = pc_id;
     if (!e2_exchange(&view, call)) {
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+        eth_link.ipc_error_id = pc_id;
+#endif
         transport_error = call.op == E2_COMMAND && call.arg == AX05A_STOP ?
             "STOP_UNCONFIRMED" : "R5_INVALID";
         return false;

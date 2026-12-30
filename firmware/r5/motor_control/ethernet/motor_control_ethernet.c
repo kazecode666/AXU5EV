@@ -1,4 +1,7 @@
 #include "motor_control_ethernet.h"
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+#include "eth_service.h"
+#endif
 #include "ax04b_registers.h"
 #ifdef AX04B_TIMING
 #include "ax04b_timing.h"
@@ -243,6 +246,21 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     REAL_FIELD(ps, auto_phase_rad);
     append(response, "}");
 }
+
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+static void write_link(Response *response, const char *key, const volatile EthLink *link)
+{
+    append(response, ",\"%s\":{\"received_id\":%" PRIu32, key, link->received_id);
+    UINT_FIELD(link, completed_id);
+    UINT_FIELD(link, ipc_error_id);
+    UINT_FIELD(link, tx_id);
+    UINT_FIELD(link, write_blocked_id);
+    UINT_FIELD(link, output_error_id);
+    UINT_FIELD(link, tx_output_mem_errors);
+    UINT_FIELD(link, tx_output_retries);
+    append(response, ",\"output_error\":%d,\"retry_output\":%d}", link->output_error, link->retry_output);
+}
+#endif
 
 static void write_diagnostics(Response *response, const Ax05aDiagnostics *diag)
 {
@@ -915,6 +933,10 @@ static const char *dispatch_control(Response *response, const char *verb, const 
             return "NO_DIAGNOSTICS";
         }
         write_diagnostics(response, &diag);
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+        write_link(response, "a53_link", &eth_link);
+        write_link(response, "a53_previous_link", &eth_previous);
+#endif
     } else if (strcmp(verb, "trace-status") == 0 || strcmp(verb, "trace-stop") == 0) {
         if (strcmp(verb, "trace-stop") == 0) {
             ax05a_trace_stop();
@@ -1184,6 +1206,9 @@ size_t motor_control_reply(char *out, size_t capacity, const uint8_t *bytes, siz
             append(&reply, "{\"id\":%" PRIu32, id);
 #ifdef E2_DUAL
             pc_id = id;
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+            eth_link.received_id = id;
+#endif
 #endif
             error = dispatch(&reply, verb, args);
         }
@@ -1193,6 +1218,9 @@ size_t motor_control_reply(char *out, size_t capacity, const uint8_t *bytes, siz
         append(&reply, "{\"id\":%" PRIu32 ",\"error\":\"%s\"", id, error);
     }
     append(&reply, "}\n");
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+    if (id && reply.used < capacity) eth_link.completed_id = id;
+#endif
     return reply.used < capacity ? reply.used : 0;
 }
 

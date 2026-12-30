@@ -116,6 +116,23 @@ static err_t accepted(void *arg,struct tcp_pcb *pcb,err_t error){
 #endif
  tcp_recv(pcb,received);tcp_err(pcb,disconnected);tcp_nagle_disable(pcb);return ERR_OK;
 }
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+static u32_t output_ms;
+
+static void push_output(void)
+{
+ err_t error=tcp_output(peer);
+ eth_link.retry_output=error==ERR_MEM;
+ if(error!=ERR_OK){
+  eth_link.output_error_id=eth_link.tx_id;
+  eth_link.output_error=error;
+  if(error==ERR_MEM){
+   ++eth_link.tx_output_mem_errors;
+   output_ms=sys_now();
+  }
+ }
+}
+#endif
 static void NetService(void){
  xemacif_input(&net);sys_check_timeouts();
  if(!peer)return;
@@ -129,10 +146,26 @@ static void NetService(void){
  if(length){
   u16_t n=tcp_sndbuf(peer);if(n>1460)n=1460;if(n>length)n=(u16_t)length;
   if(n){err_t e=tcp_write(peer,p,n,TCP_WRITE_FLAG_COPY);
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+   if(e==ERR_OK){EthTxConsume(n);push_output();}
+   else if(e==ERR_MEM)eth_link.write_blocked_id=eth_link.tx_id;
+#else
    if(e==ERR_OK){EthTxConsume(n);tcp_output(peer);}
+#endif
    else if(e!=ERR_MEM){struct tcp_pcb *q=peer;peer=0;tcp_abort(q);EthSessionReset();}
   }
  }
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+ /* COPY already transferred ownership to lwIP, even for the final segment.
+  * ACKs or timers may drain it before the next foreground millisecond. */
+ if(peer && eth_link.retry_output){
+  if(!peer->unsent)eth_link.retry_output=0;
+  else if(sys_now()!=output_ms){
+   ++eth_link.tx_output_retries;
+   push_output();
+  }
+ }
+#endif
  if(peer && read_closed){
   (void)EthTxPeek(&length);
   if(!length && !progress
