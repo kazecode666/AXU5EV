@@ -19,7 +19,7 @@ from .diagnostic_values import first_cause, history_text
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, armed_window, button, label, window_profile, window_span
-from .parameters import ALIGNMENT_FIRMWARE, config_for, version_matches
+from .parameters import EXIT_WARNING_FIRMWARE, config_for, version_matches
 from .selection import Selection
 from .style import PLOT_BG, AXIS_TEXT
 from .scope import LegendLine, PALETTE, signal_pen
@@ -689,7 +689,7 @@ class Experiments(QSplitter):
             prefix += first_cause(fault) + "\n"
             if fault.get("first_reason") == 17 and fault.get("wait") is not None:
                 prefix += f"等待 {fault['wait']/10000:g} 秒"
-                if report.get("firmware_commit") != ALIGNMENT_FIRMWARE:
+                if report.get("firmware_commit") not in EXIT_WARNING_FIRMWARE:
                     prefix += f" · 连续满足 {fault.get('settled', '未知')} 拍"
                 prefix += "\n"
             packet = report.get("fault_sample") or {}

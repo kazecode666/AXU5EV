@@ -1591,7 +1591,9 @@ class Studio(QMainWindow):
             # update_status has just refreshed the same E4 permissions.
             if (self.actions[action].isEnabled() and self.e4.fresh_sample()
                     and e["target"] == (1 if action == Action.ENABLE else 3)):
-                if action == Action.START:
+                if action == Action.ENABLE:
+                    self.e4.debug_revision = choice.revision
+                else:
                     self.e4.debug = None
                 self.e4.busy = action
                 self.send("command", action, mode, choice.revision, {})
@@ -1607,6 +1609,7 @@ class Studio(QMainWindow):
             return
         if self.e4.active:
             if action in (Action.STOP, Action.PAUSE, Action.END):
+                self.e4.debug_revision = None
                 self.e4.cancel()
             if action != Action.STOP:
                 self.e4.refresh()
@@ -1881,6 +1884,9 @@ class Studio(QMainWindow):
             matched = self.e4.active and self.e4.busy == action
             if matched:
                 self.e4.busy = None
+                if (action == Action.ENABLE and reply["decision"]
+                        or action == Action.START and not reply["decision"]):
+                    self.e4.debug_revision = None
                 if reply["decision"] or action == Action.SELECT and not apply_selection:
                     self.e4.debug = None
             self.diagnostics.set_reply(action, reply)
@@ -2114,9 +2120,15 @@ class Studio(QMainWindow):
         self.device.origin = self.device.mark = None
         self.redraw = True
         if self.is_an706():
-            if self.e4.active:
+            # A stale display during debug ENABLE cancels START. Recheck the
+            # applied calibration on the next sample. Gaps/errors already
+            # invalidated the session in on_packet.
+            recovering = self.e4.active and self.e4.debug_revision is not None
+            if recovering:
+                self.e4.cancel()
+            elif self.e4.active:
                 self.e4.interrupt()
-            self.an706_panel.invalidate_sample()
+            self.an706_panel.invalidate_sample(keep_config=recovering)
         self.diagnostics.update_live(self.monitor, self.latest)
         self.sample_line.setText(sample_status)
         self.sample_line.setToolTip("")
@@ -2174,6 +2186,15 @@ class Studio(QMainWindow):
             + ("" if status["armed"] else f"输出锁定{'已解除' if status['clear_confirmed'] else '待解除'}")
             + (" · 正在停机" if status['stop_pending'] else ""))
         self.refresh_controls()
+        # An interrupted ENABLE owns only this selection. PAUSE uses its
+        # normal fresh-feedback permissions and consumes the revision once.
+        if self.e4.debug_revision and not self.e4.debug and self.e4.busy is None:
+            choice = self.confirmed_selection()
+            e = status["e4"]
+            if (choice and choice.revision == self.e4.debug_revision and e["state"] == 6
+                    and e["target"] == 3 and status["drive_status"] & 127 == 51
+                    and self.actions[Action.PAUSE].isEnabled()):
+                self.send_action(Action.PAUSE)
 
     def update_frame(self, sample):
         if self.monitor.received is None:

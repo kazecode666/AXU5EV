@@ -53,6 +53,7 @@ class Wire:
         self.run = 0
         self.aligned = self.hold = False
         self.reply = None
+        self.unaligned_ready = self.reject_start = False
         self.reject_selection = False
         self.reject_setpoint = False
 
@@ -140,6 +141,7 @@ class Wire:
         self.requests.append((verb, args, monotonic()))
         self.frame += 200
         deny = verb == "command" and ((self.reject_selection and int(args[0]) == Action.SELECT)
+                                      or (self.reject_start and int(args[0]) == Action.START)
                                       or (self.reject_setpoint and int(args[0]) == Action.SETPOINT))
         if verb == "command" and not deny:
             self.command(*map(int, args[:3]))
@@ -171,7 +173,7 @@ class Wire:
         armed = 4 <= phase <= 10
         drive = (0, 0, 0, 32, 48, 49, 51, 63, 49, 63, 63, 0)[phase]
         flags = (15 + (32 if self.charge else 0) + (64 if self.contact else 0)
-                 + (128 if self.run or phase == 8 or self.mode in (2, 3) else 0)) if active else 0
+                 + (128 if self.run or (phase == 8 and not self.unaligned_ready) or self.mode in (2, 3) else 0)) if active else 0
         healthy = self.cfg["values"]["e4"]["settle_n"] if active else 0
         if phase == 1:
             healthy = 0 if reset_fault else self.high_frames
@@ -180,7 +182,7 @@ class Wire:
             flags |= 8192
         if self.reset_ack:
             flags |= 4608
-        if phase == 8:
+        if phase == 8 and not self.unaligned_ready:
             self.aligned = True
         if phase == 10 and self.hold:
             flags |= 2048
@@ -888,8 +890,14 @@ class E4Studio(unittest.TestCase):
         self.phase(4)
         self.assertEqual(wire.actions(), [Action.ARM_MBDL4])
 
+    def test_app19_readonly_stop(self):
+        self.check_readonly(parameters.APP19)
+
     def test_app18_readonly_stop(self):
-        w, wire = self.setup_ui(True, parameters.APP18)
+        self.check_readonly(parameters.APP18)
+
+    def check_readonly(self, commit):
+        w, wire = self.setup_ui(True, commit)
         self.assertTrue(w.identity["read_only"])
         self.assertFalse(parameters.power_ready(w.identity))
         self.action(Action.STOP)
@@ -938,6 +946,92 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(set(wire.actions()) & {Action.CONFIRM, Action.ENABLE, Action.START})
         self.assertEqual(wire.actions()[-1], Action.STOP)
 
+    def test_interrupted_voltage(self):
+        self.check_debug_interruptions(Mode.VOLTAGE)
+
+    def test_interrupted_fixed_current(self):
+        self.check_debug_interruptions(Mode.CURRENT)
+
+    def check_debug_interruptions(self, mode):
+        w, wire = self.debug_ready()
+        wire.unaligned_ready = True
+        page = w.tabs.currentWidget()
+        send = w.send
+        config = w.an706_panel.applied
+
+        def choose():
+            w.e4.deck.buttons[mode].click()
+            if mode == Mode.CURRENT:
+                w.e4.stepped.setChecked(True)
+            w.refresh_controls()
+
+        def interrupt(verb, *args):
+            send(verb, *args)
+            if verb != "command" or args[0] != Action.ENABLE:
+                return
+            if case == "page":
+                w.tabs.setCurrentWidget(w.experiments)
+            elif case == "cancel":
+                w.e4.cancel()
+            elif case == "expired":
+                w.monitor.received = monotonic() - 1
+                w.expire_live_feedback()
+            elif case == "stop":
+                w.actions[Action.STOP].click()
+
+        for case in ("page", "cancel", "expired", "reject", "stop"):
+            with self.subTest(mode=mode, case=case):
+                choose()
+                before = len(wire.actions())
+                wire.reject_start = case == "reject"
+                with patch.object(w, "send", side_effect=interrupt):
+                    self.authorize_debug()
+                    if case == "stop":
+                        self.phase(0)
+                        self.assertEqual(wire.actions()[-1], Action.STOP)
+                        self.assertFalse({Action.START, Action.PAUSE}.intersection(wire.actions()[before:]))
+                        return
+                    until(lambda: wire.phase == 10 and w.e4.busy is None)
+                self.assertFalse(w.e4.debug or w.e4.debug_revision)
+                wire.phase, wire.step = 8, 0
+                self.phase(8)
+                w.tabs.setCurrentWidget(page)
+                self.assertEqual(config, w.an706_panel.applied)
+                w.e4.deck.buttons[Mode.SPEED].click()
+                self.assertEqual(w.mode.currentData(), Mode.SPEED)
+                expected = [Action.SELECT, Action.CONFIRM, Action.ENABLE]
+                if case == "reject":
+                    expected.append(Action.START)
+                self.assertEqual(wire.actions()[before:], expected + [Action.PAUSE])
+                if case == "reject":
+                    wire.reject_start = False
+                    choose()
+                    self.authorize_debug()
+                    self.phase(9)
+                    self.assertEqual(wire.actions()[-4:], expected)
+                    self.assertFalse(w.e4.debug_revision)
+                    self.action(Action.PAUSE)
+                    wire.phase, wire.step, wire.run = 8, 0, 0
+                    self.phase(8)
+
+    def test_debug_pause_ownership(self):
+        w, wire = self.debug_ready()
+        s = dict(w.control, selected_mode=Mode.VOLTAGE, selection_confirmed=True,
+                 selected_revision=31, confirmed_revision=31, drive_status=51)
+        s["e4"] = dict(s["e4"], state=6, target=3, drive_status=51)
+        w.e4.debug_revision = 31
+        with patch.object(w, "send") as send:
+            for status in (dict(s, armed=False), dict(s, drive_status=55), dict(s, confirmed_revision=32),
+                           dict(s, e4=dict(s["e4"], wait=1))):
+                w.on_event("status", status)
+                send.assert_not_called()
+            for phase in (9, 10, 11):
+                w.e4.debug_revision = 31
+                w.on_event("status", dict(s, e4=dict(s["e4"], state=phase)))
+                w.on_event("status", s)  # late intermediate readback after RUN, END or a fault
+                self.assertIsNone(w.e4.debug_revision)
+                send.assert_not_called()
+
     def test_stop_during_enable(self):
         w, wire = self.debug_ready()
         send = w.send
@@ -980,11 +1074,45 @@ class E4Studio(unittest.TestCase):
             self.assertEqual(sum("退出告警" in c.args[0] for c in log.call_args_list), 1)
             self.assertFalse(wire.actions())
             self.assertIsNone(w.trend_file)
+            page = w.position_page
+            w.nav[3].click()
+            w.e4.deck.buttons[Mode.POSITION].click()
+            self.assertIn("退出告警", page.message.text())
+            w.actions[Action.SERVO].click()
+            self.assertTrue(e.pending)
+            self.assertIn("退出告警", w.reason.text())
+            with patch.object(w, "send") as send:
+                e.confirm.click()
+                self.assertEqual(send.call_args.args[1], Action.SERVO)
+            refused = dict(s, decision=4, firmware_request_id=9, drive_status=49, e4=change)
+            w.on_event("reply", (Action.SERVO, refused, Mode.POSITION, 0, {}))
+            self.assertIn("退出告警", w.reason.text())
+            page.error = "位置参数无效"
+            for bits in (55, 63, 63):
+                run = dict(change, state=9, target=7, drive_status=bits)
+                w.update_status(dict(s, selected_mode=Mode.POSITION, drive_status=bits, e4=run))
+                w.update_shared()
+                self.assertEqual("退出告警" in w.reason.text(), bits == 55)
+            self.assertEqual(page.message.text(), "位置参数无效")
+            from scripts.motor_control_studio.e42_recording import Evidence
+            history = Evidence(w.identity)
+            for row in (s["e4"], change, run, run):
+                history.mark_motion(dict(w.latest, e4=row))
+            alerts = [m for m in history.report["markers"] if "退出告警" in m["label"]]
+            self.assertEqual([m["sample_id"] for m in alerts], [123500])
+            self.assertEqual(sum("退出告警" in c.args[0] for c in log.call_args_list), 1)
+            for phase in (10, 9):
+                halt = dict(run, state=phase, flags=run["flags"] | (1 << 19), exit_sample=123000)
+                w.update_status(dict(s, drive_status=63, e4=halt))
+                w.update_shared()
+                self.assertIn("退出告警", w.reason.text())
+                self.assertIn("退出告警", page.message.text())
             change.update(state=11, first_reason=14, first_sample=123500)
             w.update_status(dict(s, e4=change))
             w.update_shared()
             self.assertNotIn("退出告警", w.reason.text())
             self.assertIn("超限", w.reason.text())
+            self.assertIn("超限", page.message.text())
 
     def test_position_start_hold(self):
         w, wire = self.setup_ui(True)

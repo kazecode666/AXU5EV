@@ -9,7 +9,7 @@ import subprocess
 from time import monotonic
 
 from .ch5 import CH5_MODE
-from .parameters import ALIGNMENT_FIRMWARE
+from .parameters import EXIT_WARNING_FIRMWARE
 from .e42_stop import RESULTS, observe_stop
 from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, exit_text, exit_warning, MODES
 from .telemetry import (SERIES, TICK_MASK, TICK_HZ, TREND_GAP, frame_match, adc_value, bus_valid,
@@ -169,7 +169,7 @@ def summary(data):
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
                    f" · 三相代数和 {first_sum_text(fault)} · 单相电流峰值 {first_peak_text(fault)} A")
-        if detail := exit_text(fault, warnings=report.get("firmware_commit") == ALIGNMENT_FIRMWARE):
+        if detail := exit_text(fault, warnings=report.get("firmware_commit") in EXIT_WARNING_FIRMWARE):
             out.append(detail)
     if packet := report.get("fault_sample"):
         row, latch = packet["sample"], packet["latch"]
@@ -545,7 +545,7 @@ class Evidence:
             endpoint()
         exit_id = e.get("exit_sample")
         warning = (exit_id, e.get("break_mask"))
-        if self.report["firmware_commit"] == ALIGNMENT_FIRMWARE and warning != self.last_warning:
+        if self.report["firmware_commit"] in EXIT_WARNING_FIRMWARE and warning != self.last_warning:
             self.last_warning = warning
             if previous is not None and (text := exit_warning(e, s)):
                 mark(text, sample=e["break_sample"], exit_sample=exit_id, break_mask=warning[1])

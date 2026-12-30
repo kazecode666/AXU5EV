@@ -14,7 +14,7 @@ from .diagnostic_values import DISPLAY_STATES, first_cause, exit_text, exit_warn
 from .e4_setpoints import Setpoints
 from .selection import MODES
 from .panels import button, label
-from .parameters import ALIGNMENT_FIRMWARE, E4_BUILD, E4_PREVIOUS, config_for, power_ready
+from .parameters import EXIT_WARNING_FIRMWARE, E4_BUILD, E4_PREVIOUS, config_for, power_ready
 from .style import set_alert
 from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_valid
 
@@ -407,7 +407,8 @@ class E4Panel:
         self.permit = None
         self.permit_note = ""
         self.permit_serial = 0
-        self.pending = self.busy = self.last = self.approval = self.debug = None
+        self.pending = self.busy = self.last = self.approval = None
+        self.debug = self.debug_revision = None
         self.warning = ""
         self.gate = FeedbackGate()
         self.deck = Setpoints(w)
@@ -487,7 +488,7 @@ class E4Panel:
 
     def reset(self):
         self.cancel()
-        self.last = self.busy = self.permit = None
+        self.last = self.busy = self.permit = self.debug_revision = None
         self.warning = ""
         self.permit_note = ""
         self.stepped.setChecked(False)
@@ -627,6 +628,7 @@ class E4Panel:
                     and status["e4"]["flags"] & sample["e4"]["flags"] & LAMP and self.lamp_checked)
 
     def interrupt(self):
+        self.debug_revision = None
         self.end_permit()
         self.gate.invalidate()
         self.w.an706_panel.invalidate_config()
@@ -682,8 +684,8 @@ class E4Panel:
         if self.pending and self.pending[0] == Action.CAUSE_CLEARED and (self.gate.high_seen or self.gate.blocked):
             self.cancel()
         e = row.get("e4", {})
-        if self.debug and (e.get("state") in (0, 10, 11) or self.gate.blocked or row.get("stop_pending")):
-            self.debug = None
+        if e.get("state") in (0, 7, 9, 10, 11) or self.gate.blocked or row.get("stop_pending"):
+            self.debug = self.debug_revision = None
         if (e.get("state") in (0, 11) or self.gate.blocked
                 or e.get("state") in (1, 2) and not e.get("flags", 0) & HEALTHY):
             panel.invalidate_config()
@@ -781,10 +783,15 @@ class E4Panel:
             return
         self.w.experiments.log(status_event(s))
         previous, self.last = self.last, key
-        if (not previous or key[-2:] != previous[-2:]) and self.w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+        if (not previous or key[-2:] != previous[-2:]) and self.w.identity.get("firmware_commit") in EXIT_WARNING_FIRMWARE:
             self.warning = exit_warning(e, self.fresh_sample())
             if self.warning:
                 self.w.experiments.log(self.warning)
+        # Retire only the live banner on a confirmed new PWM edge. HALT
+        # returns to RUN with PWM still on and owns its own exit warning.
+        elif (previous and previous[3] & 127 != 63 and e["state"] in (7, 9)
+              and e["target"] == 7 and s["drive_status"] & 127 == 63):
+            self.warning = ""
         if e["state"] == 11 and (not previous or previous[0] != 11):
             self.w.report("已故障停机，正在获取首次故障详情，请核查输出。")
         if e["state"] == 1 and e["reset_epoch"] and (not previous or previous[6] != e["reset_epoch"]):
@@ -838,6 +845,8 @@ class E4Panel:
         sample = self.fresh_sample()
         e = s.get("e4", {})
         phase = e.get("state")
+        if self.debug_revision and (not s or not sample):
+            self.cancel()
         mode = w.mode.currentData()
         selection = w.accepted_selection
         fields = w.reference_fields(mode)
@@ -1064,7 +1073,8 @@ class E4Panel:
             elif not calibrated:
                 reason = "本轮三相校准资格已失效 · 禁止启动，请核查。"
         if phase == 6 and not self.busy and not self.debug and not e["wait"]:
-            reason = "PWM 未完成启动，请核对反馈并伺服下使能。"
+            reason = ("调试使能中止 · 等待回读后退回待机" if self.debug_revision
+                      else "PWM 未完成启动，请核对反馈并伺服下使能。")
         if read_only:
             reason = "旧版配套只读 · 仅可监测和 STOP。请核对工作区及版本。"
         elif phase in range(3, 10) and self.gate.blocked:

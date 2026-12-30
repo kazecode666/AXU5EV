@@ -635,8 +635,9 @@ class An706Panel(QGroupBox):
             if self.summary.text() == "等待反馈":
                 self.summary.setText("PL 保留值仅供核对 · 本轮须重新应用" if self.e4 else "已读取生效配置 · 增益为本地草稿")
 
-    def invalidate_sample(self):
-        self.invalidate_config()
+    def invalidate_sample(self, *, keep_config=False):
+        if not keep_config:
+            self.invalidate_config()
         self.sample = None
         self.active.setText("生效零偏 · 反馈不可用")
         self.feedback.setText("编码器反馈状态未知")
