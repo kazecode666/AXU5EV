@@ -22,8 +22,8 @@ _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
 def previous_e4(info):
-    from .parameters import APP17, APP18, APP19, APP20
-    if info.get("firmware_commit") in (APP17, APP18, APP19, APP20) and info.get("build_id") == E4_BUILD:
+    from .parameters import APP17, APP18, APP19, APP20, APP21
+    if info.get("firmware_commit") in (APP17, APP18, APP19, APP20, APP21) and info.get("build_id") == E4_BUILD:
         return (info.get("application_id") == E4_APP and info.get("pl_interface_id") == E4_PL
                 and matched(info))
     if info.get("build_id") != E4_PREVIOUS or not e4_firmware_matches(info, legacy=True):
@@ -100,7 +100,8 @@ class ObservedClient(MotorControlClient):
                 command_args=list(args) if verb == "command" else None,
                 bus_args=list(args) if verb == "an706-bus" else None, bus_ticket=self.bus_ticket,
                 queued=queued if queued is not None else started, started=started,
-                sent=self.sent_at, received=self.received_at, finished=monotonic(),
+                sent=self.sent_at, first_byte=self.first_byte, rx_bytes=self.rx_bytes,
+                received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
 
 

@@ -1,7 +1,7 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
 from PySide6.QtGui import QColor, QIcon, QValidator
-from PySide6.QtCore import QEvent, Qt, QSignalBlocker
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -191,8 +191,12 @@ class DraftSpin(QDoubleSpinBox):
         self.undo.setVisible(False)
         self.undo.triggered.connect(self.restore)
         self.valueChanged.connect(self.decorate)
-        self.drag_start = None
-        self.lineEdit().installEventFilter(self)
+        self.lineEdit().selectionChanged.connect(self.paint_selection)
+
+    def paint_selection(self):
+        # Paint the small native selection without waiting for a full scope frame.
+        if self.hasFocus():
+            self.lineEdit().repaint()
 
     def textFromValue(self, value):
         text = super().textFromValue(value)
@@ -203,23 +207,9 @@ class DraftSpin(QDoubleSpinBox):
                 text += "0"
         return text
 
-    def eventFilter(self, source, event):
-        if (event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease)
-                and source is self.lineEdit() and self.isEnabled() and self.w.e4.active):
-            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-                if self.hasAcceptableInput():
-                    self.drag_start = event.globalPosition().x(), self.value()
-            elif event.type() == QEvent.Type.MouseMove and self.drag_start and event.buttons() & Qt.MouseButton.LeftButton:
-                x, origin = self.drag_start
-                steps = int((event.globalPosition().x() - x) / 5)
-                self.setValue(origin + steps * self.singleStep())
-                return True
-            elif event.type() == QEvent.Type.MouseButtonRelease and self.drag_start:
-                _, origin = self.drag_start
-                self.drag_start = None
-                if self.value() != origin:
-                    self.w.e4.refresh()
-        return super().eventFilter(source, event)
+    def editing(self):
+        peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
+        return self.hasFocus() or (peer is not None and peer.hasFocus())
 
     def draft_value(self):
         # The five display decimals must not round the controller's double
@@ -652,14 +642,18 @@ class Tuning(QFrame):
                 field = d.fields.get(key[5:])
                 value = field.text() if field and not field.isHidden() else (
                     d.counter_cells[key[5:]][0].text() if key[5:] in d.counter_cells else "—")
-                self.table.item(row, 3).setText("历史" if d.historical or "历史" in d.stamp.text() else "快照")
+                source = "历史" if d.historical or "历史" in d.stamp.text() else "快照"
+                if self.table.item(row, 3).text() != source:
+                    self.table.item(row, 3).setText(source)
             cell = self.table.item(row, 1)
             shown = value
             if (key in LIVE or key in PARAMS) and len(value) > 9:
                 shown = f"{float(value):.2e}"
             if cell.text() != shown:
                 cell.setText(shown)
-            cell.setToolTip(meaning(key, self.names[key]) + "  /  " + value)
+            tip = meaning(key, self.names[key]) + "  /  " + value
+            if cell.toolTip() != tip:
+                cell.setToolTip(tip)
             if key in self.editors:
                 spin = self.editors[key]
                 origin = self.w.refs[EDIT[key]]

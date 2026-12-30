@@ -2,7 +2,8 @@
 from pathlib import Path
 import subprocess
 import unittest
-import shutil
+
+from run_motor_control_studio_demo import native_compiler
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +21,7 @@ class Link(unittest.TestCase):
         fixture = Path(__file__).with_name("e4_link.c").read_text()
         code = folder / "callbacks.c"
         code.write_text(fixture.replace("/* CALLBACKS */", callbacks))
-        gcc = shutil.which("gcc") or "C:/ProgramData/MATLAB/SupportPackages/R2026b/3P.instrset/mingw_w64.instrset/bin/gcc.exe"
+        gcc = native_compiler()
         for flags in ([], ["-DRO_NETWORK", "-DCHECK_LINK"]):
             binary = folder / ("link.exe" if flags else "legacy.exe")
             subprocess.run([gcc, "-std=c11", "-Wall", "-Werror", "-Wno-unused-function", "-DE2_DUAL",

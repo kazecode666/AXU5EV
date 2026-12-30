@@ -17,9 +17,10 @@ from .telemetry import first_peak_q24, first_speed_um_s
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
 VOLTAGE_PHASES = (4, 0, 11)
+SPEED_RESPONSE = (3, 12, 1)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
            ("电压指令与三相电流", VOLTAGE_PHASES),
-           ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", (3,)), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)))
+           ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", SPEED_RESPONSE), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)))
 # Keep the original combined views for legacy records. Move the actual curves
 # between plots instead of maintaining two copies of each sample stream.
 PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
@@ -30,6 +31,8 @@ PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
 
 
 def preset_visible(indices, key):
+    if indices == SPEED_RESPONSE:
+        return key not in ("v_plan_mm_s", "position_loop_speed_ref_mm_s")
     if indices == VOLTAGE_PHASES:
         return key in ("ud_v", "uq_v", "ia_a", "ib_a", "ic_a", "current_sum_a")
     return key != "current_sum_a" or 11 in indices
@@ -215,6 +218,8 @@ class Charts(ScopeTools, QWidget):
             chart.setMinimumHeight(54)
             for side in ("left", "bottom"):
                 axis = chart.getAxis(side)
+                # Reuse unchanged grid and tick labels across curve repaints.
+                axis.setCacheMode(axis.CacheMode.DeviceCoordinateCache)
                 axis.setTextPen(AXIS_TEXT)
                 axis.setPen(AXIS_LINE)
             chart.setLabel("left", units=unit, color=AXIS_TEXT)
@@ -309,6 +314,7 @@ class Charts(ScopeTools, QWidget):
         if self.solo is None:
             self.resize_plots(self.full_sizes)
         self.show_events()
+        self.place_events()
 
     def set_color(self, key, color, *, resolve=True):
         if not QColor(color).isValid():
@@ -659,7 +665,6 @@ class Charts(ScopeTools, QWidget):
             item.label.setToolTip(tooltip)
             self.plots[index].addItem(item, ignoreBounds=True)
             self.event_lines[key] = item
-        self.place_events()
 
     def place_events(self, resized=None):
         # Reserve space in screen pixels. Keep every event line and its full

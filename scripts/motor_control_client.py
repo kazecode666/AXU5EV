@@ -94,6 +94,8 @@ class MotorControlClient:
         self._socket.close()
 
     def request(self, verb, *args):
+        self.first_byte = None
+        self.rx_bytes = 0
         if verb == "command" and args and int(args[0]) == Action.PREPARE:
             from scripts.motor_control_studio.parameters import power_ready
             if not power_ready(getattr(self, "_e4_identity", {})):
@@ -116,7 +118,10 @@ class MotorControlClient:
                 chunk = self._socket.recv(self._reply_size - len(data))
                 if not chunk:
                     break
+                if not data:
+                    self.first_byte = time.monotonic()
                 data.extend(chunk)
+                self.rx_bytes = len(data)
             self.received_at = time.monotonic()
             if self.received_at > deadline:
                 raise TimeoutError("motor-control response deadline")

@@ -156,6 +156,7 @@ class Studio(QMainWindow):
         self.requests = deque(maxlen=240)
         self.events = deque(maxlen=100)
         self.last_fault = ()
+        self.link_context = {}
         self.status_time = self.sample_time = self.diag_time = None
         self.timer_due = monotonic() + .1
         self.timer_lag = 0
@@ -339,7 +340,8 @@ class Studio(QMainWindow):
                                   + "\n".join(reversed(self.events)))
             return
         details = dict(identity=self.identity, status=self.control,
-                       last_disconnect=self.last_fault, recent_requests=list(self.requests)[-40:])
+                       last_disconnect=self.last_fault, link_context=self.link_context,
+                       recent_requests=list(self.requests)[-40:])
         self.log.setPlainText("\n".join(reversed(self.events)) + "\n\n" +
                               json.dumps(details, indent=2, ensure_ascii=False))
 
@@ -938,6 +940,9 @@ class Studio(QMainWindow):
         if self.demo_port and (host != "127.0.0.1" or self.port.value() != self.demo_port):
             self.report("演示仅连接本地回环。")
             return
+        self.requests.clear()
+        self.last_fault = ()
+        self.link_context = {}
         self.status_time = self.sample_time = self.diag_time = None
         self.control, self.latest = {}, {}
         self.timeline = Timeline(window=max(TREND_WINDOWS))
@@ -985,6 +990,10 @@ class Studio(QMainWindow):
             self.e3.switch(False)
         if not self.disconnecting:
             self.last_fault = tuple(self.requests)[-20:]
+            self.link_context["disconnected_at"] = datetime.now().isoformat(timespec="milliseconds")
+            for cap in (self.experiments.pc, self.experiments.trace):
+                if cap and cap.evidence and cap.duration is None and hasattr(cap, "record"):
+                    cap.record.update(last_disconnect=self.last_fault, link_context=self.link_context)
         self.disconnecting = False
         if self.e4.active:
             self.e4.reset()
@@ -992,7 +1001,9 @@ class Studio(QMainWindow):
             self.drafts[self.identity["application_id"]] = [
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
         self.an706_panel.interrupt_bus("连接中断")
-        self.experiments.log("断开连接 · " + reason)
+        # The failing request already has its own event and timing.
+        failed = self.last_fault and self.last_fault[-1].get("error")
+        self.experiments.log("断开连接 · 输出未知" if failed else "断开连接 · " + reason)
         if self.experiments.pc and hasattr(self.experiments.pc, "record"):
             self.experiments.pc.record["interrupted"] = True
         if self.experiments.trace and self.experiments.trace.duration is None:
@@ -1045,7 +1056,9 @@ class Studio(QMainWindow):
         self.update_shared()
         if self.diagnostics.failure:
             self.diagnostics.refresh_age()
-        self.report(reason)
+        # The worker already reported the failed request before finished.
+        if self.notice.text() != reason:
+            self.report(reason)
         self.refresh_controls()
         if self.closing:
             self.close()
@@ -1349,7 +1362,8 @@ class Studio(QMainWindow):
         change = self.edits.follow_controller(state, readback) if self.e4.active else None
         if change:
             key, previous = change
-            if key not in self.edits.invalid and self.refs[key].draft_value() == previous:
+            spin = self.refs[key]
+            if key not in self.edits.invalid and not spin.editing() and spin.draft_value() == previous:
                 self.refs[key].restore()
         rejected = self.edits.readback(state, readback, self.e4.active)
         self.restore_rejected_position(rejected)
@@ -1733,6 +1747,10 @@ class Studio(QMainWindow):
         self.send("request", "calibration-gains", *values)
 
     def on_event(self, topic, data):
+        if topic == "traffic":
+            data.update(visible=self.isVisible() and not self.isMinimized(),
+                        timer_lag=self.timer_lag, ui_lag=round(monotonic() - data["finished"], 4))
+            self.requests.append(data)
         panel = self.an706_panel
         check = panel.bus_check
         if check:
@@ -1760,9 +1778,6 @@ class Studio(QMainWindow):
         self.experiments.observe_packet(topic, data)
         self.fault_capture.observe(topic, data)
         if topic == "traffic":
-            data.update(visible=self.isVisible() and not self.isMinimized(),
-                        timer_lag=self.timer_lag, ui_lag=round(monotonic() - data["finished"], 4))
-            self.requests.append(data)
             if data["verb"] == "sample":
                 self.sample_time = data["advanced"]
             elif data["verb"] == "diagnostics":
@@ -2047,6 +2062,9 @@ class Studio(QMainWindow):
             self.monitor.clear_values("暂无有效采样")
             self.invalidate_live_feedback("暂无可用样本", "运行状态未知", "暂无有效采样")
         elif topic == "diagnostics":
+            if "a53_link" in data:
+                self.link_context["diagnostics"] = dict(received=self.diag_time, id=data["id"],
+                                                        current=data["a53_link"], previous=data["a53_previous_link"])
             result = self.diagnostics.update_snapshot(data, self.diag_time)
             if result:
                 self.cal_snapshot.setText(result)
@@ -2161,7 +2179,11 @@ class Studio(QMainWindow):
                 if check and check.result == "unknown" and check.closed:
                     self.experiments.pc.evidence.interrupt_stop("停机回读不完整或超时")
         self.diagnostics.refresh_age()
-        self.update_shared()
+        # A pending live draw already refreshed the deck and table on sample.
+        # Keep age/expiry updates when paused, on other tabs or between frames.
+        drawing = self.redraw and not self.pause_draw.isChecked() and self.tabs.currentIndex() == 0
+        if not (self.e4.active and drawing):
+            self.update_shared()
 
     def update_status(self, status):
         known = self.accepted_selection
@@ -2170,6 +2192,11 @@ class Studio(QMainWindow):
             self.sent_values.hide()
         self.control = status
         if self.e4.active:
+            self.link_context["last_status"] = dict(
+                source="drive-heartbeat" if status.get("heartbeat_reply") else
+                       "command" if "decision" in status else "status",
+                received=self.status_time, observed_at=datetime.now().isoformat(timespec="milliseconds"),
+                response=status)
             self.e4.observe(status)
         if not self.status_time:
             self.status_time = monotonic()

@@ -118,9 +118,12 @@ class FeedbackStrip(QScrollArea):
                 digits = f"{reading:.1e}"
                 if value.fontMetrics().horizontalAdvance(digits) > value.width():
                     digits = f"{reading:.0e}"
-            value.setText(digits)
+            if value.text() != digits:
+                value.setText(digits)
             if key != "ic_a":
-                value.setToolTip(meaning(key, LIVE[key][0]) + (f"  /  {reading} {LIVE[key][1]}" if reading is not None else ""))
+                tip = meaning(key, LIVE[key][0]) + (f"  /  {reading} {LIVE[key][1]}" if reading is not None else "")
+                if value.toolTip() != tip:
+                    value.setToolTip(tip)
 
     def expire(self):
         if self.received is not None and monotonic() - self.received >= self.stale_seconds:

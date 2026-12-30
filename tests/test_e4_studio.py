@@ -890,6 +890,82 @@ class E4Studio(unittest.TestCase):
         self.phase(4)
         self.assertEqual(wire.actions(), [Action.ARM_MBDL4])
 
+    def test_request_progress(self):
+        from unittest.mock import Mock
+        from scripts.motor_control_studio.worker import ObservedClient
+        sock = Mock()
+        traffic = []
+        with patch("socket.create_connection", return_value=sock):
+            client = ObservedClient("127.0.0.1", timeout=.35)
+        client.publish = lambda topic, data: traffic.append(data)
+        sock.recv.side_effect = [b'{"id":', b'1}\n', b'{"id":2', TimeoutError("partial"), TimeoutError("empty")]
+        client.request("status")
+        for _ in range(2):
+            with self.assertRaises(TimeoutError):
+                client.request("drive-heartbeat")
+        sock.sendall.side_effect = TimeoutError("send")
+        with self.assertRaises(TimeoutError):
+            client.request("sample")
+        self.assertEqual([r["rx_bytes"] for r in traffic], [9, 7, 0, 0])
+        self.assertEqual([r["first_byte"] is None for r in traffic], [False, False, True, True])
+        self.assertEqual([r["received"] is None for r in traffic], [False, True, True, True])
+        self.assertLessEqual(traffic[0]["first_byte"], traffic[0]["received"])
+        self.assertIsNone(traffic[-1]["sent"])
+        self.assertIn("partial", traffic[1]["error"])
+
+    def test_disconnect_history(self):
+        from scripts.motor_control_studio.archive import reserve
+        from scripts.motor_control_studio.experiments import Capture
+        from scripts.motor_control_studio.record_view import overview
+        w, wire = self.setup_ui(False)
+        w.start_trend_button.click()
+        until(lambda: w.experiments.pc and w.experiments.pc.count >= 2)
+        pc = w.experiments.pc
+        until(lambda: len(w.requests) > 20)
+        trace = Capture(w)
+        trace.path, trace.record = reserve(w.library.root, "离线回环", "断线", "Trace", dict(time=trace.time))
+        w.experiments.trace = trace
+        with patch.object(wire, "recv", side_effect=[b'{"id":', TimeoutError("timed out")]):
+            until(lambda: w.worker is None and not w.library.jobs.pending)
+        self.assertEqual(len(w.last_fault), 20)
+        last = w.last_fault[-1]
+        self.assertEqual(last["rx_bytes"], 6)
+        self.assertIsNotNone(last["first_byte"])
+        self.assertIsNone(last["received"])
+        self.assertIn("TimeoutError", last["error"])
+        self.assertEqual(sum("timed out" in msg for msg in w.events), 1)
+        self.assertFalse(w.control or w.identity)
+        self.assertIn("输出未知", w.live_state.text())
+        w.show_log()
+        self.assertIn("last_disconnect", w.log.toPlainText())
+        for cap in (pc, trace):
+            data = json.loads((cap.path.parent / "experiment.json").read_bytes())
+            self.assertEqual(data["last_disconnect"], list(w.last_fault))
+            self.assertIn("received", data["link_context"]["last_status"])
+            self.assertIn("已收 6 B", overview(data))
+        w.connect_button.click()
+        until(lambda: w.control and w.latest)
+        self.assertFalse(w.last_fault)
+        self.assertEqual(w.requests[0]["id"], 1)
+        self.assertFalse(any(r["error"] for r in w.requests))
+        # Late CH5 results are ineligible for adoption, but still part of wire history.
+        w.on_event("traffic", dict(id=99, verb="an706-bus", finished=monotonic()))
+        self.assertEqual(w.requests[-1]["id"], 99)
+        self.assertFalse(w.an706_panel.bus_check)
+        w.disconnect_button.click()
+        until(lambda: w.worker is None)
+        self.assertFalse(w.last_fault)
+        w.connect_button.click()
+        until(lambda: w.control and w.latest)
+        with patch.object(wire, "recv", side_effect=TimeoutError("empty")):
+            until(lambda: w.worker is None)
+        self.assertEqual(w.last_fault[-1]["rx_bytes"], 0)
+        self.assertIsNone(w.last_fault[-1]["first_byte"])
+        self.assertEqual(data, json.loads((trace.path.parent / "experiment.json").read_bytes()))
+
+    def test_app21_readonly_stop(self):
+        self.check_readonly(parameters.APP21)
+
     def test_app20_readonly_stop(self):
         self.check_readonly(parameters.APP20)
 

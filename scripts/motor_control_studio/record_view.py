@@ -104,6 +104,14 @@ def overview(entry, rows=()):
         detail = (detail + "\n开始记录时  " + device["start_adoption"]).strip()
     if trigger:
         detail = (detail + "\n触发拍  " + trigger).strip()
+    if entry.get("last_disconnect"):
+        last = entry["last_disconnect"][-1]
+        history = entry.get("link_context", {}).get("last_status")
+        detail += f"\n通信中断 · 输出未知 · 末次请求 #{last['id']} {last['verb']} · 已收 {last.get('rx_bytes', '未知')} B"
+        if last.get("error"):
+            detail += " · " + last["error"]
+        if history:
+            detail += f"\n断线前历史回读 · {history['source']} · {history['observed_at']} · R5F #{history['response'].get('r5_frame', '未知')}"
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",
                       entry.get("sampling") or "采样信息未知", f"电机  {motor}    ·    模式  {mode.split(' · ')[-1]}",
                       detail, f"零偏  {zero}",
