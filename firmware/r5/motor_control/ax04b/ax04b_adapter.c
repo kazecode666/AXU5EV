@@ -239,14 +239,22 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     u->request_encon = command->encon;
     u->request_freset = driver_reset;
     u->request_oe_disable = command->oe_disable;
-#ifdef AX04B_TIMING
+#if defined(AX04B_TIMING) || defined(E4_CONTROL)
     const DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
-    const double software_tick = dw->Software_Tick_DSTATE;
     const bool speed_due = dw->spd_cnt_z_DSTATE + 1.0 >= 10.0;
     const bool position_due = dw->pos_cnt_z_DSTATE + 1.0 >= 10.0;
-    const bool speed = speed_due && AXU5EV_Motor_Control_Sy_PrevZCX.Speed_Loop_Trig_ZCE != POS_ZCSIG;
     const bool position = position_due && speed_due &&
         AXU5EV_Motor_Control_Sy_PrevZCX.Position_Loop_Trig_ZCE != POS_ZCSIG;
+#endif
+#ifdef E4_CONTROL
+    /* On entry keep the zero-speed command until this frame recomputes
+     * v_ref_pos from the new hold point. Never reuse the previous MOVE. */
+    if (!dw->Position_Loop_EN && !position)
+        u->CommandFrame[AX04B_CMD_POSITION_LOOP] = 0;
+#endif
+#ifdef AX04B_TIMING
+    const double software_tick = dw->Software_Tick_DSTATE;
+    const bool speed = speed_due && AXU5EV_Motor_Control_Sy_PrevZCX.Speed_Loop_Trig_ZCE != POS_ZCSIG;
 #endif
     PL_Frame_IRQ();
 #ifdef AX04B_TIMING

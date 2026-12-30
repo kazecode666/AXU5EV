@@ -60,7 +60,7 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position", "servo-pause", "servo-abort", "servo-invalid",
+        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
                     "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
                     "retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",

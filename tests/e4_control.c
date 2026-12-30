@@ -1312,6 +1312,73 @@ static void five_modes(const char *name)
            name, counters.frames, pl.acknowledgments, pl.commits, e4.first_reason);
 }
 
+/* Hold feedback fixed across both polarities, including an interrupted
+ * repeating PTP. Log the held 100 Hz value separately from the 10 kHz ramp. */
+static void position_reentry(void)
+{
+    const DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
+    const unsigned offsets[] = {10, 68, 93};
+    const int delays[] = {-1, 0, 20}; /* HALT, SERVO at READY, SERVO after 2 ms */
+    unsigned rebounds = 0;
+    puts("direction,offset,ready_delay,tick,stage,x_ref,v_ref_pos,v_ref,iq_ref");
+    for (int dir = 1; dir >= -1; dir -= 2)
+    for (unsigned i = 0; i < 3; ++i)
+    for (unsigned j = 0; j < 3; ++j) {
+        const int delay = delays[j];
+        const double goal = .1 + dir * .06;
+        advance_frames(600);
+        if (i == 1) {
+            const Ax05aReply move = motor_control_submit((Ax05aRequest){
+                .schema = AX05A_SCHEMA, .action = AX05A_PTP, .selected_revision = revision,
+                .mode = mode, .position_mm = .1, .plan = {
+                    .repeat = 1, .b_mm = goal, .v_pos = 20, .v_traj = 10, .a_traj = 200, .j_traj = 1000
+                }
+            });
+            assert(move.decision == AX05A_ACCEPTED);
+        } else assert(act(AX05A_SETPOINT, goal, 0).decision == AX05A_ACCEPTED);
+        advance_frames(6000);
+        while (dw->spd_cnt_z_DSTATE || dw->pos_cnt_z_DSTATE) advance_frames(1);
+        advance_frames(offsets[i]);
+        assert(fabs(last_ps()->speed_ref_mm_s - dir * .2) < 1e-9);
+        if (i == 1) assert(ptp_active());
+        ok(delay < 0 ? AX05A_HALT : AX05A_PAUSE);
+        unsigned outputs = 7;
+        int ready = 0;
+        bool rebound = false;
+        for (int tick = 1; tick <= 260; ++tick) {
+            advance_frames(1);
+            const Ax05aPsFrame *s = last_ps();
+            const unsigned stage = simulated_drive & 7;
+            if ((outputs & 15) != stage) outputs = (outputs << 4) | stage;
+            assert(safety.armed && pl.io_enable && (stage & 1) && aligned && referenced);
+            if (delay < 0) assert((simulated_drive & 15) == 15);
+            if (e4.state == E4_READY && !ready) ready = tick;
+            if (ready && tick == ready + delay) {
+                const Ax05aReply start = act(AX05A_SERVO, 0, 0);
+                assert(start.decision == AX05A_ACCEPTED);
+                revision = start.accepted_revision;
+            }
+            printf("%d,%u,%d,%d,%u,%.6f,%.6f,%.6f,%.9f\n", dir, offsets[i], delay, tick,
+                   stage, s->position_ref_mm, s->position_loop_speed_ref_mm_s, s->speed_ref_mm_s,
+                   (int32_t)pl.offered_iq * 0x1p-24);
+            assert(fabs(s->position_ref_mm - .1) < 1e-9 && !ptp_active());
+            if (tick >= 20 && fabs(s->speed_ref_mm_s) > 1e-9) rebound = true;
+        }
+        assert(outputs == (delay < 0 ? 7u : 0x73137u));
+        assert(e4.state == E4_RUN && !drive.ptp_revision && !last_ps()->position_loop_speed_ref_mm_s);
+        rebounds += rebound;
+    }
+    printf("position reentry: %u/18 rebounds\n", rebounds);
+    assert(!rebounds);
+
+    /* A real displacement outside the dead band must still drive correction. */
+    for (unsigned i = 0; i < 40; ++i) { ++pl.feedback.raw_count; advance_frames(1); }
+    advance_frames(120);
+    assert(fabs(last_ps()->position_ref_mm - .1) < 1e-9);
+    assert(last_ps()->position_loop_speed_ref_mm_s < -.09 && last_ps()->speed_ref_mm_s < -.09);
+    printf("PASS position reentry, x=%.3f v_ref=%.3f\n", last_ps()->position_mm, last_ps()->speed_ref_mm_s);
+}
+
 static void servo_case(const char *name)
 {
     bus_frame(48);
@@ -1362,6 +1429,10 @@ static void servo_case(const char *name)
     if (mode == AX05A_POSITION) {
         assert(fabs(AXU5EV_Motor_Control_System_Y.runtime_frame[12] - .1) < 1e-9);
         assert(!AXU5EV_Motor_Control_System_DW.move_busy);
+        if (!strcmp(name, "servo-reentry")) {
+            position_reentry();
+            return;
+        }
     }
     if (mode != AX05A_CURRENT) {
         assert(act(AX05A_SETPOINT, mode == AX05A_POSITION ? 2 : 0,
