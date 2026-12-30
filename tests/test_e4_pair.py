@@ -42,9 +42,9 @@ class E4(Direct):
         expected = getattr(self, "build_commit", None) or fixture_commit()
         assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == expected
         print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
-        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340008
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340009
         assert v["pl_interface_id"] == 0x45345006
-        assert v["e4_schema"] == 8 and v["application_id"] == 0x45344108
+        assert v["e4_schema"] == 9 and v["application_id"] == 0x45344109
         assert v["build_id"] == "mbdl4-e4-unified-4" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)

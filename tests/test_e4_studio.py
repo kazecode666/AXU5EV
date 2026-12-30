@@ -18,7 +18,7 @@ from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
 
-E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package"))
+E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23"))
 
 
 class Wire:
@@ -69,17 +69,21 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        info = dict(application_id=0x45344108, pl_interface_id=0x45345006, transport_core="A53_0", control_core="R5F_0",
+        info = dict(application_id=0x45344109, pl_interface_id=0x45345006, transport_core="A53_0", control_core="R5F_0",
                     build_id="mbdl4-e4-unified-4", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=8, e4_abi=0x45340008, u_q24=c["u_q24"],
+                    e4_schema=9, e4_abi=0x45340009, u_q24=c["u_q24"],
                     firmware_commit=self.commit, a53_commit=self.commit, r5_commit=self.commit,
                     i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], v_max=c["v_max"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
         if self.commit == "2e5613c80e7d9da27fe2144b660ad296213fbffb":
             info.update(build_id=parameters.E4_PREVIOUS, application_id=0x45344106, pl_interface_id=0x45345004, e4_schema=6, e4_abi=0x45340006,
                         pl_hash=803490539, params="ddd786ce171a753161b5d51ccb0e9cdba322f7b889eef52635c44da94a581ede")
+        if self.commit in (parameters.APP17, parameters.APP18, parameters.APP19, parameters.APP20,
+                            parameters.APP21, parameters.APP22):
+            info.update(application_id=parameters.APP22_ID, e4_schema=8, e4_abi=0x45340008,
+                        params=parameters.APP22_CONFIG["fingerprint"])
         if self.commit == parameters.D5_FIRMWARE:
             old = parameters.D5_CONFIG
             info.update(build_id=parameters.E4_PREVIOUS, application_id=0x45344107, pl_interface_id=0x45345005,
@@ -367,7 +371,7 @@ class E4Studio(unittest.TestCase):
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
                 self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-4", w.notice.text())
-                self.assertEqual(w.identity["e4_schema"], 8)
+                self.assertEqual(w.identity["e4_schema"], 9)
                 self.assertTrue(w.identity["trip_ready"])
                 for report in (w.control, w.latest):
                     for key in ("first_speed_valid", "reset_fault", "reset_epoch"):

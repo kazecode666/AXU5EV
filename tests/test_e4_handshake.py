@@ -86,6 +86,10 @@ class Handshake(unittest.TestCase):
     def test_app17_rollback(self):
         self.check_rollback("d6", "app17", "f504832", "090ed6fa8052e39fbe80bfa543312b73a9924d12", -1)
 
+    def test_app22_rollback(self):
+        from scripts.motor_control_studio.parameters import APP22
+        self.check_rollback("d6", "app22", "d55fa75", APP22, -1)
+
     def check_rollback(self, profile, app, source, commit, sign):
         """Compile the historical A53/R5 pair with the corresponding original package."""
         from scripts.motor_control_studio.parameters import config_for
@@ -117,7 +121,14 @@ class Handshake(unittest.TestCase):
             try:
                 w.connect_button.click()
                 until(lambda: w.worker is None or w.identity and w.control and w.latest)
-                self.assertTrue(w.identity.get("read_only"), w.notice.text())
+                if app == "app22":
+                    from scripts.motor_control_studio.parameters import power_ready
+                    self.assertTrue(power_ready(w.identity), w.notice.text())
+                    self.assertFalse(w.identity.get("read_only"))
+                    self.assertTrue(all(box.isHidden() for box in w.loop_boxes.values()))
+                    self.assertNotIn("loops", w.latest)
+                else:
+                    self.assertTrue(w.identity.get("read_only"), w.notice.text())
                 self.assertEqual(w.identity["firmware_commit"], commit)
                 self.assertEqual(config_for(w.identity)["values"]["phase_sign"], [sign] * 3)
                 self.assertFalse(w.actions[Action.ARM].isEnabled())
@@ -126,9 +137,65 @@ class Handshake(unittest.TestCase):
                 w.actions[Action.STOP].click()
                 until(lambda: any("decision" in p for p in replies))
                 self.assertEqual([p["decision"] for p in replies if "decision" in p], [0])
-                print("PASS", app, "read-only and STOP", commit, root)
+                print("PASS", app, "paired" if app == "app22" else "read-only", "and STOP", commit, root)
                 w.disconnect_button.click()
                 until(lambda: w.worker is None)
+            finally:
+                w.close()
+                until(lambda: w.worker is None and not w.library.jobs.pending)
+
+    def test_tuning_lost_receipt(self):
+        from scripts.motor_control_client import Mode
+        from scripts.motor_control_studio.parameters import ALIGNMENT_FIRMWARE
+        from scripts.motor_control_studio.worker import ObservedClient
+        root = ROOT / ".runtime/pr120" / uuid.uuid4().hex
+        root.mkdir(parents=True)
+        subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
+                        "firmware/r5", "generated/experiment/e4_04"], cwd=ROOT, check=True)
+        with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
+            lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
+                                run=Path(os.environ["E4_PACKAGE"]))
+        settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
+        settings.setValue("experimentRoot", str(root / "records"))
+        submitted = []
+        original = ObservedClient.command
+
+        def drop_reply(client, action, *args, **kwargs):
+            # A stopped simulated PL has no qualified motion feedback yet.
+            # Supply the normal QEP input before testing a lost acknowledgement.
+            if action == Action.SPEED_CONFIG:
+                client.request("qep-feedback", "enable")
+                board.advance(120, 0)
+            reply = original(client, action, *args, **kwargs)
+            if action == Action.SPEED_CONFIG:
+                board.advance(100, 0)
+                submitted.append(reply)
+                raise TimeoutError("test: lost tuning receipt")
+            return reply
+
+        with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
+            lib.fixture_e2_stream(1)
+            w = Studio("127.0.0.1", board.port, demo_port=board.port)
+            w.show()
+            box = w.e4.deck.tuning
+            try:
+                with patch.object(ObservedClient, "command", drop_reply):
+                    w.connect_button.click()
+                    until(lambda: w.control and w.latest)
+                    w.e4.deck.pick(Mode.SPEED)
+                    box.inputs["kp_asr"].lineEdit().setText("0.019875")
+                    box.apply.click()
+                    until(lambda: w.worker is None)
+                    self.assertEqual(submitted[0]["decision"], 0)
+                    self.assertIn("未确认", box.note)
+                    w.connect_button.click()
+                    until(lambda: w.control and w.latest)
+                    self.assertEqual(w.latest["loops"]["speed_version"], 1, w.latest["loops"])
+                    self.assertEqual(w.latest["loops"]["kp_asr"], .019875)
+                    self.assertFalse(w.latest["loops"]["speed_active"])
+                    self.assertEqual(len(submitted), 1)
+                    self.assertFalse(w.control["armed"])
+                    print("PASS dropped accepted receipt, readback after reconnect, no replay")
             finally:
                 w.close()
                 until(lambda: w.worker is None and not w.library.jobs.pending)
@@ -139,10 +206,10 @@ class Handshake(unittest.TestCase):
         print("Output", root, flush=True)
         from scripts.motor_control_studio.parameters import ALIGNMENT_FIRMWARE, power_ready
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5", "generated/experiment/e4_03"], cwd=ROOT, check=True)
+                        "firmware/r5", "generated/experiment/e4_04"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package")))
+                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23")))
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         replies = []
