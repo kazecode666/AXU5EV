@@ -1319,8 +1319,16 @@ static void position_reentry(void)
     const DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
     const unsigned offsets[] = {10, 68, 93};
     const int delays[] = {-1, 0, 20}; /* HALT, SERVO at READY, SERVO after 2 ms */
-    unsigned rebounds = 0;
-    puts("direction,offset,ready_delay,tick,stage,x_ref,v_ref_pos,v_ref,iq_ref");
+    /* One full position period of the fresh enable at the same feedback. */
+    uint32_t fresh_iq[100];
+    for (unsigned k = 0; k < 100; ++k) {
+        advance_frames(1);
+        assert((simulated_drive & 15) == 15 && fabs(last_ps()->position_mm - .1) < 1e-9);
+        assert(!last_ps()->speed_mm_s && !last_ps()->speed_ref_mm_s && !pl.offered_iq);
+        fresh_iq[(unsigned)dw->Software_Tick_DSTATE % 100] = pl.offered_iq;
+    }
+    unsigned rebounds = 0, residual[2] = {0}, missed = 0;
+    puts("direction,offset,ready_delay,tick,stage,x_ref,v_ref_pos,v_ref,iq_ref,fresh_iq,speed_tick,pi_reset,integral");
     for (int dir = 1; dir >= -1; dir -= 2)
     for (unsigned i = 0; i < 3; ++i)
     for (unsigned j = 0; j < 3; ++j) {
@@ -1343,39 +1351,65 @@ static void position_reentry(void)
         if (i == 1) assert(ptp_active());
         ok(delay < 0 ? AX05A_HALT : AX05A_PAUSE);
         unsigned outputs = 7;
-        int ready = 0;
-        bool rebound = false;
+        int ready = 0, reset = 0, restored = 0;
+        bool rebound = false, stale = false;
         for (int tick = 1; tick <= 260; ++tick) {
             advance_frames(1);
             const Ax05aPsFrame *s = last_ps();
             const unsigned stage = simulated_drive & 7;
             if ((outputs & 15) != stage) outputs = (outputs << 4) | stage;
             assert(safety.armed && pl.io_enable && (stage & 1) && aligned && referenced);
-            if (delay < 0) assert((simulated_drive & 15) == 15);
+            assert(s->position_valid && s->speed_valid && s->qep_feedback_qualified && !s->speed_mm_s);
+            const bool speed_tick = AXU5EV_Motor_Control_Sy_PrevZCX.Speed_Loop_Trig_ZCE == POS_ZCSIG;
+            const unsigned phase = (unsigned)dw->Software_Tick_DSTATE % 100;
+            assert(speed_tick == (dw->spd_cnt_z_DSTATE == 0));
+            if (speed_tick && dw->PI_Reset_EN) {
+                assert(!dw->x_s_z_DSTATE && !dw->PI_Reset_Output);
+                if (!reset) reset = tick;
+            }
+            if (delay < 0) {
+                assert((simulated_drive & 15) == 15 && !dw->PI_Reset_EN && dw->Close_Loop_EN);
+            } else if (ready && (pl.offered_flags & AX04B_PWM_ENABLE)) {
+                if (!restored && (simulated_drive & 8)) restored = tick;
+                if (pl.offered_iq != fresh_iq[phase]) stale = true;
+            }
             if (e4.state == E4_READY && !ready) ready = tick;
             if (ready && tick == ready + delay) {
                 const Ax05aReply start = act(AX05A_SERVO, 0, 0);
                 assert(start.decision == AX05A_ACCEPTED);
                 revision = start.accepted_revision;
             }
-            printf("%d,%u,%d,%d,%u,%.6f,%.6f,%.6f,%.9f\n", dir, offsets[i], delay, tick,
-                   stage, s->position_ref_mm, s->position_loop_speed_ref_mm_s, s->speed_ref_mm_s,
-                   (int32_t)pl.offered_iq * 0x1p-24);
+            printf("%d,%u,%d,%d,%u,%.6f,%.6f,%.6f,%.9f,%.9f,%d,%d,%.12f\n",
+                   dir, offsets[i], delay, tick, stage, s->position_ref_mm,
+                   s->position_loop_speed_ref_mm_s, s->speed_ref_mm_s,
+                   (int32_t)pl.offered_iq * 0x1p-24, (int32_t)fresh_iq[phase] * 0x1p-24,
+                   speed_tick, dw->PI_Reset_EN != 0, dw->x_s_z_DSTATE);
             assert(fabs(s->position_ref_mm - .1) < 1e-9 && !ptp_active());
             if (tick >= 20 && fabs(s->speed_ref_mm_s) > 1e-9) rebound = true;
         }
         assert(outputs == (delay < 0 ? 7u : 0x73137u));
         assert(e4.state == E4_RUN && !drive.ptp_revision && !last_ps()->position_loop_speed_ref_mm_s);
         rebounds += rebound;
+        if (delay >= 0) {
+            assert(ready && restored && (simulated_drive & 15) == 15);
+            residual[delay != 0] += stale;
+            missed += !reset || reset >= restored;
+        } else assert(dw->x_s_z_DSTATE && pl.offered_iq);
     }
-    printf("position reentry: %u/18 rebounds\n", rebounds);
-    assert(!rebounds);
+    printf("position reentry: %u/18 rebounds, iq residual READY=%u/6 +2ms=%u/6, missed reset=%u/12\n",
+           rebounds, residual[0], residual[1], missed);
+    assert(!rebounds && !residual[0] && !residual[1] && !missed);
 
-    /* A real displacement outside the dead band must still drive correction. */
+    /* A real displacement outside the dead band after HALT must still drive correction. */
+    ok(AX05A_HALT);
+    advance_frames(1);
+    for (unsigned k = 0; k < 100 && !dw->Position_Loop_EN; ++k) advance_frames(1);
+    assert(dw->Position_Loop_EN);
     for (unsigned i = 0; i < 40; ++i) { ++pl.feedback.raw_count; advance_frames(1); }
     advance_frames(120);
     assert(fabs(last_ps()->position_ref_mm - .1) < 1e-9);
     assert(last_ps()->position_loop_speed_ref_mm_s < -.09 && last_ps()->speed_ref_mm_s < -.09);
+    assert((int32_t)pl.offered_iq < 0 && (simulated_drive & 15) == 15);
     printf("PASS position reentry, x=%.3f v_ref=%.3f\n", last_ps()->position_mm, last_ps()->speed_ref_mm_s);
 }
 

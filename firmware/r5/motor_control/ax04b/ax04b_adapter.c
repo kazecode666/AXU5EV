@@ -242,6 +242,7 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
 #if defined(AX04B_TIMING) || defined(E4_CONTROL)
     const DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
     const bool speed_due = dw->spd_cnt_z_DSTATE + 1.0 >= 10.0;
+    const bool speed = speed_due && AXU5EV_Motor_Control_Sy_PrevZCX.Speed_Loop_Trig_ZCE != POS_ZCSIG;
     const bool position_due = dw->pos_cnt_z_DSTATE + 1.0 >= 10.0;
     const bool position = position_due && speed_due &&
         AXU5EV_Motor_Control_Sy_PrevZCX.Position_Loop_Trig_ZCE != POS_ZCSIG;
@@ -254,7 +255,6 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
 #endif
 #ifdef AX04B_TIMING
     const double software_tick = dw->Software_Tick_DSTATE;
-    const bool speed = speed_due && AXU5EV_Motor_Control_Sy_PrevZCX.Speed_Loop_Trig_ZCE != POS_ZCSIG;
 #endif
     PL_Frame_IRQ();
 #ifdef AX04B_TIMING
@@ -277,6 +277,7 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     result->speed_mm_s = y->speed_mm_s;
     result->position_ref_mm = y->runtime_frame[12];
 #ifdef E4_CONTROL
+    result->speed_pi_reset = speed && dw->PI_Reset_EN && dw->spd_cnt_z_DSTATE == 0;
     result->target_accepted_mm = y->runtime_frame[23];
     result->v_plan_mm_s = y->v_plan_mm_s;
     result->v_pos_mm_s = y->v_pos_mm_s;

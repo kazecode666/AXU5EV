@@ -40,7 +40,7 @@ static struct {
     bool expect, calibration_seen, first_pwm, speed_valid, feedback_seen, recovered;
     int32_t bus_bias, bus_gain, phase_bias[3];
     uint32_t bus_age;
-    bool phase_saved, config_pending, expected_tag;
+    bool phase_saved, config_pending, expected_tag, speed_reset_pending;
     double speed, speed_ref;
 } drive;
 
@@ -596,10 +596,15 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     if (!r->value[7] || r->model_sample != drive.id || r->drives[4])
         return AX04B_STOP_LIVE;
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
+    if (r->speed_pi_reset) drive.speed_reset_pending = false;
     if (e4.state == E4_DRIVE_ENABLED && !e4.wait && (e4.flags & E4_SERVO)) {
         const uint32_t mode = aligned ? selected.online_mode : AX05A_ALIGNMENT;
         if (!feedback_safe || !e4_mode_ready(mode) || !selection_confirmed ||
             !(e4.flags & E4_CONTACT)) return e4_issue(AX04B_STOP_STAGE, 13);
+        /* Keep the stage-3 reset command until the 1 kHz PI has sampled it.
+         * A reset already consumed during withdrawal or READY needs no wait. */
+        if (drive.speed_reset_pending && (mode == AX05A_SPEED || mode == AX05A_POSITION))
+            return AX04B_STOP_NONE;
         e4_zero_start(mode);
         e4.target = 7;
         e4.wait = 1;
@@ -627,7 +632,10 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
             e4.state = E4_RUN;
             e4.step = e4.wait = 0;
             e4.flags &= ~(E4_HALTING | E4_HOLD);
-        } else e4_step(E4_UNLOAD, 7);
+        } else {
+            drive.speed_reset_pending = true;
+            e4_step(E4_UNLOAD, 7);
+        }
     } else if (e4.step == E4_UNLOAD) {
         /* This frame submits zero. The next submits PWM off. */
         e4_step(E4_PWM_OFF, 3);
