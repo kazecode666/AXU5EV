@@ -11,3 +11,5 @@
 建单仅含本索引。后续实现、离线验证和现场复测分开记录。
 
 [PR #118](https://github.com/kazecode666/AXU5EV/pull/118) · [app19 离线交付与故障核对](../../verification/experiment/e4/review118/README.md) · [操作卡](../../verification/experiment/e4/review118/CARD.md) · [清单](../../verification/experiment/e4/review118/manifest.json)。保持 Draft，等待人工复审。实机 NOT_RUN。
+
+第 8 节复审基于 `4178a89`。[app20 四项修复与定向验证](../../verification/experiment/e4/review118/app20/README.md) · [逐拍对照](../../verification/experiment/e4/review118/app20/position.csv) · [app20 清单](../../verification/experiment/e4/review118/app20/manifest.json)。保留 app19 供对照。实机 NOT_RUN。
