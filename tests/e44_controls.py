@@ -238,28 +238,70 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         mark = len(traffic)
         t.filter.setCurrentText("控制给定")
         count = w.experiments.pc.count
-        for field in ("id_a", "iq_a"):
-            spin = w.refs[field]
-            test.assertEqual(spin.cleanText(), "0.0")
-            edit = spin.lineEdit()
-            pt = QPoint(16, edit.height() // 2)
-            QTest.mousePress(edit, Qt.MouseButton.LeftButton, pos=pt)
-            for i in range(1, 51):
-                QTest.mouseMove(edit, pt + QPoint(i*5, 0))
-                if not i % 10:
-                    samples(1)
-            QTest.mouseRelease(edit, Qt.MouseButton.LeftButton, pos=pt + QPoint(250, 0))
-            test.assertEqual(spin.cleanText(), "0.5")
-            test.assertEqual(t.editors[REF_KEYS[field]].value(), .5)
+        from e4_load import measure
+        measure(w, board, traffic, "current")
+        spin = w.refs["id_a"]
+        edit = spin.lineEdit()
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        left = Qt.MouseButton.LeftButton
+        test.assertEqual(spin.cleanText(), "0.0")
+        QTest.mouseDClick(edit, left, pos=edit.cursorRect().center())
+        test.assertTrue(edit.hasSelectedText())
+        enter(dict(id_a=.125))
+        for start_at, end_at in ((2, 4), (4, 2)):
+            edit.setCursorPosition(start_at)
+            a = edit.cursorRect().center()
+            edit.setCursorPosition(end_at)
+            b = edit.cursorRect().center()
+            w.refs["iq_a"].setFocus()
+            QTest.mousePress(edit, left, pos=a)
+            QTest.mouseMove(edit, b)
+            samples(2)
+            QTest.mouseRelease(edit, left, pos=b)
+            samples(2)
+            test.assertEqual(edit.selectedText(), "12")
+            test.assertEqual(edit.cursorPosition(), end_at)
+            test.assertEqual(spin.cleanText(), "0.125")
+            test.assertTrue(spin.hasFocus() and w.actions[Action.STOP].isEnabled())
+        capture(w, root / "selection.png", "双向拖选部分数字 · 草稿 0.125 A，采样与记录继续", stage="PR119")
+        QTest.keyClicks(spin, "25")
+        test.assertEqual(spin.value(), .255)
+        QTest.keyClick(spin, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+        test.assertEqual(edit.selectedText(), "5")
+        QTest.keyClick(spin, Qt.Key.Key_Delete)
+        QTest.keyClick(spin, Qt.Key.Key_Backspace)
+        QTest.keyClick(spin, Qt.Key.Key_A, ctrl)
+        QTest.keyClick(spin, Qt.Key.Key_Backspace)
+        samples(1)
+        test.assertFalse(spin.hasAcceptableInput())
+        QTest.keyClicks(spin, "-")
+        samples(1)
+        test.assertEqual(spin.cleanText(), "-")
+        QTest.keyClick(spin, Qt.Key.Key_A, ctrl)
+        QTest.keyClicks(spin, "0.")
+        samples(1)
+        test.assertEqual(spin.cleanText(), "0.")
+        QTest.keyClicks(spin, "125")
+        QTest.keyClick(spin, Qt.Key.Key_A, ctrl)
+        QTest.keyClick(spin, Qt.Key.Key_C, ctrl)
+        test.assertEqual(QApplication.clipboard().text(), "0.125")
+        QTest.keyClicks(spin, "0.5")
+        QTest.keyClick(spin, Qt.Key.Key_A, ctrl)
+        QTest.keyClick(spin, Qt.Key.Key_V, ctrl)
+        samples(2)
+        test.assertEqual(t.editors[REF_KEYS["id_a"]].value(), .125)
+        w.refs["iq_a"].setFocus()
         test.assertGreater(w.experiments.pc.count, count)
-        enter(dict(id_a=.125, iq_a=0))
         samples(2)
         test.assertEqual(w.refs["id_a"].cleanText(), "0.125")
         test.assertFalse(any(x["verb"] == "command" for x in traffic[mark:]))
         act(Action.SETPOINT, dict(id_a=.125, iq_a=0))
         check(dict(id_a=.125))
         test.assertEqual(w.refs["id_a"].cleanText(), "0.125")
-        capture(w, root / "servo.png", "电流闭环 · 0.125 A 已采用，顶栏分别显示 PWM 请求和回读", stage="PR118")
+        capture(w, root / "servo.png", "电流闭环 · 0.125 A 已采用，顶栏分别显示 PWM 请求和回读", stage="PR119")
+        update(dict(id_a=0))
+        for value in (.125, -.125, 0):
+            update(dict(iq_a=value), right=value < 0)
         with patch.object(w.records, "begin_download", side_effect=lambda path: w.records.finish_download(None)) as failed:
             ready()
             until(lambda: failed.called and w.download_now.isVisible())
@@ -279,8 +321,37 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         act(Action.SERVO, {})
         state(9)
         check(dict(speed_mm_s=0))
+        measure(w, board, traffic, "speed")
+        from scripts.motor_control_studio.charts import SPEED_RESPONSE
+        test.assertEqual(w.charts.indices, SPEED_RESPONSE)
+        w.charts.pick_channel("iq_ref_a", False)
+        samples(3)
+        test.assertFalse(w.charts.curves["iq_ref_a"].isVisible())
+        w.charts.presets[SPEED_RESPONSE].trigger()
+        test.assertTrue(w.charts.curves["iq_ref_a"].isVisible())
+        w.charts.pick_channel("iq_ref_a", False)
+        touch(e.deck.wave)
+        test.assertTrue(w.charts.curves["iq_ref_a"].isVisible())
+        limit = e.deck.limit
+        mark = len(traffic)
+        limit.request.setFocus()
+        limit.request.selectAll()
+        QTest.keyClicks(limit.request, "20")
+        touch(limit.apply)
+        until(lambda: w.latest.get("v_limit") == 20 and e.busy is None)
+        test.assertEqual(w.latest["adopted_speed_mm_s"], 0)
+        update(dict(speed_mm_s=10))
+        until(lambda: w.latest.get("speed_ref_mm_s") == 10)
+        test.assertEqual(w.latest["v_limit"], 20)
+        test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"],
+                         [Action.LIMIT, Action.SETPOINT])
+        for key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s", "iq_a", "iq_ref_a", "id_a", "id_ref_a"):
+            test.assertTrue(w.charts.curves[key].isVisible(), key)
+        capture(w, root / "speed.png", "上限 20 · 目标 10 mm/s · 模拟编码器静止，参考与反馈分列", stage="PR119")
+        update(dict(speed_mm_s=0))
         ready()
         w.nav[3].click()
+        samples(2)  # Let the new page lay out and receive live feedback.
         for _ in range(2):
             mark = len(traffic)
             touch(page.apply)
@@ -306,7 +377,16 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         state(0)
         w.session_record.click()
         until(lambda: not w.library.jobs.pending, 20)
-        print("PASS drag, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END", flush=True)
+        from scripts.motor_control_studio.trend_reader import PageStart, read_page
+        rows, more = [], PageStart()
+        while more:
+            page, more = read_page(trend, more)
+            rows.extend(row for _, row in page if row)
+        test.assertTrue(any(row.get("id_ref_a") == .125 for row in rows))
+        test.assertTrue(any(row.get("adopted_speed_mm_s") == 10 for row in rows))
+        test.assertTrue(all(x["rx_bytes"] and x["first_byte"] <= x["received"]
+                            for x in traffic if not x.get("error")))
+        print("PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END", flush=True)
         return
     if continuous:
         return motion(test, w, board, traffic, samples, capture, start, ready, state, touch, act, check, update)
@@ -616,7 +696,7 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     until(lambda: w.mode.currentData() == Mode.SPEED)
     limit = w.e4.deck.limit
 
-    def cap(value):
+    def cap(value, edit=None, text=None):
         limit.request.setText(str(value))
         try:
             touch(limit.apply)
@@ -624,24 +704,61 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
             print("Limit unavailable", w.reason.text(), w.stage.text(), w.mode.currentData(),
                   limit.isVisible(), limit.result.text(), w.e4.busy, flush=True)
             raise
+        # Before the event loop can deliver the lowered P0, select or type.
+        if edit is not None:
+            edit.setFocus()
+            edit.selectAll()
+            if text is not None:
+                QTest.keyClicks(edit, text)
+            selection = edit.lineEdit().selectedText()
         until(lambda: w.latest.get("v_limit") == value and w.e4.busy is None)
+        if edit is not None:
+            until(lambda: w.edits.baseline["speed_mm_s"] == -10)
+            samples(2)
+            test.assertTrue(edit.hasFocus())
+            test.assertEqual(edit.lineEdit().selectedText(), selection)
+            test.assertEqual(edit.cleanText(), text or "-30.0")
         test.assertEqual(limit.effective, value)
 
     cap(30)
     start(Mode.SPEED, dict(speed_mm_s=-30))
-    until(lambda: w.latest.get("speed_ref_mm_s") == -30)
-    touch(w.pause_draw)
-    count = pc.count
-    cap(10)
-    until(lambda: w.latest.get("adopted_speed_mm_s") == -10)
-    test.assertGreater(pc.count, count)
-    test.assertTrue(w.pause_draw.isChecked())
-    touch(w.pause_draw)
-    until(lambda: w.latest.get("speed_ref_mm_s") == -10)
-    cap(30)
-    samples(2)
+    tuning = w.workspace.tuning
+    tuning.filter.setCurrentText("控制给定")
+    left = w.refs["speed_mm_s"]
+    right = tuning.editors[REF_KEYS["speed_mm_s"]]
+    for edit, amps in ((left, .125), (right, 0)):
+        if edit is right:
+            update(dict(speed_mm_s=-30))
+        until(lambda: w.latest.get("speed_ref_mm_s") == -30)
+        touch(w.pause_draw)
+        count, mark = pc.count, len(traffic)
+        cap(10, edit)
+        test.assertTrue(edit.lineEdit().hasSelectedText())
+        test.assertEqual(w.latest["adopted_speed_mm_s"], -10)
+        test.assertEqual(w.draft_values(Mode.SPEED)["speed_mm_s"], -10)
+        test.assertGreater(pc.count, count)
+        test.assertTrue(w.pause_draw.isChecked())
+        w.refs["id_a"].setFocus()
+        test.assertEqual((left.value(), right.value()), (-10, -10))
+        touch(w.pause_draw)
+        until(lambda: w.latest.get("speed_ref_mm_s") == -10)
+        cap(30)
+        samples(2)
+        update(dict(id_a=amps))
+        commands = [x for x in traffic[mark:] if x["verb"] == "command"]
+        test.assertEqual([x["action"] for x in commands], [Action.LIMIT, Action.LIMIT, Action.SETPOINT])
+        test.assertEqual(commands[-1]["command_args"][4:6], [-10, amps])
+        check(dict(speed_mm_s=-10, id_a=amps))
+
+    for draft in ("-7.5", "-"):
+        update(dict(speed_mm_s=-30))
+        cap(10, right, draft)
+        left.setFocus()
+        samples(2)
+        test.assertEqual((left.cleanText(), right.cleanText()), (draft, draft))
+        left.restore()
+        cap(30)
     check(dict(speed_mm_s=-10))
-    test.assertEqual(w.refs["speed_mm_s"].value(), -10)
     screenshot("limits", "下调后再上调 · 原目标未恢复")
     ready()
     with board.lock:

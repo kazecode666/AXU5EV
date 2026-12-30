@@ -1,7 +1,7 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
 from PySide6.QtGui import QColor, QIcon, QValidator
-from PySide6.QtCore import QEvent, Qt, QSignalBlocker
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -183,6 +183,7 @@ class DraftSpin(QDoubleSpinBox):
         super().__init__()
         self.w, self.field = window, field
         self.position_typed = False
+        self.follow_on_blur = False
         # Both editors represent one draft. A mouse press on Apply must see
         # the last digit even when the focus has not yet moved.
         self.setKeyboardTracking(True)
@@ -191,8 +192,12 @@ class DraftSpin(QDoubleSpinBox):
         self.undo.setVisible(False)
         self.undo.triggered.connect(self.restore)
         self.valueChanged.connect(self.decorate)
-        self.drag_start = None
-        self.lineEdit().installEventFilter(self)
+        self.lineEdit().selectionChanged.connect(self.paint_selection)
+
+    def paint_selection(self):
+        # Paint the small native selection without waiting for a full scope frame.
+        if self.hasFocus():
+            self.lineEdit().repaint()
 
     def textFromValue(self, value):
         text = super().textFromValue(value)
@@ -203,25 +208,21 @@ class DraftSpin(QDoubleSpinBox):
                 text += "0"
         return text
 
-    def eventFilter(self, source, event):
-        if (event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease)
-                and source is self.lineEdit() and self.isEnabled() and self.w.e4.active):
-            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-                if self.hasAcceptableInput():
-                    self.drag_start = event.globalPosition().x(), self.value()
-            elif event.type() == QEvent.Type.MouseMove and self.drag_start and event.buttons() & Qt.MouseButton.LeftButton:
-                x, origin = self.drag_start
-                steps = int((event.globalPosition().x() - x) / 5)
-                self.setValue(origin + steps * self.singleStep())
-                return True
-            elif event.type() == QEvent.Type.MouseButtonRelease and self.drag_start:
-                _, origin = self.drag_start
-                self.drag_start = None
-                if self.value() != origin:
-                    self.w.e4.refresh()
-        return super().eventFilter(source, event)
+    def follow_controller(self, previous, *, rejected=False):
+        if self.field in self.w.edits.invalid or (not self.follow_on_blur and self.draft_value() != previous):
+            return
+        peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
+        # Selection protects only the displayed text. A grouped submit must
+        # already use the new target, even before the editor loses focus.
+        editor = self if self.hasFocus() else peer
+        if editor and editor.hasFocus() and (not rejected or editor.lineEdit().hasSelectedText()):
+            self.follow_on_blur = True
+        else:
+            self.restore()
 
     def draft_value(self):
+        if self.follow_on_blur:
+            return self.w.edits.baseline[self.field]
         # The five display decimals must not round the controller's double
         # precision hold into a different MOVE on an id_ref-only update.
         if self.field == "position_mm" and self.w.e4.active and not self.position_typed:
@@ -256,7 +257,15 @@ class DraftSpin(QDoubleSpinBox):
             state = QValidator.State.Intermediate
         return state, text, pos
 
+    def stepBy(self, steps):
+        before = self.value()
+        super().stepBy(steps)
+        if self.value() != before:
+            self.w.edits.edited_since_submit.add(self.field)
+
     def track_input(self):
+        self.w.edits.edited_since_submit.add(self.field)
+        self.w.refs[self.field].follow_on_blur = False
         if self.field == "position_mm":
             # Qt resets isModified on Ctrl+Z back to the original display.
             self.w.refs[self.field].position_typed = self.lineEdit().isModified()
@@ -282,6 +291,10 @@ class DraftSpin(QDoubleSpinBox):
     def focusOutEvent(self, event):
         pending = self.lineEdit().text() if self.field in self.w.edits.invalid else None
         super().focusOutEvent(event)
+        origin = self.w.refs[self.field]
+        if origin.follow_on_blur:
+            origin.follow_on_blur = False
+            origin.restore()
         if pending is not None and self.w.e4.active and self.field in self.w.edits.invalid:
             self.lineEdit().setText(pending)
 
@@ -386,6 +399,7 @@ class Tuning(QFrame):
         self.by_mode()
 
     def mirror(self, key, value):
+        self.w.refs[EDIT[key]].follow_on_blur = False
         spin = self.editors.get(key)
         if spin and spin.value() != value:
             with QSignalBlocker(spin):
@@ -652,14 +666,18 @@ class Tuning(QFrame):
                 field = d.fields.get(key[5:])
                 value = field.text() if field and not field.isHidden() else (
                     d.counter_cells[key[5:]][0].text() if key[5:] in d.counter_cells else "—")
-                self.table.item(row, 3).setText("历史" if d.historical or "历史" in d.stamp.text() else "快照")
+                source = "历史" if d.historical or "历史" in d.stamp.text() else "快照"
+                if self.table.item(row, 3).text() != source:
+                    self.table.item(row, 3).setText(source)
             cell = self.table.item(row, 1)
             shown = value
             if (key in LIVE or key in PARAMS) and len(value) > 9:
                 shown = f"{float(value):.2e}"
             if cell.text() != shown:
                 cell.setText(shown)
-            cell.setToolTip(meaning(key, self.names[key]) + "  /  " + value)
+            tip = meaning(key, self.names[key]) + "  /  " + value
+            if cell.toolTip() != tip:
+                cell.setToolTip(tip)
             if key in self.editors:
                 spin = self.editors[key]
                 origin = self.w.refs[EDIT[key]]

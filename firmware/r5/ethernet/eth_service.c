@@ -51,7 +51,14 @@ static int prioritize_stop(void)
     return 0;
 }
 #endif
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+volatile EthLink eth_link, eth_previous;
+#endif
 void EthSessionReset(void){
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+ if(eth_link.received_id)eth_previous=eth_link;
+ eth_link=(EthLink){0};
+#endif
 #ifdef E2_DUAL
  stop_size=0;
 #endif
@@ -90,6 +97,9 @@ int EthNetService(void){
  if(!stop_size && prioritize_stop()<0)return -1;
  if(txsize)return 0;
  if(stop_size){
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+  eth_link.tx_id=eth_link.completed_id;
+#endif
   memcpy(tx,stop_reply,stop_size);
   txsize=stop_size;txsent=stop_size=0;
   return 1;
@@ -102,6 +112,9 @@ int EthNetService(void){
  const size_t length=(size_t)(end-rx);
  txsize=motor_control_reply((char *)tx,sizeof(tx),rx,length);
  if(!txsize)return -1;
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+ eth_link.tx_id=eth_link.completed_id;
+#endif
  txsent=0;
  const size_t consumed=length+1;
  credit+=consumed;
