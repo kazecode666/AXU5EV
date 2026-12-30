@@ -18,8 +18,13 @@ def build(folder, run, cc):
     for header in ("ax04b_bsp.h", "xil_cache.h", "xil_exception.h", "xil_io.h",
                    "xil_printf.h", "xparameters.h", "xscugic.h"):
         (folder / header).write_text('#include "ax04b_host_platform.h"\n', encoding="utf-8")
+    main = local_main((firmware / "ax04b_main.c").read_text(encoding="utf-8"))
+    # Alter only the measurement presented to the supervisor. AXI writes,
+    # stage receipts, protection and the ERT still use the production path.
+    main = main.replace('#include "e4_control.h"', '#include "e4_control.h"\n'
+                        'static StopReason fixture_measure(const Ax04bModelResult *, StopReason);')
     (folder / "ax04b_main_host.inc").write_text(
-        local_main((firmware / "ax04b_main.c").read_text(encoding="utf-8")), encoding="utf-8")
+        main.replace("e4_measure(&result, trip)", "fixture_measure(&result, trip)"), encoding="utf-8")
     generated = run / "r5"
     binary = folder / "control.exe"
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
@@ -55,7 +60,7 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["servo-current", "servo-speed", "servo-position", "servo-pause", "servo-abort", "servo-invalid",
+        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
                     "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
                     "retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",

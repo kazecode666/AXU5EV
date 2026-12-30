@@ -481,22 +481,25 @@ class BusForm(QGroupBox):
         if self.panel.applied.mask & 16 or any(self.windows) or any(f.text() for row in self.inputs for f in row):
             return
         w = self.studio
-        try:
-            result = load_pending(w.library.root, w.identity, self.chain.text())
-        except (OSError, ValueError) as exc:
-            self.persist.setText(f"未载入 CH5 待下发配置 · {exc}")
-            return
-        if result:
-            self.populate(result)
-            self.review_pending()
-            self.persist.setText(f"已接受的实测结果 · {result['source']} · 待确认同一套实物，未下发")
+        for load in (load_calibration, load_pending):
+            try:
+                result = load(w.library.root, w.identity, self.chain.text())
+            except (OSError, ValueError) as exc:
+                self.persist.setText(f"未载入 CH5 标定 · {exc}")
+                continue
+            if result:
+                self.populate(result)
+                self.review_pending()
+                source = result.get("record_file", "待下发 P3.json")
+                self.persist.setText(f"{source} · {result['source']} · 待确认同一套实物，未下发")
+                return
 
     def review_pending(self):
         self.reviewed.setText("三点实测复核已接受 · 应用时确认同一套实物")
         self.reviewed.setChecked(True)
         self.calculate()
         if self.draft:
-            self.pending_round = self.context[:-1]  # exclude the PC recording
+            self.pending_round = self.context
 
     def evaluate(self):
         pairs = [[edit.text() for edit in pair] for pair in self.inputs]
@@ -538,9 +541,6 @@ class BusForm(QGroupBox):
         elif self.in_mode:
             message = "请释放继电器并退出独立标定后再复核"
             self.reviewed.setChecked(False)
-        elif w and w.e4.active and not w.trend_file:
-            message = "仅预览 · 请开启 PC 长时趋势记录下发与回读，再重新复核"
-            self.reviewed.setChecked(False)
         elif not context or not compatible_windows(self.windows, measurement_profile(w.identity, self.chain.text())):
             message = "仅预览 · 核对本轮反馈、工程及三相校准后重新复核"
             self.reviewed.setChecked(False)
@@ -571,10 +571,7 @@ class BusForm(QGroupBox):
                 return None
         if not valid_zero_load(sample):
             return None
-        pc = w.experiments.pc
-        if not (w.trend_file and pc and pc.evidence and pc.duration is None):
-            return None
-        return w.worker, boots, w.identity["params"], w.identity["firmware_commit"], self.panel.applied, pc
+        return w.worker, boots, w.identity["params"], w.identity["firmware_commit"], self.panel.applied
 
     def history_changed(self):
         if self.origin.currentIndex() and (self.draft or self.reviewed.isChecked()):
@@ -618,7 +615,6 @@ class BusForm(QGroupBox):
         if context and not self.pending_checked:
             self.offer_pending()
         e = getattr(self.studio, "e4", None)
-        self.revoke.setToolTip("请开启 PC 长时趋势记录撤销与回读" if e and not self.studio.trend_file else "")
         if not context and e and e.pending and e.pending[0] in (self.apply, self.revoke):
             e.cancel()
         if self.context and self.context != context:
@@ -629,7 +625,7 @@ class BusForm(QGroupBox):
             self.result.setText("本轮资格已变化 · 请重新核对")
         if context and self.pending_round and not self.draft:
             proposal, self.pending_round = self.pending_round, None
-            if context[:-1] == proposal:
+            if context == proposal:
                 self.review_pending()
         allowed = self.panel.e4_allowed
         self.apply.setEnabled(bool(context and self.draft and self.apply in allowed))

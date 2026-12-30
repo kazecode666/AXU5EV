@@ -1,13 +1,15 @@
-# AXU5EV 当前交接 · E4-4B 伺服退出与波形
+# AXU5EV 当前交接 · E4-5A
 
-**[kazecode666/AXU5EV #117](https://github.com/kazecode666/AXU5EV/pull/117) · Draft 待人工 Review**　分支 `codex/e4-servo-exit-and-scope`，基线为已合并 #116 `f504832`。Studio `63ab81a` 沿用 t11 及原桌面入口。保留另一工作树的本地模型与实验原件。
+**[PR #118](https://github.com/kazecode666/AXU5EV/pull/118) · Draft 待人工审查**　分支 `codex/e4-remove-idle-current-gate`，基线 [#117 合并后 c45aff8](https://github.com/kazecode666/AXU5EV/blob/c45aff840049397f76f882ea3cada5c01f6eb80f/coordination/HANDOFF.md)。第 8 节审查基准 `4178a89`，Studio `e7d97d8`、`7c60987`。第 9 节审查基准 `16c8261`，Studio `e0c2dc4`。保留 t11 桌面入口和另一工作树本地差异。
 
-[操作卡](../verification/experiment/e4/review117/CARD.md) · [验证与截图](../verification/experiment/e4/review117/README.md) · [清单](../verification/experiment/e4/review117/manifest.json) · [工作区](../docs/WORKSPACE_GUIDE_ZH.md) · [Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [接口](../integration/ps_pl/AX04B_INTERFACE.md)
+[任务索引](tasks/e4_remove_idle_current_gate.md) · [操作卡](../verification/experiment/e4/review118/CARD.md) · [第 8 节验证](../verification/experiment/e4/review118/app20/README.md) · [第 9 节验证](../verification/experiment/e4/review118/app21/README.md) · [清单](../verification/experiment/e4/review118/app21/manifest.json) · [实测与 app19 记录](../verification/experiment/e4/review118/README.md) · [配套及回退](../docs/WORKSPACE_GUIDE_ZH.md) · [Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [接口](../integration/ps_pl/AX04B_INTERFACE.md)
 
-- 当前 d6/app18，双核 `86a90d8`，schema 8，沿用 e4_03（1.179）、平台、BIT、XSA、FSBL 及参数。已核对两项启动配置和双核 ELF。回退要配对 d6/app17、双核 `090ed6f` 与本地 `app17-studio-f504832`。保留 [#116 交接](https://github.com/kazecode666/AXU5EV/blob/f50483232d48da9f15782d0201269bfc051296b7/coordination/HANDOFF.md)。
-- 正常退出修复覆盖卸流和关 PWM 提交前复核。回读、低速、给定归零和独立保护保留。运行许可一次申请，人工预充和触点确认保留。正式伺服使能按需先对齐再连续接管。停止运动、单关 PWM、下使能、结束本轮、STOP 分开操作。
-- 实录 005 为全程和故障 17，006 为对齐卸流，007 为故障前 22.5745 秒的电流阶跃。原件与本机 ZIP 留存，按动作回看。偏移原因未定，不重定零偏。保留 CH5 原始三点和原提案，现场确认同一测量链后人工复核。
-- 本次只有主机离线验证与 app17 实录回放。板卡、JTAG、下载、供电、运动与 ARM 实测均 `NOT_RUN`。交人工审查后另行安排。先核查真实 ENCON、PWM 与断能、相电流和独立测量，再在同一机械基准下确认对齐位置、偏置重复性、双向响应。按计划复测电流退出、速度方向跟随、位置就地保持、单次和往复、停止与同轮归档。
+- 当前配套 d6 / e4_03（1.179）/ app21，双核来源 `ea188a7`，schema 8。保留 app19、app20 原目录和清单作对照。原 d6/app18 与 `app18-studio-c45aff8` 可整套回退。当前入口对 app18、app19、app20 仅观察与 STOP。
+- app18 008/009 同轮实录确认故障 22 为关 PWM 首拍 B 相绝对值超过旧门槛，原件和 ZIP 在本机。app17 故障 17 见 [#117 记录](../verification/experiment/e4/review117/README.md)。不据此修改零偏、PI 或模型。
+- app19 撤销单相静止电流判据，退出残速、参考及给定偏差仅告警。控制与输出回读及独立保护仍有效。两页上下使能各一次，按 PWM 实际逻辑核实。下使能回 READY，保留继电器及有效反馈与对齐。停止运动仍使能。未开记录也可人工确认应用同链 CH5。
+- app20 在新位置节拍交接 HALT 和快速再使能。调试授权中断后，仅同次受理的 ENCON 开、PWM 关回读可触发一次 PAUSE。新使能回读确认后撤去上一轮告警，历史标记保留。同链同配套的最新合格 CH5 回读记录优先于待下发 P3。
+- app21 复用速度环复位。READY 首拍可直接请求伺服，速度或位置模式在速度环实际采到复位后接管。HALT 不清积分。首拍再使能时恢复 PWM 后旧给定残留由 4/6 降为 0/6，延后 2 ms 对照仍为 0/6。[逐拍对照](../verification/experiment/e4/review118/app21/speed_pi.csv)记录模拟 PL 给定。
+- 实机、JTAG、下载、上电、运动和真实停机响应均 NOT_RUN。人工审查后另行安排现场复测，先核对实际输出和独立测量，再核对电流退出与重复使能、速度、位置、PTP 和正常结束。实际静止与断能须现场独立核实。
 
 ## 历史记录
 

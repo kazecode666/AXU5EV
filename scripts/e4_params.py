@@ -14,6 +14,7 @@ from params import export, sources
 
 SPEC_SOURCE = ROOT / "simulation/MotorControl"
 SPEC = SPEC_SOURCE / "e4.json"
+# zero_ma is retained only in the frozen d6 parameter fingerprint.
 KEYS = set("zero_ma zero_um_s settle_n exit_n vdc_lo_mv vdc_hi_mv precharge_n "
            "precharge_timeout heartbeat_n sum_ma vdc_diff_mv".split())
 STUDIO = ROOT / "scripts/motor_control_studio/e4_motor.json"
@@ -71,7 +72,7 @@ def design():
              protection_source="e4-design-v1")
     if not (set(p) == KEYS and all(type(v) is int and 0 < v < 2**31 for v in p.values()) and
             12000 <= p["vdc_lo_mv"] < p["vdc_hi_mv"] <= 60000 and
-            p["vdc_diff_mv"] < p["vdc_lo_mv"] and p["zero_ma"] < c["i_trip"]*1000 and
+            p["vdc_diff_mv"] < p["vdc_lo_mv"] and
             p["sum_ma"] < c["i_trip"]*1000 and p["zero_um_s"] < c["v_trip"]*1000 and
             p["precharge_n"] < p["precharge_timeout"]):
         raise ValueError("Invalid E4 policy")

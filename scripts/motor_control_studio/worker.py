@@ -22,8 +22,8 @@ _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
 def previous_e4(info):
-    from .parameters import APP17
-    if info.get("firmware_commit") == APP17 and info.get("build_id") == E4_BUILD:
+    from .parameters import APP17, APP18, APP19, APP20
+    if info.get("firmware_commit") in (APP17, APP18, APP19, APP20) and info.get("build_id") == E4_BUILD:
         return (info.get("application_id") == E4_APP and info.get("pl_interface_id") == E4_PL
                 and matched(info))
     if info.get("build_id") != E4_PREVIOUS or not e4_firmware_matches(info, legacy=True):

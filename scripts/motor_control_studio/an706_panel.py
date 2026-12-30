@@ -433,8 +433,8 @@ class An706Panel(QGroupBox):
         w, op = self.bus.studio, self.operation
         cap = w.experiments.pc
         boots = w.identity.get("boot"), w.identity.get("net_boot")
-        if (not w.trend_file or not cap or not cap.evidence or cap.duration is not None
-                or op.config.boots != boots or getattr(w.trend_file, "error", None)
+        if op.config.boots != boots or cap and (
+                not w.trend_file or not cap.evidence or cap.duration is not None or getattr(w.trend_file, "error", None)
                 or cap.evidence.boots != dict(boot=boots[0], net_boot=boots[1])):
             self.finish("CH5 记录或会话已变化 · 未提交", True)
             return False
@@ -635,8 +635,9 @@ class An706Panel(QGroupBox):
             if self.summary.text() == "等待反馈":
                 self.summary.setText("PL 保留值仅供核对 · 本轮须重新应用" if self.e4 else "已读取生效配置 · 增益为本地草稿")
 
-    def invalidate_sample(self):
-        self.invalidate_config()
+    def invalidate_sample(self, *, keep_config=False):
+        if not keep_config:
+            self.invalidate_config()
         self.sample = None
         self.active.setText("生效零偏 · 反馈不可用")
         self.feedback.setText("编码器反馈状态未知")

@@ -414,7 +414,7 @@ class Device(QSplitter):
         travel.addWidget(self.alignment_evidence)
         travel.addWidget(label("仅在已核实机械零点、行程余量及独立限位后确认。对齐可能产生电流和运动。", "warning"))
         row(travel, actions[Action.REFERENCE], compact=True)
-        row(travel, button("返回实时控制应用模式与给定", lambda: w.tabs.setCurrentIndex(0)), compact=True)
+        row(travel, button("返回实时控制选择模式", lambda: w.tabs.setCurrentIndex(0)), compact=True)
         self.capabilities = label()
         travel.addWidget(self.capabilities)
         self.peak_info = label(PEAK_CAPTION, "sectionTitle")

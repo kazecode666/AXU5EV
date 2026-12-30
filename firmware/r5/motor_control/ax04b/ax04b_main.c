@@ -854,7 +854,13 @@ static void frame_interrupt(void *unused)
     // END discards the selection immediately, not the alignment travel guard.
     if (e4.state == E4_STOPPING || command->online_mode == AX05A_ALIGNMENT) travel_mode = command->online_mode;
 #endif
-    if (safety.armed && referenced && !travel_allowed(travel_mode, feedback.raw_count))
+    if (safety.armed && referenced &&
+#ifdef E4_CONTROL
+        /* Reject unsafe starts while idle. Direct-output modes have no
+         * directional speed limiter once PWM is requested or active. */
+        (e4.target == 7 || drive.sent == 7 || drive.adopted == 7) &&
+#endif
+        !travel_allowed(travel_mode, feedback.raw_count))
         revoke_permission(AX04B_STOP_TRAVEL, status, command);
     if (safety.armed && (!referenced || (command->online_mode != AX05A_ALIGNMENT &&
 #ifdef E4_CONTROL

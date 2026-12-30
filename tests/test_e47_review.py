@@ -1,5 +1,6 @@
 """PR117 offline acceptance. No connection to the target or writes to field media."""
 import csv
+import gc
 import hashlib
 import json
 import os
@@ -69,6 +70,38 @@ class Permit(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("E4_FIELD_RECORDS"), "provide the local PR117 field archive")
 class Replay(unittest.TestCase):
+    def test_app18_exit(self):
+        from scripts.motor_control_studio.e42_recording import summary
+        from scripts.motor_control_studio.parameters import APP18
+
+        root = Path(os.environ["E4_FIELD_RECORDS"])
+        trend, trace = sorted(root.glob("*E4-5至E4-7_三闭环连续运行实验_00[89]"))
+        data, window = (json.loads((d / "experiment.json").read_bytes()) for d in (trend, trace))
+        self.assertEqual(data["round_id"], window["round_id"])
+        record = data["e42"]
+        self.assertEqual(record["boot_ids"], window["e42"]["boot_ids"])
+        for bundle in (record, window["e42"]):
+            self.assertEqual(bundle["a53_commit"], APP18)
+            self.assertEqual(bundle["r5_commit"], APP18)
+        fault = record["first_fault"]
+        packet = json.loads(next(trend.glob("fault_*.json")).read_bytes())
+        self.assertEqual(packet, record["fault_sample"])
+        info, rows = load_record(trace / window["raw"])
+        self.assertEqual((info["missed"], len(rows)), (0, 102))
+        sid = rows[-1]["sample_id"]
+        self.assertEqual(packet["sample"]["sample_id"], sid)
+        self.assertEqual([fault[k] for k in ("first_sample", "pwm_off_sample", "break_sample")], [sid]*3)
+        self.assertEqual([fault[k] for k in ("first_reason", "first_stage", "first_target", "step", "break_mask")],
+                         [22, 3, 1, 4, 1])
+        self.assertTrue(fault["first_current_valid"])
+        self.assertEqual(fault["first_peak_q24"], round(-rows[-1]["ib_a"] * 2**24))
+        self.assertEqual((rows[-1]["speed_mm_s"], rows[-1]["speed_ref_mm_s"]), (0, 0))
+        self.assertIsNone(rows[-1]["id_ref_a"])
+        self.assertIsNone(rows[-1]["iq_ref_a"])
+        text = "\n".join(summary(data))
+        for part in ("码 22", f"上次中断 单相绝对值 #{sid}", "当时 PL 3 / 请求 1"):
+            self.assertIn(part, text)
+
     def test_field(self):
         base = Path(os.environ["E4_FIELD_RECORDS"])
         folders = sorted(base.glob("*E4-4B_对齐退出复测与连续闭环实验_00[567]"))
@@ -252,6 +285,9 @@ class Replay(unittest.TestCase):
                 self.assertIn("全程记录和单次捕获", w.notice.text())
                 self.assertTrue(w.grab().save(str(out / "imports.png")))
 
+                # Collect the temporary Qt objects on the GUI thread before
+                # StudioCSV starts another long page scan (PySide on Windows).
+                gc.collect()
                 # Same seek point, different provenance. Exercise both shortcut and event rows.
                 at = int(rows[110][key])
                 e.index[str(trend)]["e42"] = dict(Evidence({}).report, markers=[

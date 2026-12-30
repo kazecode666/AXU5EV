@@ -83,7 +83,7 @@ class DriveStrip(QWidget):
                    "运行许可已授予" if s.get("armed") else "未获运行许可" if s else "运行许可 —",
                    "on" if not disabled and s.get("armed") else "off")
         pwm = bits is not None and bits & 8
-        title = (f"PWM 输出（PWM_EN） 请求 {int(bool(e['target'] & 4))} · 回读 " if "target" in e else "PWM ")
+        title = (f"PWM 请求 {int(bool(e['target'] & 4))} · 回读 " if "target" in e else "PWM ")
         show_value(self.pwm, title + ("未知" if bits is None else "输出" if pwm else "未输出"), "on" if pwm else "off")
         clear, status = self.quick[Action.CLEAR]
         clear.setVisible(not w.e4.active)
@@ -108,18 +108,19 @@ class DriveStrip(QWidget):
                    "on" if ctrl else "off")
         for op, mask, title in ((Action.RELAY, 1, "RELCON"), (Action.ENABLE, 2, "ENCON")):
             btn, result = self.quick[op]
-            btn.setVisible(not w.identity or bool(w.identity.get("mbdl4_control") or w.identity.get("t11_preview")))
+            diagnostic = mask == 2 and (w.e4.active or not w.identity)
+            btn.setVisible(not diagnostic and (not w.identity or bool(w.identity.get("mbdl4_control") or w.identity.get("t11_preview"))))
             if not w.identity or w.identity.get("mbdl4_control"):
                 btn.setText(("继电器（RELCON）吸合" if mask == 1 else "驱动使能（ENCON）") if w.e4.active
                             else "请求继电器吸合" if mask == 1 else "请求驱动使能")
-            result.setVisible(not btn.isHidden())
+            result.setVisible(diagnostic or not btn.isHidden())
             request = "—"
             if "target" in e:
                 request = "开" if e["target"] & mask else "关"
             elif mask == 1:
                 request = {"是*": "开*", "否*": "关*"}.get(relay_request, "—")
             logic = "—" if bits is None else "开" if bits & mask else "关"
-            text = f"请求{request} · 逻辑{logic}"
+            text = ("ENCON · " if diagnostic else "") + f"请求{request} · 逻辑{logic}"
             show_value(result, text, "on" if logic == "开" else "wait" if request == "开" else "off")
             detail = f"{title}  " + text + " · 触点与驱动实物未测" + (" · * 诊断快照" if "*" in request else "")
             if not btn.isEnabled():

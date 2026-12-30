@@ -142,7 +142,7 @@ class Setpoints:
         fixed = "固定试验角 ±π rad · dq 未定位磁极"
         info = {Mode.IDLE: "请选择控制模式。切换后须手动启动。",
                 Mode.VOLTAGE: "每轴 ±0.5 V · 矢量限 0.9 Udc/√3\n" + fixed,
-                Mode.CURRENT: "id ±0.5 · iq ±1.2 Apeak\n" + ("角度来自 QEP" if aligned else "伺服使能先对齐 · 分步调试使用" + fixed),
+                Mode.CURRENT: "id ±0.5 · iq ±1.2 Apeak\n" + ("角度来自 QEP" if aligned else "伺服使能先对齐 · 调试可选" + fixed),
                 Mode.ALIGNMENT: "手动启动后升流、保持、切角、卸流。",
                 Mode.SPEED: "速度目标受生效上限约束 · id ±0.5 Apeak",
                 Mode.POSITION: "相对本轮行程零点 ±110 mm\nid ±0.5 Apeak · 就绪后再发目标"}
@@ -166,7 +166,7 @@ class Setpoints:
         chosen = bool(status.get("selection_confirmed"))
         active = sample.get("adopted_mode") if sample.get("adopted_revision") else None
         w.actual.setText(("故障停机" if phase == 11 else "退出中" if phase == 10 else "运行 " + MODES.get(active, "待回读")
-                          if phase in (7, 9) and status.get("drive_status", 0) & 8
+                          if phase in (7, 9) and status["e4"]["target"] == 7 and status.get("drive_status", 0) & 127 == 63
                           else "已选 " + MODES.get(selected, "未知") if chosen else "未启动" if status else "状态未知"))
         w.actual.setToolTip("按控制器选择回执与当前采样判断，PWM 状态见顶栏")
         edits = w.edits
@@ -192,7 +192,7 @@ class Setpoints:
             text = "已发送 · 等待控制器确认"
         elif dirty or chosen and not same and phase not in (7, 9, 10):
             text = "草稿未发送 · " + ("点击更新给定" if phase == 9 else
-                                      "请应用模式与给定" if w.e4.stepped.isChecked() or mode == Mode.VOLTAGE
+                                      "伺服使能时采用草稿" if w.e4.stepped.isChecked() or mode == Mode.VOLTAGE
                                       else "伺服使能后再更新")
         elif edits.phase == Phase.WAITING:
             text = "请求已受理，等待采样确认采用值"
@@ -203,7 +203,7 @@ class Setpoints:
                         sample[f"u{k}_raw_v"] != sample[f"u{k}_v"] for k in "dq")):
                 text += " · 电压已限幅"
         elif same and chosen:
-            text = "模式与给定已确认 · PWM 未输出"
+            text = "模式与给定已确认 · PWM 见顶栏回读"
         else:
             text = "草稿 · 尚未应用" if mode != Mode.IDLE else ""
         w.stage.setText(text)

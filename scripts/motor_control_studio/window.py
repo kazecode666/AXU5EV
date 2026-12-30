@@ -578,7 +578,7 @@ class Studio(QMainWindow):
             spin.setAccessibleName(name)
             spin.setDecimals(5)
             spin.setRange(-limit, limit)
-            spin.setSingleStep(.01 if limit < 1 else 1)
+            spin.setSingleStep(.01 if limit < 1 or field == "iq_a" else 1)
             self.refs[field] = spin
             caption = QLabel(name, objectName="symbol")
             caption.setToolTip(meaning(key, name))
@@ -1145,8 +1145,8 @@ class Studio(QMainWindow):
         for widget in (self.fine, self.actions[Action.FINE_PHASE], self.actions[Action.DRIVER_RESET]):
             widget.setVisible(connected and not drive and not real)
         self.fine.setEnabled(not drive)
-        for action in (Action.RELAY, Action.ENABLE):
-            self.actions[action].setVisible(preview or drive)
+        self.actions[Action.RELAY].setVisible(preview or drive)
+        self.actions[Action.ENABLE].setVisible((preview or drive) and not self.e4.active)
         if self.e4.active:
             # E4Panel.refresh evaluates fresh status/sample and permissions on
             # every update. Don't apply legacy permissions between evaluations.
@@ -1577,15 +1577,45 @@ class Studio(QMainWindow):
     def draft_values(self, mode):
         return {key: self.refs[key].draft_value() for key in self.reference_fields(mode)}
 
+    def advance_debug(self, action):
+        # One operator grant, bound to the exact selection. Only ENABLE can
+        # precede its PL readback, so only that step can wait for a status.
+        mode, draft = self.e4.debug
+        status = self.fresh_status()
+        e = status.get("e4", {})
+        choice = self.confirmed_selection()
+        if (choice and choice.mode == mode and choice.values == draft and self.e4.direct(mode)
+                and not self.e4.gate.blocked and not status.get("stop_pending")):
+            if action == Action.START and e["target"] == 3 and e["wait"]:
+                return
+            # update_status has just refreshed the same E4 permissions.
+            if (self.actions[action].isEnabled() and self.e4.fresh_sample()
+                    and e["target"] == (1 if action == Action.ENABLE else 3)):
+                if action == Action.ENABLE:
+                    self.e4.debug_revision = choice.revision
+                else:
+                    self.e4.debug = None
+                self.e4.busy = action
+                self.send("command", action, mode, choice.revision, {})
+                self.e4.refresh()
+                return
+        self.e4.debug = None
+        reason = "状态或反馈过期" if not status or not self.e4.fresh_sample() else "请核对模式、给定及输出回读"
+        self.report("调试使能中止 · " + reason)
+
     def send_action(self, action, *, approved=False, reset_ticket=None, values=None):
         if self.e3.enabled:
             self.send("command", action)
             return
         if self.e4.active:
-            if action in (Action.STOP, Action.END):
+            if action in (Action.STOP, Action.PAUSE, Action.END):
+                self.e4.debug_revision = None
                 self.e4.cancel()
             if action != Action.STOP:
                 self.e4.refresh()
+            # These legacy controls are now internal steps of the E4 output grant.
+            if action in (Action.SELECT, Action.CONFIRM, Action.ENABLE, Action.START, Action.ALIGN_START):
+                return
             if action != Action.STOP and not self.actions[action].isEnabled():
                 return
         elif action in E4_ACTIONS:
@@ -1611,15 +1641,11 @@ class Studio(QMainWindow):
                 mode = Mode(self.mode.currentData())
                 if mode == Mode.ALIGNMENT:
                     prompt = "允许输出 PWM 独立对齐？完成后关闭驱动，继电器保持。"
+                elif self.e4.direct(mode):
+                    prompt = MODES[mode] + " · 固定试验角，不自动对齐。允许按以下给定输出 PWM？\n" + format_values(self.draft_values(mode))
                 else:
                     prompt = MODES[mode] + " · " + prompt
             if action not in (Action.ARM, Action.RELAY, Action.ENABLE) and prompt and not approved:
-                if action in (Action.START, Action.ALIGN_START):
-                    choice = self.confirmed_selection()
-                    if not choice or choice.values is None:
-                        self.report("未核对给定，请重新应用模式与给定。")
-                        return
-                    prompt = choice.prompt(mode, self.draft_values(mode), hold=True) + "\n" + prompt
                 self.e4.ask(action, prompt)
                 return
             if action == Action.ARM:
@@ -1630,6 +1656,10 @@ class Studio(QMainWindow):
                 mode, revision = Mode.IDLE, 0
             if action == Action.SERVO:
                 mode = Mode(self.mode.currentData())
+                if self.e4.direct(mode):
+                    action, values = Action.SELECT, self.draft_values(mode)
+                    self.e4.debug = (mode, values)
+                    detail = format_values(values)
             if action == Action.PREPARE:
                 revision = self.an706_panel.applied.bus_version
             elif action == Action.CAUSE_CLEARED:
@@ -1710,7 +1740,7 @@ class Studio(QMainWindow):
                 panel.tick()
             elif topic in ("sample_gap", "error", "invalid"):
                 panel.interrupt_bus("采样中断" if topic == "sample_gap" else "通信异常")
-            elif check.owner is not self.experiments.pc or check.owner.duration is not None or self.disconnecting:
+            elif self.disconnecting or check.owner and (check.owner is not self.experiments.pc or check.owner.duration is not None):
                 panel.interrupt_bus("记录或连接已中断")
             elif topic in ("sample", "status") and (data.get("boot"), data.get("net_boot")) != check.boots:
                 panel.interrupt_bus("启动对变化")
@@ -1843,14 +1873,22 @@ class Studio(QMainWindow):
             self.refresh_controls()
         elif topic == "status":
             self.update_status(data)
+            if self.e4.debug and self.e4.busy is None:
+                self.advance_debug(Action.START)
             if self.is_an706():
                 self.an706_panel.update_status(data)
         elif topic == "reply":
             action, reply, mode, revision, sent = data
-            apply_selection = (self.e4.active and action == self.e4.busy == Action.SELECT
+            apply_selection = (self.e4.debug is not None and action == self.e4.busy == Action.SELECT
                                and self.edits.phase == Phase.SENDING and self.edits.attempt == sent)
-            if self.e4.active and self.e4.busy == action:
+            matched = self.e4.active and self.e4.busy == action
+            if matched:
                 self.e4.busy = None
+                if (action == Action.ENABLE and reply["decision"]
+                        or action == Action.START and not reply["decision"]):
+                    self.e4.debug_revision = None
+                if reply["decision"] or action == Action.SELECT and not apply_selection:
+                    self.e4.debug = None
             self.diagnostics.set_reply(action, reply)
             index = reply["decision"]
             decision = DECISIONS[index] if 0 <= index < len(DECISIONS) else f"未知响应（{index}）"
@@ -1923,7 +1961,7 @@ class Studio(QMainWindow):
                 # Never retry from a poll, reconnect, restored layout or stale reply.
                 # The selection receipt identifies this non-actuating operation.
                 # A previous poll can age out while Qt redraws the mode plots.
-                # ARM, ENABLE and START still require a fresh separate sample.
+                # The following output steps require fresh feedback.
                 self.expire_live_feedback()
                 choice = self.accepted_selection
                 if (choice and choice.mode == self.mode.currentData()
@@ -1935,9 +1973,12 @@ class Studio(QMainWindow):
                     self.send("command", Action.CONFIRM, choice.mode, choice.revision, {})
                     self.e4.refresh()
                 else:
+                    self.e4.debug = None
                     self.edits.phase = Phase.UNKNOWN
-                    self.edits.detail = "未确认，请检查条件后重新应用"
+                    self.edits.detail = "未确认，请检查条件后重新使能"
                     self.e4.refresh()
+            elif matched and self.e4.debug and action in (Action.CONFIRM, Action.ENABLE):
+                self.advance_debug(Action.ENABLE if action == Action.CONFIRM else Action.START)
             if action == Action.STOP:
                 self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
         elif topic == "sample":
@@ -2059,7 +2100,7 @@ class Studio(QMainWindow):
                 self.e4.busy = None
             self.report(data)
         elif topic == "error":
-            self.e4.busy = None
+            self.e4.busy = self.e4.debug = None
             if self.library.pending_trace:
                 self.library.checkpoint(self.library.pending_trace, "启动失败")
                 self.library.pending_trace = None
@@ -2079,9 +2120,15 @@ class Studio(QMainWindow):
         self.device.origin = self.device.mark = None
         self.redraw = True
         if self.is_an706():
-            if self.e4.active:
+            # A stale display during debug ENABLE cancels START. Recheck the
+            # applied calibration on the next sample. Gaps/errors already
+            # invalidated the session in on_packet.
+            recovering = self.e4.active and self.e4.debug_revision is not None
+            if recovering:
+                self.e4.cancel()
+            elif self.e4.active:
                 self.e4.interrupt()
-            self.an706_panel.invalidate_sample()
+            self.an706_panel.invalidate_sample(keep_config=recovering)
         self.diagnostics.update_live(self.monitor, self.latest)
         self.sample_line.setText(sample_status)
         self.sample_line.setToolTip("")
@@ -2139,6 +2186,15 @@ class Studio(QMainWindow):
             + ("" if status["armed"] else f"输出锁定{'已解除' if status['clear_confirmed'] else '待解除'}")
             + (" · 正在停机" if status['stop_pending'] else ""))
         self.refresh_controls()
+        # An interrupted ENABLE owns only this selection. PAUSE uses its
+        # normal fresh-feedback permissions and consumes the revision once.
+        if self.e4.debug_revision and not self.e4.debug and self.e4.busy is None:
+            choice = self.confirmed_selection()
+            e = status["e4"]
+            if (choice and choice.revision == self.e4.debug_revision and e["state"] == 6
+                    and e["target"] == 3 and status["drive_status"] & 127 == 51
+                    and self.actions[Action.PAUSE].isEnabled()):
+                self.send_action(Action.PAUSE)
 
     def update_frame(self, sample):
         if self.monitor.received is None:
