@@ -343,6 +343,7 @@ class PositionPage(QWidget):
         self.end.setEnabled(active and w.actions[Action.END].isEnabled())
         for action, proxy in self.proxies.items():
             if action == Action.SERVO:
+                proxy.setVisible(e.get("state") != 6 or mode and not w.actions[action].isHidden())
                 proxy.setText("重新开启 PWM" if e.get("state") == 6 else "伺服使能")
             proxy.setEnabled(active and mode and w.actions[action].isEnabled())
         self.confirmation.setVisible(bool(active and w.e4.pending and w.e4.pending[0] in (Action.START, Action.SERVO)))
@@ -378,12 +379,17 @@ class PositionPage(QWidget):
                 else "位置环就绪 · 执行后按目标运动" if self.move.isEnabled()
                 else "本段到位后再提交新任务" if mode and e.get("state") == 9 and not sample.get("host_ready")
                 else "请核对给定与运行许可" if mode and e.get("state") == 9
-                else "启动后先保持当前位置，等就绪再执行" if mode
-                else "已对齐 · 可应用位置模式" if self.apply.isEnabled()
-                else "请先完成对齐并应用位置模式")
+                else "正在初始对齐" if e.get("state") == 7
+                else w.reason.text() if e.get("state") == 6 and not w.accepted_selection
+                else "已对齐 · 伺服使能后保持当前位置" if e.get("flags", 0) & 128 and mode
+                else "已对齐 · 可选择位置闭环" if e.get("flags", 0) & 128
+                else "伺服使能后先对齐，再保持当前位置" if self.apply.isEnabled() or mode
+                else "请先完成供电准备，再选择位置闭环")
         # Surface the same interruption/fault warning as the live control page,
         # even while a local preview contains an unfinished edit.
         alert = active and w.reason.property("alert")
+        if active and status and e.get("state") in range(3, 10) and not sample.get("qep_feedback_qualified"):
+            error = "反馈过期或未就绪 · 禁止启动，请核查。"
         self.message.setText(w.reason.text() if alert else error or hint)
         set_alert(self.message, bool(alert or error))
         ready = sample.get("host_ready") if sample.get("mode") == Mode.POSITION else None

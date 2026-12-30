@@ -336,7 +336,7 @@ class E4Studio(unittest.TestCase):
         btn.click()
         if w.e4.pending:
             self.assertEqual(wire.actions(), before)
-            self.assertNotIn(action, (Action.RELAY, Action.ENABLE))
+            self.assertNotIn(action, (Action.ARM, Action.RELAY, Action.ENABLE))
             self.assertTrue(w.e4.confirm.isEnabled())
             w.e4.confirm.click()
         try:
@@ -833,6 +833,60 @@ class E4Studio(unittest.TestCase):
         for title in ("不可用", "0"):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
+
+    def permit_page(self, cleared=False):
+        w, wire = self.setup_ui(True)
+        wire.phase = 3
+        wire.clear = cleared
+        self.phase(3)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        button = w.actions[Action.ARM]
+        until(lambda: button.isEnabled() and button.isVisible() and w.control["clear_confirmed"] == cleared)
+        return w, wire, button
+
+    def test_permit_no_late_arm(self):
+        w, wire, button = self.permit_page()
+        e = w.e4
+        for case in ("reject", "timeout", "disconnect", "fault", "restart", "lost", "stop"):
+            with self.subTest(case=case):
+                until(lambda: button.isEnabled() and w.fresh_status() and e.fresh_sample())
+                s = w.fresh_status()
+                with patch.object(w, "send") as send:
+                    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+                    self.assertFalse(e.pending)
+                    self.assertEqual(button.text(), "正在申请…")
+                    receipt = dict(permit_ticket=e.permit_serial, r5_frame=s["r5_frame"], decision=0)
+                    if case == "reject":
+                        e.permit_packet("reply", (Action.CLEAR, dict(receipt, decision=3)))
+                    elif case == "timeout":
+                        e.permit_deadline = 0
+                    elif case == "disconnect":
+                        w.disconnecting = True
+                    elif case == "fault":
+                        e.permit_packet("status", dict(s, e4=dict(s["e4"], first_reason=13)))
+                    elif case == "restart":
+                        e.permit_packet("status", dict(s, boot=s["boot"]+1))
+                    elif case == "lost":
+                        e.permit_packet("sample_gap", {})
+                    else:
+                        e.before_send("command", (Action.STOP,))
+                    e.permit_packet("reply", (Action.CLEAR, receipt))
+                    w.disconnecting = False
+                    e.permit_packet("status", dict(s, clear_confirmed=True, r5_frame=s["r5_frame"]+1))
+                    self.assertIsNone(e.permit)
+                    self.assertNotIn("正在申请", e.permit_note)
+                    self.assertEqual([c.args[1] for c in send.call_args_list if c.args[0] == "command"], [Action.CLEAR])
+                w.refresh_controls()
+        self.assertEqual(wire.actions(), [])
+
+    def test_permit_single_click_after_clear(self):
+        w, wire, button = self.permit_page(True)
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        self.assertFalse(w.e4.pending or w.e4.confirmation.isVisible())
+        self.assertEqual(button.text(), "正在申请…")
+        self.phase(4)
+        self.assertEqual(wire.actions(), [Action.ARM_MBDL4])
 
     def test_rejected_selection(self):
         w, wire = self.setup_ui(True)

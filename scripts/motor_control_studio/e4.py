@@ -177,7 +177,7 @@ def permissions(s, sample, mode, same_selection, trip):
         return allowed
     if phase == 5 and bits & 31 == 17 and not flags & 64:
         allowed.add(Action.CONTACT)
-    if (flags & 64 and (phase in (5, 8) and bits & 31 == 17 or phase == 6 and bits & 31 == 19)
+    if (flags & 64 and (phase in (5, 8) and bits & 31 == 17 or phase == 6 and aligned and bits & 31 == 19)
             and (alignment or mode in (Mode.CURRENT, Mode.SPEED, Mode.POSITION))):
         allowed.add(Action.SERVO)
     if flags & 64 and confirmed and (alignment or run):
@@ -953,10 +953,10 @@ class E4Panel:
             item.setVisible(w.sections[1].isChecked() and not self.pending)
         w.actions[Action.CLEAR].hide()
         w.actions[Action.ARM].setText("正在申请…" if self.permit else "申请运行许可")
-        self.new[Action.SERVO].setVisible(phase in (5, 6, 8) and mode not in (Mode.IDLE, Mode.VOLTAGE)
-                                          and not start)
+        resume = phase == 6 and bool(e["flags"] & 128) and not start
+        self.new[Action.SERVO].setVisible((phase in (5, 8) or resume) and mode not in (Mode.IDLE, Mode.VOLTAGE))
         self.new[Action.SERVO].setText("启动初始对齐" if mode == Mode.ALIGNMENT else
-                                      "重新开启 PWM" if phase == 6 and not selection else "伺服使能")
+                                      "重新开启 PWM" if resume else "伺服使能")
         self.new[Action.PWM_OFF].setVisible(phase == 9)
         self.new[Action.HALT].setVisible(phase == 9 and mode in (Mode.SPEED, Mode.POSITION))
         w.actions[Action.ARM].setVisible(phase == 3)
@@ -1031,7 +1031,8 @@ class E4Panel:
             reason = "运行许可已获得 · 继电器未吸合。现场确认电源侧预充完成后手动请求继电器吸合。"
         if Action.SERVO in allowed:
             reason = ("独立对齐后回待运行。" if mode == Mode.ALIGNMENT else
-                      "伺服使能后就地保持。" if mode == Mode.POSITION and e["flags"] & 128 else
+                      "已对齐，伺服使能后就地保持。" if mode == Mode.POSITION and e["flags"] & 128 else
+                      "伺服使能后先对齐，再保持当前位置。" if mode == Mode.POSITION else
                       "先对齐，再连续接管。启动时不采用草稿给定。" if not e["flags"] & 128 else
                       "伺服使能从零给定启动。")
         if remind and "10 秒" not in reason:
@@ -1052,8 +1053,8 @@ class E4Panel:
                 reason = "本轮三相校准资格已失效 · 禁止启动，请核查。"
             elif Action.SERVO in allowed:
                 reason = "驱动已使能，PWM 未输出。重新开启从零给定或当前位置保持开始。"
-            elif not same:
-                reason = "PWM 已关闭。请下使能后重新选择调试模式。"
+            elif not selection:
+                reason = "PWM 已关闭，请先伺服下使能，再重新选择调试模式并启动"
         if read_only:
             reason = "旧版配套只读 · 仅可监测和 STOP。请核对工作区及版本。"
         elif phase in range(3, 10) and self.gate.blocked:

@@ -1613,7 +1613,7 @@ class Studio(QMainWindow):
                     prompt = "允许输出 PWM 独立对齐？完成后关闭驱动，继电器保持。"
                 else:
                     prompt = MODES[mode] + " · " + prompt
-            if action not in (Action.RELAY, Action.ENABLE) and prompt and not approved:
+            if action not in (Action.ARM, Action.RELAY, Action.ENABLE) and prompt and not approved:
                 if action in (Action.START, Action.ALIGN_START):
                     choice = self.confirmed_selection()
                     if not choice or choice.values is None:
