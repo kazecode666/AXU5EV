@@ -37,6 +37,49 @@ class Round(unittest.TestCase):
         self.assertIn("x_align 未知", overview(entry, [(0, unrelated)]))
         self.assertIn("x_align 未知", alignment_text(e, unrelated))
 
+    def test_exit_then_stop(self):
+        from scripts.motor_control_client import Action, Mode
+        from scripts.motor_control_studio.archive import write_manifest
+        from test_e42_stop import ACK, BOOTS, REQUEST, SAMPLE, STATUS, STOP
+
+        for action, last in ((Action.STOP, 21000000), (Action.STOP, 0),
+                             (Action.END, 21000000), (Action.END, 2**32 - 2000)):
+            with self.subTest(action=action.name, last=last):
+                ev = Evidence(BOOTS)
+                # Alignment exits on frame 96. Only END starts a new exit on frame 100.
+                current = (last + 2000) % 2**32 if action == Action.END else last
+                terminal = dict(STOP, exit_sample=current, relay_off_sample=current + 500)
+
+                def sample(frame, state, mode=Mode.IDLE):
+                    e = terminal if state == 0 else dict(STOP, state=state, exit_sample=0 if state == 7 else last)
+                    ev.observe("sample", dict(SAMPLE, id=frame-69, r5_frame=frame, tick=frame*5000, e4=e,
+                                              sample_id=(last + (frame-96)*500) % 2**32, groups=1,
+                                              adopted_mode=mode, adopted_revision=frame if mode else 0,
+                                              adopted_tick=frame*5000))
+
+                sample(95, 7, Mode.ALIGNMENT)
+                sample(97, 8)
+                sample(99, 9, Mode.CURRENT)
+                ev.observe("traffic", dict(REQUEST, action=action))
+                ack = dict(ACK, e4=dict(STOP, state=10 if action == Action.END else 0, exit_sample=current))
+                ev.observe("reply", (action, ack, Mode.IDLE, 0, {}))
+                ev.observe("status", dict(STATUS, e4=terminal))
+                sample(102, 0)
+                sample(103, 0)
+                ev.finish()
+                write_manifest(self.out, dict(e42=ev.report))
+                saved = json.loads((self.out / "experiment.json").read_bytes())["e42"]
+                markers = saved["markers"]
+                expected = [("对齐启动已采用 #95", (last-500) % 2**32), ("退出模式", last),
+                            ("READY", None), ("电流启动已采用 #99", (last+1500) % 2**32)]
+                if action == Action.END:
+                    expected.append(("退出模式", current))
+                self.assertEqual([(m["label"], m["sample_id"]) for m in markers], expected + [("已停止", None)])
+                check, = saved["stop_checks"]
+                self.assertEqual(check["operation"], action.name)
+                self.assertEqual(check["request"]["id"], check["receipt"]["id"])
+                self.assertEqual(check["result"], "passed")
+
     def test_event_frames(self):
         identity = dict(boot=2, net_boot=3)
         evidence = Evidence(identity)

@@ -528,9 +528,13 @@ class Evidence:
         if new_leg and settled == revision:
             endpoint()
         exit_id = e.get("exit_sample")
-        # An entire STOPPING interval can fit between polls. A reset to
-        # zero outside an exit must not be interpreted as an event.
-        exiting = (phase == 10 and previous != 10) or (previous in (7, 9) and phase in (0, 8))
+        # READY proves a normal exit. Immediate STOP keeps the prior exit ID.
+        # If polling missed STOPPING, an accepted END can also prove a wrapped ID of zero.
+        exiting = (phase == 10 and previous != 10) or (previous in (7, 9) and phase == 8)
+        if phase == 0 and previous not in (0, 10) and self.stop and self.stop.label == "END":
+            ack = self.stop.record["receipt"] or {}
+            end = ack.get("e4") or {}
+            exiting = ack.get("decision") == 0 and end.get("state") == 10 and end.get("exit_sample") == exit_id
         if previous is not None and exit_id is not None and (exiting or (exit_id and exit_id != last_exit)):
             mark("退出模式", sample=exit_id)
         if phase != previous and phase in (0, 8, 11):
