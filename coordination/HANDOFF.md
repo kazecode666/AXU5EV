@@ -1,8 +1,17 @@
-# AXU5EV 当前交接 · E4-5B
+# AXU5EV 当前交接 · E4 在线整定
 
-**[PR #119](https://github.com/kazecode666/AXU5EV/pull/119) · Draft 待人工复审**　t11 分支 `codex/e4-a53-link-studio-edit`，基线 [#118 已合并 3ad3ba1](https://github.com/kazecode666/AXU5EV/blob/3ad3ba145d742915648cbd2042a54a4b9bc2a5bd/coordination/HANDOFF.md)。
+**[PR #120](https://github.com/kazecode666/AXU5EV/pull/120) · Draft 待人工 Review**　t11 分支 `codex/e4-speed-tuning-position-kp` 同步 main `d55fa75`。第二、三阶段完成。第四阶段待用户决定，硬件 NOT_RUN。
 
-[任务索引](tasks/e4_a53_link_studio_edit.md) · [现场对时、回环与截图](../verification/experiment/e4/review119/README.md) · [当前清单](../verification/experiment/e4/review119/manifest.json) · [配套与回退](../docs/WORKSPACE_GUIDE_ZH.md) · [Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [接口](../integration/ps_pl/AX04B_INTERFACE.md)
+[任务索引](tasks/e4_speed_tuning_position_kp.md) · [参数选择](../verification/experiment/e4/review120/design.md) · [双核、截图、验证与回退](../verification/experiment/e4/review120/README.md) · [复测卡](../verification/experiment/e4/review120/CARD.md)
+
+- d6 沿用，实机源 1.180 / e4_04 / package23 / app23，双核 `5aafad7`，schema 9。原桌面入口匹配。原 package / e4_03 / app22、旧 Studio 快照与单独入口保留。
+- 速度 Kp、Ki、L、单次起步、位置 Kp 手动应用，默认不变。首选 A，备选 B。总随动质量、同段阻力、电角、ARM 耗时与 #119 现场通信仍待核实。保留 #118 启停、对齐和 CH5。没有实机下发或合并。
+
+## #119 已合入 main，以下是原交接
+
+**[PR #119](https://github.com/kazecode666/AXU5EV/pull/119) · 已合并**　t11 分支 `codex/e4-a53-link-studio-edit`，基线 [#118 已合并 3ad3ba1](https://github.com/kazecode666/AXU5EV/blob/3ad3ba145d742915648cbd2042a54a4b9bc2a5bd/coordination/HANDOFF.md)。
+
+[任务索引](tasks/e4_a53_link_studio_edit.md) · [现场对时、回环与截图](../verification/experiment/e4/review119/README.md) · [app22 清单](../verification/experiment/e4/review119/manifest.json) · [配套与回退](../docs/WORKSPACE_GUIDE_ZH.md) · [Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [接口](../integration/ps_pl/AX04B_INTERFACE.md)
 
 - d6 / e4_03（1.179）/ app22，双核源 `53cdaa9`，schema 8。桌面入口仍在 t11。保留 app21 原件及独立回退入口，旧启动文件与清单有一处差异，见配套说明。保留另一工作树的模型和记录。
 - 现场 #3677 按期发送后未取得完整回复。A53 修补 lwIP 已入队末段遇阻后的补推，保留 STOP 优先与原时限。原日志无法定责。017 低速停滞早于超时，未调整控制算法。

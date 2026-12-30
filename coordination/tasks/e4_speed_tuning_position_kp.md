@@ -7,3 +7,7 @@
 - 优先解决有铁心直线电机起步后又停滞的问题。核对限幅、积分与原 DSP 摩擦补偿，验证正反向起步、持续运行、撤出及回零。
 - 在 Studio 开放速度环 Kp、Ki、积分限幅和位置环 Kp 的在线写入及控制器实际采用值回读。保留 d6、e4_03（1.179）、app22 作为完整基线，不覆盖冻结产物。电流环 PI 后续单独安排。
 - 仅按任务执行离线工作，保留手动给定、STOP 和原保护语义。接板、下载、上电、实机运动与合并留给用户另行决定。
+
+## 交付
+
+`922ea5e` 同步 #119 合并点 `d55fa75`。[第二阶段](../../verification/experiment/e4/review120/design.md) · [第三阶段](../../verification/experiment/e4/review120/README.md) · [第四阶段人工复测卡](../../verification/experiment/e4/review120/CARD.md)。实机 NOT_RUN。
