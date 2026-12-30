@@ -170,6 +170,13 @@ class Position(unittest.TestCase):
         p.move.click()
         self.assertNotIn(Action.PTP, wire.actions())
         p.edits["v_pos"].setText("24")
+        # Simulate a click after receiving a new hold but before the queued repaint.
+        until(lambda: not p.preview_draw.isActive())
+        c.show_rows(preview(-10., p.task)[0])
+        p.move.click()
+        self.assertEqual(c.rows[0][1]["position_ref_mm"], wire.position)
+        self.assertIn("预览已更新", p.receipt.text())
+        self.assertNotIn(Action.PTP, wire.actions())
         wire.reject = True
         click(p.move)
         until(lambda: wire.actions()[-1] == Action.PTP and p.move.isEnabled() and w.edits.phase.name == "REJECTED")

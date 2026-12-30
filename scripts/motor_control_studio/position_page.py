@@ -313,7 +313,10 @@ class PositionPage(QWidget):
         task = e.get("ptp", {})
         phase = task.get("phase", 0)
         moving = phase in (1, 2)
-        if self.pending_revision and sample.get("ptp_tick") and sample.get("adopted_revision") == self.pending_revision:
+        # A short first leg can settle before the first poll after submission.
+        arrival = sample.get("e4", {}).get("ptp", {}).get("arrival_revision")
+        if self.pending_revision and (arrival == self.pending_revision or
+                                      sample.get("ptp_tick") and sample.get("adopted_revision") == self.pending_revision):
             self.accepted = self.pending
             self.pending = self.pending_revision = None
             self.view.setCurrentIndex(1)
@@ -322,7 +325,7 @@ class PositionPage(QWidget):
             self.clear_task()
             self.receipt.setText("控制器拒绝位置给定 · 请核对当前目标")
             set_alert(self.receipt, True)
-        elif self.accepted and status and (not phase or e.get("state") != 9):
+        elif status and (self.accepted or self.pending) and (e.get("state") != 9 or self.accepted and not phase):
             self.clear_task()
         if not self.isVisible():
             return
