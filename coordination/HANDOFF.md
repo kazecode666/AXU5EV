@@ -2,9 +2,11 @@
 
 **[kazecode666/AXU5EV #116](https://github.com/kazecode666/AXU5EV/pull/116) · Draft 待审**　#115 合并基线 `b354031`，本轮分支 `codex/e4-continuous-motion`。使用 `C:/Users/lww/.codex/worktrees/t11/AXU5EV` 与原桌面入口。另一个工作树 `D:/Project/AXU5EV` 的本地模型与实验记录原样保留。
 
-[操作卡](../verification/experiment/e4/review116/CARD.md) · [交付索引](tasks/e4_continuous_motion.md) · [配套清单](../verification/experiment/e4/review116/manifest.json) · [工作区及回退](../docs/WORKSPACE_GUIDE_ZH.md) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md)
+[操作卡](../verification/experiment/e4/review116/CARD.md) · [交付索引](tasks/e4_continuous_motion.md) · [配套清单](../verification/experiment/e4/review116/r1/manifest.json) · [工作区及回退](../docs/WORKSPACE_GUIDE_ZH.md) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md)
 
 ## 待审和待现场核查
+
+- [R1 五项离线复核](../verification/experiment/e4/review116/r1/README.md)已完成，待人工复审。双核和桌面 Studio 绑定 `090ed6f`。在原 app17 内只更新应用，沿用 d6 和 e4_03（1.179）。原配套清单仍留在 [R1 前验收记录](../verification/experiment/e4/review116/manifest.json)。
 
 - 使用 `D:/Project/AXU5EV/.runtime/e4/d6/app17`，network 的 Auto 和 Manual 均指向 d6，先 R5F_0 后 A53_0。d5/app16 完整保留，回退时换回同套硬件、平台、ELF 及独立 Studio 快照。实机、JTAG、上电和实际 PWM 均为 `NOT_RUN`，需另获现场许可。
 - [003 趋势、004 启动窗与故障 17](../verification/experiment/e4/review116/REPLAY.md)表明控制器已对齐并切角，随后在退出卸流阶段超时。仅在正常对齐降流完成且关 PWM 前，移除单相静止电流峰值门槛，保留低速、零给定、有效反馈与独立保护。功率退出与首故障逻辑仍需现场复核。

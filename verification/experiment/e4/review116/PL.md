@@ -1,5 +1,7 @@
 # d6 / AN706 硬件构建与定向核查
 
+> [R1 更新与复审结果](r1/README.md) · [当前双核配套清单](r1/manifest.json)。下文保留 R1 前的验收记录，d6 及 e4_03 继续复用。
+
 **离线通过，硬件执行 `NOT_RUN`。** [完整配套及摘要](manifest.json) · [Vitis 操作](../../../../README.md#e4-vitis-debug) · [复建入口](../../../../simulation/MotorControl/README.md) · [PS/PL 语义](../../../../integration/ps_pl/AX04B_INTERFACE.md)
 
 ## 输入范围

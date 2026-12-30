@@ -8,8 +8,8 @@
 |---|---|
 | `C:/Users/lww/.codex/worktrees/t11/AXU5EV` | PR #116 分支 `codex/e4-continuous-motion` 的源码和桌面 Studio 起始目录。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
-| `D:/Project/AXU5EV/.runtime/e4/d6` | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 和 `e4_motor.json` 按[清单](../verification/experiment/e4/review116/manifest.json)配套。 |
-| `d6/app17` | 当前 Vitis 2026.1 工作区。schema 8，双核提交见[配套清单](../verification/experiment/e4/review116/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
+| `D:/Project/AXU5EV/.runtime/e4/d6` | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 和 `e4_motor.json` 按[清单](../verification/experiment/e4/review116/r1/manifest.json)配套。 |
+| `d6/app17` | 当前 Vitis 2026.1 工作区。schema 8，R1 在原工作区重建双核应用，固件源 `090ed6f`，见[配套清单](../verification/experiment/e4/review116/r1/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
 | `d5/app16` | [回退清单](../verification/experiment/e4/review115/manifest.json)，schema 7，双核 `2503e94`。同时使用 d5 的硬件、平台、FSBL、双核和 `D:/Project/AXU5EV/.runtime/e4/app16-studio-b354031/Motor Control Studio app16.lnk`。该目录保留原 Studio、P3 和 `launch.original.json`，原工作区的启动文件与清单差异见[回退说明](../verification/experiment/e4/review116/README.md)。新版 Studio 对 app16 仅观察与 STOP。 |
 | `d4/app15` | [回退清单](../verification/experiment/e4/review114d/manifest.json)及[旧操作卡](../verification/experiment/e4/review114/CARD.md)，schema 6，双核 `2e5613c`，保留原启动项。新版 Studio 对其只读并可 STOP。完整回退要同时使用 d4 硬件、平台、双核，关闭 Studio、备份当前提案，再把 `D:/Project/AXU5EV/.runtime/e4/app15-studio-4601fd7/P3.json` 复制回待下发路径，使用该快照的 `Motor Control Studio app15.lnk`，保留桌面原入口。 |
 | `d4/app14` | [旧清单](../verification/experiment/e4/review114c/manifest.json)对应双核 `fe0577a` 及原 Auto / Manual。回退时关闭 Studio，保留当前提案，将 `D:/Project/AXU5EV/.runtime/e4/app14-studio-17ad1c8/P3.json` 复制回实验根目录的 `CH5标定/待下发/P3.json`，使用快照内的 `Motor Control Studio app14.lnk`。该版仍有预充电压窗口及等待超时。 |

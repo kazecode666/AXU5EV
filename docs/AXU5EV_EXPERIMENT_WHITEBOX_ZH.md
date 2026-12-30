@@ -89,7 +89,7 @@ PAUSE 17 经停稳、卸流后撤 PWM、撤 ENCON，READY 保留 RELCON，无主
 
 ### 构建、下载边界和算法改动
 
-阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review116/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，首选[一键 Debug](../README.md#e4-vitis-debug)。app17 Auto 已勾选 Program Device，按 README 核对配套，先 R5F_0 后 A53_0。手动 PL 备用时关闭该选项。[app6 现场](../verification/experiment/e4/review109/field.md)已完成联机和三相零偏，CH5 及功率实测 NOT_RUN。
+阅读模型用 [START_EXPERIMENT](../simulation/START_EXPERIMENT.m)，重新生成用 [generate_motor](../simulation/MotorControl/generate_motor.m)，会保存两份模型。E4 实际组合与构建见[正式构建说明](../simulation/MotorControl/README.md)。已有包用[清单](../verification/experiment/e4/review116/r1/manifest.json)核对 BIT、LTX、XSA、平台、FSBL、两核 ELF 和启动配置。下载需另行授权。届时按[操作卡](../verification/experiment/e4/E4_2_ZH.md)核对 PL 与同套 BIT、RPU split、单次系统初始化、FSBL 到 XFsbl_Exit，首选[一键 Debug](../README.md#e4-vitis-debug)。app17 Auto 已勾选 Program Device，按 README 核对配套，先 R5F_0 后 A53_0。手动 PL 备用时关闭该选项。[app6 现场](../verification/experiment/e4/review109/field.md)已完成联机和三相零偏，CH5 及功率实测 NOT_RUN。
 
 | 要改什么 | 修改源与复核范围，均须另行授权 |
 |---|---|

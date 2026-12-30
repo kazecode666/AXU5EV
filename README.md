@@ -2,13 +2,13 @@
 
 **[PR #116 · 连续实验与位置控制](https://github.com/kazecode666/AXU5EV/pull/116)**　Draft，待人工审查。d6/app17 沿用 #115 的电流方向与标定。一次准备后各段独立使能、手动启动，退出至 READY 可保存短窗并换模式。位置控制页可预览与执行单次或往复 PTP。保留 [d5/app16 整套回退](docs/WORKSPACE_GUIDE_ZH.md)。新版本仅离线，连接板卡、实机 PWM 与现场放行均为 `NOT_RUN`。
 
-[操作卡](verification/experiment/e4/review116/CARD.md) · [交付索引](coordination/tasks/e4_continuous_motion.md) · [当前交接](coordination/HANDOFF.md) · [配套和验证](verification/experiment/e4/review116/README.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
+[操作卡](verification/experiment/e4/review116/CARD.md) · [交付索引](coordination/tasks/e4_continuous_motion.md) · [当前交接](coordination/HANDOFF.md) · [R1 配套和验证](verification/experiment/e4/review116/r1/README.md) · [Studio](docs/MOTOR_CONTROL_STUDIO_ZH.md) · [白盒](docs/AXU5EV_EXPERIMENT_WHITEBOX_ZH.md)
 
 ## E4 Vitis Debug
 
 **首选一键 Debug**　另获现场许可后，打开 app17 并核对配置 → Debug → 先运行 R5F_0，再运行 A53_0 → 连接 Studio。交接页和操作卡中提到的手动下载 PL 仅作备用。
 
-适用于 AXU5EVB-E、Vitis Unified IDE 2026.1、JTAG 启动和 [d6/app17 配套文件](verification/experiment/e4/review116/manifest.json)。E4-2 下载期间只给控制板上电，驱动板 24 V 先关，48 V 母线和电机动力线物理断开。Vitis 工作区为 `D:/Project/AXU5EV/.runtime/e4/d6/app17`，沿用配套构建，无需重新 Build。
+适用于 AXU5EVB-E、Vitis Unified IDE 2026.1、JTAG 启动和 [d6/app17 配套文件](verification/experiment/e4/review116/r1/manifest.json)。E4-2 下载期间只给控制板上电，驱动板 24 V 先关，48 V 母线和电机动力线物理断开。Vitis 工作区为 `D:/Project/AXU5EV/.runtime/e4/d6/app17`，沿用配套构建，无需重新 Build。
 
 ### 一键 Debug 与双核运行
 
@@ -70,7 +70,7 @@ psu_ps_pl_reset_config
 
 [app6 一键启动与双核运行已实测](verification/experiment/e4/review109/field.md)。app17 仅离线核对，[ELF 入口](verification/experiment/e4/review116/README.md)为 R5F_0 `0x3C`、A53_0 `0x10000000`。
 
-编辑或复制配置会改变工作区的 `launch.json`。[原离线脚本](scripts/check_a53_ro.py#L91-L98)检查两个启动项及其配套路径，[原清单](verification/experiment/e4/review116/manifest.json)也记录了该文件的哈希。仅在复核原交付包时使用留存的原始文件。日常 Debug 无需运行离线脚本。
+编辑或复制配置会改变工作区的 `launch.json`。[原离线脚本](scripts/check_a53_ro.py#L91-L98)检查两个启动项及其配套路径，[配套清单](verification/experiment/e4/review116/r1/manifest.json)也记录了该文件的哈希。仅在复核原交付包时使用留存的原始文件。日常 Debug 无需运行离线脚本。
 
 </details>
 
@@ -99,7 +99,7 @@ flowchart LR
 | 查看和仿真 | [纯仿真](simulation/START_SIMULATION.m) 或 [实机分区](simulation/START_EXPERIMENT.m) | Hybrid 默认 AUM3。实机查看打开 R5 模型和实验 PL 总模型。两者按各自参数初始化，不调用正式生成器。[运行说明](simulation/README_运行说明.md) |
 | 重新生成算法 | [generate_motor.m](simulation/MotorControl/generate_motor.m) | 读取实机参数，**保存 R5 源模型和 Motor_PL 两份 SLX**，向全新目录导出 C、FOC HDL 和参数。只查资料时不运行。 |
 | 离线构建 E4 | [构建说明](simulation/MotorControl/README.md) | 核对冻结 T06 FOC、E4 模型 1.179 的 ERT、手写两核固件和 PL 联锁。按改动范围选用同套硬件平台，在新目录构建和核对两个 ELF。 |
-| 使用已配套工程 | [Vitis Debug](#e4-vitis-debug) · [配套清单](verification/experiment/e4/review116/manifest.json) | `.runtime/e4/d6/app17`，首次须核实一键配置，备用为原手动项 `MBDL4_E4_Unified_Manual`。启动资格与现场授权分开核实。 |
+| 使用已配套工程 | [Vitis Debug](#e4-vitis-debug) · [配套清单](verification/experiment/e4/review116/r1/manifest.json) | `.runtime/e4/d6/app17`，首次须核实一键配置，备用为原手动项 `MBDL4_E4_Unified_Manual`。启动资格与现场授权分开核实。 |
 
 ## 阶段与证据
 

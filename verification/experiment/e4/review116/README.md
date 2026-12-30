@@ -1,5 +1,7 @@
 # E4-4B · Qt、模型与双核离线联测
 
+> [R1 更新与复审结果](r1/README.md) · [当前双核配套清单](r1/manifest.json)。下文保留 R1 前的验收记录，d6 及 e4_03 继续复用。
+
 [使用操作卡](CARD.md) · [位置页及波形](SCOPE.md) · [003/004 实录](REPLAY.md) · [控制器回环](CONTROL.md) · [模型与限速](MODEL.md) · [PL 验证](PL.md) · [配套清单](manifest.json)
 
 本页截图为 Windows 原生 Qt 窗口或隔离的 Qt + C 回环。回环使用真实 Studio 操作控件、localhost 以太网服务、A53 / R5F 源码及 ERT 1.179，夹具提供模拟 PL、编码器和电流。硬件连接、实际 PWM、机械响应、负载与制动均为 `NOT_RUN`。

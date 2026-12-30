@@ -1,5 +1,7 @@
 # PR #116 · R5F 控制与双核离线验收
 
+> [R1 更新与复审结果](r1/README.md) · [当前双核配套清单](r1/manifest.json)。下文保留 R1 前的验收记录，d6 及 e4_03 继续复用。
+
 [任务书](https://github.com/kazecode666/AXU5EV/pull/116) · [控制器](../../../../firmware/r5/motor_control/ax04b/e4_control.h) · [模型验证](MODEL.md) · [d5/app16 回退基线](../review115/README.md)
 
 ## 范围
