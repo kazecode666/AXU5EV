@@ -55,7 +55,7 @@ class PositionPage(QWidget):
         keys.addWidget(self.apply, 0, 0)
         self.proxies = {}
         for i, (action, title) in enumerate(((Action.SERVO, "伺服使能"), (Action.HALT, "停止运动"),
-                                             (Action.PWM_OFF, "单关 PWM"), (Action.PAUSE, "伺服下使能")), 1):
+                                             (Action.PAUSE, "伺服下使能")), 1):
             item = button(title, lambda _, a=action: w.actions[a].click())
             self.proxies[action] = item
             keys.addWidget(item, *divmod(i, 2))
@@ -343,8 +343,7 @@ class PositionPage(QWidget):
         self.end.setEnabled(active and w.actions[Action.END].isEnabled())
         for action, proxy in self.proxies.items():
             if action == Action.SERVO:
-                proxy.setVisible(e.get("state") != 6 or mode and not w.actions[action].isHidden())
-                proxy.setText("重新开启 PWM" if e.get("state") == 6 else "伺服使能")
+                proxy.setVisible(e.get("state") in (5, 8))
             proxy.setEnabled(active and mode and w.actions[action].isEnabled())
         self.confirmation.setVisible(bool(active and w.e4.pending and w.e4.pending[0] in (Action.START, Action.SERVO)))
         if not self.confirmation.isHidden():
@@ -380,7 +379,7 @@ class PositionPage(QWidget):
                 else "本段到位后再提交新任务" if mode and e.get("state") == 9 and not sample.get("host_ready")
                 else "请核对给定与运行许可" if mode and e.get("state") == 9
                 else "正在初始对齐" if e.get("state") == 7
-                else w.reason.text() if e.get("state") == 6 and not w.accepted_selection
+                else w.reason.text() if e.get("state") in (6, 10)
                 else "已对齐 · 伺服使能后保持当前位置" if e.get("flags", 0) & 128 and mode
                 else "已对齐 · 可选择位置闭环" if e.get("flags", 0) & 128
                 else "伺服使能后先对齐，再保持当前位置" if self.apply.isEnabled() or mode

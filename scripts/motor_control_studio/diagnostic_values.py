@@ -90,7 +90,24 @@ EXIT_EVIDENCE = ("step", "wait", "settled", "exit_mode", "break_mask", "break_sa
                  "hold_speed_um_s", "drop_speed_um_s", "speed_peaks", "v_limit")
 
 
-def exit_text(e):
+def exit_warning(e, sample):
+    """app19 reuses the interruption fields for the union of exit warnings."""
+    mask, sid = e.get("break_mask", 0), e.get("break_sample")
+    row = sample if sample.get("sample_id") == sid else {}
+    items = []
+    speed = row.get("speed_mm_s")
+    if speed is None:
+        speed = next((p["speed_um_s"] / 1000 for p in e.get("speed_peaks", ()) if p["sample"] == sid), None)
+    for bit, label, value in ((2, "实测速度", speed), (4, "速度参考", row.get("speed_ref_mm_s"))):
+        if mask & bit:
+            items.append(label + (f" {value:g} mm/s" if value is not None and abs(value) > 1 else "绝对值超过 1 mm/s"))
+    if mask & 8:
+        dq = [f"{axis} {row[axis + '_a']:g} A" for axis in ("id_ref", "iq_ref") if row.get(axis + "_a")]
+        items.append("d/q 给定未归零" + (" " + "、".join(dq) if dq else ""))
+    return f"退出告警 #{e['exit_sample']} · " + "、".join(items) if items else ""
+
+
+def exit_text(e, *, warnings=False):
     if e.get("first_state") != 10 or not e.get("step"):
         return ""
     mask = e.get("break_mask")
@@ -99,8 +116,10 @@ def exit_text(e):
     why = "未知" if mask is None else "无记录" if not broken else "、".join(broken) + f" #{e.get('break_sample')}"
     step = e["step"]
     label = EXIT_STEPS[step] if step in range(len(EXIT_STEPS)) else "未知"
-    return (f"退出 {step} · {label} · 等待 {e.get('wait', '—')} 拍 · 连续达标 {e.get('settled', '—')} 拍"
-            f" · 上次中断 {why} · 当时 PL {e.get('first_stage', '—')} / 请求 {e.get('first_target', '—')}")
+    detail = (f"退出告警 {why}" if warnings else
+              f"连续达标 {e.get('settled', '—')} 拍 · 上次中断 {why}")
+    return (f"退出 {step} · {label} · 等待 {e.get('wait', '—')} 拍 · {detail}"
+            f" · 当时 PL {e.get('first_stage', '—')} / 请求 {e.get('first_target', '—')}")
 
 
 def alignment_text(e, sample, *, history=False):

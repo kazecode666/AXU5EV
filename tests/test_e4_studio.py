@@ -108,8 +108,11 @@ class Wire:
             self.phase = 6
         elif action == Action.CONTACT:
             self.contact = True
-        elif action == Action.ALIGN_START:
-            self.phase = 7
+        elif action == Action.SERVO:
+            self.mode, self.selected, self.confirmed = mode, self.frame, self.frame
+            self.phase, self.run = (7 if mode == Mode.ALIGNMENT else 9), self.frame
+            self.target = self.position
+            self.position_id = 0.
         elif action == Action.START:
             self.phase, self.run = 9, self.frame
             self.target = self.position
@@ -320,8 +323,6 @@ class E4Studio(unittest.TestCase):
 
     def action(self, action):
         w, wire = self.w, self.wire
-        if action == Action.SELECT and not w.e4.stepped.isChecked():
-            w.e4.stepped.click()
         btn = w.actions[action]
         try:
             until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
@@ -345,8 +346,7 @@ class E4Studio(unittest.TestCase):
             print(action, wire.actions(), w.notice.text(), w.reason.text(), w.e4.busy, flush=True)
             raise
         sent = Action.ARM_MBDL4 if action == Action.ARM else action
-        self.assertEqual(wire.actions(), before + ([sent, Action.CONFIRM] if action == Action.SELECT else
-                                                   [Action.CLEAR, sent] if action == Action.ARM else [sent]))
+        self.assertEqual(wire.actions(), before + ([Action.CLEAR, sent] if action == Action.ARM else [sent]))
 
     def test_default_c_studio(self):
         cc = native_compiler()
@@ -888,42 +888,103 @@ class E4Studio(unittest.TestCase):
         self.phase(4)
         self.assertEqual(wire.actions(), [Action.ARM_MBDL4])
 
-    def test_rejected_selection(self):
+    def test_app18_readonly_stop(self):
+        w, wire = self.setup_ui(True, parameters.APP18)
+        self.assertTrue(w.identity["read_only"])
+        self.assertFalse(parameters.power_ready(w.identity))
+        self.action(Action.STOP)
+        self.assertEqual(wire.actions(), [Action.STOP])
+
+    def debug_ready(self):
         w, wire = self.setup_ui(True)
-        wire.phase = 3
-        self.phase(3)
+        wire.phase, wire.charge, wire.contact = 5, True, True
+        self.phase(5)
         w.e4.gate.open(False)
         w.an706_panel.applied = AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
         w.refresh_controls()
+        w.e4.deck.buttons[Mode.VOLTAGE].click()
+        w.refs["uq_v"].setValue(-.125)
+        return w, wire
+
+    def authorize_debug(self, cancel=False):
+        w = self.w
+        servo = w.actions[Action.SERVO]
+        until(lambda: servo.isEnabled() and w.fresh_status() and w.e4.fresh_sample()
+              and monotonic() - min(w.status_time, w.monitor.received) < .15)
+        servo.click()
+        self.assertTrue(w.e4.pending and w.e4.confirm.isEnabled(), w.reason.text())
+        if cancel:
+            w.e4.cancel()
+            w.update_shared()
+        else:
+            w.e4.confirm.click()
+
+    def test_rejected_selection(self):
+        w, wire = self.debug_ready()
         wire.reject_selection = True
-        w.e4.deck.buttons[Mode.CURRENT].click()
-        w.refs["iq_a"].setValue(-.125)
-        until(w.actions[Action.SELECT].isEnabled)
-        w.actions[Action.SELECT].click()
+        self.authorize_debug(cancel=True)
+        self.assertFalse(wire.actions())
+        self.authorize_debug()
         until(lambda: "未采用" in w.stage.text())
         self.assertIn("操作条件未满足", w.stage.text())
-        self.assertEqual(wire.actions(), [Action.SELECT])
-        self.assertTrue(w.actions[Action.ARM].isEnabled())
-        self.assertFalse(w.actions[Action.CLEAR].isEnabled())
         self.assertIsNone(w.accepted_selection)
-        self.capture("rejected")
         wire.reject_selection = False
         n = len(wire.requests)
         until(lambda: any(v == "status" for v, *_ in wire.requests[n:]))
         self.assertEqual(wire.actions(), [Action.SELECT])
-        self.action(Action.SELECT)
-        self.assertEqual(wire.actions(), [Action.SELECT, Action.SELECT, Action.CONFIRM])
-        self.assertNotIn("已采用", w.stage.text())
-        # No event processing in between. A queued or already in-flight
-        # selection may arrive, but STOP must retire its confirmation.
-        w.refs["iq_a"].setValue(.125)
-        until(w.actions[Action.SELECT].isEnabled)
-        w.actions[Action.SELECT].click()
+        self.authorize_debug()
         w.actions[Action.STOP].click()
-        until(lambda: Action.STOP in wire.actions() and w.e4.busy is None)
         self.phase(0)
-        self.assertEqual(wire.actions().count(Action.CONFIRM), 1)
+        self.assertFalse(set(wire.actions()) & {Action.CONFIRM, Action.ENABLE, Action.START})
         self.assertEqual(wire.actions()[-1], Action.STOP)
+
+    def test_stop_during_enable(self):
+        w, wire = self.debug_ready()
+        send = w.send
+
+        def interrupt(verb, *args):
+            send(verb, *args)
+            if verb == "command" and args[0] == Action.ENABLE:
+                w.actions[Action.STOP].click()
+
+        with patch.object(w, "send", side_effect=interrupt):
+            self.authorize_debug()
+            self.phase(0)
+        self.assertFalse(w.e4.debug)
+        self.assertEqual(wire.actions()[:2], [Action.SELECT, Action.CONFIRM])
+        self.assertNotIn(Action.START, wire.actions())
+        self.assertEqual(wire.actions()[-1], Action.STOP)
+
+    def test_exit_warning_and_pwm(self):
+        w, wire = self.debug_ready()
+        e, strip = w.e4, w.workspace.drive
+        s = w.control
+        w.latest.update(sample_id=123500, speed_mm_s=1.2, speed_ref_mm_s=-1.4, id_ref_a=.125, iq_ref_a=-.25)
+        with patch.object(w.experiments, "log") as log:
+            for phase, target, bits in ((9, 7, 55), (8, 1, 57)):
+                change = dict(s["e4"], state=phase, target=target, drive_status=bits)
+                w.update_status(dict(s, drive_status=bits, e4=change))
+                w.update_shared()
+                self.assertNotIn("已使能", w.global_state.text())
+                self.assertNotIn("已下使能", w.global_state.text())
+                self.assertFalse(w.mode.isEnabled() or w.actions[Action.SERVO].isEnabled())
+            self.assertIn("请求 0 · 回读 输出", strip.pwm.text())
+            change.update(drive_status=49, exit_sample=120000, break_sample=123500, break_mask=14)
+            for _ in range(3):
+                w.update_status(dict(s, drive_status=49, e4=change))
+                w.update_shared()
+            self.assertTrue(w.mode.isEnabled())
+            self.assertTrue(w.reason.property("alert"))
+            for value in ("1.2 mm/s", "-1.4 mm/s", "id_ref 0.125 A", "iq_ref -0.25 A"):
+                self.assertIn(value, w.reason.text())
+            self.assertEqual(sum("退出告警" in c.args[0] for c in log.call_args_list), 1)
+            self.assertFalse(wire.actions())
+            self.assertIsNone(w.trend_file)
+            change.update(state=11, first_reason=14, first_sample=123500)
+            w.update_status(dict(s, e4=change))
+            w.update_shared()
+            self.assertNotIn("退出告警", w.reason.text())
+            self.assertIn("超限", w.reason.text())
 
     def test_position_start_hold(self):
         w, wire = self.setup_ui(True)
@@ -958,8 +1019,7 @@ class E4Studio(unittest.TestCase):
         for hold in (111., -111., 110.000001, -119.999, 110., -110., .25, .123456789012345):
             wire.position, wire.pos_ready = hold, False
             w.e4.deck.buttons[Mode.POSITION].click()
-            for action in (Action.SELECT, Action.ENABLE, Action.START):
-                self.action(action)
+            self.action(Action.SERVO)
             self.phase(9)
             until(lambda: not w.edits.awaiting_hold and w.edits.baseline["position_mm"] == hold)
             self.assertFalse(update.isEnabled())
@@ -1017,8 +1077,7 @@ class E4Studio(unittest.TestCase):
         tuning = w.workspace.tuning
         tuning.filter.setCurrentText("控制给定")
         w.e4.deck.buttons[Mode.POSITION].click()
-        for action in (Action.SELECT, Action.ENABLE, Action.START):
-            self.action(action)
+        self.action(Action.SERVO)
         self.phase(9)
         wire.pos_ready = True
         wire.position_revisions = iter((45, 46, 47, 48, 49, 50))
@@ -1143,8 +1202,7 @@ class E4Studio(unittest.TestCase):
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
         w.e4.deck.buttons[Mode.ALIGNMENT].click()
-        for action in (Action.SELECT, Action.ARM,
-                       Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
+        for action in (Action.ARM, Action.RELAY, Action.CONTACT, Action.SERVO):
             self.action(action)
         self.phase(7)
         wire.select(Mode.IDLE, 0)
@@ -1160,10 +1218,8 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.actions[Action.RELAY].isEnabled())
         w.mode.setCurrentIndex(w.mode.findData(Mode.SPEED))
         w.refs["speed_mm_s"].setValue(5)
-        self.action(Action.SELECT)
         self.capture("ready")
-        self.action(Action.ENABLE)
-        self.action(Action.START)
+        self.action(Action.SERVO)
         self.phase(9)
         self.capture("run")
         self.action(Action.PAUSE)
@@ -1178,8 +1234,7 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.actions[Action.START].isEnabled())
         w.mode.setCurrentIndex(w.mode.findData(Mode.POSITION))
         self.assertFalse(w.refs["position_mm"].isEnabled())
-        for action in (Action.SELECT, Action.ENABLE, Action.START):
-            self.action(action)
+        self.action(Action.SERVO)
         self.phase(9)
         self.assertFalse(w.actions[Action.SETPOINT].isEnabled())
         wire.pos_ready = True
@@ -1195,6 +1250,8 @@ class E4Studio(unittest.TestCase):
         w.worker.event.connect(lambda topic, data: errors.append(data) if topic == "error" else None)
         wire.phase, wire.step = 0, 0
         self.phase(0)
+        until(lambda: w.an706_panel.stop_check and w.an706_panel.stop_check.closed)
+        self.assertEqual(w.an706_panel.stop_check.result, "passed")
         self.assertTrue(w.worker)
         self.assertIn("控制器已退出", w.notice.text())
         self.assertEqual(errors, [])

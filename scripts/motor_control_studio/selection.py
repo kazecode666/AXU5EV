@@ -144,7 +144,7 @@ class Edits:
     def readback(self, state, sample, e4=False):
         self.applied.clear()
         if (e4 and self.phase == Phase.WAITING and not self.revision
-                and state.get("e4", {}).get("state") == 9 and sample.get("adopted_mode") == self.mode
+                and state.get("e4", {}).get("state") in (7, 9) and sample.get("adopted_mode") == self.mode
                 and sample.get("adopted_revision") == state.get("dispatched_revision")):
             self.revision = sample.get("adopted_revision")
         if self.phase not in (Phase.WAITING, Phase.APPLIED, Phase.UNKNOWN) or not self.revision:

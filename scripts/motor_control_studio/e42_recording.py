@@ -9,8 +9,9 @@ import subprocess
 from time import monotonic
 
 from .ch5 import CH5_MODE
+from .parameters import ALIGNMENT_FIRMWARE
 from .e42_stop import RESULTS, observe_stop
-from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, exit_text, MODES
+from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, exit_text, exit_warning, MODES
 from .telemetry import (SERIES, TICK_MASK, TICK_HZ, TREND_GAP, frame_match, adc_value, bus_valid,
                         first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text,
                         foc_bus_valid, measured)
@@ -43,7 +44,7 @@ def pick(row, fields):
 
 
 class BusCheck:
-    """One PC recording owns a dispatch until its first verified sample or interruption."""
+    """Verify one dispatch. Attach its evidence only when recording."""
 
     def __init__(self, cap, op, args):
         self.owner = cap
@@ -54,7 +55,8 @@ class BusCheck:
         self.record = dict(ticket=op.ticket, boot=self.boots[0], net_boot=self.boots[1],
                            version=op.version, mask=op.mask, bias_q16=args[2], gain_q24=args[3],
                            result="pending", last_verified="本机提交", started=stamp())
-        cap.evidence.report.setdefault("ch5_checks", []).append(self.record)
+        if cap:
+            cap.evidence.report.setdefault("ch5_checks", []).append(self.record)
 
     def accept(self, topic, data):
         # Traffic is delivered in the worker's finally block, possibly after
@@ -88,8 +90,9 @@ class BusCheck:
                 converted=bus_valid(sample), vdc_v=sample["vdc_v"],
                 foc_vdc_valid=foc_bus_valid(sample), foc_vdc_v=sample.get("foc_vdc_v")))
         row.update(result=result, message=message, finished=stamp())
-        self.owner.evidence.event("ch5_result", ticket=self.ticket, version=row["version"],
-                                  result=result, message=message, last_verified=row["last_verified"])
+        if self.owner:
+            self.owner.evidence.event("ch5_result", ticket=self.ticket, version=row["version"],
+                                      result=result, message=message, last_verified=row["last_verified"])
 
 
 class Moments:
@@ -166,7 +169,7 @@ def summary(data):
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
                    f" · 三相代数和 {first_sum_text(fault)} · 单相电流峰值 {first_peak_text(fault)} A")
-        if detail := exit_text(fault):
+        if detail := exit_text(fault, warnings=report.get("firmware_commit") == ALIGNMENT_FIRMWARE):
             out.append(detail)
     if packet := report.get("fault_sample"):
         row, latch = packet["sample"], packet["latch"]
@@ -271,7 +274,7 @@ class Evidence:
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
         self.pending = []
-        self.motion = self.anchor = self.last_arrival = None
+        self.motion = self.anchor = self.last_arrival = self.last_warning = None
         self.report["markers"] = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
         self.frame = self.stop = self.last_stop = None
@@ -541,6 +544,11 @@ class Evidence:
         if new_leg and settled == revision:
             endpoint()
         exit_id = e.get("exit_sample")
+        warning = (exit_id, e.get("break_mask"))
+        if self.report["firmware_commit"] == ALIGNMENT_FIRMWARE and warning != self.last_warning:
+            self.last_warning = warning
+            if previous is not None and (text := exit_warning(e, s)):
+                mark(text, sample=e["break_sample"], exit_sample=exit_id, break_mask=warning[1])
         # READY proves a normal exit. Immediate STOP keeps the prior exit ID.
         # If polling missed STOPPING, an accepted END can also prove a wrapped ID of zero.
         exiting = (phase == 10 and previous != 10) or (previous in (7, 9) and phase == 8)

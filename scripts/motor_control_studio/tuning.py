@@ -1,7 +1,7 @@
 """Editable setpoints mirror the authorized editors. Measurements never write."""
 
 from PySide6.QtGui import QColor, QIcon, QValidator
-from PySide6.QtCore import Qt, QSignalBlocker
+from PySide6.QtCore import QEvent, Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -191,6 +191,35 @@ class DraftSpin(QDoubleSpinBox):
         self.undo.setVisible(False)
         self.undo.triggered.connect(self.restore)
         self.valueChanged.connect(self.decorate)
+        self.drag_start = None
+        self.lineEdit().installEventFilter(self)
+
+    def textFromValue(self, value):
+        text = super().textFromValue(value)
+        point = self.locale().decimalPoint()
+        if point in text:
+            text = text.rstrip("0")
+            if text.endswith(point):
+                text += "0"
+        return text
+
+    def eventFilter(self, source, event):
+        if (event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease)
+                and source is self.lineEdit() and self.isEnabled() and self.w.e4.active):
+            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                if self.hasAcceptableInput():
+                    self.drag_start = event.globalPosition().x(), self.value()
+            elif event.type() == QEvent.Type.MouseMove and self.drag_start and event.buttons() & Qt.MouseButton.LeftButton:
+                x, origin = self.drag_start
+                steps = int((event.globalPosition().x() - x) / 5)
+                self.setValue(origin + steps * self.singleStep())
+                return True
+            elif event.type() == QEvent.Type.MouseButtonRelease and self.drag_start:
+                _, origin = self.drag_start
+                self.drag_start = None
+                if self.value() != origin:
+                    self.w.e4.refresh()
+        return super().eventFilter(source, event)
 
     def draft_value(self):
         # The five display decimals must not round the controller's double
@@ -232,6 +261,7 @@ class DraftSpin(QDoubleSpinBox):
             # Qt resets isModified on Ctrl+Z back to the original display.
             self.w.refs[self.field].position_typed = self.lineEdit().isModified()
         valid = self.hasAcceptableInput()
+        was_invalid = self.field in self.w.edits.invalid
         if valid:
             self.w.edits.invalid.discard(self.field)
         else:
@@ -246,7 +276,8 @@ class DraftSpin(QDoubleSpinBox):
             if peer and (not valid or not peer.hasAcceptableInput()):
                 with QSignalBlocker(peer):
                     peer.lineEdit().setText(self.cleanText() + peer.suffix())
-            self.w.e4.refresh()
+            if valid == was_invalid:
+                self.w.e4.refresh()
 
     def focusOutEvent(self, event):
         pending = self.lineEdit().text() if self.field in self.w.edits.invalid else None
@@ -273,7 +304,8 @@ class DraftSpin(QDoubleSpinBox):
             detail += f"  ·  已修改，原值 {prior:g}"
         if phase != Phase.IDLE:
             detail += f"  ·  {phase.value}"
-        self.setToolTip(detail)
+        if self.toolTip() != detail:
+            self.setToolTip(detail)
 
     def wheelEvent(self, event):
         event.ignore()
