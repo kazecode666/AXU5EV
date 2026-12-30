@@ -49,13 +49,17 @@ def window_span(info, rows):
     return f"{1000 * ticks / info['pl_ticks_hz']:.8g} ms"
 
 
-def window_profile(info, rows):
+def complete_frames(rows):
     complete = sum(bool(r.get("pwm_receipt") and r.get("p0_valid") and r["groups"] == 15
                         and r.get("current_valid") and r.get("speed_valid") and r.get("position_valid")
                         and r.get("valid_mask", 0) & 16) for r in rows)
+    return f"完整帧 {complete}/{len(rows)}"
+
+
+def window_profile(info, rows):
     source = "卸流" if info.get("unload_trigger") else "新给定" if info.get("update_trigger") else "启动"
     span = f" · PL tick {rows[0]['tick']}–{rows[-1]['tick']}" if rows else ""
-    return f"10 kHz · {source} · 完整帧 {complete}/{len(rows)} · {window_span(info, rows)}{span}"
+    return f"10 kHz · {source} · {complete_frames(rows)} · {window_span(info, rows)}{span}"
 
 
 def capture_summary(data):
@@ -243,8 +247,9 @@ class Records(QWidget):
         start = self.csv_pages[index] if index < len(self.csv_pages) else self.csv_next
         self.load_csv(path, index, start)
 
-    def locate_tick(self, path, tick):
+    def locate_tick(self, path, tick, title="故障"):
         self.cancel_page()
+        self.event_title = title
         self.load_csv(path, 0, PageStart(), tick)
 
     def load_csv(self, path, index, start, tick=None):
@@ -284,20 +289,28 @@ class Records(QWidget):
             self.flat_adc.setVisible(any(sample and sample.get("adc_schema") == 2 for _, sample in rows_in_page))
             self.charts.frequency = TICK_HZ
             self.charts.show_rows(rows_in_page)
-            self.charts.restore()
-            self.page_ready.emit(path, start.segment)
+            if self.seek_tick is None:
+                self.charts.restore()
+            self.file_state.setToolTip(f"{path.name} · 时间段 {start.segment} · 第 {index+1} 页")
+            self.file_state.setText(f"整次实验 · 第 {index+1} 页")
             if self.seek_tick is not None:
                 idx = min((i for i, (_, row) in enumerate(rows_in_page) if row),
                           key=lambda i: abs(rows_in_page[i][1]["tick"] - self.seek_tick))
-                self.charts.clear_cursor()
-                self.charts.place(self.charts.x[idx])
+                # show_rows retains A/B only for the same underlying data.
+                if not self.charts.scope_range.currentIndex() or len(self.charts.positions) != 2:
+                    self.charts.clear_cursor()
+                    self.charts.scope_range.setCurrentIndex(0)
+                    self.charts.place(self.charts.x[idx])
                 self.charts.focus_tick(self.seek_tick)
                 actual = rows_in_page[idx][1]["tick"]
                 delta = actual - self.seek_tick
-                self.report(f"定位 tick {self.seek_tick} · 趋势实测 tick {actual} · Δ {delta:+d} tick"
-                            f"（{delta * 1000 / TICK_HZ:+.3f} ms）")
+                offset = ("晚" if delta > 0 else "早") + f" {abs(delta) * 1000 / TICK_HZ:.3f} 毫秒"
+                status = f"已定位到{self.event_title} · " + ("正好采到事件时刻" if not delta else "最近实测点比事件" + offset)
+                self.file_state.setToolTip(self.file_state.toolTip() + f" · 事件 tick {self.seek_tick} · 实测 tick {actual}")
+                self.file_state.setText(status)
+                self.report(status)
+            self.page_ready.emit(path, start.segment)
             self.png.setEnabled(bool(rows_in_page))
-            self.file_state.setText(f"{self.csv_path.name}　·　PC 趋势　·　时间段 {start.segment}　·　第 {index+1} 页")
         paged = len(self.csv_pages) > 1 or self.csv_next is not None
         self.prev_page.setVisible(paged)
         self.next_page.setVisible(paged)
@@ -348,7 +361,13 @@ class Records(QWidget):
         profile = PROFILES.get(info.get("hardware_profile"), "未知候选")
         if alignment:
             profile = "高速采样 · " + window_profile(info, rows)
-        self.file_state.setText(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
+        self.file_state.setToolTip(f"{path.name} ｜ {profile} ｜ {capture_summary(info)}")
+        if alignment:
+            self.file_state.setText(f"10 kHz · {complete_frames(rows)} · 采集漏 {info.get('missed', 0)}"
+                                    f" · 缺控制回读 {info.get('control_missing', '未知')}"
+                                    + (" · 提前结束" if info.get("ended_early") else ""))
+        else:
+            self.file_state.setText(f"单次捕获 · {profile} · {len(rows)} 点")
         self.export.setEnabled(True)
         self.flat_adc.setVisible(info.get("hardware_profile") == 3)
 

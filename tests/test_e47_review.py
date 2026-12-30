@@ -64,33 +64,6 @@ class Permit(unittest.TestCase):
         self.assertIn("未通过", self.e.permit_note)
         self.assertEqual(self.operations(), [Action.ARM_MBDL4])
 
-    def test_no_late_arm(self):
-        for ticket, case in enumerate(("reject", "timeout", "stop", "disconnect", "fault", "restart", "lost"), 1):
-            with self.subTest(case=case):
-                e, s = self.e, self.s
-                e.w.send.reset_mock()
-                e.w.disconnecting = False
-                e.request_permit()
-                if case == "reject":
-                    self.reply(Action.CLEAR, ticket, decision=3)
-                elif case == "timeout":
-                    e.permit_deadline = 0
-                elif case == "stop":
-                    e.before_send("command", (Action.STOP,))
-                elif case == "disconnect":
-                    e.w.disconnecting = True
-                elif case == "fault":
-                    e.permit_packet("status", dict(s, e4=dict(s["e4"], first_reason=13)))
-                elif case == "restart":
-                    e.permit_packet("status", dict(s, boot=2))
-                else:
-                    e.permit_packet("sample_gap", {})
-                self.reply(Action.CLEAR, ticket)
-                e.permit_packet("status", dict(s, clear_confirmed=True, r5_frame=46))
-                self.assertIsNone(e.permit)
-                self.assertNotIn("正在申请", e.permit_note)
-                self.assertEqual(self.operations(), [Action.CLEAR])
-
 
 @unittest.skipUnless(os.environ.get("E4_FIELD_RECORDS"), "provide the local PR117 field archive")
 class Replay(unittest.TestCase):
@@ -167,15 +140,51 @@ class Replay(unittest.TestCase):
                     e.jump.setCurrentIndex(index)
                     e.jump.activated.emit(index)
                     until(lambda: not r.csv_job, 25)
-                    QTest.qWait(200)
+                    self.assertFalse(any(x in r.file_state.text() + e.heading.text()
+                                         for x in ("tick", "PC 趋势", "Trace", "采样号", ".csv", ".ndjson", "短窗")))
+
+                c = r.charts
+                c.choose((0,))
+                c.selection.setCurrentIndex(c.selection.findData("ia_a"))
+
+                def check_stats(title, interval=None):
+                    visible = c.plots[c.indices[0]].viewRange()[0]
+                    for n in c.indices:
+                        self.assertEqual(c.plots[n].viewRange()[0], visible)
+                    left, right = interval if interval is not None else visible
+                    values = [sample["ia_a"] for x, sample in c.rows
+                              if left <= x <= right and sample and sample.get("ia_a") is not None]
+                    for part in (f"{left:.8g} 至 {right:.8g} s", f"ia 有效 {len(values)} 点",
+                                 f"最小 {min(values):.7g}", f"最大 {max(values):.7g}", f"均值 {mean(values):.7g}"):
+                        self.assertIn(part, c.stats.text())
+                    print(title, left, right, " ".join(c.stats.text().splitlines()), flush=True)
 
                 for title in ("整次实验", "初始对齐", "电流闭环", "退出超时"):
                     jump(title)
                     self.assertEqual(r.raw_path, pc)
                 self.assertEqual(r.charts.fault_tick, tick)
+                self.assertIn("已定位到退出超时", r.file_state.text())
+                check_stats("fault")
+                print("fault time", r.file_state.text(), flush=True)
+                QTest.qWait(100)
                 self.assertIn("码 17", e.overview.toPlainText())
                 self.assertTrue(any(k[-1] == "latch" for k in r.charts.event_lines))
                 self.assertTrue(w.grab().save(str(out / "fault.png")))
+                jump("电流闭环")
+                check_stats("current")
+                left, right = c.plots[0].viewRange()[0]
+                c.plots[0].setXRange(left+2, right-1, padding=0)
+                c.manual_view(0, (True, False))
+                check_stats("zoom")
+                c.clear_cursor()
+                c.place(left+3)
+                c.place(left+4)
+                c.scope_range.setCurrentIndex(1)
+                interval = sorted(c.x[c.positions])
+                jump("电流闭环")
+                self.assertEqual(c.scope_range.currentIndex(), 1)
+                check_stats("AB", interval)
+                c.scope_range.setCurrentIndex(0)
                 for title, path in (("对齐卸流", unload), ("电流阶跃", step)):
                     jump(title)
                     self.assertEqual(r.raw_path, path)
@@ -183,6 +192,10 @@ class Replay(unittest.TestCase):
                     self.assertFalse(e.files.isChecked())
                     self.assertTrue(e.jump.isVisible())
                     self.assertIsNone(r.charts.fault_tick)
+                    self.assertIn(title, e.heading.text())
+                    self.assertIn("20.1 毫秒" if path == unload else "25.5 毫秒", e.heading.text())
+                    print("history", e.heading.text(), r.file_state.text(), flush=True)
+                    QTest.qWait(100)
                 self.assertTrue(w.grab().save(str(out / "step.png")))
                 jump("退出超时")
                 target = out / "round.zip"

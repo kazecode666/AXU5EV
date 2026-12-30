@@ -734,6 +734,8 @@ class Charts(ScopeTools, QWidget):
             self.follow = False
             for n in self.indices:
                 self.plots[n].setXRange(t-5, t+2, padding=0)
+            self.synced_x = tuple(self.plots[self.indices[0]].viewRange()[0])
+            self.update_stats()
 
     def update_hints(self):
         for i in self.indices:
@@ -794,7 +796,7 @@ class Charts(ScopeTools, QWidget):
             self.stats.set_groups(("—",))
             return
         channel = self.selection.currentText().split("  /  ")[0]
-        fields = [f"{left:.4g} 至 {right:.4g} s", f"{channel} 有效 {len(values)} 点",
+        fields = [f"{left:.8g} 至 {right:.8g} s", f"{channel} 有效 {len(values)} 点",
                   f"最小 {values.min():.7g}", f"最大 {values.max():.7g}", f"均值 {values.mean():.7g}"]
         if self.more.isChecked():
             fields.extend((f"峰峰 {np.ptp(values):.4g}", f"总体 σ {values.std():.6g}",

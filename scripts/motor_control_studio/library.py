@@ -147,9 +147,9 @@ class Library(QWidget):
             state = data["state"]
             report.append(f"{label} · {state}")
             evidence = data.get("e42") or {}
-            if fault := evidence.get("first_fault"):
+            if evidence.get("first_fault"):
                 disposition = "随清单保存" if evidence.get("fault_sample") and state == "已保存" else "未落盘或未读取"
-                report.append(f"首故障拍 #{fault.get('first_sample')} · {disposition}")
+                report.append(f"首次故障详情 · {disposition}")
         self.e.overview.setPlainText("\n".join(report))
         self.e.notes.setCurrentIndex(0)
 
@@ -159,8 +159,18 @@ class Library(QWidget):
         if not items:
             return self.bundle_selected()
         self.select_round()
-        missing = [d["source"] + " · " + d.get("state", "未知") for d in items.values()
-                   if d.get("state") != "已保存" or not d.get("file")]
+        items = {key: d for key, d in items.items() if d.get("state") != "未触发"}
+        if not items:
+            self.w.report("单次捕获未触发，没有可导出的波形。")
+            return
+        missing = []
+        for entry in items.values():
+            if entry.get("state") == "已保存" and entry.get("file"):
+                continue
+            state = entry.get("state", "未知")
+            if state == "待下载":
+                state = "已触发，波形尚未取回"
+            missing.append(self.e.action_title(entry) + " · " + state)
         reports = [d.get("e42") or {} for d in items.values()]
         saved_faults = {packet["sample"]["sample_id"] for report in reports
                         if (packet := report.get("fault_sample")) and "sample_id" in packet.get("sample", {})}
@@ -170,7 +180,7 @@ class Library(QWidget):
                 missing.append("首次故障详情未保存")
                 break
         if missing:
-            self.w.report("本轮尚不完整，请先结束记录或重试保存 · " + "，".join(missing))
+            self.w.report("本轮不完整 · " + "，".join(missing) + "。请核对记录，可取回时重试保存。")
             return
         self.bundle_selected(items)
 

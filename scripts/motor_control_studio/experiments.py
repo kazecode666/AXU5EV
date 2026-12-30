@@ -648,7 +648,8 @@ class Experiments(QSplitter):
             self.jump.addItem(title, target)
         items = [(marker_location(m, frames), m["label"]) for m in markers]
         for (tick, when), label in sorted(items, key=lambda item: item[0][0]):
-            self.jump.addItem(f"{label} · {when}", tick)
+            self.jump.addItem(label, tick)
+            self.jump.setItemData(self.jump.count() - 1, when, Qt.ItemDataRole.ToolTipRole)
 
     def jump_to(self, index):
         tick = self.jump.itemData(index)
@@ -663,7 +664,7 @@ class Experiments(QSplitter):
                 self.w.report(self.action_title(self.index[child]) + " · 历史波形")
         elif tick is not None and key in self.index:
             self.grouped_child = None
-            self.w.records.locate_tick(Path(key), tick)
+            self.w.records.locate_tick(Path(key), tick, self.jump.itemText(index))
 
     def show_overview(self, key, data):
         # Historical entries used PC stopwatch time, including the entire
@@ -681,11 +682,13 @@ class Experiments(QSplitter):
             packet = report.get("fault_sample") or {}
             tick = packet.get("sample", {}).get("tick")
             saved = packet.get("sample", {}).get("sample_id") == fault.get("first_sample") and tick is not None
-            prefix += (f"首次故障已保存 · 控制器时刻 {tick}，竖线标记锁存时刻。"
+            prefix += ("首次故障已保存 · 竖线标记锁存时刻。"
                        if saved else "缺少故障同拍时刻，保留原事件信息。") + "\n\n"
+        self.overview.setToolTip(data.get("sampling", ""))
+        if data.get("source") == "Trace":
+            data = dict(data, sampling=data["sampling"].split(" · PL tick")[0])
         overview = record_view.overview(data, rows)
-        if self.group(data):
-            overview = overview.replace("·   PC 趋势", "·   全程记录").replace("·   Trace", "·   单次捕获")
+        overview = overview.replace("·   PC 趋势", "·   整次实验").replace("·   Trace", "·   单次捕获")
         self.overview.setPlainText(prefix + overview)
 
     def page_ready(self, path, segment):
@@ -712,8 +715,15 @@ class Experiments(QSplitter):
 
     def show_heading(self):
         data = self.index[self.opened_path]
-        source = self.action_title(data) if self.group(data) else data["source"]
-        self.heading.setText(f"历史回看   {data['name']}  ·  {source}  ·  {self.span}")
+        chart = self.w.records.charts
+        source = self.action_title(data)
+        if data["source"] == "PC 趋势":
+            left, right = chart.plots[chart.indices[0]].viewRange()[0]
+            span = f"当前 {left:.8g}～{right:.8g} s"
+        else:
+            span = self.span if "毫秒" not in source else "10 kHz"
+        name = data["name"] if data["name"] != Path(self.opened_path).stem else ""
+        self.heading.setText("  ·  ".join(filter(None, ("历史回看", name, source, span))))
 
     def refresh_footer(self):
         active = self.w.tabs.currentWidget() is self
@@ -726,6 +736,7 @@ class Experiments(QSplitter):
             self.footer_timer.start()
         text = ""
         if self.stack.currentWidget() is self.w.records and self.opened_path in (self.selected(), self.grouped_child) and self.opened_path:
+            self.show_heading()
             c = self.w.records.charts
             if c.positions and not c.cursor.isHidden():
                 text = "历史游标  ·  " + c.cursor.text().replace("\n", "    ")
@@ -780,16 +791,16 @@ class Experiments(QSplitter):
                 sampling += f" · PC 计时 {cap.elapsed():.2f} s"
             if not info:
                 sampling += f" · {cap.count} 新帧"
-        self.index[key] = dict(name=path.stem, note="", file=identity, source=source,
-                               time=cap.time if cap else datetime.fromtimestamp(stat.st_mtime).isoformat(" "),
-                               sampling=sampling, events=cap.events if cap else [],
-                               snapshot=cap.params if cap else None)
+        managed = cap and hasattr(cap, "record") and cap.path.absolute() == path
+        self.index[key] = cap.record if managed else dict(
+            name=path.stem, note="", file=identity, source=source,
+            time=cap.time if cap else datetime.fromtimestamp(stat.st_mtime).isoformat(" "),
+            sampling=sampling, events=cap.events if cap else [], snapshot=cap.params if cap else None)
         if cap and cap.evidence:
             self.index[key]["e42"] = cap.evidence.report
-        if cap and hasattr(cap, "record") and cap.path.absolute() == path:
+        if managed:
             state = "记录不完整" if cap.record.get("incomplete") else "已保存"
             cap.record.update(file=identity, state=state, sampling=sampling, events=cap.events)
-            self.index[key] = cap.record
             # The raw writer has finished. Wait for the manifest too before
             # offering another trigger or reporting a successful archive.
             def complete(ok):
@@ -978,6 +989,14 @@ class Experiments(QSplitter):
                 if hasattr(self.trace, "record"):
                     self.trace.record.update(trigger_tick=info.get("trigger_tick"), capture=dict(info))
                 self.library.checkpoint(self.trace, "待下载" if info.get("count") else "未触发")
+                # Keep the manifest in the same index used on restart, even
+                # before a download can create the raw file.
+                if info.get("count") and hasattr(self.trace, "record"):
+                    path = str(self.trace.path.absolute())
+                    self.index[path] = self.trace.record
+                    self.remove_item(path)
+                    self.insert(path)
+                    self.filter(self.query.text())
 
     def refresh(self):
         r = self.w.records

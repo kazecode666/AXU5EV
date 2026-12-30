@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QPushButton
 
-from .archive import unused_file
+from .archive import META, unused_file, write_manifest
 from .diagnostic_values import first_cause, EXIT_EVIDENCE
 
 
@@ -64,7 +64,8 @@ class FaultCapture(QPushButton):
         self.reset()
 
     def reset(self):
-        self.key = self.saved = self.packet = self.folder = None
+        self.key = self.saved = self.packet = None
+        self.owners = []
         self.context = []
         self.follow_fault = False
         self.chart = None
@@ -88,6 +89,12 @@ class FaultCapture(QPushButton):
                 return
             self.reset()
             self.key = key
+            # Pin the original recordings before requesting the sample. A
+            # reply or retry can arrive after close or a new recording.
+            self.owners = [cap for cap in (w.experiments.pc, w.experiments.trace)
+                           if cap and cap.duration is None and cap.evidence and hasattr(cap, "record")
+                           and all(cap.record["device"].get(k) == w.identity[k]
+                                   for k in ("boot", "net_boot", "firmware_commit"))]
             rows = w.timeline.rows
             now = rows[-1][0] if rows else 0
             self.context = [r for r in rows if r[0] >= now - 10]
@@ -105,7 +112,7 @@ class FaultCapture(QPushButton):
             self.action()
         elif topic == "fault-sample" and self.key:
             self.setEnabled(True)
-            self.setText("读取故障拍")
+            self.setText("重试读取故障详情")
             if data.get("error"):
                 self.setToolTip("尚无同拍记录。首故障锁存仍可查阅，点击重新读取。")
                 return
@@ -121,14 +128,6 @@ class FaultCapture(QPushButton):
             self.setText("正在保存故障详情…")
             tick = row.get("tick")
             self.setToolTip(f"采样号 {row['sample_id']} · tick {tick if tick is not None else '未知'} · 保存独立 JSON")
-            for cap in (w.experiments.pc, w.experiments.trace):
-                if not cap or not cap.evidence or cap.duration is not None or not hasattr(cap, "record"):
-                    continue
-                if cap.evidence.report["first_fault"] and cap.evidence.report["first_fault"]["first_sample"] != self.key[-1]:
-                    continue
-                self.folder = self.folder or cap.path.parent
-                cap.evidence.report["fault_sample"] = packet
-                w.library.checkpoint(cap, cap.record["state"])
             self.action()
             if self.follow_fault:
                 self.present()
@@ -187,10 +186,24 @@ class FaultCapture(QPushButton):
             self.w.send("request", "fault-sample")
         else:
             key, packet = self.key, self.packet
-            folder = self.folder or self.w.library.root / "首故障"
+            owners = [cap for cap in self.owners
+                      if (cap.evidence.report.get("first_fault") or {}).get("first_sample", key[-1]) == key[-1]]
+            folder = owners[0].path.parent if owners else self.w.library.root / "首故障"
             self.setEnabled(False)
+            for cap in owners:
+                cap.evidence.report["fault_sample"] = packet
+                cap.record["e42"] = cap.evidence.report
 
             def write():
+                # The archive queue serializes checkpoints and finalization.
+                # Patch only the packet, preserving the writer's final state.
+                for cap in owners:
+                    parent = cap.path.parent
+                    record = json.loads((parent / META).read_bytes())
+                    if record.get("round_id") != cap.record.get("round_id"):
+                        raise ValueError("原实验清单已更换")
+                    record.setdefault("e42", {})["fault_sample"] = packet
+                    write_manifest(parent, record)
                 folder.mkdir(parents=True, exist_ok=True)
                 path = unused_file(folder, f"fault_{key[0]}_{key[-1]}", ".json")
                 with path.open("x", encoding="utf8") as stream:
@@ -203,9 +216,13 @@ class FaultCapture(QPushButton):
                     self.saved = path
                     self.setText("查看故障前后")
                     self.setToolTip(str(path))
+                if any(self.w.experiments.selected() == str(cap.path.absolute()) for cap in owners):
+                    self.w.experiments.show_entry()
                 self.w.report("首次故障已保存 · 查看故障前后")
 
             def failed(message):
+                for cap in owners:
+                    cap.evidence.report.pop("fault_sample", None)
                 if self.key != key:
                     return
                 self.setText("重试保存故障")
