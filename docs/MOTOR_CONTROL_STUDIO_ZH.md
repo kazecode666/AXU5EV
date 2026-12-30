@@ -10,11 +10,11 @@ Windows 桌面上位机通过单条 GEM3 TCP 连接控制器。请先核对设�
 
 “设置 → 界面缩放”默认跟随 Windows。需要更紧凑或更大的界面时可选 90%、110% 或 125%，比例相对于当前系统缩放。下次启动生效。“恢复默认”可取消额外缩放。此偏好随程序保存，与命名工作区分开。
 
-### E4 伺服控制 · d6/app20
+### E4 伺服控制 · d6/app21
 
-[操作卡](../verification/experiment/e4/review118/CARD.md) · [离线证据](../verification/experiment/e4/review118/app20/README.md) · [配套与回退](WORKSPACE_GUIDE_ZH.md)
+[操作卡](../verification/experiment/e4/review118/CARD.md) · [离线证据](../verification/experiment/e4/review118/app21/README.md) · [配套与回退](WORKSPACE_GUIDE_ZH.md)
 
-当前双核 0aa9b1a，d6、e4_03（1.179）、schema 8。沿用桌面入口。app19、18、17、16、15 仅观察及 STOP。现场供电、运动和保护实测均待人工安排。[app18 使用说明](https://github.com/kazecode666/AXU5EV/blob/c45aff840049397f76f882ea3cada5c01f6eb80f/docs/MOTOR_CONTROL_STUDIO_ZH.md)仅供整套回退。
+当前双核 ea188a7，d6、e4_03（1.179）、schema 8。沿用桌面入口。app20、19、18、17、16、15 仅观察及 STOP。现场供电、运动和保护实测均待人工安排。[app18 使用说明](https://github.com/kazecode666/AXU5EV/blob/c45aff840049397f76f882ea3cada5c01f6eb80f/docs/MOTOR_CONTROL_STUDIO_ZH.md)仅供整套回退。
 
 1. 「开始记录」可输入一次中文名或留空。按左侧「反馈与校准」「供电准备」「伺服运行」检查进度。反馈使能（CTRL_EN）、驱动板复位（F_Reset）、继电器（RELCON）、驱动使能（ENCON）和 PWM 输出（PWM_EN）分开看。请求、逻辑回读、故障输入、灯态和实物触点分别核实。首次故障锁存单独处理。
 2. 三相校准后优先带出同测量链、同 ADC 量程、同工程配套的最新合格 CH5 回读记录，依次跳过损坏文件。无匹配记录时再核验待下发 P3。可不开记录。核实来源和同一套实物后「仅应用 CH5」，核对所选 G24、B16、版本和原三相配置。确认行程零点使用反馈起点。「准备预充」后点一次「申请运行许可」，等最新回读。许可获准不会合闸。10 秒仅提醒，电源及预充由现场核实，另行手动请求吸合并确认实际触点。44～50 V 是使能前参考范围。

@@ -4,9 +4,9 @@
 
 ## E4 · AN706 调度与采用
 
-### d6/app20 当前配套
+### d6/app21 当前配套
 
-协议 1，`mbdl4-e4-unified-4`，应用 `0x45344108`，PL `0x45345006`，schema 8，ABI `0x45340008`。双核源提交 `0aa9b1a`，Studio 核对双核身份、PL、参数指纹和保护值。app15/16/17/18/19 在本版仅观察及 STOP。见[清单](../../verification/experiment/e4/review118/app20/manifest.json)、[布局断言](../../firmware/a53_ro/link_ro.h)、[新状态机](../../firmware/r5/motor_control/ax04b/e4_control.h)。PL 沿用 d5 的接线、极性和下表寄存器，重建时使用本版策略摘要和接口版本。
+协议 1，`mbdl4-e4-unified-4`，应用 `0x45344108`，PL `0x45345006`，schema 8，ABI `0x45340008`。双核源提交 `ea188a7`，Studio 核对双核身份、PL、参数指纹和保护值。app15/16/17/18/19/20 在本版仅观察及 STOP。见[清单](../../verification/experiment/e4/review118/app21/manifest.json)、[布局断言](../../firmware/a53_ro/link_ro.h)、[新状态机](../../firmware/r5/motor_control/ax04b/e4_control.h)。PL 沿用 d5 的接线、极性和下表寄存器，重建时使用本版策略摘要和接口版本。
 
 | 接口 | d6 语义 |
 |---|---|
@@ -18,7 +18,7 @@
 | 速度 | LIMIT 28 申请正上限 1～30 mm/s。应用后读 `v_limit`、`v_transition`、有符号采用目标和最终参考。实测速度有效且绝对值 ≥100 mm/s 判停，含对齐。分阶段速度峰值保留符号、采样号和保护状态，测速使用 50 个 100 µs 间隔。 |
 | 位置 | PTP 29 传入绝对点位或 A/B、次数、停留及 V/A/J、位置环上限。就绪后才接受。R5F 按实际到位和停留换段。CANCEL_PTP 30 取消后续段，当前返程到 A 后仍计一次。PS 侧复用双核快照 3 个预留字，`e4.ptp.arrival_revision` 非零时，`arrival_leg` 与 `arrival_sample` 给出最近完成的段与到位采样号。按实际采用时刻、方向、计数和轨迹回读对时，`v_plan`、位置环限速、位置环输出与最终参考见[模型](../../verification/experiment/e4/review116/MODEL.md)。 |
 | 正常退出 | 速度与位置保留斜坡。归零、关 PWM、撤 ENCON、按需释放 RELCON 逐级核对命令采用及输出。无静止单相电流门槛，无连续 100 拍放行条件。保留命令失配、阶段超时、反馈失效及独立保护。 |
-| 诊断 | app19、app20 的 `break_mask` 为本次 `exit_sample` 内告警并集。2 为实测速度，4 为速度参考，8 为应归零的 d/q 给定残留。`break_sample` 指最后新增告警位的样本。旧版 17、22 仍按原中断项解释，位 1 指当时的单相电流条件。首故障独立锁存。[保护边界](../../verification/experiment/e4/review118/README.md) |
+| 诊断 | app19、app20、app21 的 `break_mask` 为本次 `exit_sample` 内告警并集。2 为实测速度，4 为速度参考，8 为应归零的 d/q 给定残留。`break_sample` 指最后新增告警位的样本。旧版 17、22 仍按原中断项解释，位 1 指当时的单相电流条件。首故障独立锁存。[保护边界](../../verification/experiment/e4/review118/README.md) |
 | Trace | 单窗最多 256 拍。掩码 31 等启动或新给定实际采用，47 等进入卸流。准备下一窗需回送已保存的 capture_id。R5F 在读时再核实稳定 READY、无过渡、驱动和 PWM 关闭、捕获结束。保留停机、故障停机下载，命令与心跳优先。PL tick 每拍差 5000，按同一启动标识关联，不用 32 位采样号直接排序。 |
 
 ### d5/app16 回退配套

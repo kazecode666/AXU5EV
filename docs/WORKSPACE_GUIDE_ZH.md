@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#118 交付索引](../coordination/tasks/e4_remove_idle_current_gate.md) · [操作卡](../verification/experiment/e4/review118/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app20 优先带出同链、同量程、同配套的最新合格回读记录，无匹配时再核验待下发 P3，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
+[#118 交付索引](../coordination/tasks/e4_remove_idle_current_gate.md) · [操作卡](../verification/experiment/e4/review118/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app21 优先带出同链、同量程、同配套的最新合格回读记录，无匹配时再核验待下发 P3，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
 
 | 位置 | 使用方式 |
 |---|---|
 | 桌面入口原工作树 t11 | PR #118 分支 `codex/e4-remove-idle-current-gate`，Studio 起始目录不变。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 和 `e4_motor.json` 按[清单](../verification/experiment/e4/review118/manifest.json)配套。 |
-| `d6/app20` | 当前 Vitis 2026.1 工作区，沿用 d6 和 e4_03。双核源 `0aa9b1a`，见[配套清单](../verification/experiment/e4/review118/app20/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
+| `d6/app21` | 当前 Vitis 2026.1 工作区，沿用 d6 和 e4_03。双核源 `ea188a7`，见[配套清单](../verification/experiment/e4/review118/app21/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
+| `d6/app20` | [第 8 节原清单](../verification/experiment/e4/review118/app20/manifest.json)，双核源 `0aa9b1a`，保留对照。当前桌面入口仅监测与 STOP。 |
 | `d6/app19` | [第 7 节原清单](../verification/experiment/e4/review118/manifest.json)，双核源 `d88ea35`，保留对照。当前桌面入口仅监测与 STOP。 |
 | `d6/app18` | [原清单](../verification/experiment/e4/review117/manifest.json)，双核源 `86a90d8`。回退配对 e4 根下 `app18-studio-c45aff8/Motor Control Studio app18.lnk`，不覆盖桌面入口。新入口对 app18 仅监测与 STOP。 |
 | `d6/app17` | [原配套](../verification/experiment/e4/review116/r1/manifest.json)，双核源 `090ed6f`。完整回退使用该工作区及本机 e4 根下 `app17-studio-f504832/Motor Control Studio app17.lnk`。当前桌面入口对 app17 仅监测与 STOP。 |
