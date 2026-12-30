@@ -4,7 +4,7 @@ bool motor_control_parse_request(const char *line, Ax05aRequest *request)
 {
     *request = (Ax05aRequest){.schema = AX05A_SCHEMA};
     unsigned header[3];
-    double *const value[] = {
+    double *value[] = {
         &request->position_mm, &request->speed_mm_s, &request->id_a,
         &request->iq_a, &request->fine_phase_rad
     };
@@ -19,6 +19,10 @@ bool motor_control_parse_request(const char *line, Ax05aRequest *request)
         header[i] = (unsigned)parsed;
         read_from = end;
     }
+#ifdef E4_CONTROL
+    if (header[0] == AX05A_SPEED_CONFIG || header[0] == AX05A_POSITION_CONFIG)
+        for (unsigned i = 0; i < 5; ++i) value[i] = &request->plan.tuning[i];
+#endif
     for (unsigned i = 0u; i < sizeof(value) / sizeof(*value); ++i) {
         *value[i] = strtod(read_from, &end);
         if (end == read_from || errno != 0 || !isfinite(*value[i])) {

@@ -610,7 +610,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_03 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_04 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&
@@ -930,6 +930,83 @@ static void e4_begin_move(const Ax05aRequest *request, double hold)
     }
 }
 
+/* Only the foreground stages, only the model's triggered outputs acknowledge.
+ * All accesses are in PL IRQ or under the existing short command lock. */
+static double loop_input[6] = {.03, .05, .2, 0, 0, 5};
+static uint32_t loop_versions[2], loop_requests[2];
+static E4Loops loops;
+static double loop_origin;
+
+void e4_loops(E4Loops *out)
+{
+    const uint32_t key = irq_lock();
+    *out = loops;
+    irq_unlock(key);
+}
+
+static Ax05aDecision e4_stage_loop(const Ax05aRequest *req, uint32_t *version)
+{
+    if (!e4_tuning_valid(req)) return AX05A_OUT_OF_RANGE;
+    const unsigned pos = req->action == AX05A_POSITION_CONFIG;
+    if (loop_versions[pos] != (pos ? loops.position_version : loops.speed_version))
+        return AX05A_PENDING;
+    memcpy(loop_input + (pos ? 5 : 0), req->plan.tuning, (pos ? 1 : 5) * sizeof(double));
+    if (!++loop_versions[pos]) ++loop_versions[pos];
+    *version = loop_versions[pos];
+    loop_requests[pos] = req->request_id;
+    return AX05A_ACCEPTED;
+}
+
+static void e4_loop_step(const Ax05aPsFrame *p, const Ax04bModelResult *r)
+{
+    if (loops.committed && !loops.p0 && p->sample_id == loops.target &&
+        p->p0_valid && p->p0_version == loops.version &&
+        p->tick - loops.tick == AX04B_TICK_STEP) loops.p0 = 1;
+    if (!r->speed_ran) return;
+    const double *o = r->loop_observation;
+    if (loops.speed_version != loop_versions[0] || !loops.speed_tick) {
+        loops.speed_version = loop_versions[0];
+        loops.speed_request = loop_requests[0];
+        loops.speed_tick = p->tick;
+        loops.speed_sample = p->sample_id;
+    }
+    if (r->position_ran && (loops.position_version != loop_versions[1] || !loops.position_tick)) {
+        loops.position_version = loop_versions[1];
+        loops.position_request = loop_requests[1];
+        loops.position_tick = p->tick;
+        loops.position_sample = p->sample_id;
+    }
+    if (o[10] && !loops.obs[10]) {
+        ++loops.starts;
+        loops.start_tick = p->tick;
+    } else if (!o[10] && loops.obs[10]) {
+        ++loops.ends;
+        loops.end_tick = p->tick;
+    }
+    if (loops.revision != p->command_revision) {
+        loop_origin = p->position_mm;
+        loops.peak = 0;
+        loops.hits = 0;
+    }
+    loops.revision = p->command_revision;
+    loops.dx = p->position_mm - loop_origin;
+    loops.sample = p->sample_id;
+    loops.tick = p->tick;
+    loops.version = p->accepted_version;
+    loops.target = p->accepted_target;
+    loops.committed = p->commit_accepted;
+    loops.p0 = 0;
+    loops.speed_active = !o[11];
+    loops.position_active = r->position_enabled && loops.speed_active;
+    memcpy(loops.obs, o, sizeof(loops.obs));
+    loops.u = (o[10] + o[8]) + o[9];
+    loops.q = r->loop_q;
+    loops.delta = r->loop_delta;
+    loops.saturated = r->loop_delta != 0;
+    loops.hits += loops.saturated;
+    if (fabs(loops.q) > loops.peak) loops.peak = fabs(loops.q);
+}
+
 /* Only ERT can accept a MOVE. These are candidate limits. A rejection
  * or same-target id change keeps the active position cap in the model.
  * Actual v_pos comes from the same ERT output as the resulting reference. */
@@ -937,6 +1014,7 @@ static void e4_motion_limits(Ax04bCommand *c)
 {
     const E4Plan *p = c->online_mode == AX05A_POSITION && drive.ptp_revision &&
         e4.ptp.phase != PTP_REJECTED ? &e4.ptp.plan : NULL;
+    memcpy(c->loop_tuning, loop_input, sizeof(loop_input));
     double *l = c->motion_limits;
     l[0] = e4.v_limit;
     const double pos = p ? p->v_pos : l[0];
@@ -997,6 +1075,9 @@ static void e4_ptp_step(const Ax05aPsFrame *s)
 static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status, uint32_t *revision)
 {
     switch (req->action) {
+    case AX05A_SPEED_CONFIG:
+    case AX05A_POSITION_CONFIG:
+        return e4_stage_loop(req, revision);
     case AX05A_LIMIT:
         return e4_limit(req);
     case AX05A_CANCEL_PTP:

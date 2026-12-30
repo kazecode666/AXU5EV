@@ -38,8 +38,8 @@ typedef enum {
     , AX05A_PRECHARGE, AX05A_CONTACT, AX05A_END, AX05A_CAUSE_CLEARED, AX05A_ACK_FAULT
     , AX05A_LAMP, AX05A_PREPARE, AX05A_CH5_ENTER, AX05A_CH5_RELAY, AX05A_CH5_EXIT
     , AX05A_LIMIT, AX05A_PTP, AX05A_CANCEL_PTP
-    , AX05A_SERVO, AX05A_PWM_OFF, AX05A_HALT
-#define AX05A_LAST_ACTION AX05A_HALT
+    , AX05A_SERVO, AX05A_PWM_OFF, AX05A_HALT, AX05A_SPEED_CONFIG, AX05A_POSITION_CONFIG
+#define AX05A_LAST_ACTION AX05A_POSITION_CONFIG
 #else
 #define AX05A_LAST_ACTION AX05A_PAUSE
 #endif
@@ -61,7 +61,11 @@ bool e4_relay_requested(void);
 /* Published as part of the versioned dual-core snapshot. Never put compiler-
  * sized enums, pointers or bitfields in the shared DDR ABI. */
 typedef struct {
-    double b_mm, v_pos, v_traj, a_traj, j_traj;
+    /* Action-tagged extension. Config actions never carry motion fields. */
+    union {
+        struct { double b_mm, v_pos, v_traj, a_traj, j_traj; };
+        double tuning[5];
+    };
     uint32_t repeat, count, dwell_ms;
 } E4Plan;
 
@@ -105,6 +109,15 @@ typedef struct {
 } E4Status;
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain);
 void e4_status(E4Status *s);
+
+typedef struct {
+    double obs[14], u, q, delta, dx, peak;
+    uint64_t tick, speed_tick, position_tick, start_tick, end_tick;
+    uint32_t sample, speed_sample, position_sample, speed_version, position_version;
+    uint32_t speed_request, position_request, speed_active, position_active;
+    uint32_t revision, version, target, committed, p0, saturated, hits, starts, ends;
+} E4Loops;
+void e4_loops(E4Loops *out);
 #endif
 
 typedef enum {
@@ -122,6 +135,24 @@ typedef struct {
     E4Plan plan;
 #endif
 } Ax05aRequest;
+
+#ifdef E4_CONTROL
+#include <float.h>
+#include <math.h>
+static inline bool e4_tuning_valid(const Ax05aRequest *r)
+{
+    const double *t = r->plan.tuning;
+    if (r->mode || r->selected_revision) return false;
+    if (r->action == AX05A_POSITION_CONFIG)
+        return t[0] >= 4 && t[0] <= 6 && !t[1] && !t[2] && !t[3] && !t[4];
+    /* Even the full signed 64-bit count span at 0.2 mm/s per count
+     * plus the ramp is below 2^62. Reserve one bit for delayed Kaw. */
+    return t[0] >= DBL_MIN && t[0] <= DBL_MAX / 0x1p63 &&
+        isfinite(t[1]) && t[1] * .001 >= DBL_MIN && t[1] * .001 <= DBL_MAX / 0x1p63 &&
+        t[2] >= .1 && t[2] <= .6 && (t[3] == 0 || t[3] == 1) &&
+        t[4] >= 0 && t[4] <= .1;
+}
+#endif
 
 typedef struct {
     uint32_t request_id, accepted_revision;

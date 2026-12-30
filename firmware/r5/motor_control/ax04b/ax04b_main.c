@@ -1269,6 +1269,7 @@ static void frame_interrupt(void *unused)
         ps_frame.p0_valid = record.applied_coherent && record.applied_target == feedback.id;
 #ifdef E4_CONTROL
         e4_publish_adoption(&ps_frame, &effective, &result);
+        e4_loop_step(&ps_frame, &result);
 #endif
         ps_frame.stop_reason = (uint32_t)record.stop_reason;
         ps_frame.alignment_state = record.alignment_state;
