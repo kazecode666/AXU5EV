@@ -8,7 +8,7 @@ from scripts.motor_control_client import E4_BUILD, E4_PREVIOUS, e4_firmware_matc
 E4_APP = 0x45344108
 E4_PL = 0x45345006
 D5_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
-ALIGNMENT_FIRMWARE = "8759e8b59957e53d38d7f730b1afc903f5d63da1"
+ALIGNMENT_FIRMWARE = "090ed6fa8052e39fbe80bfa543312b73a9924d12"
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):

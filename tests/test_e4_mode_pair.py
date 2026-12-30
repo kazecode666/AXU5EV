@@ -272,6 +272,71 @@ class Modes(E4):
         self.reopen = True
         print("PASS manual supply without selection, ALIGN, CURRENT, SPEED, POSITION, END")
 
+    def arrival_cases(self):
+        # Simulate sparse sample polling. No PC poll at the reversing edge.
+        cases = {}
+        for dwell in (0, 20, 300):
+            rows = [self.request("sample")]
+            self.ptp(.17, b=.07, repeat=1, count=2, dwell=dwell)
+            for i, sign in enumerate((-1, 1, -1, 1)):
+                self.run_frames(5100)
+                moving = self.request("sample")
+                rows.append(moving)
+                assert not moving["sample"]["host_ready"]
+                leg = 2 if sign < 0 else 3
+                assert moving["sample"]["ptp_leg"] == leg
+                self.request("drive-heartbeat")
+                self.c.fixture_move(sign, 100)
+                self.run_frames(650 + dwell * 10)
+                packet = self.request("sample")
+                rows.append(packet)
+                p = packet["e4"]["ptp"]
+                assert p["arrival_revision"] == moving["sample"]["adopted_revision"]
+                assert p["arrival_leg"] == leg and p["cycles"] == (i+1)//2
+                assert bool(packet["sample"]["host_ready"]) == (i == 3)
+                assert p["phase"] == (3 if i == 3 else 1)
+            cases[f"dwell-{dwell}"] = rows
+
+        for count in (2, 0):
+            for cancel_leg in (2, 3):
+                for dwell in (False, True):
+                    rows = [self.request("sample")]
+                    self.ptp(.17, b=.07, repeat=1, count=count, dwell=300)
+                    for leg in range(2, cancel_leg+1):
+                        self.run_frames(5100)
+                        rows.append(self.request("sample"))
+                        s = rows[-1]["sample"]
+                        assert s["ptp_leg"] == leg and not s["host_ready"] and not s["ptp_cycles"]
+                        if leg == cancel_leg and not dwell:
+                            self.command(Action.CANCEL_PTP)
+                            rows.append(self.request("sample"))
+                            assert not rows[-1]["e4"]["ptp"]["cycles"]
+                        self.request("drive-heartbeat")
+                        self.c.fixture_move(-1 if leg == 2 else 1, 100)
+                        self.run_frames(650)
+                        rows.append(self.request("sample"))
+                        if leg != cancel_leg:
+                            self.run_frames(3000)
+                        elif dwell:
+                            assert rows[-1]["e4"]["ptp"]["phase"] == 2
+                            self.command(Action.CANCEL_PTP)
+                    self.run_frames(7000)
+                    rows.append(self.request("sample"))
+                    p, held = rows[-1]["e4"]["ptp"], rows[-1]["sample"]
+                    assert p["phase"] == 4 and held["host_ready"] and p["cycles"] == cancel_leg-2
+                    assert held["ptp_cycles"] == p["cycles"] and p["arrival_leg"] == cancel_leg
+                    assert p["arrival_revision"] == held["adopted_revision"] == s["adopted_revision"]
+                    assert held["adopted_position_mm"] == (.07 if cancel_leg == 2 else .17)
+                    cases[f"cancel-{count}-{cancel_leg}-{int(dwell)}"] = rows
+                    if cancel_leg == 2:
+                        revision = self.ptp(.17)
+                        self.run_frames(5100)
+                        self.request("drive-heartbeat")
+                        self.c.fixture_move(1, 100)
+                        assert self.received(revision, 650)["host_ready"]
+        (self.folder / "arrivals.json").write_text(json.dumps(cases))
+        print("PASS sparse 0/20/300 ms x2 and 8 cancellations with no further MOVE")
+
     def position_plans(self):
         for target, sign in ((20.07, 1), (.07, -1)):
             revision = self.ptp(target)
@@ -339,6 +404,7 @@ class Modes(E4):
             self.c.fixture_advance(3, 0)
             assert self.request("sample")["sample"]["adopted_revision"] != sample["adopted_revision"]
 
+        self.arrival_cases()
         revision = self.ptp(.17, b=.07, repeat=1)
         s = self.received(revision, 600)
         assert s["ptp_leg"] == 2 and not s["ptp_cycles"] and s["adopted_position_mm"] == .07
