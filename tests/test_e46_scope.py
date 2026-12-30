@@ -34,7 +34,11 @@ class MotionWire(fixtures.Wire):
 
     def command(self, action, mode, revision):
         args = self.requests[-1][1]
-        if action == Action.LIMIT:
+        if action == Action.SERVO:
+            self.select(mode, self.frame)
+            self.confirmed = self.frame
+            super().command(Action.START, mode, revision)
+        elif action == Action.LIMIT:
             if not self.reject:
                 self.limit = float(args[4])
         elif action == Action.PTP:
@@ -100,9 +104,9 @@ class Position(unittest.TestCase):
         p.record.click()
         self.assertTrue(w.record_panel.isVisible())
         w.start_trend_button.click()
-        until(lambda: w.trend_file and p.record.text() == "趋势记录中")
+        until(lambda: w.trend_file and p.record.text() == "结束记录")
         self.assertFalse(w.record_panel.isVisible())
-        self.assertIn("PC 记录中", p.record.toolTip())
+        self.assertIn("已记录", p.record.toolTip())
         p.kind.setCurrentIndex(1)
         x = p.edits["position_mm"]
         x.selectAll()
@@ -149,10 +153,8 @@ class Position(unittest.TestCase):
         until(lambda: "生效 25" in p.limit.result.text())
         self.assertEqual(wire.actions(), [Action.LIMIT]*2)
         click(p.apply)
-        until(p.proxies[Action.ENABLE].isEnabled)
-        click(p.proxies[Action.ENABLE])
-        until(p.proxies[Action.START].isEnabled)
-        click(p.proxies[Action.START])
+        self.assertEqual(wire.actions(), [Action.LIMIT]*2)
+        click(p.proxies[Action.SERVO])
         until(p.confirm.isVisible)
         self.assertIs(w.tabs.currentWidget(), p)
         click(p.confirm)
@@ -161,7 +163,7 @@ class Position(unittest.TestCase):
         wire.pos_ready = True
         until(p.move.isEnabled)
         self.assertEqual(w.refs["position_mm"].draft_value(), 1.25)
-        self.assertEqual(wire.actions()[2:], [Action.SELECT, Action.CONFIRM, Action.ENABLE, Action.START])
+        self.assertEqual(wire.actions()[2:], [Action.SERVO])
         p.edits["v_traj"].setText("22")
         self.assertIsNone(p.task)
         p.move.click()
@@ -235,9 +237,8 @@ class Position(unittest.TestCase):
         self.assertFalse(p.move.isEnabled())
         self.assertIsNone(p.accepted)
         self.assertNotIn("理论时长", p.summary.text())
-        self.assertTrue(p.end_trend.isVisible())
-        p.end_trend.click()
-        until(lambda: w.trend_file is None and p.record.text() == "记录")
+        p.record.click()
+        until(lambda: w.trend_file is None and p.record.text() == "开始记录")
 
     def test_ramps(self):
         for distance in (0., .0001, -.12, 1.8, -20., 70.):
@@ -425,9 +426,9 @@ class Scope(unittest.TestCase):
         until(lambda: w.timeline.rows[-1][0] > last+.15)
         frozen_tick = w.timeline.last_tick
         self.assertEqual(len(c.rows), count)
-        c.fit_view.click()
+        c.restore()
         self.assertTrue(w.pause_draw.isChecked())
-        w.fit.click()
+        w.pause_draw.click()
         until(lambda: c.x[-1] > last)
         self.assertFalse(w.pause_draw.isChecked())
         layout = w.workspace.snapshot()
@@ -466,7 +467,7 @@ class Scope(unittest.TestCase):
         check_styles(self, c)
         colors = c.colors.copy()
         before = np.array(v.viewRange())
-        c.drag_buttons["仅横轴"].click()
+        c.drag_buttons["仅横轴"].trigger()
         focus = chart.mapToScene(point(chart, .42, .55))
         anchor = v.mapSceneToView(focus).x()
         wheel(chart)
@@ -475,24 +476,24 @@ class Scope(unittest.TestCase):
         self.assertGreater(zoomed[0, 0], before[0, 0])
         self.assertLess(zoomed[0, 1], before[0, 1])
         np.testing.assert_allclose(zoomed[1], before[1])
-        c.drag_buttons["仅纵轴"].click()
+        c.drag_buttons["仅纵轴"].trigger()
         wheel(chart)
         yzoom = np.array(v.viewRange())
         np.testing.assert_allclose(yzoom[0], zoomed[0])
         self.assertLess(yzoom[1, 1], zoomed[1, 1])
         if two:
             np.testing.assert_allclose(c.plots[c.indices[1]].viewRange()[0], yzoom[0])
-        c.drag_buttons["平移"].click()
+        c.drag_buttons["平移"].trigger()
         drag(chart, point(chart, .42, .62), point(chart, .52, .66))
         self.assertLess(v.viewRange()[0][0], zoomed[0, 0])
-        c.drag_buttons["框选放大"].click()
+        c.drag_buttons["框选放大"].trigger()
         drag(chart, point(chart, .15, .21), point(chart, .83, .87))
         self.assertLess(np.ptp(v.viewRange()[0]), np.ptp(yzoom[0]))
-        c.fit_view.click()
+        c.restore()
         np.testing.assert_allclose(v.viewRange()[0], before[0])
-        c.drag_buttons["平移"].click()
+        c.drag_buttons["平移"].trigger()
         c.mode_button.click()
-        c.unpin.click()
+        QTest.keyClick(c, Qt.Key.Key_Escape)
         QTest.qWait(100)
         viewport = chart.viewport()
         # On a 400-row trend page the valid loop may occupy only the last

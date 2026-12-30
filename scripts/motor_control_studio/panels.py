@@ -139,7 +139,6 @@ class Records(QWidget):
         files.addWidget(self.charts.channel_button())
         icon_button(self.charts.mode_button, "cursor", self.charts.mode_button.toolTip())
         files.addWidget(self.charts.mode_button)
-        self.charts.save_view.hide()
         self.png = button("导出 PNG", self.choose_png)
         self.png.setEnabled(False)
         files.addStretch()
@@ -193,14 +192,17 @@ class Records(QWidget):
         self.progress.setRange(0, max(total, 1))
         self.progress.setValue(done)
 
-    def finish_download(self, info):
+    def finish_download(self, info, callback=None):
         self.downloading = False
         self.progress.hide()
         if info is not None:
             self.update_trace(info)
             self.completing_download = True
             try:
-                self.open_record(self.saved_file)
+                if callback:
+                    callback(self.saved_file, *load_record(self.saved_file))
+                else:
+                    self.open_record(self.saved_file)
             finally:
                 self.completing_download = False
         self.update_buttons()
@@ -289,6 +291,7 @@ class Records(QWidget):
                           key=lambda i: abs(rows_in_page[i][1]["tick"] - self.seek_tick))
                 self.charts.clear_cursor()
                 self.charts.place(self.charts.x[idx])
+                self.charts.focus_tick(self.seek_tick)
                 actual = rows_in_page[idx][1]["tick"]
                 delta = actual - self.seek_tick
                 self.report(f"定位 tick {self.seek_tick} · 趋势实测 tick {actual} · Δ {delta:+d} tick"

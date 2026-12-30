@@ -51,11 +51,11 @@ class PositionPage(QWidget):
         left.setSpacing(7)
         left.addWidget(QLabel("位置闭环", objectName="sectionTitle"))
         keys = QGridLayout()
-        self.apply = button("应用位置模式", self.choose)
+        self.apply = button("选择位置闭环", self.choose)
         keys.addWidget(self.apply, 0, 0)
         self.proxies = {}
-        for i, (action, title) in enumerate(((Action.ENABLE, "使能驱动"), (Action.START, "启动并保持"),
-                                             (Action.PAUSE, "退出至 READY")), 1):
+        for i, (action, title) in enumerate(((Action.SERVO, "伺服使能"), (Action.HALT, "停止运动"),
+                                             (Action.PWM_OFF, "单关 PWM"), (Action.PAUSE, "伺服下使能")), 1):
             item = button(title, lambda _, a=action: w.actions[a].click())
             self.proxies[action] = item
             keys.addWidget(item, *divmod(i, 2))
@@ -103,8 +103,6 @@ class PositionPage(QWidget):
         left.addWidget(label("绝对目标相对本轮行程零点，范围 ±110 mm。独立超速保护 100 mm/s。", "detail"))
         self.end = button("结束本轮 · 释放继电器", w.actions[Action.END].click)
         left.addWidget(self.end)
-        self.end_trend = button("结束趋势", w.stop_trend_button.click)
-        left.addWidget(self.end_trend)
         left.addStretch()
         charts = QScrollArea()
         charts.setWidgetResizable(True)
@@ -134,12 +132,14 @@ class PositionPage(QWidget):
             box.toggled.connect(self.traces)
             bar.addWidget(box)
         bar.addStretch()
-        self.pause = button("暂停显示", self.pause_draw)
+        self.pause = button("暂停画面", self.pause_draw)
         self.pause.setCheckable(True)
         self.pause.setToolTip("只暂停显示，采集、落盘与运动继续")
-        self.record = button("记录", w.record_panel.toggle)
+        self.record = button("开始记录", w.toggle_recording)
+        self.capture = w.capture_menu()
         bar.addWidget(self.pause)
         bar.addWidget(self.record)
+        bar.addWidget(self.capture)
         self.bar = bar
         self.area.addLayout(bar)
         self.description = label("", "diagValue")
@@ -166,7 +166,8 @@ class PositionPage(QWidget):
         c.position_view = True
         c.locked.connect(lambda: self.pause.setChecked(True) if self.view.currentIndex() else None)
         self.pause.toggled.connect(self.pause_label)
-        self.bar.insertWidget(self.bar.indexOf(self.pause), c.mode_button)
+        c.locked.connect(w.fault_capture.freeze_view)
+        c.mode_button.hide()
         self.area.insertWidget(self.area.indexOf(self.feedback), c, 1)
         # Validate every edit immediately, draw just the last preview in
         # the event batch so typing cannot starve incoming feedback.
@@ -198,7 +199,7 @@ class PositionPage(QWidget):
         if w.e4.active and w.mode.isEnabled():
             w.e4.deck.pick(Mode.POSITION)
             w.e4.refresh()
-            w.actions[Action.SELECT].click()
+            # Local selection only. SERVO is a separate explicit request.
 
     def edit_target(self):
         self.user_target = True
@@ -332,16 +333,19 @@ class PositionPage(QWidget):
         mode = w.mode.currentData() == Mode.POSITION
         self.record.setEnabled(active and not w.e3.enabled)
         recording = w.trend_file is not None
-        self.record.setText("趋势记录中" if recording else "记录")
+        self.record.setText("结束记录" if recording else "开始记录")
+        self.capture.setEnabled(w.fast_capture.isEnabled())
         self.record.setToolTip("\n".join(filter(None, (w.trend_status.text(), w.trace_state.text()))))
-        self.end_trend.setVisible(recording)
-        self.end_trend.setEnabled(w.stop_trend_button.isEnabled())
+        if recording:
+            self.record.setEnabled(w.stop_trend_button.isEnabled())
         self.limit.refresh(status, sample)
-        self.apply.setEnabled(active and w.mode.isEnabled() and e.get("state") in (5, 8) and bool(e.get("flags", 0) & 128))
+        self.apply.setEnabled(active and w.mode.isEnabled() and e.get("state") in (5, 8) and bool(e.get("flags", 0) & 64))
         self.end.setEnabled(active and w.actions[Action.END].isEnabled())
         for action, proxy in self.proxies.items():
+            if action == Action.SERVO:
+                proxy.setText("重新开启 PWM" if e.get("state") == 6 else "伺服使能")
             proxy.setEnabled(active and mode and w.actions[action].isEnabled())
-        self.confirmation.setVisible(bool(active and w.e4.pending and w.e4.pending[0] == Action.START))
+        self.confirmation.setVisible(bool(active and w.e4.pending and w.e4.pending[0] in (Action.START, Action.SERVO)))
         if not self.confirmation.isHidden():
             self.prompt.setText(w.e4.prompt.text())
             self.confirm.setEnabled(w.e4.confirm.isEnabled())
@@ -410,7 +414,8 @@ class PositionPage(QWidget):
             caption = ("断开前历史" if not active and self.charts.rows else "未连接" if not active
                        else "已暂停显示 · 底栏仍为当前读数" if self.pause.isChecked()
                        else "运行实测" if sample else "等待有效采样")
-            self.description.setText(caption + (" · 所示段实际采用为 0 s" if self.plot_tick else " · 趋势时间"))
+            self.description.setText("故障回看 · 实验相对时间，底栏为当前读数" if self.charts.fault_tick is not None
+                                     else caption + (" · 所示段实际采用为 0 s" if self.plot_tick else " · 趋势时间"))
         elif self.plan:
             self.description.setText(("预览 · 假定起点 0 mm · " if self.offline else "预览 · ") + self.plan[3])
         else:
@@ -441,6 +446,7 @@ class PositionPage(QWidget):
 
     def change_view(self):
         self.preview_draw.stop()
+        self.charts.fault_tick = None
         self.pause.setChecked(False)
         live = self.view.currentIndex()
         self.pause.setVisible(bool(live))
@@ -471,13 +477,17 @@ class PositionPage(QWidget):
                 c.show_probe(*c.pinned_signal, c.positions[-1])
 
     def pause_label(self):
-        self.pause.setText("继续跟随" if self.pause.isChecked() else "暂停显示")
+        self.pause.setText("回到实时" if self.pause.isChecked() else "暂停画面")
         self.refresh()
 
     def pause_draw(self, paused):
         if not paused:
+            self.w.fault_capture.freeze_view()
+            self.charts.fault_tick = None
             self.charts.mode_button.setChecked(False)
-            self.charts.restore()
+            self.charts.clear_cursor()
+            self.charts.follow = True
+            self.last_drawn = None
             self.draw()
 
     def draw(self):

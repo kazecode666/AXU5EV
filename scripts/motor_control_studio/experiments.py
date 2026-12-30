@@ -1,6 +1,7 @@
 """Local experiment index, recording evidence and read-only signal comparisons."""
 
 import csv
+import re
 from datetime import datetime
 import json
 from pathlib import Path
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+from .diagnostic_values import first_cause
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, armed_window, button, label, window_profile, window_span
@@ -247,7 +249,7 @@ class Experiments(QSplitter):
     def __init__(self, w):
         super().__init__()
         self.w = w
-        self.pc = self.trace = None
+        self.pc = self.trace = self.last_round = self.auto_attempt = None
         self.trace_pending = False
         self.next_poll = 0
         self.path_role = Qt.ItemDataRole.UserRole
@@ -258,7 +260,7 @@ class Experiments(QSplitter):
         self.sidebar = sidebar
         self.sessions = set()
         self.last_session = None
-        self.opened_path = None
+        self.opened_path = self.grouped_child = None
         self.trace_summaries = {}
         self.selection_epoch = 0
         self.addWidget(sidebar)
@@ -280,7 +282,10 @@ class Experiments(QSplitter):
         self.query.textChanged.connect(self.filter)
         filters = QHBoxLayout()
         filters.addWidget(self.query, 1)
-        self.choose_round = button("选择本轮", self.library.select_round)
+        self.files = QCheckBox("分文件")
+        self.files.toggled.connect(lambda: self.filter(self.query.text()))
+        filters.addWidget(self.files)
+        self.choose_round = button("查看本轮", self.library.select_round)
         filters.addWidget(self.choose_round)
         filters.addWidget(self.library.bundle_button)
         left.addLayout(filters)
@@ -315,7 +320,7 @@ class Experiments(QSplitter):
         self.jump.activated.connect(self.jump_to)
         info.addWidget(self.jump)
         self.details = QPlainTextEdit(readOnly=True)
-        self.details.setPlaceholderText("打开历史文件，或在实时控制页记录趋势、下载 Trace。")
+        self.details.setPlaceholderText("打开历史文件，或在实时控制页开始记录。")
         from .panels import table
         self.params = table(["实验参数", "数值", "单位"])
         self.params.setShowGrid(False)
@@ -396,7 +401,8 @@ class Experiments(QSplitter):
         w.records.opened.connect(self.loaded)
         for path in self.index:
             self.insert(path)
-        self.list.setCurrentRow(0)
+        self.filter("")
+        self.list.setCurrentRow(next((i for i in range(self.list.count()) if not self.list.item(i).isHidden()), -1))
         self.splitterMoved.connect(self.adapt)
 
     def resizeEvent(self, event):
@@ -466,14 +472,79 @@ class Experiments(QSplitter):
                 self.list.takeItem(i)
                 break
 
+    @staticmethod
+    def duration(seconds):
+        minutes, sec = divmod(round(seconds), 60)
+        return f"{minutes} 分 {sec:02d} 秒"
+
+    @staticmethod
+    def action_title(data):
+        info = data.get("capture") or {}
+        ref = data.get("trigger_reference", "")
+        if data.get("source") == "PC 趋势":
+            span = re.search(r"PC 计时 (\d+(?:\.\d+)?) s", data.get("sampling", ""))
+            return "整次实验" + (" · " + Experiments.duration(float(span[1])) if span else "")
+        if not info.get("triggered"):
+            return "单次捕获"
+        name = ("对齐卸流" if "对齐" in ref else "开始卸流") if info.get("unload_trigger") else (
+            "电流阶跃" if "电流" in ref else "给定生效") if info.get("update_trigger") else "启动"
+        span = re.search(r"(\d+(?:\.\d+)?) ms", data.get("sampling", ""))
+        if name == "电流阶跃":
+            axes = re.findall(r"(id|iq)_ref ([+-]?\d+(?:\.\d+)?) Apeak", ref)
+            if axes:
+                values = [f"{axis} {float(value):g} A" for axis, value in axes if float(value)]
+                name += " · 给定 " + ("，".join(values) or "归零")
+        return name + (f" · {span[1]} 毫秒" if span else "")
+
+    @staticmethod
+    def group(data):
+        device = data.get("device", {})
+        key = tuple(device.get(k) for k in ("boot", "net_boot", "firmware_commit"))
+        return (data["round_id"], *key) if data.get("round_id") and all(key) else None
+
+    def current_round(self, *, export=False):
+        self.w.record_panel.hide()
+        self.w.nav[2].click()
+        if not self.last_round:
+            self.w.report("还没有本次实验。已保存的单次捕获可在列表中打开。")
+            return
+        if self.pc:
+            self.w.report("正在记录 · 结束记录后可查看或导出整次实验")
+            return
+        key = str(self.last_round.path.absolute())
+        if key not in self.index:
+            self.w.report("正在归档，请等待保存完成。")
+            return
+        self.select_path(key)
+        if export:
+            self.library.export_round()
+        else:
+            self.library.select_round()
+            self.open_entry()
+
+    def select_path(self, path):
+        self.query.clear()
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if item.data(self.path_role) == path:
+                if item.isHidden():
+                    self.files.setChecked(True)
+                self.list.setCurrentItem(item)
+                break
+
     def title(self, item, data):
-        item.setText(f"{data.get('category', '本机')}   /   {data['name']}\n{data['time'][:19]}   ·   {data['source']}")
+        title = self.action_title(data) if self.group(data) else data["source"]
+        item.setText(f"{data.get('category', '本机')}   /   {data['name']}\n{data['time'][:19]}   ·   {title}")
         item.setToolTip(item.data(Qt.ItemDataRole.UserRole) + "\n" + data["note"])
 
     def filter(self, query):
+        combined = not query and not self.files.isChecked()
+        rounds = {self.group(d) for d in self.index.values() if d.get("source") == "PC 趋势"}
         for i in range(self.list.count()):
             item = self.list.item(i)
-            item.setHidden(query.casefold() not in (item.text()+item.toolTip()).casefold())
+            entry = self.index.get(item.data(self.path_role), {})
+            child = combined and entry.get("source") == "Trace" and self.group(entry) and self.group(entry) in rounds
+            item.setHidden(bool(child) or query.casefold() not in (item.text()+item.toolTip()).casefold())
 
         # Hiding a QListWidget row does not change its current/selected state.
         if self.list.currentItem() and self.list.currentItem().isHidden():
@@ -491,6 +562,7 @@ class Experiments(QSplitter):
         self.w.an706_panel.bus.history_changed()
         self.selection_epoch += 1
         key = self.selected()
+        self.grouped_child = None
         r = self.w.records
         if r.csv_job and str(r.pending_page[0].absolute()) != key:
             # A late first-page callback would otherwise select the old row again.
@@ -506,7 +578,7 @@ class Experiments(QSplitter):
         data = self.index.get(key)
         if key != self.opened_path or not key:
             self.stack.setCurrentWidget(self.blank)
-            self.heading.setText("实验记录" if not data else data["name"] + "  ·  " + data["source"])
+            self.heading.setText("实验记录" if not data else data["name"] + "  ·  " + self.action_title(data))
         else:
             self.stack.setCurrentWidget(self.w.records)
             self.show_heading()
@@ -525,8 +597,9 @@ class Experiments(QSplitter):
                 cell.setToolTip(cell.text())
             self.params.item(i, 1).setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.jump.clear()
-        self.jump.addItem("按 PL 时间定位事件…")
+        self.jump.addItem("按动作查看…")
         if data.get("source") == "PC 趋势":
+            self.jump.addItem(self.action_title(data), ("open", key))
             self.add_markers(data)
         self.jump.setVisible(self.jump.count() > 1)
         entries = list(data["events"])
@@ -547,17 +620,32 @@ class Experiments(QSplitter):
         def same_boot(packet):
             return all(boots.get(k) and packet.get(k) == boots[k] for k in ("boot", "net_boot"))
 
-        for entry in self.library.round_entries(data).values():
+        events = []
+        for path, entry in self.library.round_entries(data).items():
             info = entry.get("capture") or {}
             if info.get("triggered") and same_boot(info):
+                if entry.get("file"):
+                    events.append((info["trigger_tick"], self.action_title(entry), ("open", path)))
                 frames[info["trigger_tick"]] = info["trigger_id"]
-                markers.append(dict(label=f"短窗 #{entry['capture_id']} 触发", tick=info["trigger_tick"], exact=True))
+                markers.append(dict(label=f"单次捕获 #{entry['capture_id']} 触发", tick=info["trigger_tick"], exact=True))
         packet = report.get("fault_sample") or {}
         fault = packet.get("sample", {})
         if fault.get("tick") is not None and same_boot(packet):
             frames[fault["tick"]] = fault["sample_id"]
             markers = [m for m in markers if m["label"] != "首故障"]
             markers.append(dict(label="首故障拍", tick=fault["tick"], exact=True))
+        for m in markers:
+            label = m["label"]
+            tick, _ = marker_location(m, frames)
+            if "启动已采用" in label:
+                mode = label.split("启动")[0]
+                events.append((tick, "初始对齐" if mode == "对齐" else mode + "闭环" if mode != "电压" else "电压开环", tick))
+            if label.startswith("首故障"):
+                fault = report.get("first_fault") or {}
+                text = "退出超时" if fault.get("first_reason") == 17 and fault.get("first_state") == 10 else "查看故障前后"
+                events.append((tick, text, tick))
+        for _, title, target in sorted(events, key=lambda event: event[0]):
+            self.jump.addItem(title, target)
         items = [(marker_location(m, frames), m["label"]) for m in markers]
         for (tick, when), label in sorted(items, key=lambda item: item[0][0]):
             self.jump.addItem(f"{label} · {when}", tick)
@@ -565,7 +653,16 @@ class Experiments(QSplitter):
     def jump_to(self, index):
         tick = self.jump.itemData(index)
         key = self.selected()
-        if tick is not None and key in self.index:
+        if isinstance(tick, (tuple, list)):
+            child = tick[1]
+            self.grouped_child = child if key != child and not self.files.isChecked() else None
+            if not self.grouped_child:
+                self.select_path(child)
+            self.w.records.open_record(Path(child))
+            if self.grouped_child:
+                self.w.report(self.action_title(self.index[child]) + " · 历史波形")
+        elif tick is not None and key in self.index:
+            self.grouped_child = None
             self.w.records.locate_tick(Path(key), tick)
 
     def show_overview(self, key, data):
@@ -575,18 +672,39 @@ class Experiments(QSplitter):
             sampling = self.trace_summaries.get(key) or (data.get("sampling") or "").split(" · PC 计时")[0]
             data = dict(data, sampling=sampling)
         rows = self.w.records.charts.rows if key == self.opened_path else ()
-        self.overview.setPlainText(record_view.overview(data, rows))
+        prefix = self.action_title(data) + "\n" if self.group(data) else ""
+        report = data.get("e42") or {}
+        if data.get("source") == "PC 趋势" and (fault := report.get("first_fault")):
+            prefix += first_cause(fault) + "\n"
+            if fault.get("first_reason") == 17 and fault.get("wait") is not None:
+                prefix += f"等待 {fault['wait']/10000:g} 秒 · 连续满足 {fault.get('settled', '未知')} 拍\n"
+            packet = report.get("fault_sample") or {}
+            tick = packet.get("sample", {}).get("tick")
+            saved = packet.get("sample", {}).get("sample_id") == fault.get("first_sample") and tick is not None
+            prefix += (f"首次故障已保存 · 控制器时刻 {tick}，竖线标记锁存时刻。"
+                       if saved else "缺少故障同拍时刻，保留原事件信息。") + "\n\n"
+        overview = record_view.overview(data, rows)
+        if self.group(data):
+            overview = overview.replace("·   PC 趋势", "·   全程记录").replace("·   Trace", "·   单次捕获")
+        self.overview.setPlainText(prefix + overview)
 
     def page_ready(self, path, segment):
         self.w.an706_panel.bus.history_changed()
         self.opened_path = str(path.absolute())
+        chart = self.w.records.charts
+        data = self.index.get(self.opened_path, {})
+        fault = (data.get("e42") or {}).get("fault_sample") or {}
+        boots = data.get("device", {})
+        chart.fault_tick = (fault.get("sample", {}).get("tick") if data.get("source") == "PC 趋势"
+                            and all(fault.get(k) and fault[k] == boots.get(k) for k in ("boot", "net_boot")) else None)
+        chart.show_events()
         loaded = self.w.records.loaded
         if loaded and loaded[0].get("channel_mask") in (31, 47):
             self.span = "10 kHz · " + window_span(*loaded)
         else:
             self.span = record_view.time_span(self.w.records.charts.rows, "当前页")
         # A CSV job can finish after selection has changed.
-        if self.selected() == self.opened_path:
+        if self.opened_path in (self.selected(), self.grouped_child):
             self.stack.setCurrentWidget(self.w.records)
             self.show_heading()
             self.show_overview(self.opened_path, self.index[self.opened_path])
@@ -594,8 +712,8 @@ class Experiments(QSplitter):
 
     def show_heading(self):
         data = self.index[self.opened_path]
-        source = "控制器高速采集" if data["source"] == "Trace" else data["source"]
-        self.heading.setText(f"{data['name']}  ·  {source}  ·  {self.span}")
+        source = self.action_title(data) if self.group(data) else data["source"]
+        self.heading.setText(f"历史回看   {data['name']}  ·  {source}  ·  {self.span}")
 
     def refresh_footer(self):
         active = self.w.tabs.currentWidget() is self
@@ -607,7 +725,7 @@ class Experiments(QSplitter):
         if not self.footer_timer.isActive():
             self.footer_timer.start()
         text = ""
-        if self.stack.currentWidget() is self.w.records and self.opened_path and self.selected() == self.opened_path:
+        if self.stack.currentWidget() is self.w.records and self.opened_path in (self.selected(), self.grouped_child) and self.opened_path:
             c = self.w.records.charts
             if c.positions and not c.cursor.isHidden():
                 text = "历史游标  ·  " + c.cursor.text().replace("\n", "    ")
@@ -639,7 +757,7 @@ class Experiments(QSplitter):
         if self.w.settings.status() != self.w.settings.Status.NoError:
             self.w.report("实验索引未能写入本机设置，请检查权限和可用空间。")
 
-    def register(self, path, cap=None, info=None, stat=None):
+    def register(self, path, cap=None, info=None, stat=None, *, background=False):
         path = path.absolute()
         try:
             stat = stat or path.stat()
@@ -649,12 +767,8 @@ class Experiments(QSplitter):
         key = str(path)
         identity = [stat.st_size, stat.st_mtime_ns]
         if not cap and self.index.get(key, {}).get("file") == identity:
-            self.query.clear()
-            for i in range(self.list.count()):
-                item = self.list.item(i)
-                if item.data(Qt.ItemDataRole.UserRole) == key:
-                    self.list.setCurrentItem(item)
-                    break
+            if key != self.grouped_child:
+                self.select_path(key)
             return
         source = "Trace" if info else "PC 趋势"
         sampling = (f"#{info['capture_id']} · {info['count']} 帧 · PL {info['pl_ticks_hz']} Hz"
@@ -676,12 +790,29 @@ class Experiments(QSplitter):
             state = "记录不完整" if cap.record.get("incomplete") else "已保存"
             cap.record.update(file=identity, state=state, sampling=sampling, events=cap.events)
             self.index[key] = cap.record
-            self.library.save(key, cap.record)
+            # The raw writer has finished. Wait for the manifest too before
+            # offering another trigger or reporting a successful archive.
+            def complete(ok):
+                if ok:
+                    cap.record["state"] = state
+                if info:
+                    self.refresh()
+                elif not self.pc and self.last_round is cap:
+                    label = "采集中断 · 已保存" if ok and cap.record.get("interrupted") else cap.record["state"]
+                    self.w.trend_status.setText(f"{label} · {self.duration(cap.elapsed())}")
+                if ok:
+                    self.w.report(self.action_title(cap.record) + " · " + state)
+
+            self.library.save(key, cap.record, complete=complete)
+            cap.record["state"] = "正在归档"
         else:
             self.persist()
-        self.query.clear()
         self.remove_item(key)
-        self.list.setCurrentItem(self.insert(key))
+        item = self.insert(key)
+        if not background:
+            self.query.clear()
+            self.list.setCurrentItem(item)
+        self.filter(self.query.text())
 
     def exported(self, source, saved):
         data = self.index.get(str(source.absolute()))
@@ -689,12 +820,15 @@ class Experiments(QSplitter):
             data.setdefault("exports", []).append(saved.name)
             self.library.save(source, data)
 
-    def loaded(self, path, info):
+    def background_capture(self, path, info, rows):
+        self.index_capture(path, info, rows, background=True)
+
+    def index_capture(self, path, info, rows, *, background=False):
         cap = None
         key = str(path.absolute())
         if info and info.get("channel_mask") in (31, 47):
             self.trace_summaries[key] = (
-                window_profile(info, self.w.records.loaded[1])
+                window_profile(info, rows)
                 + f" · 采集漏 {info.get('missed', 0)} · 缺控制回读 {info.get('control_missing', '未知')}"
                 + (" · 提前结束" if info.get("ended_early") else ""))
         else:
@@ -705,11 +839,14 @@ class Experiments(QSplitter):
             if hasattr(cap, "record"):
                 cap.record.update(trigger_tick=info.get("trigger_tick"), capture=dict(info))
                 if info.get("triggered"):
-                    row = next((x for x in self.w.records.loaded[1]
+                    row = next((x for x in rows
                                 if x.get("sample_id") == info.get("trigger_id") and x["tick"] == info.get("trigger_tick")
                                 and x.get("adopted_revision") == info.get("trigger_revision") and x.get("p0_valid")), None)
                     cap.record["trigger_reference"] = record_view.applied_text(row) if row else "未知 · 缺同拍采用回读"
-        self.register(path, cap, info)
+        self.register(path, cap, info, background=background)
+
+    def loaded(self, path, info):
+        self.index_capture(path, info, self.w.records.loaded[1] if info else ())
         self.w.records.raw_path = path
         entry = self.index.get(str(path.absolute()), {})
         self.w.records.archive_folder = path.parent if entry.get("raw") else None
@@ -764,7 +901,7 @@ class Experiments(QSplitter):
             self.overlay.draw(self.pending_key, lines)
 
     def begin_pc(self, cap):
-        self.pc = cap
+        self.pc = self.last_round = cap
         if self.w.e4.active:
             # Preserve the rolling waveform but only label the current recording.
             self.w.charts.event_session = cap.time
@@ -817,7 +954,7 @@ class Experiments(QSplitter):
         if not r.info.get("count") or r.info.get("active"):
             return False
         if self.trace and hasattr(self.trace, "record") and self.trace.capture_id == r.info.get("capture_id"):
-            return getattr(self.trace, "record", {}).get("state") != "已保存"
+            return self.trace.record.get("state") != "已保存"
         return self.w.identity.get("e4_schema") == 8 and not self.saved_capture(r.info)
 
     def saved_capture(self, info):
@@ -834,6 +971,7 @@ class Experiments(QSplitter):
         self.next_poll = monotonic() + (.2 if info.get("channel_mask") in (31, 47) else 1)
         if self.trace and self.trace.capture_id != info.get("capture_id"):
             self.trace = None
+            self.auto_attempt = None
         if self.trace and self.trace.capture_id == info.get("capture_id") and not info.get("active"):
             if self.trace.duration is None:
                 self.trace.finish()
@@ -844,7 +982,8 @@ class Experiments(QSplitter):
     def refresh(self):
         r = self.w.records
         if self.pc:
-            self.w.trend_status.setText(f"PC 记录中 · {self.pc.elapsed():.1f} s · {self.pc.count} 新帧")
+            status = "正在回看，实验仍在记录" if self.w.pause_draw.isChecked() else "已记录"
+            self.w.trend_status.setText(status + " " + self.duration(self.pc.elapsed()))
         if r.info.get("active") and r.connected and not self.trace_pending and monotonic() >= self.next_poll:
             self.trace_pending = True
             self.w.send("request", "trace-status")
@@ -857,18 +996,20 @@ class Experiments(QSplitter):
             prior = self.saved_capture(data)
             saved = bool(prior)
         waiting = self.awaiting_download()
+        self.w.round_link.setVisible(bool(self.last_round and not self.pc and
+                                          getattr(self.last_round, "record", {}).get("state") == "已保存"))
         self.w.fast_capture.setVisible(e4)
-        ready = bool(fast and r.start.isEnabled() and not waiting and not self.library.busy and not self.library.pending_trace)
+        ready = bool(fast and not self.w.identity.get("read_only") and r.start.isEnabled() and not waiting and not self.library.busy and not self.library.pending_trace)
         if self.w.fast_capture.isEnabled() != ready:
             self.w.fast_capture.setEnabled(ready)
-        trigger = "进入卸流" if self.w.trace_trigger.currentData() == 47 else "新给定生效" if fast == 9 else "启动首拍"
+        self.w.view_capture.setVisible(bool(e4 and saved and data.get("count") and not data.get("active")))
         self.w.trace_trigger.setEnabled(not data.get("active") and not self.library.pending_trace)
         reason = ("等待高速采样回执" if self.library.pending_trace else
                   (armed_window(data) or "采集中") if data.get("active") else
-                  "请先下载" if waiting else "等待驱动使能" if not fast else
-                  f"尚未开启 · 点击短窗后由{trigger}触发")
-        help_text = (f"高速采样（控制器） · 10 kHz × 256 点，首末相距 25.5 ms。{reason}。"
-                     "单次触发，回 READY 或停机后下载。与 PC 趋势并行。")
+                  "上一段尚未保存" if waiting else "等待供电准备" if not fast else
+                  "选择一次触发事件，不改变电机给定")
+        help_text = (f"10 kHz × 256 点，最长 25.5 毫秒。{reason}。"
+                     "回待运行或停机后自动保存，不中断全程记录。")
         self.w.fast_capture.setToolTip(help_text)
         self.w.trace_buttons["开始 Trace"].setText("高速采样（控制器） · 10 kHz" if fast else "控制器抽样 · 约 500 Hz")
         r.start.setText("10 kHz 短窗" if fast else "开始记录")
@@ -892,13 +1033,33 @@ class Experiments(QSplitter):
             text = reason
         self.w.trace_state.setVisible(e4 or bool(data.get("schema")))
         self.w.records.progress.setVisible(r.downloading and self.w.records.isVisible())
-        self.w.trace_buttons["结束"].setVisible(bool(r.info.get("active")))
-        self.w.download_now.setVisible(bool(waiting and not r.info.get("active")))
-        self.w.download_now.setToolTip("回 READY 或停机，确认驱动已关闭后下载" if r.drive_armed else "下载到实验目录")
+        self.w.trace_buttons["结束"].setVisible(bool(r.info.get("active")) and not e4)
+        if e4:
+            key = (data.get("capture_id"), data.get("trigger_tick"))
+            if (waiting and self.trace and self.trace.capture_id == key[0] and self.auto_attempt != key
+                    and r.download.isEnabled() and self.w.fresh_status() and not self.library.busy):
+                self.auto_attempt = key
+                self.library.download()
+            saving = self.trace and getattr(self.trace, "record", {}).get("state") == "正在归档"
+            retry = waiting and not saving and not r.downloading and r.download.isEnabled()
+            self.w.download_now.setVisible(bool(retry))
+            if data.get("active"):
+                text = ("采集中" if data.get("triggered") else "等待开始卸流" if data.get("unload_trigger")
+                        else "等待下次给定生效" if data.get("update_trigger") else "等待启动")
+            elif data.get("count"):
+                span = (data["count"] - 1) / 10
+                duration = f"{span:g} 毫秒" if not data.get("missed") else f"缺 {data['missed']} 拍"
+                text = (f"已保存 · {duration}" if saved else "正在保存…" if r.downloading or saving else
+                        "保存未完成，请重试" if retry else f"已捕获 {duration}，待运行或停机后自动保存")
+            else:
+                text = "等待捕获回执" if self.library.pending_trace else ""
+        else:
+            self.w.download_now.setVisible(bool(waiting and not r.info.get("active")))
+        self.w.download_now.setToolTip("待运行或停机后重试" if r.drive_armed else "下载到实验目录")
         self.w.trend_status.setVisible(bool(self.w.trend_status.text()))
         self.w.trace_state.setText(text)
         if r.downloading and r.progress.maximum():
             done = r.progress.value()
-            self.w.trace_state.setText(f"Trace 下载中 · {max(0, done)} / {r.progress.maximum()} 帧")
+            self.w.trace_state.setText(f"正在保存 · {max(0, done)} / {r.progress.maximum()} 帧")
         destination = self.trace.path if self.trace and hasattr(self.trace, "path") else prior or self.library.root
         self.w.trace_state.setToolTip(f"{text} · {destination}\n{r.state.text()}\n{help_text}")

@@ -142,7 +142,7 @@ class Setpoints:
         fixed = "固定试验角 ±π rad · dq 未定位磁极"
         info = {Mode.IDLE: "请选择控制模式。切换后须手动启动。",
                 Mode.VOLTAGE: "每轴 ±0.5 V · 矢量限 0.9 Udc/√3\n" + fixed,
-                Mode.CURRENT: "id ±0.5 · iq ±1.2 Apeak\n" + ("角度来自 QEP" if aligned else fixed),
+                Mode.CURRENT: "id ±0.5 · iq ±1.2 Apeak\n" + ("角度来自 QEP" if aligned else "伺服使能先对齐 · 分步调试使用" + fixed),
                 Mode.ALIGNMENT: "手动启动后升流、保持、切角、卸流。",
                 Mode.SPEED: "速度目标受生效上限约束 · id ±0.5 Apeak",
                 Mode.POSITION: "相对本轮行程零点 ±110 mm\nid ±0.5 Apeak · 就绪后再发目标"}
@@ -157,9 +157,9 @@ class Setpoints:
                       if target and sample.get("fixed_angle") is False else "角度来源待回读")
             self.limits.setText(info[mode].split("\n")[0] + "\n" + source)
         elif phase == 11:
-            self.limits.setText("先保存故障拍和未下载的短窗。")
+            self.limits.setText("已停止输出申请 · 请核对首次故障和当前回读。")
         elif mode in (Mode.SPEED, Mode.POSITION) and not aligned:
-            self.limits.setText(info[mode] + "\n请先完成初始对齐。")
+            self.limits.setText(info[mode] + "\n伺服使能时先对齐再接管。")
         elif mode == Mode.ALIGNMENT and aligned:
             self.limits.setText("本轮已对齐，可选择运动模式。")
         selected = status.get("selected_mode")
@@ -185,13 +185,15 @@ class Setpoints:
             name = "保持位置" if value == edits.baseline["position_mm"] else "目标位置"
             text = f"{name} {value:+} mm 超出目标范围，请输入 ±{spin.target_limit():g} mm 内的返回目标。"
         elif edits.phase == Phase.REJECTED:
-            text = f"未采用 · {edits.detail}。核对给定与运行条件后重试。"
+            text = f"未采用 · {edits.detail}。仍生效值见采用栏。"
         elif edits.phase == Phase.UNKNOWN:
             text = edits.detail or "未核实采用值，请核对采样与 PWM。"
         elif edits.phase in (Phase.SENDING, Phase.SELECTED):
             text = "已发送 · 等待控制器确认"
         elif dirty or chosen and not same and phase not in (7, 9, 10):
-            text = "草稿未发送 · " + ("点击更新给定" if phase == 9 else "请应用模式与给定")
+            text = "草稿未发送 · " + ("点击更新给定" if phase == 9 else
+                                      "请应用模式与给定" if w.e4.stepped.isChecked() or mode == Mode.VOLTAGE
+                                      else "伺服使能后再更新")
         elif edits.phase == Phase.WAITING:
             text = "请求已受理，等待采样确认采用值"
         elif edits.phase == Phase.APPLIED:

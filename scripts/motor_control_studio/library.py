@@ -48,13 +48,13 @@ class Library(QWidget):
         self.category.addItems(self.categories)
         self.category.setCurrentText(w.settings.value("lastCategory", self.categories[0]))
         self.category.currentTextChanged.connect(lambda s: w.settings.setValue("lastCategory", s))
-        self.name = QLineEdit(placeholderText="实验名 · 默认用分类名")
+        self.name = QLineEdit(placeholderText="实验名 · 默认用时间")
         self.name.setMaxLength(50)
         self.busy = False
         self.pending_trace = None
-        self.bundle_button = QPushButton("打包所选记录")
-        self.bundle_button.setToolTip("将当前列表勾选的已保存记录打包为 ZIP，可同时勾选 PC 趋势和高速采样。")
-        self.bundle_button.clicked.connect(self.bundle_selected)
+        self.bundle_button = QPushButton("导出本次实验")
+        self.bundle_button.setToolTip("导出同一轮全部已保存文件。无本轮标识时按勾选项导出。")
+        self.bundle_button.clicked.connect(self.export_round)
         self.category.setToolTip(str(self.root))
         manage = QPushButton("管理")
         menu = QMenu(manage)
@@ -63,6 +63,7 @@ class Library(QWidget):
         menu.addAction("设置实验根目录…", self.choose_root)
         menu.addAction("导入目录 / 重建索引…", self.import_folder)
         menu.addAction("打开所在目录", self.reveal)
+        menu.addAction("打包勾选的文件…", self.bundle_selected)
         manage.setMenu(menu)
         form = QFormLayout(self)
         form.setContentsMargins(0, 0, 0, 0)
@@ -84,7 +85,8 @@ class Library(QWidget):
                     self.e.insert(key)
             self.e.filter(self.e.query.text())
             if records and not self.e.query.text() and self.e.list.currentRow() < 0:
-                self.e.list.setCurrentRow(0)
+                self.e.list.setCurrentRow(next((i for i in range(self.e.list.count())
+                                               if not self.e.list.item(i).isHidden()), -1))
             if errors:
                 self.w.report(f"{len(errors)} 份实验清单读取失败 · {errors[0]}")
         def scan_files():
@@ -141,11 +143,9 @@ class Library(QWidget):
             saved = data.get("state") == "已保存" and data.get("file")
             item.setCheckState(Qt.CheckState.Checked if saved else Qt.CheckState.Unchecked)
         for key, data in sorted(entries.items(), key=lambda pair: pair[1]["time"]):
-            label = data["source"]
-            if label == "Trace":
-                label += f" #{data.get('capture_id', '—')}"
+            label = self.e.action_title(data)
             state = data["state"]
-            report.append(f"{label} · {state} · {Path(key).parent.name}")
+            report.append(f"{label} · {state}")
             evidence = data.get("e42") or {}
             if fault := evidence.get("first_fault"):
                 disposition = "随清单保存" if evidence.get("fault_sample") and state == "已保存" else "未落盘或未读取"
@@ -153,13 +153,36 @@ class Library(QWidget):
         self.e.overview.setPlainText("\n".join(report))
         self.e.notes.setCurrentIndex(0)
 
-    def bundle_selected(self):
+    def export_round(self):
+        entry = self.e.index.get(self.e.selected(), {})
+        items = self.round_entries(entry)
+        if not items:
+            return self.bundle_selected()
+        self.select_round()
+        missing = [d["source"] + " · " + d.get("state", "未知") for d in items.values()
+                   if d.get("state") != "已保存" or not d.get("file")]
+        reports = [d.get("e42") or {} for d in items.values()]
+        saved_faults = {packet["sample"]["sample_id"] for report in reports
+                        if (packet := report.get("fault_sample")) and "sample_id" in packet.get("sample", {})}
+        for report in reports:
+            fault = report.get("first_fault")
+            if fault and fault.get("first_sample") not in saved_faults:
+                missing.append("首次故障详情未保存")
+                break
+        if missing:
+            self.w.report("本轮尚不完整，请先结束记录或重试保存 · " + "，".join(missing))
+            return
+        self.bundle_selected(items)
+
+    def bundle_selected(self, entries=None):
         from .panels import FILE_IO
 
         selected = []
         for row in range(self.e.list.count()):
             item = self.e.list.item(row)
-            if item.isHidden() or item.checkState() != Qt.CheckState.Checked:
+            if entries and item.data(self.e.path_role) not in entries:
+                continue
+            if not entries and (item.isHidden() or item.checkState() != Qt.CheckState.Checked):
                 continue
             key = item.data(self.e.path_role)
             entry = self.e.index.get(key, {})
@@ -181,14 +204,14 @@ class Library(QWidget):
         self.bundle_button.setText(f"正在打包 {len(selected)} 份记录…")
 
         def finish(message):
-            self.bundle_button.setText("打包所选记录")
+            self.bundle_button.setText("导出本次实验")
             self.bundle_button.setEnabled(True)
             self.w.report(message)
 
         def ready(sources):
             # Compression must not delay the live trend writer.
             self.jobs.submit(lambda: write_bundle(target, sources),
-                             lambda _: finish(f"已打包 {len(selected)} 份记录 · {target}"), finish, FILE_IO)
+                             lambda _: finish(f"已打包 {len(selected)} 份记录 · {target.name}"), finish, FILE_IO)
 
         # Queue behind any outstanding manifest or independent snapshot saves.
         self.jobs.submit(lambda: bundle_sources(selected), ready, finish)
@@ -227,11 +250,19 @@ class Library(QWidget):
         self.category.setCurrentText(text)
         self.w.settings.setValue("categories", json.dumps(self.categories, ensure_ascii=False))
 
-    def save(self, path, data, cap=None):
+    def save(self, path, data, cap=None, *, complete=None):
         if data.get("raw"):
             record = deepcopy(data)
+
+            def failed(message):
+                if complete:
+                    data["state"] = "清单保存失败"
+                    data.pop("file", None)
+                    complete(False)
+                self.w.recording_failed(cap, message)
+
             self.jobs.submit(lambda: write_manifest(Path(path).parent, record),
-                             failed=lambda message: self.w.recording_failed(cap, message))
+                             (lambda _: complete(True)) if complete else None, failed)
 
     def fail(self, message):
         self.busy = False
@@ -242,10 +273,8 @@ class Library(QWidget):
     def fast_window(self):
         w = self.w
         state = w.fresh_status().get("e4", {})
-        status = w.fresh_status()
         if (w.identity.get("firmware_commit") == ALIGNMENT_FIRMWARE and not state.get("wait")
-                and status.get("selection_confirmed") and (state.get("state") in (6, 9)
-                    or state.get("state") == 7 and w.trace_trigger.currentData() == 47)):
+                and state.get("state") in (5, 6, 7, 8, 9) and state.get("flags", 0) & 64):
             return state["state"]
         return None
 
@@ -281,14 +310,14 @@ class Library(QWidget):
         if trace and (not w.records.start.isEnabled() or self.pending_trace):
             return
         if trace and self.e.awaiting_download():
-            w.report("请先下载当前 Trace，保存后再开始高速记录。")
+            w.report("请先保存上次捕获，再开始下一次。")
             return
         from .experiments import Capture, snapshot, stamp
         from time import monotonic
         worker, cap, root = w.worker, Capture(w), self.root
         n = self.category.currentIndex()
         category = f"{n+1:02}_{self.categories[n]}"
-        name = self.name.text().strip() or self.categories[n]
+        name = self.name.text().strip() or datetime.now().strftime("%Y-%m-%d %H时%M分%S秒")
         pc = self.e.pc if trace else None
         parent = getattr(pc, "record", {})
         round_id = parent.get("round_id") or uuid4().hex
@@ -327,6 +356,7 @@ class Library(QWidget):
             cap.record["category"] = category.split("_", 1)[1]
             if trace:
                 self.pending_trace = cap
+                self.e.auto_attempt = None
                 w.trace_state.setText("等待高速采样回执")
                 info = w.records.info
                 saved = ()
@@ -413,12 +443,6 @@ class Library(QWidget):
             self.fail(f"记录不完整 · {message}")
 
         def done(stat):
-            self.e.register(recording.path, cap, stat=stat)
-            if not self.e.pc:
-                state = ("记录不完整" if cap.record.get("incomplete") else
-                         "采集中断 · 已保存" if cap.record.get("interrupted") else "已保存")
-                self.w.trend_status.setText(f"{state} · {cap.count} 新帧")
-            self.w.report(("记录不完整 · 保留已有数据" if cap.record.get("incomplete") else "趋势已保存")
-                          + f" · {recording.path.name}")
+            self.e.register(recording.path, cap, stat=stat, background=True)
 
         self.jobs.submit(recording.close, done, failed)

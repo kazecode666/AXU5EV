@@ -104,6 +104,10 @@ class Edits:
             elif self.revision == reply.get("confirmed_revision"):
                 self.phase = Phase.CONFIRMED
                 self.detail = ""
+        elif action in (Action.SERVO, Action.HALT) and not reply["decision"]:
+            self.begin(mode, {k: 0. for k in REFERENCES[mode] if k != "position_mm"})
+            self.awaiting_hold = mode == Mode.POSITION
+            self.phase = Phase.WAITING
         elif action in (Action.START, Action.ALIGN_START) and not reply["decision"]:
             if self.revision and self.revision == reply.get("confirmed_revision"):
                 self.revision = reply["accepted_revision"]
@@ -112,7 +116,7 @@ class Edits:
                     # Zero at SELECT is a protocol placeholder, never a MOVE.
                     self.attempt.pop("position_mm", None)
                     self.awaiting_hold = True
-        elif action in (Action.PAUSE, Action.REFERENCE, Action.STOP) and not reply["decision"]:
+        elif action in (Action.PAUSE, Action.PWM_OFF, Action.REFERENCE, Action.STOP) and not reply["decision"]:
             self.reset()
 
     def follow_controller(self, state, sample):
@@ -139,6 +143,10 @@ class Edits:
 
     def readback(self, state, sample, e4=False):
         self.applied.clear()
+        if (e4 and self.phase == Phase.WAITING and not self.revision
+                and state.get("e4", {}).get("state") == 9 and sample.get("adopted_mode") == self.mode
+                and sample.get("adopted_revision") == state.get("dispatched_revision")):
+            self.revision = sample.get("adopted_revision")
         if self.phase not in (Phase.WAITING, Phase.APPLIED, Phase.UNKNOWN) or not self.revision:
             return
         if e4:

@@ -68,7 +68,7 @@ class BundleTest(unittest.TestCase):
         until(lambda: self.button.isVisible() and not self.w.library.jobs.pending)
         self.assertEqual(self.e.list.count(), 3)
         self.assertIsNone(self.w.worker)
-        self.assertEqual(self.button.text(), "打包所选记录")
+        self.assertEqual(self.button.text(), "导出本次实验")
         self.assertTrue(self.button.visibleRegion().contains(self.button.rect().center()))
 
     def check(self, path):
@@ -114,6 +114,13 @@ class BundleTest(unittest.TestCase):
                                   for p in self.w.library.root.glob("*/*/*") if p.is_file()})
         self.e.compare.click()
         self.assertIn("请选择同类记录", self.w.notice.text())
+
+    def test_round_with_missing_fault_does_not_claim_complete(self):
+        self.check(self.other)
+        self.e.index[str(self.other)].update(round_id="single", device=dict(boot=8, net_boot=3, firmware_commit="a"),
+                                             e42=dict(first_fault=dict(first_sample=500)))
+        self.assertIn("首次故障详情未保存", self.click(self.target, prompt=False))
+        self.assertFalse(self.target.exists())
 
     def test_single_visible_record_without_declared_fault(self):
         self.check(self.trace)

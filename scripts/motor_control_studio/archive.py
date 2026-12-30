@@ -175,7 +175,9 @@ class Jobs(QObject):
 
     def submit(self, work, done=None, failed=None, executor=STORE):
         self.pending.append((executor.submit(work), done, failed))
-        self.poll.start()
+        # A burst of checkpoints must not postpone earlier completion callbacks.
+        if not self.poll.isActive():
+            self.poll.start()
 
     def finish(self):
         for job in tuple(self.pending):

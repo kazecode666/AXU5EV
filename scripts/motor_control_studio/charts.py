@@ -45,7 +45,7 @@ def event_marker(text, e):
         warning = next((p for p in parts if any(word in p.replace("清故障", "")
                        for word in ("拒绝", "故障", "中断", "异常", "待查", "未知"))), None)
         label = warning or ("STOP" if "STOP" in parts else parts[0])
-        return {"ARM": "运行许可", "CLEAR": "控制器清闭锁"}.get(label, label), int(bool(warning)), tip
+        return {"ARM": "运行许可", "CLEAR": "申请许可 · 解除锁定"}.get(label, label), int(bool(warning)), tip
 
     label = "相电流超限" if code == 13 else stop_reason(code)
     if e.get("first_reason") == code:
@@ -181,6 +181,7 @@ class Charts(ScopeTools, QWidget):
         self.markers = []
         self.event_lines = {}
         self.event_session = None
+        self.fault_tick = None
         self.frames = []
         self.rows = ()
         self.x = np.array([])
@@ -622,6 +623,15 @@ class Charts(ScopeTools, QWidget):
                   for i, (_, row) in enumerate(self.rows)
                   if row and row.get("e4_events")
                   and (self.event_session is None or row.get("e4_session") == self.event_session)}
+        if self.fault_tick is not None:
+            # Position the latch on the controller timebase. Do not synthesize
+            # a measurement at that time or assign it to the nearest PC row.
+            anchor = next(((i, row) for i, (_, row) in enumerate(self.rows) if row), None)
+            if anchor:
+                i, row = anchor
+                at = self.x[i] + (self.fault_tick - row["tick"]) / self.frequency
+                if self.x[0] <= at <= self.x[-1]:
+                    events[index, float(at), "latch"] = ("首故障", 1, f"控制器锁存 tick {self.fault_tick}")
         for key, line in tuple(self.event_lines.items()):
             target = (index, *key[1:])
             keep = target in events and line.toolTip() == events[target][2]
@@ -715,6 +725,15 @@ class Charts(ScopeTools, QWidget):
             self.probe(*self.hover_at)
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
+
+    def focus_tick(self, tick):
+        anchor = next(((i, row) for i, (_, row) in enumerate(self.rows) if row), None)
+        if anchor and tick is not None:
+            i, row = anchor
+            t = self.x[i] + (tick - row["tick"]) / self.frequency
+            self.follow = False
+            for n in self.indices:
+                self.plots[n].setXRange(t-5, t+2, padding=0)
 
     def update_hints(self):
         for i in self.indices:

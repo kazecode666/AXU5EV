@@ -120,9 +120,10 @@ CHANNELS = [f"adc_ch{i}_raw" for i in range(1, 4)]
 PHASES = {line[1]: line for line in SERIES if line[1] in ("ia_a", "ib_a", "ic_a", "current_sum_a")}
 COUNTER_NAMES = [k for k, *_ in COUNTERS]
 HEALTHY, RESET_LOW, RESET_SPENT, RESET_PL, REOPEN = 1, 256, 512, 4096, 16384
-COMMANDS = {"STOP": "STOP", "CAUSE_CLEARED": "驱动板复位", "CLEAR": "控制器清闭锁", "ARM_MBDL4": "运行许可",
+COMMANDS = {"STOP": "STOP", "SERVO": "伺服使能", "PWM_OFF": "单独关闭 PWM", "HALT": "停止运动",
+            "CAUSE_CLEARED": "驱动板复位（F_Reset）", "CLEAR": "申请许可 · 解除锁定", "ARM_MBDL4": "运行许可",
             "ENABLE": "驱动使能", "SELECT": "应用模式与给定", "SETPOINT": "更新给定",
-            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "退出模式", "END": "结束本轮",
+            "ALIGN_START": "初始对齐", "START": "启动", "PAUSE": "伺服下使能", "END": "结束本轮",
             "PREPARE": "准备预充", "PRECHARGE": "确认预充", "RELAY": "请求继电器吸合", "CONTACT": "触点确认",
             "LIMIT": "申请运行上限", "PTP": "位置任务", "CANCEL_PTP": "取消后续段",
             "CH5_ENTER": "进入独立标定", "CH5_RELAY": "请求继电器吸合", "CH5_EXIT": "退出独立标定",
@@ -516,7 +517,8 @@ class Evidence:
         # A zero-dwell reversal may already be adopted at this observation.
         if new_leg and settled != revision:
             endpoint()
-        if phase not in (7, 9):
+        if phase not in (7, 9) or (phase == 9 and previous == 7):
+            # Direct takeover starts a new closed loop without an intermediate READY.
             adopted, arrived = None, False
         if revision and mode in range(1, len(MODES)):
             if revision != adopted:

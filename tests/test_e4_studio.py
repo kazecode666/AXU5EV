@@ -320,6 +320,8 @@ class E4Studio(unittest.TestCase):
 
     def action(self, action):
         w, wire = self.w, self.wire
+        if action == Action.SELECT and not w.e4.stepped.isChecked():
+            w.e4.stepped.click()
         btn = w.actions[action]
         try:
             until(lambda: btn.isEnabled() and w.fresh_status() and w.monitor.received and
@@ -338,12 +340,13 @@ class E4Studio(unittest.TestCase):
             self.assertTrue(w.e4.confirm.isEnabled())
             w.e4.confirm.click()
         try:
-            until(lambda: w.e4.busy is None and len(wire.actions()) > len(before))
+            until(lambda: w.e4.busy is None and w.e4.permit is None and len(wire.actions()) > len(before))
         except AssertionError:
             print(action, wire.actions(), w.notice.text(), w.reason.text(), w.e4.busy, flush=True)
             raise
         sent = Action.ARM_MBDL4 if action == Action.ARM else action
-        self.assertEqual(wire.actions(), before + ([sent, Action.CONFIRM] if action == Action.SELECT else [sent]))
+        self.assertEqual(wire.actions(), before + ([sent, Action.CONFIRM] if action == Action.SELECT else
+                                                   [Action.CLEAR, sent] if action == Action.ARM else [sent]))
 
     def test_default_c_studio(self):
         cc = native_compiler()
@@ -846,7 +849,7 @@ class E4Studio(unittest.TestCase):
         until(lambda: "未采用" in w.stage.text())
         self.assertIn("操作条件未满足", w.stage.text())
         self.assertEqual(wire.actions(), [Action.SELECT])
-        self.assertFalse(w.actions[Action.ARM].isEnabled())
+        self.assertTrue(w.actions[Action.ARM].isEnabled())
         self.assertFalse(w.actions[Action.CLEAR].isEnabled())
         self.assertIsNone(w.accepted_selection)
         self.capture("rejected")
@@ -1086,7 +1089,7 @@ class E4Studio(unittest.TestCase):
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
         w.e4.deck.buttons[Mode.ALIGNMENT].click()
-        for action in (Action.SELECT, Action.CLEAR, Action.ARM,
+        for action in (Action.SELECT, Action.ARM,
                        Action.RELAY, Action.CONTACT, Action.ENABLE, Action.ALIGN_START):
             self.action(action)
         self.phase(7)
@@ -1162,7 +1165,7 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(any(item["kind"] == "diagnostic_error" for item in record["e42"]["events"]))
         self.assertIn("触点确认 · 受理", detail)
         self.assertIn("人工判断预充完成 · 单击请求继电器吸合", detail)
-        self.assertIn("正式吸合 · 受理", detail)
+        self.assertIn("请求继电器吸合 · 受理", detail)
         self.assertNotIn("电容侧", detail)
         self.assertEqual(wire.actions().count(Action.RELAY), 1)
         self.assertEqual(wire.actions()[-1], Action.END)
