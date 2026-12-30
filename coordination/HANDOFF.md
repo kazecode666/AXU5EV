@@ -1,18 +1,13 @@
-# AXU5EV 当前交接 · E4-4B 连续实验
+# AXU5EV 当前交接 · E4-4B 伺服退出与波形
 
-**[kazecode666/AXU5EV #116](https://github.com/kazecode666/AXU5EV/pull/116) · Draft 待审**　#115 合并基线 `b354031`，本轮分支 `codex/e4-continuous-motion`。使用 `C:/Users/lww/.codex/worktrees/t11/AXU5EV` 与原桌面入口。另一个工作树 `D:/Project/AXU5EV` 的本地模型与实验记录原样保留。
+**[kazecode666/AXU5EV #117](https://github.com/kazecode666/AXU5EV/pull/117) · Draft 待人工 Review**　分支 `codex/e4-servo-exit-and-scope`，基线为已合并 #116 `f504832`。Studio `63ab81a` 沿用 t11 及原桌面入口。保留另一工作树的本地模型与实验原件。
 
-[操作卡](../verification/experiment/e4/review116/CARD.md) · [交付索引](tasks/e4_continuous_motion.md) · [配套清单](../verification/experiment/e4/review116/r1/manifest.json) · [工作区及回退](../docs/WORKSPACE_GUIDE_ZH.md) · [实时接口](../integration/ps_pl/AX04B_INTERFACE.md)
+[操作卡](../verification/experiment/e4/review117/CARD.md) · [验证与截图](../verification/experiment/e4/review117/README.md) · [清单](../verification/experiment/e4/review117/manifest.json) · [工作区](../docs/WORKSPACE_GUIDE_ZH.md) · [Studio](../docs/MOTOR_CONTROL_STUDIO_ZH.md) · [接口](../integration/ps_pl/AX04B_INTERFACE.md)
 
-## 待审和待现场核查
-
-- [R1 五项离线复核](../verification/experiment/e4/review116/r1/README.md)已完成，待人工复审。双核和桌面 Studio 绑定 `090ed6f`。在原 app17 内只更新应用，沿用 d6 和 e4_03（1.179）。原配套清单仍留在 [R1 前验收记录](../verification/experiment/e4/review116/manifest.json)。
-
-- 使用 `D:/Project/AXU5EV/.runtime/e4/d6/app17`，network 的 Auto 和 Manual 均指向 d6，先 R5F_0 后 A53_0。d5/app16 完整保留，回退时换回同套硬件、平台、ELF 及独立 Studio 快照。实机、JTAG、上电和实际 PWM 均为 `NOT_RUN`，需另获现场许可。
-- [003 趋势、004 启动窗与故障 17](../verification/experiment/e4/review116/REPLAY.md)表明控制器已对齐并切角，随后在退出卸流阶段超时。仅在正常对齐降流完成且关 PWM 前，移除单相静止电流峰值门槛，保留低速、零给定、有效反馈与独立保护。功率退出与首故障逻辑仍需现场复核。
-- 保留 A/B/C、三相统一取反、QEP、PI、周期和死区。[CH5 原三点](../verification/studio/ch5_recovery.md)由 app11 产生，app16 待下发文件原样保留。核实同套实物后手动应用，确认 G24 57638、B16 16013616、CH1～3 零偏与版本。电源待机电流、单相峰值、三相和分开测量。
-- 一次准备后手动吸合、核对触点，再选初始对齐。10 s 仅提醒准备时长。44～50 V 仅使能前提示。运行上限默认 20，可申请 1～30 mm/s。对齐与常规模式均按有效测速绝对值 ≥ 100 mm/s 判停。未验证实机峰值与制动能力，增速前必须复核两端余量、延迟、正常减速、退出耗时与失能滑行。
-- READY 无主动保持，可保存单窗并换模式。每次独立应用、使能、手动启动。故障、STOP、失联、基准丢失都不自动恢复。确认独立断能并保留首因证据。下次先核对两零点、偏置重复性、相序和正反向响应，再按现场审查结论安排实验。按 PL tick 关联整轮趋势和短窗，原始文件只留本机。
+- 当前 d6/app18，双核 `86a90d8`，schema 8，沿用 e4_03（1.179）、平台、BIT、XSA、FSBL 及参数。已核对两项启动配置和双核 ELF。回退要配对 d6/app17、双核 `090ed6f` 与本地 `app17-studio-f504832`。保留 [#116 交接](https://github.com/kazecode666/AXU5EV/blob/f50483232d48da9f15782d0201269bfc051296b7/coordination/HANDOFF.md)。
+- 正常退出修复覆盖卸流和关 PWM 提交前复核。回读、低速、给定归零和独立保护保留。运行许可一次申请，人工预充和触点确认保留。正式伺服使能按需先对齐再连续接管。停止运动、单关 PWM、下使能、结束本轮、STOP 分开操作。
+- 实录 005 为全程和故障 17，006 为对齐卸流，007 为故障前 22.5745 秒的电流阶跃。原件与本机 ZIP 留存，按动作回看。偏移原因未定，不重定零偏。保留 CH5 原始三点和原提案，现场确认同一测量链后人工复核。
+- 本次只有主机离线验证与 app17 实录回放。板卡、JTAG、下载、供电、运动与 ARM 实测均 `NOT_RUN`。交人工审查后另行安排。先核查真实 ENCON、PWM 与断能、相电流和独立测量，再在同一机械基准下确认对齐位置、偏置重复性、双向响应。按计划复测电流退出、速度方向跟随、位置就地保持、单次和往复、停止与同轮归档。
 
 ## 历史记录
 

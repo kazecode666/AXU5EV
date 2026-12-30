@@ -14,3 +14,11 @@
 | 故障后曲线滚空，记录难定位 | [实时页面](../../scripts/motor_control_studio/window.py) · [波形](../../scripts/motor_control_studio/charts.py) · [实验记录](../../scripts/motor_control_studio/experiments.py) | 005 为全程和首故障，006 为对齐卸流，007 为故障前 22.5745 秒的电流阶跃。按事件回看，保持保存提示一致 |
 
 原始数据留在实验机。区分原版实测、改版离线验证和后续现场复测。本任务不含硬件操作授权。
+
+## #117 实施与交付
+
+[PR #117 原任务书与验收回填](https://github.com/kazecode666/AXU5EV/pull/117) · [结果与截图](../../verification/experiment/e4/review117/README.md) · [操作卡](../../verification/experiment/e4/review117/CARD.md) · [app18 清单](../../verification/experiment/e4/review117/manifest.json) · [Studio 使用说明](../../docs/MOTOR_CONTROL_STUDIO_ZH.md)
+
+沿用 d6 与 e4_03。公共退出修复 `b8f255f`，双核 app18 及命令 `86a90d8`，Studio、回放与导出 `63ab81a`。已验证主机离线序列、Qt 与 C 回环、005～007 原件只读回放、固件构建和桌面入口。原版数据保留，回退按 #116 的 Studio 和双核配套进行。
+
+本次板卡、JTAG、下载、供电、运动与实体驱动板验证均为 `NOT_RUN`。真实 ENCON 和 PWM、测量偏移、同基准对齐及同轮闭环复测留待现场。保持 Draft 待人工 Review。
