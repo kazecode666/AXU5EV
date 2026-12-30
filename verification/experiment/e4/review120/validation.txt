@@ -1,0 +1,174 @@
+PR120 / host and build extracts / hardware NOT_RUN
+
+axu5ev_experiment_generate_control / run2
+ARM Compatible->ARM Cortex-R / 15 files / MEX PASS
+numeric {'status': 'PASS', 'checks': 317, 'irq_calls': 275136}
+travel {'status': 'PASS', 'irq_calls': 5490}
+alignment {'status': 'PASS', 'irq_calls': 269316}
+alignment-safety {'status': 'PASS', 'checks': 42, 'irq_calls': 227186}
+feedback {'status': 'PASS', 'checks': 183, 'irq_calls': 183}
+initialization {'status': 'PASS'}
+
+compare_model / Simulink and Cortex-R ERT host MEX
+loop_observation 14500 frames, max abs 8.272674212328468e-12
+runtime_frame 14500 frames, max abs 1.057834375650657e-14
+reference_commit 14500 frames, max abs 1.057834375650657e-14
+SOURCE_MEX_PASS
+
+closed5
+position 9999 0.49999999999999606
+position 10499 0.39999999999999686
+maxerr, saturated, clear 4.973799150320701e-14 7 30
+matched saturated and overshoot reset ticks 7 30
+baseline 10000 x 55 identical, replay 14500 frames, CSV error 4.973799150320701e-14
+encoder invalid held observation 0.1 committed q, PWM, valid 0.0 0.0 0.0
+recovery frames 10
+PASS
+Cortex-R generated code, host plant 432 cases
+
+pairFinal
+PASS servo-speed 45904 frames x 59 677c43bb798c7857990c66edc5af2288fed95acf972e5574bdbe768aeb56c4a6
+PASS servo-position 45904 frames x 59 eff56166c27751325da3243bb1005a05b67e18004cf3c762fc092fa43c55d1e3
+PASS servo-reentry 169563 frames x 59 d82833aba8b9f49557de48c54c3582b9560f3c4299029e77d5a8df154043ad63
+PASS servo-pause 1771 frames x 59 bf6f88204854fe478971d27dc73cc48dc94cf4f61c08dfac73f5239ac250da37
+PASS speed-ready 43768 frames x 59 42595414a2ba26f5adde8643cda78e86f525a3c62940135f3b45518dd43973af
+
+exit
+PAUSE + SERVO observed stages=73137
+PASS servo-speed 7->3->7->0
+PAUSE + SERVO observed stages=73137
+PASS servo-position 7->3->7->0
+PASS position reentry, x=0.140 v_ref=-0.100
+alignment interrupted state=8 stage=1 reason=0 step=0 mask=0 aligned=0 done=0
+PASS hold+ state=7 step=2 trip=100200 um/s sample=5634500
+PASS hold+ state=11 reason=14 frame=11269
+PASS hold- state=7 step=2 trip=-100200 um/s sample=5634500
+PASS hold- state=11 reason=14 frame=11269
+PASS trip-invalid state=11 reason=15 frame=1268
+PASS speed-ready
+
+accept
+PASS dropped accepted receipt, readback after reconnect, no replay
+PASS app22 paired and STOP 53cdaa9f03974b63a6258ed91cf9253118076722
+host aggregate us/frame, enabled 0.6242777777111365
+Ran 6 tests in 22.891s
+OK
+max packet 5781 21 peaks + full numeric widths 9719
+host fixture us/frame, STOP 0.3147039999930712
+
+reg1
+PASS app22 paired and STOP 53cdaa9f03974b63a6258ed91cf9253118076722
+PASS fixture_app4_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS fixture_app7_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS fixture_app9_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS fixture_app15_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS fixture_app16_header 通信或请求失败：R5_ABI_MISMATCH · R5F 使用旧版 ABI，与 A53 不兼容，请核对双核配套后重新连接
+PASS no valid frame 5.014 s 50 通信或请求失败：连接超时 · R5F 握手超时，请核对 R5F 启动及双核版本后重新连接
+PASS waiting cancelled 主动断开
+PASS delayed start and recovered pair 5aafad7d810654daee0840b3d72265a24592e456 STOP available
+PASS output retry, STOP, rollover, drain, peer replacement and disconnect
+Ran 19 tests in 27.655s
+OK
+
+qt6
+PASS ERRI low, token bound, one PL write; still waiting for healthy feedback
+PASS independent lamp step; no stale calibration/window
+PASS single approval, config then 1024-point zero, versions 1 2 mask 7
+PASS app23 servo mask=23 version=3 G24=57638 B16=16013616 PREPARE ready
+WIRE speed drive-heartbeat [49, 2705, 2705, 2705] roundtrip [49, 0.237, 0.98, 2.134] queue [49, 0.639, 1.626, 1.942] gap [48, 80.595, 81.618, 82.183]
+WIRE speed sample [40, 5558, 5558, 5558] roundtrip [40, 0.641, 1.565, 2.604] queue [40, 0.874, 1.946, 218.505] gap [39, 101.941, 103.863, 105.179]
+WIRE speed diagnostics [3, 3692, 3692, 3692] roundtrip [3, 0.98, 0.98, 2.091] queue [3, 1.367, 1.367, 4.195] gap [2, 1090.424, 1090.424, 1095.291]
+PASS Qt keyboard + paste, dual config, same-tick readback, record and export 11
+PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END
+Ran 1 test in 34.557s
+OK
+
+build
+****** Xilinx Vitis Development Environment
+****** Vitis v2026.1 (64-bit)
+****** SW Build 6511674 on 2026-06-16-13:14:45
+** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=968149401 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.648, 'adc_input_min': 18.547, 'adc_output_max': 1.495, 'adc_output_min': 3.226, 'bus_skew': 9.163}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.68, 'WHS': 0.009, 'WPWS': 4.0} {'bit': 'c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84', 'xsa': '29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+Vitis Server started on port '2167'.
+Vitis Server for Embedded Edition. Only embedded component related functions are supported.
+Initiating build for the control component.
+Command: cmd.exe /C set CC= && set CXX= && empyro.bat build_app -s D:\Project\AXU5EV\.runtime\e4\d6\app23\control\src -b D:\Project\AXU5EV\.runtime\e4\d6\app23\control\build
+The log will be written to the file: D:\Project\AXU5EV\.runtime\e4\d6\app23\control\build\build.log
+[INFO]: Starting Application build process
+[INFO]: Building Application
+[1/10] ==========Application Build Information ==========
+Compiler Flags:   -DSDT -mcpu=cortex-r5 -mfloat-abi=hard -mfpu=vfpv3-d16 -DARMR5  -MMD -MP -specs=D:
+/Project/AXU5EV/.runtime/e4/d6/platform/dual/export/dual/sw/rt/Xilinx.spec -ID:/Project/AXU5EV/.runt
+ime/e4/d6/platform/dual/export/dual/sw/rt/include -Wall -Wextra      -O2  -g3    -DAX05A_ONLINE=1 -D
+MOTOR_CONTROL_AN706=1 -DMOTOR_CONTROL_AN706_NOMINAL=1 -DMBDL4_CONTROL=1 -DMOTOR_CONTROL_AN706_UNIFIE
+D=1 -DE2_DUAL -DE4_CONTROL=1 -DE4_SOURCE_GIT=5aafad7d810654daee0840b3d72265a24592e456 -DRO_CONTROL -
+mcpu=cortex-r5 -mfpu=vfpv3-d16 -mfloat-abi=hard -fno-fast-math -ffp-contract=off -U__clang__
+Linker Flags:      -Wl,-Map=control.map -Wl,-T -Wl,"D:/Project/AXU5EV/.runtime/e4/d6/app23/control/s
+rc/lscript.ld" -L"D:/Project/AXU5EV/.runtime/e4/d6/app23/control/src/" -L"D:/Project/AXU5EV/.runtime
+/e4/d6/platform/dual/export/dual/sw/rt/lib/" -L"/" -Wl,--start-group,-lxilstandalone,-lxiltimer,-lxi
+l,-lgcc,-lc,-lm -Wl,--end-group
+===========================================
+[2/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/rtGetNaN.c.obj
+[3/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/rt_nonfinite.c.obj
+[4/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/rtGetInf.c.obj
+[5/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/AXU5EV_Motor_Control_System_data.c.obj
+[6/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/publish.c.obj
+[7/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/ax04b_adapter.c.obj
+[8/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/AXU5EV_Motor_Control_System.c.obj
+[9/10] Building C object CMakeFiles/control.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/control/ax04b_main.c.obj
+[10/10] Linking C executable control.elf
+text	   data	    bss	    dec	    hex	filename
+89272	   5660	 661848	 756780	  b8c2c	control.elf
+Build Finished successfully
+Initiating build for the network component.
+Command: cmd.exe /C set CC= && set CXX= && empyro.bat build_app -s D:\Project\AXU5EV\.runtime\e4\d6\app23\network\src -b D:\Project\AXU5EV\.runtime\e4\d6\app23\network\build
+The log will be written to the file: D:\Project\AXU5EV\.runtime\e4\d6\app23\network\build\build.log
+[INFO]: Starting Application build process
+[INFO]: Building Application
+[1/6] ==========Application Build Information ==========
+Compiler Flags:  -DSDT  -MMD -MP -specs=D:/Project/AXU5EV/.runtime/e4/d6/platform/dual/export/dual/s
+w/net/Xilinx.spec -ID:/Project/AXU5EV/.runtime/e4/d6/platform/dual/export/dual/sw/net/include -Wall
+-Wextra      -O2  -g3    -DAX05A_ONLINE=1 -DMOTOR_CONTROL_AN706=1 -DMOTOR_CONTROL_AN706_NOMINAL=1 -D
+MBDL4_CONTROL=1 -DMOTOR_CONTROL_AN706_UNIFIED=1 -DE2_DUAL -DE4_CONTROL=1 -DE4_SOURCE_GIT=5aafad7d810
+654daee0840b3d72265a24592e456 -DRO_NETWORK -DMOTOR_CONTROL_ETHERNET=1 -U__clang__
+Linker Flags:      -Wl,-Map=network.map -Wl,--wrap=outbyte -Wl,-T -Wl,"D:/Project/AXU5EV/.runtime/e4
+/d6/app23/network/src/lscript.ld" -L"D:/Project/AXU5EV/.runtime/e4/d6/app23/network/src/" -L"D:/Proj
+ect/AXU5EV/.runtime/e4/d6/platform/dual/export/dual/sw/net/lib/" -L"/" -Wl,--start-group,-lxilstanda
+lone,-lxiltimer,-llwip220,-lxil,-lgcc,-lc,-lm -Wl,--end-group
+===========================================
+[2/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/network/eth_service.c.obj
+[3/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/network/eth_platform.c.obj
+[4/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/network/network.c.obj
+[5/6] Building C object CMakeFiles/network.elf.dir/D_/Project/AXU5EV/.runtime/e4/d6/app23/network/motor_control_ethernet.c.obj
+[6/6] Linking C executable network.elf
+text	   data	    bss	    dec	    hex	filename
+207816	   9696	6624256	6841768	 6865a8	network.elf
+Build Finished successfully
+Shutting down Vitis server running on port '2167'
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=968149401 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.648, 'adc_input_min': 18.547, 'adc_output_max': 1.495, 'adc_output_min': 3.226, 'bus_skew': 9.163}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.68, 'WHS': 0.009, 'WPWS': 4.0} {'bit': 'c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84', 'xsa': '29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source 5aafad7d810654daee0840b3d72265a24592e456
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity 0b9b23021b218454841103f4d95310d5d88eaef30d7af81e636dc4966fa0da03 PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit 5aafad7d810654daee0840b3d72265a24592e456
+AArch64 0x10000000 8ca9f48f87b40947d2d2e98437a50a587e311e145a65c433a81456a6b3d30eaf
+control 0x0 0x7d8
+control 0x100000 0x1b8460
+control loaded commit 5aafad7d810654daee0840b3d72265a24592e456
+ARM 0x3c 4767b276f9aa0b9a53c77e0d8f25374ffcd5c2d6bf6c27baa76f701607adf592
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d6\app23\manifest.json 928c78b1a87c78d25ff5d56ed41d013b24957fc10dc323e8403fafc1b0751a72
+PASS
+
+PASS response vs ert_response 432 / 432 equal at exported precision (signed zeros equal)
+PASS app22 26 files and manifest 9732d405ec17e64aaa729ae554ccccaadfb49b0812881fb007d05b7a66f17568
+PASS app23 26 files and manifest 928c78b1a87c78d25ff5d56ed41d013b24957fc10dc323e8403fafc1b0751a72
