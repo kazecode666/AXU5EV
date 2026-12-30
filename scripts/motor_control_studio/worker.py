@@ -21,9 +21,13 @@ E4_WAIT_ERROR = "R5F 握手超时，请核对 R5F 启动及双核版本后重新
 _DISCONNECT, _STOP, _END, _PAUSE, _NORMAL, _DIAGNOSTICS = range(6)
 
 
+def stop_unconfirmed(reply):
+    return reply["decision"] or reply["armed"] or reply["drive_status"] & 31
+
+
 def previous_e4(info):
-    from .parameters import APP17, APP18, APP19, APP20
-    if info.get("firmware_commit") in (APP17, APP18, APP19, APP20) and info.get("build_id") == E4_BUILD:
+    from .parameters import APP17, APP18, APP19, APP20, APP21
+    if info.get("firmware_commit") in (APP17, APP18, APP19, APP20, APP21) and info.get("build_id") == E4_BUILD:
         return (info.get("application_id") == E4_APP and info.get("pl_interface_id") == E4_PL
                 and matched(info))
     if info.get("build_id") != E4_PREVIOUS or not e4_firmware_matches(info, legacy=True):
@@ -100,7 +104,8 @@ class ObservedClient(MotorControlClient):
                 command_args=list(args) if verb == "command" else None,
                 bus_args=list(args) if verb == "an706-bus" else None, bus_ticket=self.bus_ticket,
                 queued=queued if queued is not None else started, started=started,
-                sent=self.sent_at, received=self.received_at, finished=monotonic(),
+                sent=self.sent_at, first_byte=self.first_byte, rx_bytes=self.rx_bytes,
+                received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
 
 
@@ -254,7 +259,9 @@ class Connection(QThread):
                                 # A deliberate disconnect has priority over queued commands.
                                 # The IRQ timeout remains active if the transport is lost.
                                 try:
-                                    client.command(Action.STOP)
+                                    reply = client.command(Action.STOP)
+                                    if e4 and stop_unconfirmed(reply):
+                                        raise ConnectionError("STOP 未确认")
                                 except RequestError as error:
                                     self.event.emit("error", error.code)
                             return
@@ -306,8 +313,7 @@ class Connection(QThread):
                                 operator = False
                                 next_status = monotonic()
                             elif (action == Action.STOP or action == Action.PAUSE and not e4) and identity.get("mbdl4_control"):
-                                if action == Action.STOP and (reply["decision"] or reply["armed"]
-                                                              or reply["drive_status"] & 31):
+                                if action == Action.STOP and stop_unconfirmed(reply):
                                     if e4:
                                         self.event.emit("reply", (action, reply, mode, revision, values))
                                     raise ConnectionError("STOP 未确认，连接已关闭，请检查独立急停")
@@ -431,7 +437,7 @@ class Connection(QThread):
         except (OSError, ValueError, KeyError, RequestError) as error:
             if identity.get("transport_core") == "A53_0":
                 self.event.emit("invalid", None)
-            message = str(error)
+            message = f"连接超时 · {error}" if isinstance(error, TimeoutError) else str(error)
             if identity.get("build_id") == BUILD:
                 message = "E3 状态未知，请独立断能。 " + message
             elif identity.get("mbdl4_control"):
@@ -454,7 +460,7 @@ class Connection(QThread):
                 kind, args = "poll", ()
             if kind == "disconnect" or (kind == "command" and args[0] == Action.STOP):
                 reply = client.command(Action.STOP)
-                if reply["decision"] or reply["armed"] or reply["drive_status"] & 31:
+                if stop_unconfirmed(reply):
                     raise ConnectionError("STOP 未确认")
                 if kind == "disconnect":
                     return

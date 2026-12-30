@@ -3,6 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QFrame, QLabel, QSizePolicy, QWidget
 
 from scripts.motor_control_client import Mode
+from .charts import SPEED_RESPONSE
 from .monitor import LIVE
 from .motion_limit import MotionLimit
 from .panels import button, label
@@ -13,7 +14,7 @@ from .telemetry import display_value
 
 # Stable chart groups, including the existing d/q split and position error.
 PLOTS = {Mode.VOLTAGE: (4, 1, 6), Mode.CURRENT: (1, 12, 4), Mode.ALIGNMENT: (1, 0, 3),
-         Mode.SPEED: (3, 12, 1), Mode.POSITION: (2, 14, 3)}
+         Mode.SPEED: SPEED_RESPONSE, Mode.POSITION: (2, 14, 3)}
 
 
 def sample_number(sample, key):
@@ -120,8 +121,9 @@ class Setpoints:
                     ("iq " + displayed(target.get("iq_a")), read("iq_ref_a"), read("iq_a")))
         for line, values in zip(self.cells, rows):
             for cell, text in zip(line, values):
-                cell.setText(text)
-                cell.setToolTip(text)
+                if cell.text() != text:
+                    cell.setText(text)
+                    cell.setToolTip(text)
 
     def refresh(self, status, sample, mode, phase, same, editable, outside=False):
         w = self.w
@@ -146,7 +148,7 @@ class Setpoints:
                 Mode.ALIGNMENT: "手动启动后升流、保持、切角、卸流。",
                 Mode.SPEED: "速度目标受生效上限约束 · id ±0.5 Apeak",
                 Mode.POSITION: "相对本轮行程零点 ±110 mm\nid ±0.5 Apeak · 就绪后再发目标"}
-        self.limits.setText(info[mode])
+        description = info[mode]
         self.limits.setToolTip(info[mode] + ("\n开环指令矢量最大 0.707 V。显示的是指令电压，非端电压实测值。"
                                          if mode == Mode.VOLTAGE else ""))
         self.limits.show()
@@ -155,13 +157,14 @@ class Setpoints:
             source = ("试验角 ±π · 采用 " + displayed(target["fine_phase_rad"]) + " rad"
                       if "fine_phase_rad" in target else "角度来自 QEP"
                       if target and sample.get("fixed_angle") is False else "角度来源待回读")
-            self.limits.setText(info[mode].split("\n")[0] + "\n" + source)
+            description = info[mode].split("\n")[0] + "\n" + source
         elif phase == 11:
-            self.limits.setText("已停止输出申请 · 请核对首次故障和当前回读。")
+            description = "已停止输出申请 · 请核对首次故障和当前回读。"
         elif mode in (Mode.SPEED, Mode.POSITION) and not aligned:
-            self.limits.setText(info[mode] + "\n伺服使能时先对齐再接管。")
+            description += "\n伺服使能时先对齐再接管。"
         elif mode == Mode.ALIGNMENT and aligned:
-            self.limits.setText("本轮已对齐，可选择运动模式。")
+            description = "本轮已对齐，可选择运动模式。"
+        self.limits.setText(description)
         selected = status.get("selected_mode")
         chosen = bool(status.get("selection_confirmed"))
         active = sample.get("adopted_mode") if sample.get("adopted_revision") else None

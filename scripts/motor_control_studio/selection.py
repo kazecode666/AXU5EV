@@ -61,6 +61,7 @@ class Edits:
     def __init__(self):
         self.baseline = dict.fromkeys(REF_KEYS, 0.)
         self.invalid = set()
+        self.edited_since_submit = set()
         self.reset()
 
     def reset(self):

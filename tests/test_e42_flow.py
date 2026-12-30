@@ -694,7 +694,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app21 rejected G24+1, unsaved", flush=True)
+            print("PASS app22 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -728,7 +728,7 @@ class Flow(unittest.TestCase):
         w.identity = current
         e.refresh()
         self.assertTrue(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app21", case, f"mask=23 version=3 G24={gain} B16={bias} PREPARE ready", flush=True)
+        print("PASS app22", case, f"mask=23 version=3 G24={gain} B16={bias} PREPARE ready", flush=True)
         if case not in ("correct", "modes", "fault", "motion", "servo"):
             return
         confirm(w.actions[Action.PREPARE])

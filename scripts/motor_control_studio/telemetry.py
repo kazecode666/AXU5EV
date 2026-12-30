@@ -6,6 +6,7 @@ import math
 from collections import deque
 from itertools import islice
 
+from scripts.motor_control_client import Mode
 from .ch5 import CH5_MODE
 from .style import CURVE_COLORS
 
@@ -290,7 +291,6 @@ def display_value(sample, series):
         if key in ("id_ref_a", "iq_ref_a") and sample.get("mode") not in (1, 2, 3, 4):
             return None
     if sample and key in ("speed_ref_mm_s", "position_ref_mm"):
-        from scripts.motor_control_client import Mode
         if sample.get("mode") not in ((Mode.SPEED, Mode.POSITION) if key == "speed_ref_mm_s" else (Mode.POSITION,)):
             return None
     return measured(sample, series)
