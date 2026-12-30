@@ -62,7 +62,19 @@ def overview(entry, rows=()):
     if sample:
         fault = {**sample["e4"], **fault}
     motion = evidence.get("motion") or fault
-    position = next((r for _, r in rows if r and r.get("position_valid") and r.get("e4", {}).get("angle_switched")), {})
+    # app16 did not store relative x at the latch. Only the matched fault
+    # frame during alignment exit proves the travel reference for that run.
+    packet = evidence.get("fault_sample") or {}
+    position = packet.get("sample") or {}
+    if not (motion is fault and fault.get("first_state") == 10 and fault.get("exit_mode", 4) == 4
+            and position.get("sample_id") == fault.get("first_sample")
+            and position.get("qep_feedback_epoch") and position.get("qep_feedback_qualified")
+            and all(packet.get(k) == evidence.get("boot_ids", {}).get(k) and packet.get(k)
+                    for k in ("boot", "net_boot"))):
+        position = {}
+    if motion.get("hold_position_mm") is not None:
+        position = next((r for _, r in rows if r and r.get("position_valid")
+                         and r.get("e4", {}).get("hold_position_mm") == motion["hold_position_mm"]), {})
     operation = checks[-1].get("operation", "STOP")
     stop = RESULTS.get(checks[-1].get("result"), "未知")
     zero = "未知"

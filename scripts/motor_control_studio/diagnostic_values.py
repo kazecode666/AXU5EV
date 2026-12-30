@@ -110,22 +110,29 @@ def alignment_text(e, sample, *, history=False):
         ok = e.get("alignment_exit_ok")
         result = "成功" if ok else "失败" if e.get("first_state") == 10 and e.get("exit_mode", 4) == 4 else "未确认"
         lines.append(f"控制器已完成 42000 拍并切角 · 正常退出 {result} · 磁极与偏置重复性待实机复核")
+        positions = {}
         for key, label in (("hold", "保持末"), ("drop", "降流末")):
             count = e.get(key + "_count")
             speed = e.get(key + "_speed_um_s")
             x = e.get(key + "_position_mm")
             count = "—" if count is None else signed32(count)
             # Older records did not latch x. Only use an equal encoder count in the same reference frame.
-            if x is None and sample.get("position_valid") and sample.get("qep_count") == count:
+            if x is None and history and sample.get("position_valid") and sample.get("qep_count") == count:
                 x = sample.get("position_mm")
+            positions[key] = x
             speed = "—" if speed in (None, -2147483648) else f"{speed/1000:+g}"
             pos = "—" if x is None else f"{x:+.4f}"
             lines.append(f"{label}    QEP {count}    x_rel {pos} mm    v {speed} mm/s")
-        if e.get("drop_count") is not None and e.get("hold_count") is not None:
+        hold, drop = positions["hold"], positions["drop"]
+        if hold is not None and drop is not None:
+            lines.append(f"回移 {drop - hold:+.3f} mm")
+        elif e.get("drop_count") is not None and e.get("hold_count") is not None:
             delta = signed32((e["drop_count"] - e["hold_count"]) % 2**32)
             lines.append(f"回移 {delta / 1000:+.3f} mm")
-        if x is not None:
-            lines.append(f"电角零点 x_align {x:+.4f} mm · 行程零点处偏置 {(-12*x)%360:+.3f}°\n"
+        if hold is None:
+            lines.append("电角零点 x_align 未知 · 行程零点处偏置未知")
+        else:
+            lines.append(f"电角零点 x_align {hold:+.4f} mm · 行程零点处偏置 {(-12*hold)%360:+.3f}°\n"
                          "控制角 = 360° × (x_rel − x_align) / 30 mm，按 360° 取模")
     if history and e.get("speed_peaks"):
         lines.append(PEAK_CAPTION)
