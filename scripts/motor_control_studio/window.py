@@ -157,6 +157,7 @@ class Studio(QMainWindow):
         self.events = deque(maxlen=100)
         self.last_fault = ()
         self.link_context = {}
+        self.output_unknown = False
         self.status_time = self.sample_time = self.diag_time = None
         self.timer_due = monotonic() + .1
         self.timer_lag = 0
@@ -486,9 +487,11 @@ class Studio(QMainWindow):
         operation = self.an706_panel.operation
         stopping = bool((operation and operation.verb == "stop") or self.fresh_status().get("stop_pending"))
         urgent = stopping or self.an706_panel.summary.property("alert")
-        if self.identity and urgent:
+        if self.output_unknown:
+            self.alert_line.setText("输出未知，请检查独立急停")
+        elif self.identity and urgent:
             self.alert_line.setText(self.an706_panel.summary.text() if operation or not stopping else "STOP · 停机待确认")
-        self.alert_line.setVisible(bool(self.identity and urgent))
+        self.alert_line.setVisible(self.output_unknown or bool(self.identity and urgent))
         self.history_tag.setText("故障回看" if self.fault_capture.key and self.pause_draw.isChecked() else "历史波形")
         self.history_tag.setVisible(bool(self.timeline.rows and (not self.identity or self.pause_draw.isChecked())))
         self.watch.refresh()
@@ -519,7 +522,7 @@ class Studio(QMainWindow):
         self.connection_dot.setToolTip(self.connection_state.text())
         self.profile_badge.setVisible(bool(self.identity) and self.width() >= 1240)
         self.global_state.setVisible(bool(self.identity))
-        self.live_state.setVisible(bool(self.live_state.text()) and not self.e4.active and self.width() >= 1380)
+        self.live_state.setVisible(bool(self.live_state.text()) and not self.e4.active and not self.output_unknown and self.width() >= 1380)
         self.workspace.arrange_header()
 
     def run_panel(self):
@@ -989,6 +992,8 @@ class Studio(QMainWindow):
                 reason = "已断开 · " + self.e3.outcome.text()
             self.e3.switch(False)
         if not self.disconnecting:
+            if self.e4.active:
+                self.output_unknown = True
             self.last_fault = tuple(self.requests)[-20:]
             self.link_context["disconnected_at"] = datetime.now().isoformat(timespec="milliseconds")
             for cap in (self.experiments.pc, self.experiments.trace):
@@ -1362,9 +1367,7 @@ class Studio(QMainWindow):
         change = self.edits.follow_controller(state, readback) if self.e4.active else None
         if change:
             key, previous = change
-            spin = self.refs[key]
-            if key not in self.edits.invalid and not spin.editing() and spin.draft_value() == previous:
-                self.refs[key].restore()
+            self.refs[key].follow_controller(previous)
         rejected = self.edits.readback(state, readback, self.e4.active)
         self.restore_rejected_position(rejected)
         if self.edits.awaiting_hold and self.edits.phase == Phase.APPLIED:
@@ -2179,10 +2182,10 @@ class Studio(QMainWindow):
                 if check and check.result == "unknown" and check.closed:
                     self.experiments.pc.evidence.interrupt_stop("停机回读不完整或超时")
         self.diagnostics.refresh_age()
-        # A pending live draw already refreshed the deck and table on sample.
+        # Only fresh samples refreshed the deck and table. Gaps also request a draw.
         # Keep age/expiry updates when paused, on other tabs or between frames.
         drawing = self.redraw and not self.pause_draw.isChecked() and self.tabs.currentIndex() == 0
-        if not (self.e4.active and drawing):
+        if not (self.e4.active and drawing and self.e4.fresh_sample()):
             self.update_shared()
 
     def update_status(self, status):
@@ -2200,6 +2203,9 @@ class Studio(QMainWindow):
             self.e4.observe(status)
         if not self.status_time:
             self.status_time = monotonic()
+        if self.output_unknown and self.fresh_status():
+            self.output_unknown = False
+            self.update_shared()
         relay = self.e4.active and status["e4"]["flags"] & CH5_MODE and status["e4"]["target"] == 1
         self.records.drive_armed = bool(self.identity.get("mbdl4_control") and (status["armed"] or relay)
                                         and not (self.identity.get("e4_schema") == 8 and ready_download(status)))

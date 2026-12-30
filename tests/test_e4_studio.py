@@ -963,6 +963,125 @@ class E4Studio(unittest.TestCase):
         self.assertIsNone(w.last_fault[-1]["first_byte"])
         self.assertEqual(data, json.loads((trace.path.parent / "experiment.json").read_bytes()))
 
+    def test_narrow_disconnect(self):
+        from time import sleep
+
+        w, wire = self.setup_ui(False)
+        w.resize(1280, 900)
+        until(lambda: w.width() == 1280)
+
+        def warning():
+            self.assertEqual(w.alert_line.text(), "输出未知，请检查独立急停")
+            self.assertTrue(w.alert_line.isVisible() and not w.alert_line.visibleRegion().isEmpty())
+            self.assertGreaterEqual(w.alert_line.width(), w.alert_line.sizeHint().width())
+
+        def heartbeat(n):
+            if wire.requests[-1][0] != "drive-heartbeat":
+                return wire.reply
+            if case == "timed out":
+                raise TimeoutError(case)
+            if case == "对端已关闭连接":
+                return b""
+            sleep(.4)  # Actual client total deadline, despite receiving the complete line.
+            return wire.reply
+
+        for case, record in (("timed out", False), ("motor-control response deadline", True),
+                             ("对端已关闭连接", True)):
+            if record:
+                w.start_trend_button.click()
+                until(lambda: w.experiments.pc and w.experiments.pc.count >= 2)
+                path = w.experiments.pc.path.parent / "experiment.json"
+            with patch.object(wire, "recv", side_effect=heartbeat):
+                w.worker.submit("command", Action.ARM_MBDL4, Mode.IDLE, 0, {})
+                until(lambda: w.worker is None, 10)
+            last = w.last_fault[-1]
+            closed = case == "对端已关闭连接"
+            self.assertEqual(last["verb"], "drive-heartbeat")
+            self.assertIn(case, last["error"])
+            self.assertEqual(w.connection_state.text(), "已断开" if closed else "连接超时")
+            self.assertEqual(sum(case in msg for msg in w.events), 1)
+            if case.endswith("deadline"):
+                self.assertGreater(last["rx_bytes"], 0)
+                self.assertGreaterEqual(last["first_byte"] - last["sent"], .35)
+            else:
+                self.assertEqual(last["rx_bytes"], 0)
+                self.assertIsNone(last["first_byte"])
+            until(lambda: not w.library.jobs.pending, 15)
+            if record:
+                saved = json.loads(path.read_bytes())
+                self.assertEqual(saved["last_disconnect"][-1], last)
+                self.assertEqual(sum(case in msg for msg in saved["events"]), 1)
+            w.show_log()
+            self.assertIn(case, w.log.toPlainText())
+            QTest.qWait(4100)
+            warning()
+            w.report("记录保存成功")
+            w.nav[1].click()
+            warning()
+            w.nav[0].click()
+            wire.phase = 0
+            w.connect_button.click()
+            warning()
+            until(lambda: w.control and w.latest)
+            self.assertFalse(w.alert_line.isVisible() and "输出未知" in w.alert_line.text())
+            print("1280", case, last["id"], last["rx_bytes"], "warning retained, reconnect OK", flush=True)
+        w.disconnect_button.click()
+        until(lambda: w.worker is None)
+        self.assertEqual(w.connection_state.text(), "已断开")
+        self.assertFalse(w.last_fault or w.alert_line.isVisible())
+
+    def test_stale_live_feedback(self):
+        w, wire = self.setup_ui(False)
+        wire.phase, wire.charge, wire.contact = 8, True, True
+        self.phase(8)
+        w.e4.deck.buttons[Mode.CURRENT].click()
+        t = w.workspace.tuning
+        t.filter.setCurrentText("本次实验")
+        w.start_trend_button.click()
+        until(lambda: w.experiments.pc and w.experiments.pc.count >= 2)
+        self.assertTrue(w.tabs.currentIndex() == 0 and not w.pause_draw.isChecked())
+        pc = w.experiments.pc
+        count = pc.count
+        spin = w.refs["id_a"]
+        spin.setFocus()
+        spin.selectAll()
+        self.assertTrue(spin.hasFocus())
+        selection = spin.lineEdit().selectedText()
+        self.assertTrue(selection)
+        row = dict(w.latest, ia_a=.125)
+        fault = w.workspace.drive.fault
+
+        def feedback(valid):
+            expected = "故障输入正常" if valid else "故障输入 —"
+            self.assertEqual(fault.text(), expected)
+            self.assertTrue(w.fresh_status())
+            cell = t.table.item(t.rows["ia_a"], 1).text()
+            self.assertEqual(cell, w.monitor.values["ia_a"].text())
+            self.assertEqual(cell == "—", not valid)
+            self.assertEqual(spin.lineEdit().selectedText(), selection)
+
+        def sample(lag):
+            row["tick"] += 500000
+            row["sample_id"] += 500
+            w.status_time = monotonic()
+            w.sample_time = w.status_time - lag
+            w.on_event("sample", dict(row))
+            w.timer.timeout.emit()
+            feedback(not lag)
+
+        sample(0)
+        sample(1)
+        sample(1)
+        sample(0)
+        w.monitor.received = monotonic() - 1
+        w.status_time = monotonic()
+        w.timer.timeout.emit()
+        feedback(False)
+        sample(0)
+        self.assertEqual(pc.count, count + 5)
+        w.stop_trend_button.click()
+        until(lambda: not w.library.jobs.pending, 15)
+
     def test_app21_readonly_stop(self):
         self.check_readonly(parameters.APP21)
 
@@ -1358,15 +1477,17 @@ class E4Studio(unittest.TestCase):
         self.assertEqual(baseline(), (0, .125))
         self.assertIn("等待采样", w.stage.text())
         before = wire.actions()
+        # A late rejection should restore only the untouched position.
+        enter(current, ".2")
         wire.pos_ready = False
         wire.position_sample.update(host_receipt_revision=48, host_status=3)
         until(lambda: "未采用" in w.stage.text() and not update.isEnabled())
         self.assertIn("x_ref +1 mm", w.stage.text())
         self.assertIn("id_ref +0.375 Apeak", w.stage.text())
-        check(0, .125)
+        check(0, .2)
         wire.pos_ready = True
         until(update.isEnabled)
-        check(0, .125)
+        check(0, .2)
         enter(tuning.editors["position_ref_mm"], "2")
         enter(current, ".2")
         tick = w.latest["tick"]

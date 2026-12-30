@@ -183,6 +183,7 @@ class DraftSpin(QDoubleSpinBox):
         super().__init__()
         self.w, self.field = window, field
         self.position_typed = False
+        self.follow_on_blur = False
         # Both editors represent one draft. A mouse press on Apply must see
         # the last digit even when the focus has not yet moved.
         self.setKeyboardTracking(True)
@@ -207,11 +208,20 @@ class DraftSpin(QDoubleSpinBox):
                 text += "0"
         return text
 
-    def editing(self):
+    def follow_controller(self, previous):
+        if self.field in self.w.edits.invalid or (not self.follow_on_blur and self.draft_value() != previous):
+            return
         peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
-        return self.hasFocus() or (peer is not None and peer.hasFocus())
+        # Selection protects only the displayed text. A grouped submit must
+        # already use the new target, even before the editor loses focus.
+        if self.hasFocus() or (peer is not None and peer.hasFocus()):
+            self.follow_on_blur = True
+        else:
+            self.restore()
 
     def draft_value(self):
+        if self.follow_on_blur:
+            return self.w.edits.baseline[self.field]
         # The five display decimals must not round the controller's double
         # precision hold into a different MOVE on an id_ref-only update.
         if self.field == "position_mm" and self.w.e4.active and not self.position_typed:
@@ -247,6 +257,7 @@ class DraftSpin(QDoubleSpinBox):
         return state, text, pos
 
     def track_input(self):
+        self.w.refs[self.field].follow_on_blur = False
         if self.field == "position_mm":
             # Qt resets isModified on Ctrl+Z back to the original display.
             self.w.refs[self.field].position_typed = self.lineEdit().isModified()
@@ -272,6 +283,10 @@ class DraftSpin(QDoubleSpinBox):
     def focusOutEvent(self, event):
         pending = self.lineEdit().text() if self.field in self.w.edits.invalid else None
         super().focusOutEvent(event)
+        origin = self.w.refs[self.field]
+        if origin.follow_on_blur:
+            origin.follow_on_blur = False
+            origin.restore()
         if pending is not None and self.w.e4.active and self.field in self.w.edits.invalid:
             self.lineEdit().setText(pending)
 
@@ -376,6 +391,7 @@ class Tuning(QFrame):
         self.by_mode()
 
     def mirror(self, key, value):
+        self.w.refs[EDIT[key]].follow_on_blur = False
         spin = self.editors.get(key)
         if spin and spin.value() != value:
             with QSignalBlocker(spin):

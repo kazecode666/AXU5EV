@@ -696,7 +696,7 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     until(lambda: w.mode.currentData() == Mode.SPEED)
     limit = w.e4.deck.limit
 
-    def cap(value):
+    def cap(value, edit=None, text=None):
         limit.request.setText(str(value))
         try:
             touch(limit.apply)
@@ -704,24 +704,61 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
             print("Limit unavailable", w.reason.text(), w.stage.text(), w.mode.currentData(),
                   limit.isVisible(), limit.result.text(), w.e4.busy, flush=True)
             raise
+        # Before the event loop can deliver the lowered P0, select or type.
+        if edit is not None:
+            edit.setFocus()
+            edit.selectAll()
+            if text is not None:
+                QTest.keyClicks(edit, text)
+            selection = edit.lineEdit().selectedText()
         until(lambda: w.latest.get("v_limit") == value and w.e4.busy is None)
+        if edit is not None:
+            until(lambda: w.edits.baseline["speed_mm_s"] == -10)
+            samples(2)
+            test.assertTrue(edit.hasFocus())
+            test.assertEqual(edit.lineEdit().selectedText(), selection)
+            test.assertEqual(edit.cleanText(), text or "-30.0")
         test.assertEqual(limit.effective, value)
 
     cap(30)
     start(Mode.SPEED, dict(speed_mm_s=-30))
-    until(lambda: w.latest.get("speed_ref_mm_s") == -30)
-    touch(w.pause_draw)
-    count = pc.count
-    cap(10)
-    until(lambda: w.latest.get("adopted_speed_mm_s") == -10)
-    test.assertGreater(pc.count, count)
-    test.assertTrue(w.pause_draw.isChecked())
-    touch(w.pause_draw)
-    until(lambda: w.latest.get("speed_ref_mm_s") == -10)
-    cap(30)
-    samples(2)
+    tuning = w.workspace.tuning
+    tuning.filter.setCurrentText("控制给定")
+    left = w.refs["speed_mm_s"]
+    right = tuning.editors[REF_KEYS["speed_mm_s"]]
+    for edit, amps in ((left, .125), (right, 0)):
+        if edit is right:
+            update(dict(speed_mm_s=-30))
+        until(lambda: w.latest.get("speed_ref_mm_s") == -30)
+        touch(w.pause_draw)
+        count, mark = pc.count, len(traffic)
+        cap(10, edit)
+        test.assertTrue(edit.lineEdit().hasSelectedText())
+        test.assertEqual(w.latest["adopted_speed_mm_s"], -10)
+        test.assertEqual(w.draft_values(Mode.SPEED)["speed_mm_s"], -10)
+        test.assertGreater(pc.count, count)
+        test.assertTrue(w.pause_draw.isChecked())
+        w.refs["id_a"].setFocus()
+        test.assertEqual((left.value(), right.value()), (-10, -10))
+        touch(w.pause_draw)
+        until(lambda: w.latest.get("speed_ref_mm_s") == -10)
+        cap(30)
+        samples(2)
+        update(dict(id_a=amps))
+        commands = [x for x in traffic[mark:] if x["verb"] == "command"]
+        test.assertEqual([x["action"] for x in commands], [Action.LIMIT, Action.LIMIT, Action.SETPOINT])
+        test.assertEqual(commands[-1]["command_args"][4:6], [-10, amps])
+        check(dict(speed_mm_s=-10, id_a=amps))
+
+    for draft in ("-7.5", "-"):
+        update(dict(speed_mm_s=-30))
+        cap(10, right, draft)
+        left.setFocus()
+        samples(2)
+        test.assertEqual((left.cleanText(), right.cleanText()), (draft, draft))
+        left.restore()
+        cap(30)
     check(dict(speed_mm_s=-10))
-    test.assertEqual(w.refs["speed_mm_s"].value(), -10)
     screenshot("limits", "下调后再上调 · 原目标未恢复")
     ready()
     with board.lock:

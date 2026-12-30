@@ -432,7 +432,7 @@ class Connection(QThread):
         except (OSError, ValueError, KeyError, RequestError) as error:
             if identity.get("transport_core") == "A53_0":
                 self.event.emit("invalid", None)
-            message = str(error)
+            message = f"连接超时 · {error}" if isinstance(error, TimeoutError) else str(error)
             if identity.get("build_id") == BUILD:
                 message = "E3 状态未知，请独立断能。 " + message
             elif identity.get("mbdl4_control"):
