@@ -208,13 +208,14 @@ class DraftSpin(QDoubleSpinBox):
                 text += "0"
         return text
 
-    def follow_controller(self, previous):
+    def follow_controller(self, previous, *, rejected=False):
         if self.field in self.w.edits.invalid or (not self.follow_on_blur and self.draft_value() != previous):
             return
         peer = self.w.workspace.tuning.editors.get(REF_KEYS[self.field])
         # Selection protects only the displayed text. A grouped submit must
         # already use the new target, even before the editor loses focus.
-        if self.hasFocus() or (peer is not None and peer.hasFocus()):
+        editor = self if self.hasFocus() else peer
+        if editor and editor.hasFocus() and (not rejected or editor.lineEdit().hasSelectedText()):
             self.follow_on_blur = True
         else:
             self.restore()
@@ -256,7 +257,14 @@ class DraftSpin(QDoubleSpinBox):
             state = QValidator.State.Intermediate
         return state, text, pos
 
+    def stepBy(self, steps):
+        before = self.value()
+        super().stepBy(steps)
+        if self.value() != before:
+            self.w.edits.edited_since_submit.add(self.field)
+
     def track_input(self):
+        self.w.edits.edited_since_submit.add(self.field)
         self.w.refs[self.field].follow_on_blur = False
         if self.field == "position_mm":
             # Qt resets isModified on Ctrl+Z back to the original display.

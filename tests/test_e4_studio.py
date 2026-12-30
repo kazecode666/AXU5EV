@@ -975,32 +975,60 @@ class E4Studio(unittest.TestCase):
             self.assertTrue(w.alert_line.isVisible() and not w.alert_line.visibleRegion().isEmpty())
             self.assertGreaterEqual(w.alert_line.width(), w.alert_line.sizeHint().width())
 
-        def heartbeat(n):
-            if wire.requests[-1][0] != "drive-heartbeat":
+        def receive(n):
+            if wire.requests[-1][0] != verb:
                 return wire.reply
-            if case == "timed out":
+            if case == "STOP 未确认":
+                return json.dumps(dict(json.loads(wire.reply), decision=4)).encode() + b"\n"
+            if case.endswith("timed out"):
+                if stop and not partial:
+                    partial.append(b'{"id":')
+                    return partial[0]
                 raise TimeoutError(case)
             if case == "对端已关闭连接":
                 return b""
             sleep(.4)  # Actual client total deadline, despite receiving the complete line.
             return wire.reply
 
-        for case, record in (("timed out", False), ("motor-control response deadline", True),
-                             ("对端已关闭连接", True)):
+        for case, record, stop in (("timed out", True, True),
+                                   ("timed out", False, True),
+                                   ("STOP 未确认", True, True),
+                                   ("timed out", False, False),
+                                   ("motor-control response deadline", True, False),
+                                   ("对端已关闭连接", True, False)):
+            verb = "command" if stop else "drive-heartbeat"
+            before, partial = wire.actions(), []
+            prior = sum(case in msg for msg in w.events)
             if record:
                 w.start_trend_button.click()
                 until(lambda: w.experiments.pc and w.experiments.pc.count >= 2)
                 path = w.experiments.pc.path.parent / "experiment.json"
-            with patch.object(wire, "recv", side_effect=heartbeat):
-                w.worker.submit("command", Action.ARM_MBDL4, Mode.IDLE, 0, {})
+            with patch.object(wire, "recv", side_effect=receive):
+                if stop:
+                    QTest.mouseClick(w.disconnect_button, Qt.MouseButton.LeftButton)
+                else:
+                    w.worker.submit("command", Action.ARM_MBDL4, Mode.IDLE, 0, {})
                 until(lambda: w.worker is None, 10)
+            self.assertTrue(w.last_fault)
             last = w.last_fault[-1]
-            closed = case == "对端已关闭连接"
-            self.assertEqual(last["verb"], "drive-heartbeat")
+            self.assertEqual(last["verb"], verb)
+            if stop:
+                self.assertEqual(wire.actions(), before + [Action.STOP])
+                self.assertEqual(last["action"], Action.STOP)
+                self.assertEqual(last["id"], json.loads(wire.reply)["id"])
+                self.assertLessEqual(last["queued"], last["sent"])
+                self.assertLessEqual(last["sent"], last["finished"])
             self.assertIn(case, last["error"])
-            self.assertEqual(w.connection_state.text(), "已断开" if closed else "连接超时")
-            self.assertEqual(sum(case in msg for msg in w.events), 1)
-            if case.endswith("deadline"):
+            timeout = case.endswith(("timed out", "deadline"))
+            self.assertEqual(w.connection_state.text(), "连接超时" if timeout else "已断开")
+            self.assertEqual(sum(case in msg for msg in w.events), prior + 1)
+            if partial:
+                self.assertEqual(last["rx_bytes"], 6)
+                self.assertLessEqual(last["sent"], last["first_byte"])
+                self.assertIsNone(last["received"])
+            elif case == "STOP 未确认":
+                self.assertGreater(last["rx_bytes"], 0)
+            elif case.endswith("deadline"):
                 self.assertGreater(last["rx_bytes"], 0)
                 self.assertGreaterEqual(last["first_byte"] - last["sent"], .35)
             else:
@@ -1010,6 +1038,8 @@ class E4Studio(unittest.TestCase):
             if record:
                 saved = json.loads(path.read_bytes())
                 self.assertEqual(saved["last_disconnect"][-1], last)
+                self.assertEqual(saved["link_context"], w.link_context)
+                self.assertIn("last_status", saved["link_context"])
                 self.assertEqual(sum(case in msg for msg in saved["events"]), 1)
             w.show_log()
             self.assertIn(case, w.log.toPlainText())
@@ -1024,11 +1054,17 @@ class E4Studio(unittest.TestCase):
             warning()
             until(lambda: w.control and w.latest)
             self.assertFalse(w.alert_line.isVisible() and "输出未知" in w.alert_line.text())
-            print("1280", case, last["id"], last["rx_bytes"], "warning retained, reconnect OK", flush=True)
-        w.disconnect_button.click()
-        until(lambda: w.worker is None)
+            print("1280", verb, record, case, last["id"], last["rx_bytes"], "warning retained, reconnect OK", flush=True)
+        before = wire.actions()
+        w.start_trend_button.click()
+        until(lambda: w.experiments.pc and w.experiments.pc.count >= 2)
+        path = w.experiments.pc.path.parent / "experiment.json"
+        QTest.mouseClick(w.disconnect_button, Qt.MouseButton.LeftButton)
+        until(lambda: w.worker is None and not w.library.jobs.pending, 15)
+        self.assertEqual(wire.actions(), before + [Action.STOP])
         self.assertEqual(w.connection_state.text(), "已断开")
         self.assertFalse(w.last_fault or w.alert_line.isVisible())
+        self.assertNotIn("last_disconnect", json.loads(path.read_bytes()))
 
     def test_stale_live_feedback(self):
         w, wire = self.setup_ui(False)
@@ -1058,6 +1094,13 @@ class E4Studio(unittest.TestCase):
             cell = t.table.item(t.rows["ia_a"], 1).text()
             self.assertEqual(cell, w.monitor.values["ia_a"].text())
             self.assertEqual(cell == "—", not valid)
+            tip = w.monitor.values["ia_a"].toolTip()
+            if valid:
+                self.assertEqual(float(cell), row["ia_a"])
+                self.assertIn(str(row["ia_a"]), tip)
+            for old in (.125, .25, .375):
+                if not valid or old != row["ia_a"]:
+                    self.assertNotIn(str(old), tip)
             self.assertEqual(spin.lineEdit().selectedText(), selection)
 
         def sample(lag):
@@ -1072,15 +1115,26 @@ class E4Studio(unittest.TestCase):
         sample(0)
         sample(1)
         sample(1)
+        row["ia_a"] = .25
         sample(0)
         w.monitor.received = monotonic() - 1
         w.status_time = monotonic()
         w.timer.timeout.emit()
         feedback(False)
+        row["ia_a"] = .375
         sample(0)
         self.assertEqual(pc.count, count + 5)
-        w.stop_trend_button.click()
-        until(lambda: not w.library.jobs.pending, 15)
+        w.disconnect_button.click()
+        until(lambda: w.worker is None and not w.library.jobs.pending, 15)
+        value = w.monitor.values["ia_a"]
+        self.assertEqual(value.text(), "—")
+        self.assertEqual(value.toolTip(), "")
+        wire.position_sample["ia_a"] = .5
+        w.connect_button.click()
+        until(lambda: w.control and w.latest)
+        self.assertEqual(float(value.text()), .5)
+        self.assertIn("0.5 A", value.toolTip())
+        self.assertNotIn("0.375", value.toolTip())
 
     def test_app21_readonly_stop(self):
         self.check_readonly(parameters.APP21)
@@ -1395,6 +1449,7 @@ class E4Studio(unittest.TestCase):
             self.assertEqual(left.value(), 0)
 
     def test_position_rejected_update(self):
+        from scripts.motor_control_studio.selection import Phase
         w, wire = self.setup_ui(True)
         wire.phase, wire.charge, wire.contact = 8, True, True
         self.phase(8)
@@ -1406,7 +1461,7 @@ class E4Studio(unittest.TestCase):
         self.action(Action.SERVO)
         self.phase(9)
         wire.pos_ready = True
-        wire.position_revisions = iter((45, 46, 47, 48, 49, 50))
+        wire.position_revisions = iter(range(45, 55))
         x, current = w.refs["position_mm"], w.refs["id_a"]
         update = w.actions[Action.SETPOINT]
         until(update.isEnabled)
@@ -1449,6 +1504,19 @@ class E4Studio(unittest.TestCase):
         self.assertIn("x_ref +1 mm", w.stage.text())
         self.assertIn("id_ref +0.375 Apeak", w.stage.text())
         self.assertEqual(baseline(), (0, .125))
+
+        # A direct rejection can also arrive after the operator resumes typing.
+        enter(x, "1")
+        enter(current, "0.25")
+        before = wire.actions()
+        QTest.mouseClick(update, Qt.MouseButton.LeftButton)
+        self.assertEqual(w.edits.phase, Phase.SENDING)
+        enter(current, "0.25")
+        until(lambda: w.edits.phase == Phase.REJECTED)
+        QTest.keyClicks(current, "5")
+        check(0, .255)
+        self.assertEqual(wire.actions(), before + [Action.SETPOINT])
+        current.undo.trigger()
         before = wire.actions()
         wire.reject_setpoint = wire.pos_ready = False
         until(lambda: not w.latest["host_ready"] and not update.isEnabled())
@@ -1498,14 +1566,59 @@ class E4Studio(unittest.TestCase):
         check(0, .125)
         self.assertEqual(wire.actions(), before)
 
+        # Retype the same numeric prefix after submission. On the left start
+        # before the worker's reply reaches Qt, on the right after acceptance.
+        mirror = tuning.editors["id_ref_a"]
+        for revision, editor, text in ((49, current, "0.25"), (50, mirror, "0.25"),
+                                       (51, current, "-"), (52, mirror, None)):
+            enter(x, "1")
+            enter(current, "0.25")
+            until(update.isEnabled)
+            before = wire.actions()
+            QTest.mouseClick(update, Qt.MouseButton.LeftButton)
+            if revision != 49:
+                until(lambda: w.edits.revision == revision)
+            if text:
+                enter(editor, text)
+            else:
+                editor.setFocus()
+                editor.selectAll()
+            line = editor.lineEdit()
+            cursor, selected = line.cursorPosition(), line.selectedText()
+            until(lambda: w.edits.revision == revision)
+            self.assertEqual(w.edits.attempt, dict(position_mm=1, id_a=.25))
+            wire.position_sample.update(host_receipt_revision=revision, host_status=3)
+            until(lambda: w.edits.phase == Phase.REJECTED)
+            print("Rejected", revision, editor.cleanText(), line.cursorPosition(), w.stage.text(), flush=True)
+            self.assertEqual((line.cursorPosition(), line.selectedText()), (cursor, selected))
+            self.assertTrue(editor.hasFocus())
+            self.assertEqual(x.value(), 0)
+            self.assertEqual(baseline(), (0, .125))
+            if text == "0.25":
+                self.assertEqual(editor.cleanText(), text)
+                QTest.keyClicks(editor, "5")
+                check(0, .255)
+            elif text:
+                self.assertEqual(editor.cleanText(), "-")
+                self.assertIn("id_a", w.edits.invalid)
+            else:
+                self.assertTrue(selected)
+                self.assertEqual(current.draft_value(), .125)
+                x.setFocus()
+                check(0, .125)
+            self.assertEqual(wire.actions(), before + [Action.SETPOINT])
+            current.undo.trigger()
+            check(0, .125)
+
+        before = wire.actions()
         enter(current, "-.25")
-        submit(49, 0, -.25)
+        submit(53, 0, -.25)
         wire.position_sample.clear()
         until(lambda: baseline() == (0, -.25) and "已采用" in w.stage.text())
         wire.position_sample = {key: w.latest[key] for key in
                                 ("adopted_revision", "adopted_position_mm", "adopted_id_a")}
         enter(tuning.editors["position_ref_mm"], "1")
-        submit(50, 1, -.25)
+        submit(54, 1, -.25)
         self.assertEqual(baseline(), (0, -.25))
         wire.position_sample.clear()
         until(lambda: baseline() == (1, -.25) and "已采用" in w.stage.text())

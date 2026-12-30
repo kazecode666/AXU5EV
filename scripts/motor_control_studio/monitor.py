@@ -97,6 +97,7 @@ class FeedbackStrip(QScrollArea):
         self.setToolTip(reason)
         for key in LIVE:
             self.values[key].setText("—")
+            self.values[key].setToolTip("")
 
     def reset_session(self):
         self.clear_values("等待本次连接的有效样本")

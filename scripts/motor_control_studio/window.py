@@ -982,7 +982,9 @@ class Studio(QMainWindow):
         self.worker = None
         if worker is not None:
             worker.deleteLater()
-        reason = "主动断开" if self.disconnecting else self.notice.text()
+        failed = self.requests and self.requests[-1].get("error")
+        manual = self.disconnecting and not (self.e4.active and failed)
+        reason = "主动断开" if manual else self.notice.text()
         was_e3 = self.e3.enabled
         verified = was_e3 and self.e3.verified and self.disconnecting and "独立断能" not in self.notice.text()
         if was_e3:
@@ -991,7 +993,7 @@ class Studio(QMainWindow):
             elif self.disconnecting:
                 reason = "已断开 · " + self.e3.outcome.text()
             self.e3.switch(False)
-        if not self.disconnecting:
+        if not manual:
             if self.e4.active:
                 self.output_unknown = True
             self.last_fault = tuple(self.requests)[-20:]
@@ -1007,8 +1009,7 @@ class Studio(QMainWindow):
                 (use.isChecked(), bias.text(), gain.text()) for use, bias, gain in self.an706_panel.columns]
         self.an706_panel.interrupt_bus("连接中断")
         # The failing request already has its own event and timing.
-        failed = self.last_fault and self.last_fault[-1].get("error")
-        self.experiments.log("断开连接 · 输出未知" if failed else "断开连接 · " + reason)
+        self.experiments.log("断开连接 · 输出未知" if failed and not manual else "断开连接 · " + reason)
         if self.experiments.pc and hasattr(self.experiments.pc, "record"):
             self.experiments.pc.record["interrupted"] = True
         if self.experiments.trace and self.experiments.trace.duration is None:
@@ -1047,8 +1048,6 @@ class Studio(QMainWindow):
         if "数据失效" not in self.identity_line.text():
             self.identity_line.setText("候选身份待重新读取")
         self.identity_line.setToolTip("")
-        for key in ("position_mm", "speed_mm_s"):
-            self.monitor.values[key].setToolTip("")
         self.sample_line.setText("实时趋势 · 会话已中断")
         self.frame_receipt.setText("帧回读已中断")
         self.running.setText("控制状态待重新读取")
@@ -1328,9 +1327,8 @@ class Studio(QMainWindow):
         if not rejected:
             return
         for field, sent in rejected.items():
-            spin = self.refs[field]
-            if field not in self.edits.invalid and spin.draft_value() == sent:
-                spin.restore()
+            if field not in self.edits.edited_since_submit:
+                self.refs[field].follow_controller(sent, rejected=True)
 
     def update_run(self):
         if self.e3.enabled:
@@ -1711,6 +1709,9 @@ class Studio(QMainWindow):
                 return
             if action == Action.ARM:
                 action = Action.ARM_MBDL4
+        # The reply also calls Edits.begin. Only submission starts a new edit interval.
+        if action in (Action.SETPOINT, Action.PTP):
+            self.edits.edited_since_submit.clear()
         if action in (Action.SELECT, Action.SETPOINT):
             self.edits.begin(mode, values)
         elif action == Action.PTP:
@@ -2121,6 +2122,10 @@ class Studio(QMainWindow):
                 self.e4.busy = None
             self.report(data)
         elif topic == "error":
+            # A complete STOP reply can still report failure after TCP succeeded.
+            if self.disconnecting and self.e4.active and self.requests[-1].get("action") == Action.STOP:
+                last = self.requests[-1]
+                last["error"] = last["error"] or data
             self.e4.busy = self.e4.debug = None
             if self.library.pending_trace:
                 self.library.checkpoint(self.library.pending_trace, "启动失败")
