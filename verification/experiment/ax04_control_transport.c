@@ -40,6 +40,11 @@ void ax04_control_irq(const double command_frame[20], uint32_t raw_count,
     AX04_IRQ_FUNCTION();
 }
 
+void ax04_tune(const double values[6])
+{
+    memcpy(AXU5EV_Motor_Control_System_U.loop_tuning, values, 6*sizeof(double));
+}
+
 void ax04_control_service(void)
 {
     AX04_SERVICE_FUNCTION();
@@ -47,6 +52,8 @@ void ax04_control_service(void)
 
 void ax04_control_read(ax04_control_observation *observation)
 {
+    memcpy(observation->loop_observation, AXU5EV_Motor_Control_System_Y.loop_observation,
+        sizeof(observation->loop_observation));
     memcpy(observation->runtime_frame, AXU5EV_Motor_Control_System_Y.runtime_frame,
         sizeof(observation->runtime_frame));
     observation->position_mm = AXU5EV_Motor_Control_System_Y.position_mm;

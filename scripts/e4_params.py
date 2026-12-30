@@ -79,9 +79,9 @@ def design():
     return c, validate_timing(p)
 
 
-ERT = ROOT / "generated/experiment/e4_03/r5"
+ERT = ROOT / "generated/experiment/e4_04/r5"
 MODEL = ROOT / "simulation/experiment/AXU5EV_Motor_Control_System.slx"
-INPUTS = (MODEL, SPEC_SOURCE / "init_params.m", SPEC_SOURCE / "motor_config.m", SPEC,
+INPUTS = (MODEL, *sorted((ROOT / "verification/experiment").glob("ax04_control_*.[ch]")), SPEC_SOURCE / "init_params.m", SPEC_SOURCE / "motor_config.m", SPEC,
           MODEL.parent / "parameters/axu5ev_experiment_parameters.m",
           MODEL.parent / "scripts/axu5ev_experiment_initialize_model.m",
           MODEL.parent / "scripts/axu5ev_experiment_generate_control.m")
@@ -126,6 +126,21 @@ def configure(run, *, verify, host=False):
     return json.loads((run / "motor.json").read_bytes())
 
 
+def restage(frozen, run):
+    """Keep d6 and its previous software intact, replace only the sealed ERT."""
+    export(frozen, release=True, verify=True, e4=design()[1])
+    old = json.loads((frozen / "motor.json").read_bytes())
+    run.mkdir(parents=True)
+    shutil.copytree(frozen / "hdl", run / "hdl")
+    shutil.copytree(ERT, run / "r5")
+    shutil.copyfile(frozen / "params.json", run / "params.json")
+    (run / "generation.json").write_bytes(json.dumps(sources(run), indent=2).encode())
+    cfg = configure(run, verify=False)
+    if any(cfg[k] != old[k] for k in ("values", "pl_hash", "pl_sha256")):
+        raise ValueError("d6 PL or frozen parameters changed")
+    print("E4", cfg["fingerprint"], cfg["pl_hash"], cfg["r5_sha256"])
+
+
 def stage(frozen, run):
     # Verify existing T06 seal, daily limits, FOC and ERT. Never edit the model exports.
     export(frozen, release=True, verify=True)
@@ -152,7 +167,7 @@ def stage(frozen, run):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("kind", choices=["stage", "verify", "import-ert"])
+    parser.add_argument("kind", choices=["stage", "restage", "verify", "import-ert"])
     parser.add_argument("run", type=Path)
     parser.add_argument("--frozen", type=Path)
     args = parser.parse_args()
@@ -161,6 +176,6 @@ if __name__ == "__main__":
     elif args.kind == "import-ert":
         import_ert(args.run)
     elif args.frozen:
-        stage(args.frozen, args.run)
+        (restage if args.kind == "restage" else stage)(args.frozen, args.run)
     else:
         parser.error("--frozen is required")
