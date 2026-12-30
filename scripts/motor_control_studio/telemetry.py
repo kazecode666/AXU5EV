@@ -10,6 +10,7 @@ from .ch5 import CH5_MODE
 from .style import CURVE_COLORS
 
 TICK_HZ = 50_000_000
+TREND_GAP = 0.35
 TICK_MASK = (1 << 64) - 1
 PROFILES = {1: "SELFTEST · 内部自测 · 无功率", 2: "REAL IO · 设计为功率禁止",
             3: "AN706 · 仅反馈测试，电机不可运行"}
@@ -360,10 +361,16 @@ class TrendCsv:
         self.stream.close()
 
 
+def frame_match(ticks, samples):
+    """One control frame advances the PL clock by 5000 and the uint32 ADC ID by 500."""
+    frames, remainder = divmod(ticks, 5000)
+    return remainder == 0 and (samples - frames * 500) % 2**32 == 0
+
+
 class Timeline:
     """Keep integer tick differences until conversion to seconds."""
 
-    def __init__(self, frequency=TICK_HZ, window=None, gap=0.35):
+    def __init__(self, frequency=TICK_HZ, window=None, gap=TREND_GAP):
         self.frequency = frequency
         self.window = window
         self.gap = gap
@@ -415,8 +422,7 @@ class Timeline:
             else:
                 id_mismatch = False
                 if self.last_id is not None and sample_id is not None:
-                    frames, remainder = divmod(delta, 5000)
-                    id_mismatch = remainder != 0 or (sample_id - self.last_id - frames * 500) % 2**32 != 0
+                    id_mismatch = not frame_match(delta, sample_id - self.last_id)
                 if (delta > self.gap * self.frequency or id_mismatch or tick < self.last_tick
                         or qep_epoch != self.last_qep_epoch):
                     self.interrupt()

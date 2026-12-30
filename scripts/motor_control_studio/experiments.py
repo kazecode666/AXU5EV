@@ -223,6 +223,24 @@ class Comparison(QWidget):
         self.write(path, self.key, self.lines)
 
 
+def marker_location(marker, frames):
+    """Return the seek tick and a label that keeps observation and event evidence separate."""
+    tick = marker.get("tick") if marker.get("exact") else None
+    observed = marker.get("observed", marker.get("tick"))
+    sample = marker.get("sample_id")
+    if "observed_sample_id" not in marker and observed != tick:
+        # Legacy markers sometimes paired an earlier tick with the poll ID.
+        sample = None
+    if tick is not None:
+        sample = frames.get(tick, sample)
+        number = "未知" if sample is None else f"#{sample}"
+        return tick, f"PL {tick} · 采样 {number}"
+    number = marker.get("observed_sample_id")
+    event = f"事件采样 #{sample} · " if sample is not None else ""
+    read = "" if number is None else f" · 采样 #{number}"
+    return observed, f"{event}PC 观测 {observed}{read}"
+
+
 class Experiments(QSplitter):
     """Index metadata locally, without changing any CSV or Trace file."""
 
@@ -523,18 +541,26 @@ class Experiments(QSplitter):
     def add_markers(self, data):
         report = data.get("e42") or {}
         markers = list(report.get("markers", ()))
+        boots = report.get("boot_ids") or data.get("device", {})
+        frames = {}
+
+        def same_boot(packet):
+            return all(boots.get(k) and packet.get(k) == boots[k] for k in ("boot", "net_boot"))
+
         for entry in self.library.round_entries(data).values():
             info = entry.get("capture") or {}
-            if info.get("triggered"):
-                markers.append(dict(label=f"短窗 #{entry['capture_id']} 触发", tick=info["trigger_tick"],
-                                    sample_id=info["trigger_id"], exact=True))
+            if info.get("triggered") and same_boot(info):
+                frames[info["trigger_tick"]] = info["trigger_id"]
+                markers.append(dict(label=f"短窗 #{entry['capture_id']} 触发", tick=info["trigger_tick"], exact=True))
         packet = report.get("fault_sample") or {}
         fault = packet.get("sample", {})
-        if fault.get("tick") is not None:
-            markers.append(dict(label="首故障拍", tick=fault["tick"], sample_id=fault["sample_id"], exact=True))
-        for marker in sorted(markers, key=lambda m: m["tick"]):
-            when = "PL" if marker["exact"] else "PC 观测"
-            self.jump.addItem(f"{marker['label']} · {when} {marker['tick']} · 采样 #{marker['sample_id']}", marker["tick"])
+        if fault.get("tick") is not None and same_boot(packet):
+            frames[fault["tick"]] = fault["sample_id"]
+            markers = [m for m in markers if m["label"] != "首故障"]
+            markers.append(dict(label="首故障拍", tick=fault["tick"], exact=True))
+        items = [(marker_location(m, frames), m["label"]) for m in markers]
+        for (tick, when), label in sorted(items, key=lambda item: item[0][0]):
+            self.jump.addItem(f"{label} · {when}", tick)
 
     def jump_to(self, index):
         tick = self.jump.itemData(index)

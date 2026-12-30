@@ -289,7 +289,10 @@ class Records(QWidget):
                           key=lambda i: abs(rows_in_page[i][1]["tick"] - self.seek_tick))
                 self.charts.clear_cursor()
                 self.charts.place(self.charts.x[idx])
-                self.report(f"事件 tick {self.seek_tick} · 趋势实测 tick {rows_in_page[idx][1]['tick']}")
+                actual = rows_in_page[idx][1]["tick"]
+                delta = actual - self.seek_tick
+                self.report(f"定位 tick {self.seek_tick} · 趋势实测 tick {actual} · Δ {delta:+d} tick"
+                            f"（{delta * 1000 / TICK_HZ:+.3f} ms）")
             self.png.setEnabled(bool(rows_in_page))
             self.file_state.setText(f"{self.csv_path.name}　·　PC 趋势　·　时间段 {start.segment}　·　第 {index+1} 页")
         paged = len(self.csv_pages) > 1 or self.csv_next is not None

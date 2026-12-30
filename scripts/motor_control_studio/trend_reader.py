@@ -28,6 +28,12 @@ def locate_tick(path, tick):
         if not rows:
             continue
         if any(row and ((row["tick"] - tick) & TICK_MASK) <= TICK_MASK // 2 for _, row in rows):
+            # The nearest point may be the final row on the preceding page.
+            first = next(row["tick"] for _, row in rows if row)
+            before = pages[-1].tick
+            if before is not None and before <= tick < first and tick-before < first-tick:
+                pages.pop()
+                rows, start = read_page(path, pages[-1])
             return pages, rows, start
     raise ValueError("事件晚于该趋势的最后一帧")
 

@@ -272,9 +272,9 @@ class Modes(E4):
         self.reopen = True
         print("PASS manual supply without selection, ALIGN, CURRENT, SPEED, POSITION, END")
 
-    def arrival_cases(self):
+    def arrival_cases(self, from_b):
         # Simulate sparse sample polling. No PC poll at the reversing edge.
-        cases = {}
+        cases = {"first-a": from_b}
         for dwell in (0, 20, 300):
             rows = [self.request("sample")]
             self.ptp(.17, b=.07, repeat=1, count=2, dwell=dwell)
@@ -287,7 +287,10 @@ class Modes(E4):
                 assert moving["sample"]["ptp_leg"] == leg
                 self.request("drive-heartbeat")
                 self.c.fixture_move(sign, 100)
-                self.run_frames(650 + dwell * 10)
+                self.run_frames(300)
+                rows.append(self.request("sample"))
+                assert not rows[-1]["sample"]["host_ready"]
+                self.run_frames(350 + dwell * 10)
                 packet = self.request("sample")
                 rows.append(packet)
                 p = packet["e4"]["ptp"]
@@ -371,11 +374,13 @@ class Modes(E4):
             self.limit(30)
             assert self.received(revision, 50)["v_pos"] == 28
 
+        from_b = [self.request("sample")]
         revision = self.ptp(.17, b=.07, v=6, a=60, j=500, repeat=1, count=2, dwell=20)
         for i, (leg, cycles) in enumerate(((1, 0), (2, 0), (3, 1), (2, 1), (3, 2))):
             sign = -1 if leg == 2 else 1
             self.run_frames(850)
-            sample = self.request("sample")["sample"]
+            from_b.append(self.request("sample"))
+            sample = from_b[-1]["sample"]
             assert sample["ptp_leg"] == leg and 0 < sign * sample["v_plan_mm_s"] < 6
             assert sample["adopted_position_mm"] == (.07 if leg == 2 else .17)
             if not i:
@@ -392,7 +397,8 @@ class Modes(E4):
                     break
             else:
                 raise AssertionError("Position never settled")
-            arrived = self.request("sample")["e4"]["ptp"]
+            from_b.append(self.request("sample"))
+            arrived = from_b[-1]["e4"]["ptp"]
             assert arrived["cycles"] == cycles
             if i == 4:
                 assert arrived["phase"] == 3 and arrived["target_mm"] == .17
@@ -404,7 +410,7 @@ class Modes(E4):
             self.c.fixture_advance(3, 0)
             assert self.request("sample")["sample"]["adopted_revision"] != sample["adopted_revision"]
 
-        self.arrival_cases()
+        self.arrival_cases(from_b)
         revision = self.ptp(.17, b=.07, repeat=1)
         s = self.received(revision, 600)
         assert s["ptp_leg"] == 2 and not s["ptp_cycles"] and s["adopted_position_mm"] == .07

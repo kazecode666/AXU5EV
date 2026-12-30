@@ -656,6 +656,44 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
             board.c.fixture_move(2, 2000)
         until(page.move.isEnabled)
     screenshot("adopted", "单次 PTP · 已采用 0 → 4 mm")
+    cancelled = {}
+    for count in (2, 0):
+        for leg in (2, 3):
+            for dwell in (False, True):
+                a = w.latest["adopted_position_mm"]
+                page.kind.setCurrentIndex(1)
+                for k, value in dict(position_mm=a, b_mm=round(a+.1, 3), cycles=count, dwell_ms=700).items():
+                    page.edits[k].setText(str(value))
+                samples(1)
+                mark = len(traffic)
+                touch(page.move)
+                until(lambda: w.latest["ptp_phase"] == 1 and w.latest["ptp_leg"] == 2 and page.cancel.isEnabled())
+                if leg == 3:
+                    with board.lock:
+                        board.c.fixture_move(1, 100)
+                    until(lambda: w.latest["ptp_leg"] == 3 and w.latest["ptp_phase"] == 1)
+                revision = w.latest["adopted_revision"]
+                if dwell:
+                    with board.lock:
+                        board.c.fixture_move(1 if leg == 2 else -1, 100)
+                    until(lambda: w.latest["ptp_phase"] == 2)
+                touch(page.cancel)
+                until(lambda: w.latest["ptp_phase"] == 4)
+                if not dwell:
+                    test.assertEqual(w.latest["ptp_cycles"], 0)
+                    with board.lock:
+                        board.c.fixture_move(1 if leg == 2 else -1, 100)
+                until(lambda: page.move.isEnabled() and w.latest["host_ready"])
+                samples(2)
+                test.assertEqual(w.latest["adopted_revision"], revision)
+                test.assertEqual(w.latest["ptp_cycles"], leg-2)
+                test.assertEqual(page.values["已执行"].text(), str(leg-2))
+                test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"],
+                                 [Action.PTP, Action.CANCEL_PTP])
+                cancelled[revision] = leg-2
+                if not count and leg == 3 and not dwell:
+                    screenshot("cancel", "返程取消后续段 · 到 A 后已执行一次")
+    print("PASS cancelled returns in Qt", cancelled, flush=True)
     touch(page.proxies[Action.PAUSE])
     state(8)
     w.nav[0].click()
@@ -688,7 +726,28 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     with ZipFile(root / "round.zip") as z:
         test.assertEqual(len(z.namelist()), 6)
     test.assertGreater(ex.jump.count(), 8)
-    ex.jump.activated.emit(ex.jump.count()-1)
-    until(lambda: not w.records.csv_job and w.records.charts.positions)
+    saved = json.loads((trend.parent / "experiment.json").read_bytes())["e42"]["markers"]
+    endpoints = [m for m in saved if "leg" in m]
+    test.assertEqual({m["revision"]: m["cycles"] for m in endpoints if m["revision"] in cancelled}, cancelled)
+    test.assertEqual(len(endpoints), len({m["revision"] for m in endpoints}))
+    info, short = load_record(captures[-1])
+    adopted = next(m for m in saved if m["tick"] == info["trigger_tick"] and "已采用" in m["label"])
+    test.assertEqual((adopted["tick"], adopted["sample_id"]), (short[0]["tick"], short[0]["sample_id"]))
+    test.assertGreater(adopted["observed"], adopted["tick"])
+    test.assertNotEqual(adopted["sample_id"], adopted["observed_sample_id"])
+    for marker in (adopted, next(m for m in endpoints if m["cycles"] and m["leg"] == 3)):
+        tick = marker["tick"]
+        i = next(i for i in range(1, ex.jump.count()) if ex.jump.itemData(i) == tick
+                 and marker["label"] in ex.jump.itemText(i))
+        test.assertIn(f"#{marker['sample_id']}", ex.jump.itemText(i))
+        ex.jump.setCurrentIndex(i)
+        ex.jump.activated.emit(i)
+        until(lambda: not w.records.csv_job and w.records.charts.positions)
+        chart = w.records.charts
+        nearest = chart.rows[chart.positions[0]][1]["tick"]
+        test.assertEqual(abs(nearest-tick), min(abs(int(r["pl_tick [50 MHz ticks]"])-tick) for r in rows))
+        test.assertIn(str(tick), w.notice.text())
+        test.assertIn(f"{nearest-tick:+d}", w.notice.text())
+        print("PASS jump", marker, "nearest", nearest, flush=True)
     screenshot("round", "一轮趋势与两段短窗 · 按 PL 时间定位")
     print("PASS one trend", len(rows), "rows", ex.jump.count()-1, "markers; two READY saves, hold, PTP, END", flush=True)

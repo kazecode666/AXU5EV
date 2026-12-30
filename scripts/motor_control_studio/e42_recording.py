@@ -11,7 +11,9 @@ from time import monotonic
 from .ch5 import CH5_MODE
 from .e42_stop import RESULTS, observe_stop
 from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, exit_text, MODES
-from .telemetry import SERIES, TICK_MASK, adc_value, bus_valid, first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text, foc_bus_valid, measured
+from .telemetry import (SERIES, TICK_MASK, TICK_HZ, TREND_GAP, frame_match, adc_value, bus_valid,
+                        first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text,
+                        foc_bus_valid, measured)
 
 
 def studio_revision():
@@ -267,7 +269,7 @@ class Evidence:
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
         self.pending = []
-        self.motion = None
+        self.motion = self.anchor = self.last_arrival = None
         self.report["markers"] = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
         self.frame = self.stop = self.last_stop = None
@@ -472,34 +474,68 @@ class Evidence:
 
     def mark_motion(self, s):
         e = s["e4"]
-        phase = e.get("state")
-        mode = s.get("adopted_mode")
+        phase, mode = e.get("state"), s.get("adopted_mode")
         revision = s.get("adopted_revision") if phase in (7, 9) and s.get("groups", 0) & 1 else None
-        ready = bool(mode == 3 and s.get("host_ready"))
-        previous, adopted, arrived, last_exit = self.motion or (None, None, False, 0)
-        labels = []
+        previous, adopted, arrived, last_exit = self.motion or (None, None, False, None)
+        now, sid = s["tick"], s["sample_id"]
+        # Bound conversion to a verified pair of PC observations in this boot.
+        paired = all(value and s.get(k) == value for k, value in self.boots.items())
+        span = 0
+        if paired and self.anchor:
+            delta = now - self.anchor[0]
+            if 0 < delta <= TREND_GAP * TICK_HZ and frame_match(delta, sid - self.anchor[1]):
+                span = delta // 5000
+        self.anchor = (now, sid) if paired else None
 
-        def mark(text, tick=None, sample=None):
-            labels.append(text)
-            self.report["markers"].append(dict(label=text, tick=tick or s["tick"], observed=s["tick"],
-                                               sample_id=s["sample_id"] if sample is None else sample,
-                                               exact=bool(tick), revision=revision))
+        def mark(label, *, tick=None, sample=None, rev=revision, **details):
+            if tick is not None:
+                frames, remainder = divmod(now - tick, 5000)
+                if not remainder and 0 <= frames <= span:
+                    sample = (sid - frames * 500) % 2**32
+            elif sample is not None:
+                frames, remainder = divmod((sid - sample) % 2**32, 500)
+                if not remainder and frames <= span:
+                    tick = now - frames * 5000
+            self.pending.append(label)
+            self.report["markers"].append(dict(label=label, tick=tick, sample_id=sample, revision=rev,
+                                               exact=tick is not None, observed=now, observed_sample_id=sid, **details))
 
+        ptp = e.get("ptp") or {}
+        settled = ptp.get("arrival_revision")
+        new_leg = previous is not None and settled and settled != self.last_arrival
+        self.last_arrival = settled
+
+        def endpoint():
+            leg = ptp["arrival_leg"]
+            name = ("单程到位", "首段到 A", "到 B", "返 A")[leg]
+            suffix = ""
+            if leg == ptp["leg"]:
+                suffix = {3: " · 最终保持", 4: " · 取消后保持"}.get(ptp["phase"], "")
+            mark(name + suffix, sample=ptp["arrival_sample"], rev=settled, leg=leg, cycles=ptp["cycles"])
+
+        # A zero-dwell reversal may already be adopted at this observation.
+        if new_leg and settled != revision:
+            endpoint()
         if phase not in (7, 9):
             adopted, arrived = None, False
         if revision and mode in range(1, len(MODES)):
             if revision != adopted:
-                mark(f"{MODES[mode]}{'给定' if adopted else '启动'}已采用 #{revision}", s.get("adopted_tick"))
+                mark(f"{MODES[mode]}{'给定' if adopted else '启动'}已采用 #{revision}", tick=s.get("adopted_tick"))
                 adopted, arrived = revision, False
-            if ready and not arrived:
+            if mode == 3 and s.get("host_ready") and not ptp.get("phase") and not arrived:
                 mark("位置到位")
-            arrived = ready
-        if e.get("exit_sample") != last_exit and e.get("exit_sample"):
-            mark("退出模式", sample=e["exit_sample"])
+                arrived = True
+        if new_leg and settled == revision:
+            endpoint()
+        exit_id = e.get("exit_sample")
+        # An entire STOPPING interval can fit between polls. A reset to
+        # zero outside an exit must not be interpreted as an event.
+        exiting = (phase == 10 and previous != 10) or (previous in (7, 9) and phase in (0, 8))
+        if previous is not None and exit_id is not None and (exiting or (exit_id and exit_id != last_exit)):
+            mark("退出模式", sample=exit_id)
         if phase != previous and phase in (0, 8, 11):
             mark({0: "已停止", 8: "READY", 11: "首故障"}[phase], sample=e.get("first_sample") if phase == 11 else None)
-        self.motion = phase, adopted, arrived, e.get("exit_sample")
-        self.pending.extend(labels)
+        self.motion = phase, adopted, arrived, exit_id
         if e.get("angle_switched") or e.get("speed_peaks"):
             self.report["motion"] = {k: e[k] for k in EXIT_EVIDENCE if k in e}
 

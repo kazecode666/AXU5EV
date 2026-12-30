@@ -8,6 +8,8 @@ import unittest
 import uuid
 
 from scripts.motor_control_studio.diagnostic_values import alignment_text
+from scripts.motor_control_studio.e42_recording import Evidence
+from scripts.motor_control_studio.experiments import marker_location
 from scripts.motor_control_studio.record_view import overview
 from scripts.motor_control_studio.telemetry import ADC_FLAT_COLUMNS, TREND_FLAGS, TrendCsv, export_trend, load_record
 from scripts.motor_control_studio.trend_reader import locate_tick
@@ -35,6 +37,96 @@ class Round(unittest.TestCase):
         self.assertIn("x_align 未知", overview(entry, [(0, unrelated)]))
         self.assertIn("x_align 未知", alignment_text(e, unrelated))
 
+    def test_event_frames(self):
+        identity = dict(boot=2, net_boot=3)
+        evidence = Evidence(identity)
+
+        def step(tick, sid, state, **kw):
+            e = dict(state=state, exit_sample=kw.pop("exit_sample", 0), first_sample=kw.pop("first_sample", None))
+            row = dict(identity, tick=tick, sample_id=sid % 2**32, groups=1, e4=e)
+            evidence.mark_motion(dict(row, **kw))
+            if evidence.report["markers"]:
+                return evidence.report["markers"][-1]
+
+        step(5000, -1500, 8)
+        start = step(45000, 2500, 9, adopted_mode=3, adopted_revision=1, adopted_tick=20000)
+        self.assertEqual((start["tick"], start["sample_id"]), (20000, 0))
+        self.assertEqual((start["observed"], start["observed_sample_id"]), (45000, 2500))
+        change = step(70000, 5000, 9, adopted_mode=3, adopted_revision=2, adopted_tick=50000)
+        self.assertEqual(change["sample_id"], 3000)
+        stop = step(90000, 7000, 10, exit_sample=5500)
+        self.assertEqual((stop["tick"], stop["sample_id"]), (75000, 5500))
+        fault = step(105000, 8500, 11, exit_sample=5500, first_sample=8000)
+        self.assertEqual((fault["tick"], fault["sample_id"]), (100000, 8000))
+        for phase, field in ((10, "exit_sample"), (8, "exit_sample"), (11, "first_sample")):
+            evidence = Evidence(identity)
+            step(5000, -500, 9)
+            step(20000, 1000, phase, **{field: 0})
+            marker = evidence.report["markers"][0]
+            self.assertEqual((marker["tick"], marker["sample_id"]), (10000, 0))
+        for extra in (dict(boot=1), dict(net_boot=4), dict(sample_id=1), dict(adopted_tick=9999),
+                      dict(adopted_tick=0), dict(tick=50000005)):
+            evidence = Evidence(identity)
+            step(5000, -500, 8)
+            row = dict(identity, tick=20000, sample_id=1000, groups=1, e4=dict(state=9),
+                       adopted_tick=10000, adopted_revision=1, adopted_mode=3)
+            evidence.mark_motion(dict(row, **extra))
+            self.assertIsNone(evidence.report["markers"][-1]["sample_id"])
+        old = dict(tick=20000, sample_id=2500, observed=45000, exact=True)
+        self.assertIn("未知", marker_location(old, {})[1])
+        self.assertNotIn("#2500", marker_location(old, {})[1])
+        self.assertIn("#0", marker_location(old, {20000: 0})[1])
+        self.assertIn("PC 观测", marker_location(dict(old, exact=False, tick=45000), {})[1])
+        self.assertEqual(marker_location(start, {}), (20000, "PL 20000 · 采样 #0"))
+        evidence = Evidence(identity)
+        step(5000, -500, 9)
+        unknown = step(20000, 1001, 11, first_sample=0)
+        self.assertIsNone(unknown["tick"])
+        self.assertIn("事件采样 #0 · PC 观测 20000 · 采样 #1001", marker_location(unknown, {})[1])
+
+    @unittest.skipUnless(os.getenv("E4_ARRIVALS"), "Requires test_e4_mode_pair --motion-only arrivals.json")
+    def test_controller_endpoints(self):
+        cases = json.loads(Path(os.environ["E4_ARRIVALS"]).read_bytes())
+        self.assertEqual(len(cases), 12)
+        for key, packets in cases.items():
+            with self.subTest(key=key):
+                ev = Evidence(packets[0])
+                path = self.out / (key + ".csv")
+                trend = TrendCsv(path, e4=True)
+                try:
+                    for packet in packets:
+                        row = dict(packet["sample"], **{k: packet[k] for k in
+                                   ("id", "boot", "net_boot", "e4", "r5_frame")})
+                        ev.sample(row)
+                        trend.append(row)
+                finally:
+                    trend.close()
+                saved = path.with_suffix(".json")
+                saved.write_text(json.dumps(ev.report))
+                events = [m for m in json.loads(saved.read_bytes())["markers"] if "leg" in m]
+                legs = [2, 3, 2, 3]
+                if key == "first-a":
+                    legs.insert(0, 1)
+                elif key.startswith("cancel"):
+                    legs = legs[:int(key.split("-")[2])-1]
+                self.assertEqual([m["leg"] for m in events], legs)
+                self.assertEqual(len(set(m["revision"] for m in events)), len(events))
+                self.assertEqual(events[-1]["cycles"], legs.count(3))
+                self.assertEqual(events[-1]["cycles"], packets[-1]["sample"]["ptp_cycles"])
+                for event in events:
+                    tick, label = marker_location(event, {})
+                    self.assertIsNotNone(event["tick"])
+                    self.assertIn(f"#{event['sample_id']}", label)
+                    _, rows, _ = locate_tick(path, tick)
+                    r = next(r for _, r in rows if r and r["tick"] == event["observed"])
+                    p = r["e4"]["ptp"]
+                    self.assertEqual((event["sample_id"], event["revision"]), (p["arrival_sample"], p["arrival_revision"]))
+                    if key.startswith("dwell") and event is not events[-1]:
+                        polled = next(q["sample"] for q in packets if q["sample"]["tick"] == r["tick"])
+                        self.assertFalse(polled["host_ready"])
+                        self.assertLess(tick, r["adopted_tick"])
+                print(key, [m["label"] for m in events], events[-1]["cycles"])
+
     def test_wrap_and_missing_lanes(self):
         path = self.out / "trend.csv"
         stream = TrendCsv(path, e4=True)
@@ -46,6 +138,7 @@ class Round(unittest.TestCase):
                                    **dict.fromkeys(TREND_FLAGS, False)))
         finally:
             stream.close()
+        self.assertEqual(len(locate_tick(path, 400 * 5000 + 1)[0]), 1)
         pages, samples, _ = locate_tick(path, 401 * 5000)
         self.assertEqual(len(pages), 2)
         t, sample = samples[0]
