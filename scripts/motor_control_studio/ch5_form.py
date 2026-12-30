@@ -481,16 +481,18 @@ class BusForm(QGroupBox):
         if self.panel.applied.mask & 16 or any(self.windows) or any(f.text() for row in self.inputs for f in row):
             return
         w = self.studio
-        try:
-            result = (load_pending(w.library.root, w.identity, self.chain.text()) or
-                      load_calibration(w.library.root, w.identity, self.chain.text()))
-        except (OSError, ValueError) as exc:
-            self.persist.setText(f"未载入 CH5 待下发配置 · {exc}")
-            return
-        if result:
-            self.populate(result)
-            self.review_pending()
-            self.persist.setText(f"已接受的实测结果 · {result['source']} · 待确认同一套实物，未下发")
+        for load in (load_calibration, load_pending):
+            try:
+                result = load(w.library.root, w.identity, self.chain.text())
+            except (OSError, ValueError) as exc:
+                self.persist.setText(f"未载入 CH5 标定 · {exc}")
+                continue
+            if result:
+                self.populate(result)
+                self.review_pending()
+                source = result.get("record_file", "待下发 P3.json")
+                self.persist.setText(f"{source} · {result['source']} · 待确认同一套实物，未下发")
+                return
 
     def review_pending(self):
         self.reviewed.setText("三点实测复核已接受 · 应用时确认同一套实物")

@@ -239,6 +239,37 @@ class Flow(unittest.TestCase):
         self.run_unified(False, bus=True, normal_end=True, power=True, delivery="unrecorded")
 
     @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
+    def test_ch5_sources(self):
+        for delivery in ("unrecorded", "recorded"):
+            for source in ("both", "bad_pending", "bad_latest", "pending", "mismatch"):
+                with self.subTest(delivery=delivery, source=source):
+                    self.run_unified(False, bus=True, normal_end=True, power=True, delivery=delivery, source=source)
+
+    @staticmethod
+    def prepare_sources(w, pending, source):
+        from test_ch5 import PAIRS, sample
+        from scripts.motor_control_studio.ch5 import fit
+        from scripts.motor_control_studio.ch5_window import stats
+        from scripts.motor_control_studio.ch5_store import save_calibration
+
+        if source == "pending":
+            return
+        windows = [dict(stats([sample(i*10+j, n+int(j == 3)) for j in range(4)], w.identity,
+                              record="模拟-01", supply="模拟"), voltage_v=PAIRS[i][0], chain="")
+                   for i, n in enumerate((4196, 12388, 15460))]
+        result = fit(PAIRS, False, reviewed=True, windows=windows)
+        path = save_calibration(w.library.root, result, w.identity, "")
+        if source == "bad_pending":
+            pending.write_bytes(b"{")
+        elif source == "bad_latest":
+            path.with_name("99999999_235959_000000.json").write_bytes(b"{")
+        elif source == "mismatch":
+            for file, field in ((path, "adc_range"), (pending, "chain")):
+                data = json.loads(file.read_bytes())
+                data["profile"][field] = "另一套"
+                file.write_text(json.dumps(data), encoding="utf8")
+
+    @unittest.skipUnless(os.environ.get("E4_TEST_PENDING"), "Requires the local, accepted P3 proposal")
     def test_servo(self):
         self.run_unified(False, bus=True, normal_end=True, power=True, delivery="servo")
 
@@ -627,7 +658,9 @@ class Flow(unittest.TestCase):
         self.assertEqual([r["action"] for r in traffic if r["verb"] == "command"],
                          [Action.LAMP, *sequence, Action.CH5_EXIT, *sequence, Action.STOP])
 
-    def check_delivery(self, w, board, traffic, replies, confirm, samples, phase_offset, new_trend, case):
+    def check_delivery(self, w, board, traffic, replies, confirm, samples, phase_offset, new_trend, case, source):
+        historical = source in ("both", "bad_pending", "bad_latest")
+        gain, bias = (51200, 6569984) if historical else (57638, 16013616)
         from scripts.motor_control_studio.telemetry import export_csv, load_record
         a, e = w.an706_panel, w.e4
         before = a.applied
@@ -649,7 +682,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(a.bus.context[-1], a.applied)
         self.assertEqual(a.applied, before)
         e.apply_bus.click()
-        self.assertTrue(e.pending and "同一套实物" in e.prompt.text() and "57638" in e.prompt.text())
+        self.assertTrue(e.pending and "同一套实物" in e.prompt.text() and str(gain) in e.prompt.text())
         e.cancel()
         samples(2)
         self.assertFalse(any(x["verb"] == "an706-bus" for x in traffic))
@@ -661,21 +694,22 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app19 rejected G24+1, unsaved", flush=True)
+            print("PASS app20 rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
         self.assertEqual(sum(x["verb"] == "an706-bus" for x in traffic), 1)
         self.assertEqual((before.cal_version, before.biases[:3]), (a.applied.cal_version, a.applied.biases[:3]))
-        self.assertEqual((w.latest["e4"]["bus_gain_q24"], a.applied.biases[4]), (57638, 16013616))
+        self.assertEqual((w.latest["e4"]["bus_gain_q24"], a.applied.biases[4]), (gain, bias))
         lane = w.latest["adc_lanes"][4]
         self.assertEqual((lane["active_version"], lane["sample_version"]), (3, 3))
-        self.assertAlmostEqual(w.latest["vdc_v"], (lane["raw"] - 16013616/65536)*57638/2**24, places=6)
-        until(lambda: bool(list((w.library.root / "CH5标定").glob("*.json"))))
+        self.assertAlmostEqual(w.latest["vdc_v"], (lane["raw"] - bias/65536)*gain/2**24, places=6)
+        until(lambda: not w.library.jobs.pending and bool(list((w.library.root / "CH5标定").glob("*.json"))))
         from scripts.motor_control_studio.ch5_store import load_calibration
         history = load_calibration(w.library.root, w.identity, "")
         self.assertFalse(history["reviewed"] or history["eligible"])
-        self.assertTrue(all(p["firmware_commit"] != ALIGNMENT_FIRMWARE for p in history["windows"]))
+        self.assertEqual(history["gain_q24"], gain)
+        self.assertTrue(all((p["firmware_commit"] == ALIGNMENT_FIRMWARE) == historical for p in history["windows"]))
         if case == "unrecorded":
             self.assertIsNone(w.trend_file)
             self.assertIsNone(w.experiments.pc)
@@ -694,7 +728,7 @@ class Flow(unittest.TestCase):
         w.identity = current
         e.refresh()
         self.assertTrue(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app19", case, "mask=23 version=3 G24=57638 B16=16013616 PREPARE ready", flush=True)
+        print("PASS app20", case, f"mask=23 version=3 G24={gain} B16={bias} PREPARE ready", flush=True)
         if case not in ("correct", "modes", "fault", "motion", "servo"):
             return
         confirm(w.actions[Action.PREPARE])
@@ -881,7 +915,7 @@ class Flow(unittest.TestCase):
         self.assertFalse(w.actions[Action.START].isEnabled())
 
     def run_unified(self, stop_before_lamp, restart=False, bus=False, normal_end=False, repower=False,
-                    ch4=False, fractional=False, direct=False, relay=False, power=False, delivery=None):
+                    ch4=False, fractional=False, direct=False, relay=False, power=False, delivery=None, source=None):
         root = ROOT / ".runtime/e4/qt_unified" / uuid.uuid4().hex
         root.mkdir(parents=True)
         print("Output", root, flush=True)
@@ -1064,6 +1098,8 @@ class Flow(unittest.TestCase):
                 w.connect_button.click()
                 until(lambda: w.control and w.latest)
                 w.worker.event.connect(lambda topic, data: traffic.append(data) if topic == "traffic" else None)
+                if source:
+                    self.prepare_sources(w, target, source)
                 boots = w.identity["boot"], w.identity["net_boot"]
                 self.assertEqual(w.identity["application_id"], 0x45344108)
                 self.assertEqual(w.identity["pl_interface_id"], 0x45345006)
@@ -1189,7 +1225,17 @@ class Flow(unittest.TestCase):
                     self.assertTrue(a.apply.isEnabled())
                     self.assertIn("CH5", w.reason.text())
                     if delivery:
-                        return self.check_delivery(w, board, traffic, replies, confirm, samples, phase_offset, new_trend, delivery)
+                        if source:
+                            self.assertEqual(bool(w.trend_file), delivery == "recorded")
+                            self.assertTrue(a.bus.pending_checked)
+                            self.assertFalse(any(x["verb"] == "an706-bus" for x in traffic))
+                            print("CH5 source", delivery, source, a.bus.persist.text(), flush=True)
+                            if source == "mismatch":
+                                self.assertFalse(a.bus.draft or e.apply_bus.isEnabled() or any(a.bus.windows))
+                                return
+                            self.assertIn("P3.json" if source == "pending" else "模拟-01", a.bus.persist.text())
+                        return self.check_delivery(w, board, traffic, replies, confirm, samples, phase_offset,
+                                                   new_trend, delivery, source)
                     if relay:
                         self.relay_cycles(w, board, samples, phase_offset, root, traffic, confirm, relay)
                         break
