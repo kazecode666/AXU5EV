@@ -314,6 +314,40 @@ class Scope(unittest.TestCase):
             self.w, self.wire = self.ui.setup_ui(False)
         self.addCleanup(self.ui.doCleanups)
 
+    def test_encoder_hold(self):
+        w, wire = self.w, self.wire
+        w.e4.deck.pick(Mode.POSITION)
+        w.nav[3].click()
+        p = w.position_page
+        wire.mode = Mode.POSITION
+        wire.selected = wire.confirmed = wire.run = 5
+        wire.phase, wire.aligned, wire.contact, wire.charge = 9, True, True, True
+        self.ui.phase(9)
+        w.e4.gate.open(False)
+        w.an706_panel.applied = fixtures.AppliedConfig(23, 1, (0,)*5, wire.qep_epoch, 2, 3)
+        p.kind.setCurrentIndex(1)
+        x = p.edits["position_mm"]
+        for count, decimal in ((350, "0.35"), (-350, "-0.35"), (700, "0.70"), (7100, "7.10")):
+            with self.subTest(count=count):
+                wire.target = wire.position = count * .001
+                wire.position_sample.update(qep_count=count)
+                wire.pos_ready = True
+                wire.ptp.update(phase=0, tick=0)
+                p.view.setCurrentIndex(0)
+                until(lambda: p.move.isEnabled() and p.origin == wire.target)
+                x.setFocus()
+                x.selectAll()
+                QTest.keyClicks(x, decimal)
+                until(lambda: not p.preview_draw.isActive())
+                self.assertNotEqual(p.origin, float(decimal))
+                self.assertEqual(p.charts.rows[0][1]["position_ref_mm"], float(decimal))
+                before = len(wire.actions())
+                QTest.mouseClick(p.move, LEFT)
+                self.assertNotIn("预览已更新", p.receipt.text())
+                until(lambda: p.accepted and p.view.currentIndex() == 1)
+                self.assertEqual(wire.actions()[before:], [Action.PTP])
+                self.assertEqual(wire.target, float(decimal))
+
     @unittest.skipUnless(os.environ.get("E4_ERT_MOTION"), "Set E4_ERT_MOTION to the generated ERT motion CSV")
     def test_model(self):
         """Display a real generated-model output; feedback is an ideal speed-tracking injection."""

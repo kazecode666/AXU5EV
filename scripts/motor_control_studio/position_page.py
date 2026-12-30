@@ -11,7 +11,7 @@ from .motion_limit import MotionLimit, number
 from .panels import button, label
 from .style import set_alert
 from .telemetry import PANELS, TICK_HZ, display_value
-from .trajectory import preview
+from .trajectory import preview, same_position
 
 
 FIELDS = (
@@ -263,12 +263,12 @@ class PositionPage(QWidget):
         sample = w.e4.fresh_sample()
         if not w.e4.active or not self.move.isEnabled() or not self.valid_task(sample):
             return
-        if (not position_ready(w.fresh_status(), sample) or self.origin is None
-                or self.origin != sample.get("adopted_position_mm")):
+        if (not position_ready(w.fresh_status(), sample)
+                or not same_position(self.origin, sample.get("adopted_position_mm"))):
             return
         if not self.view.currentIndex() and self.charts.rows:
             shown = self.charts.rows[0][1]["position_ref_mm"]
-        if self.origin != shown:
+        if not same_position(self.origin, shown):
             if not self.view.currentIndex():
                 self.plot_preview()
             self.receipt.setText("预览已更新 · 请核对起点与方向")
@@ -397,7 +397,7 @@ class PositionPage(QWidget):
             item.setText(value)
         start = target if target is not None else position
         # A new adopted endpoint changes the draft even with a fixed viewport.
-        if self.task and (self.plan is None or start is not None and start != self.origin):
+        if self.task and (self.plan is None or start is not None and not same_position(start, self.origin)):
             self.origin = start
             self.plan = preview(start or 0., self.task)
             self.offline = start is None

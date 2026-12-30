@@ -39,6 +39,10 @@ def segment(start, end, v_traj, a_traj, j_traj):
     return Segment(start, end, v, ramp, 2*ramp + max(0., d/v - ramp))
 
 
+def same_position(a, b):
+    return a is not None and b is not None and abs(a - b) <= 1e-12
+
+
 def preview(start, task):
     """Preview up to three round trips. Count only A→B→A, without arrival waits."""
     settings = task["v_traj"], task["a_traj"], task["j_traj"]
@@ -75,7 +79,7 @@ def preview(start, task):
     back = segment(b, a, *settings)
     peak = out.peak
     route = f"A {a:g} → B {b:g} → A {a:g} mm"
-    if abs(start-a) > 1e-12:
+    if not same_position(start, a):
         append(initial, dwell)
         peak = max(peak, initial.peak)
         route = f"首段 {start:g} → A · " + route
