@@ -1376,11 +1376,21 @@ static void servo_case(const char *name)
         if (mode == AX05A_POSITION)
             assert(fabs(AXU5EV_Motor_Control_System_Y.runtime_frame[12] - .1) < 1e-9);
     }
+    if (mode != AX05A_CURRENT) ok(AX05A_HALT); /* PAUSE also takes over an unfinished HALT. */
     ok(AX05A_PAUSE);
-    advance_frames(8);
-    assert(e4.state == E4_READY && (simulated_drive & 15) == 1 && pl.io_enable && aligned);
-    ok(AX05A_SERVO);
-    advance_frames(20);
+    unsigned outputs = 7;
+    for (unsigned i = 0; i < 28; ++i) {
+        if (i == 8) {
+            assert(e4.state == E4_READY && (simulated_drive & 15) == 1 && aligned);
+            ok(AX05A_SERVO);
+        }
+        advance_frames(1);
+        const unsigned stage = simulated_drive & 7;
+        assert(safety.armed && pl.io_enable && (stage & 1) && aligned && referenced);
+        if ((outputs & 15) != stage) outputs = (outputs << 4) | stage;
+    }
+    printf("PAUSE + SERVO observed stages=%x\n", outputs);
+    assert(outputs == 0x73137);
     assert(e4.state == E4_RUN && (simulated_drive & 15) == 15 && !pl.offered_iq);
     ok(AX05A_PWM_OFF); /* compatibility only */
     advance_frames(500);
