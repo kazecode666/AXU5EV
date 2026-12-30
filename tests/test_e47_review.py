@@ -4,13 +4,15 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
 from statistics import mean
 import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 from zipfile import ZipFile
 
-from test_motor_control_studio import QApplication, QFontDatabase, QSettings, QTest, ROOT, Studio, style, until
+from test_motor_control_studio import QApplication, QFontDatabase, QSettings, QTest, Qt, ROOT, Studio, style, until
+from scripts.motor_control_studio.e42_recording import Evidence
 from scripts.motor_control_studio.telemetry import load_record
 from scripts.motor_control_studio.e4 import Action, E4Panel
 
@@ -132,9 +134,9 @@ class Replay(unittest.TestCase):
                 e, r = w.experiments, w.records
                 self.assertEqual(sum(not e.list.item(i).isHidden() for i in range(e.list.count())), 1)
 
-                def jump(title):
+                def jump(title, path=pc):
                     e.files.setChecked(False)
-                    e.select_path(str(pc))
+                    e.select_path(str(path))
                     labels = [e.jump.itemText(i) for i in range(e.jump.count())]
                     index = next(i for i, label in enumerate(labels) if label.startswith(title))
                     e.jump.setCurrentIndex(index)
@@ -164,6 +166,8 @@ class Replay(unittest.TestCase):
                     self.assertEqual(r.raw_path, pc)
                 self.assertEqual(r.charts.fault_tick, tick)
                 self.assertIn("已定位到退出超时", r.file_state.text())
+                self.assertIn("早 41.900 毫秒", r.file_state.text())
+                self.assertEqual(w.notice.text(), r.file_state.text())
                 check_stats("fault")
                 print("fault time", r.file_state.text(), flush=True)
                 QTest.qWait(100)
@@ -208,6 +212,59 @@ class Replay(unittest.TestCase):
                     self.assertTrue(any(n.endswith("trend.csv") for n in archive.namelist()))
                 QTest.qWait(200)
                 self.assertTrue(w.grab().save(str(out / "export.png")))
+
+                observed = "已定位到首次观测到该状态的位置"
+                jump("待运行")
+                self.assertIn(observed, r.file_state.text())
+                self.assertEqual(w.notice.text(), r.file_state.text())
+                ready = next(m for m in meta[0]["e42"]["markers"] if m["label"] == "READY")
+                self.assertIn(f"首次观测 tick {ready['observed']}", r.file_state.toolTip())
+                self.assertIn("待运行", e.timeline.toPlainText())
+                self.assertNotIn("READY", e.timeline.toPlainText())
+                self.assertIn("READY", e.details.toPlainText())
+                print("ready", r.file_state.text(), r.file_state.toolTip(), flush=True)
+                self.assertTrue(w.grab().save(str(out / "observed.png")))
+
+                # Import just the raw files, without manifests or a shared round.
+                trend, capture = out / "独立记录.csv", out / "独立捕获.ndjson"
+                for original, path, source, title in ((pc, trend, "PC 趋势", "全程记录"),
+                                                       (step, capture, "Trace", "单次捕获")):
+                    copyfile(original, path)
+                    r.open_record(path)
+                    until(lambda: not r.csv_job, 25)
+                    entry = e.index[str(path)]
+                    self.assertIsNone(e.group(entry))
+                    self.assertEqual(entry["source"], source)
+                    for text in (e.list.currentItem().text(), e.heading.text(), e.overview.toPlainText()):
+                        self.assertIn(title, text)
+                        self.assertNotIn(source, text)
+                    print("import", e.list.currentItem().text(), flush=True)
+                for i in range(e.list.count()):
+                    e.list.item(i).setCheckState(Qt.CheckState.Unchecked)
+                w.library.export_round()
+                self.assertIn("请先", w.notice.text())
+                self.assertIn("全程记录和单次捕获", w.notice.text())
+                for path in (trend, capture):
+                    e.select_path(str(path))
+                    e.list.currentItem().setCheckState(Qt.CheckState.Checked)
+                e.start_compare()
+                self.assertIn("请选择同类记录", w.notice.text())
+                self.assertIn("全程记录和单次捕获", w.notice.text())
+                self.assertTrue(w.grab().save(str(out / "imports.png")))
+
+                # Same seek point, different provenance. Exercise both shortcut and event rows.
+                at = int(rows[110][key])
+                e.index[str(trend)]["e42"] = dict(Evidence({}).report, markers=[
+                    dict(label="电流启动已采用 #1", tick=at, observed=at, exact=True),
+                    dict(label="位置启动已采用 #2", tick=at, observed=at, exact=False),
+                    dict(label="位置到位", observed=at, exact=True),
+                ])
+                for title, message in (("电流闭环", "正好采到事件时刻"), ("电流启动", "正好采到事件时刻"),
+                                       ("位置闭环", observed), ("位置启动", observed), ("位置到位", observed)):
+                    jump(title, trend)
+                    self.assertIn(message, r.file_state.text())
+                    self.assertEqual(w.notice.text(), r.file_state.text())
+                    print("seek", r.file_state.text(), flush=True)
             finally:
                 w.close()
                 QTest.qWait(100)

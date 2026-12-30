@@ -2022,6 +2022,8 @@ class Studio(QMainWindow):
             self.experiments.trace = self.library.pending_trace or Capture(self)
             self.library.pending_trace = None
             self.experiments.trace.capture_id = data
+            if self.experiments.trace.evidence:
+                self.experiments.trace.evidence.prior_fault = self.fault_capture.key
             self.library.checkpoint(self.experiments.trace, "高速记录中")
         elif topic == "trace":
             self.experiments.trace_response(data)

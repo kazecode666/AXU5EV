@@ -99,7 +99,9 @@ class BundleTest(unittest.TestCase):
         self.assertGreaterEqual(self.e.list.viewport().height(), self.e.list.sizeHintForRow(0))
         self.assertTrue(self.button.visibleRegion().contains(self.button.rect().center()))
         self.check(self.pc)
+        self.assertIn("全程记录", self.e.list.currentItem().text())
         self.check(self.trace)
+        self.assertIn("单次捕获", self.e.list.currentItem().text())
         self.e.compare.click()
         self.assertIn("请选择同类记录", self.w.notice.text())
         before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.w.library.root.glob("*/*/*") if p.is_file()}
@@ -172,20 +174,30 @@ class BundleTest(unittest.TestCase):
         until(lambda: not self.w.library.jobs.pending)
         self.e.select_path(str(self.other))
 
-    def late_fault(self, retry):
+    def late_fault(self, retry, new_fault=False):
         w, e = self.w, self.e
-        fault = dict(first_reason=17, first_sample=503, first_state=10, step=2, exit_mode=1)
-        reply = dict(boot=8, net_boot=3, e4=fault, sample=dict(groups=2, tick=84050, sample_id=503))
-        owner = Capture(w)
-        owner.path, owner.record = self.other, self.round_pc()
-        owner.evidence = Evidence(self.device)
-        owner.evidence.report["first_fault"] = fault
-        e.begin_pc(owner)
-        w.trend_file = SimpleNamespace(path=self.other, close=self.other.stat)
         fc = w.fault_capture
-        with patch.object(w, "send") as send:
+        fault = dict(first_reason=17, first_sample=503, first_state=10, step=2, exit_mode=1, state=11, flags=0)
+        reply = dict(boot=8, net_boot=3, e4=fault, sample=dict(groups=2, tick=84050, sample_id=503))
+
+        def begin(path, entry):
+            cap = Capture(w)
+            cap.path, cap.record = path, entry
+            cap.evidence = Evidence(self.device)
             w.identity = self.device
-            fc.observe("status", reply)
+            e.begin_pc(cap)
+            w.trend_file = SimpleNamespace(path=path, close=path.stat)
+            return cap.evidence.report
+
+        def observe(frame, latch, sample=None):
+            topic = "sample" if sample else "status"
+            packet = dict(boot=8, net_boot=3, e4=latch, r5_frame=frame, **(sample or {}))
+            e.observe_packet(topic, packet)
+            fc.observe(topic, packet)
+
+        with patch.object(w, "send") as send:
+            begin(self.other, self.round_pc())
+            observe(1, fault)
             if retry:
                 fc.observe("fault-sample", dict(error="offline"))
                 self.assertIn("重试", fc.text())
@@ -194,11 +206,15 @@ class BundleTest(unittest.TestCase):
             until(lambda: not w.library.jobs.pending)
             e.select_path(str(self.other))
             self.assertIn("首次故障详情未保存", self.click(self.target, prompt=False))
-            newer = Capture(w)
-            newer.record = dict(self.e.index[str(self.pc)], device=self.device, round_id="next")
-            newer.path, newer.evidence = self.pc, Evidence(self.device)
-            e.begin_pc(newer)
-            w.identity = self.device
+            entry = dict(e.index[str(self.pc)], device=self.device, round_id="next")
+            entry.pop("e42")
+            write_manifest(self.pc.parent, entry)
+            report = begin(self.pc, entry)
+            observe(2, fault)
+            observe(3, fault, reply["sample"])
+            self.assertIsNone(report["first_fault"])
+            self.assertEqual(report["baseline"]["first_sample"], 503)
+            self.assertFalse(report["markers"])
             if retry:
                 fc.click()
             fc.observe("fault-sample", dict(reply, boot=9))
@@ -212,30 +228,59 @@ class BundleTest(unittest.TestCase):
                 fc.click()
             else:
                 fc.observe("fault-sample", reply)
-            w.identity = {}
             until(lambda: not w.library.jobs.pending)
             self.assertEqual(fc.saved.parent, self.other.parent)
             self.assertEqual(send.call_count, 2 if retry else 1)
-            self.assertNotIn("fault_sample", newer.evidence.report)
+            self.assertNotIn("fault_sample", report)
             self.assertEqual(e.index[str(self.other)]["e42"]["fault_sample"], fc.packet)
-            e.pc = None
-        self.reopen()
-        self.assertIn("首次故障已保存", e.overview.toPlainText())
-        self.assertIn("已打包 1 份记录", self.click(self.target))
-        with ZipFile(self.target) as z:
-            self.assertEqual(len(z.namelist()), 3)
-            manifest, = [n for n in z.namelist() if n.endswith(META)]
-            sidecar, = [n for n in z.namelist() if n.endswith(fc.saved.name)]
-            data = json.loads(z.read(manifest))
-            self.assertEqual(data["round_id"], "original")
-            self.assertEqual(data["e42"]["fault_sample"], json.loads(z.read(sidecar)))
-            self.assertEqual(data["e42"]["fault_sample"]["sample"]["sample_id"], 503)
+            if new_fault:
+                observe(4, dict(state=0, flags=0, first_reason=0, first_sample=0))
+                current = dict(fault, first_sample=1503)
+                sample = dict(groups=2, tick=94050, sample_id=1503)
+                observe(5, current, sample)
+                fc.observe("fault-sample", dict(reply, e4=current, sample=sample))
+                until(lambda: not w.library.jobs.pending)
+                self.assertEqual(fc.saved.parent, self.pc.parent)
+                self.assertEqual([m["sample_id"] for m in report["markers"] if m["label"] == "首故障"], [1503])
+            w.identity = {}
+            w.stop_trend()
+            until(lambda: not w.library.jobs.pending)
+
+        for attempt in range(2):
+            if attempt:
+                self.reopen()
+            for path, group, sid in ((self.other, "original", 503), (self.pc, "next", 1503 if new_fault else None)):
+                e.select_path(str(path))
+                if sid:
+                    self.assertIn("首次故障已保存", e.overview.toPlainText())
+                target = self.root / f"{group}-{attempt}.zip"
+                self.assertIn("已打包 1 份记录", self.click(target))
+                with ZipFile(target) as z:
+                    manifest, = [n for n in z.namelist() if n.endswith(META)]
+                    data = json.loads(z.read(manifest))
+                    self.assertEqual(data, json.loads((path.parent / META).read_bytes()))
+                    self.assertEqual(data["round_id"], group)
+                    report = data["e42"]
+                    events = [v["first_sample"] for v in report["events"] if v["kind"] == "first_fault"]
+                    self.assertEqual(events, [sid] if sid else [])
+                    self.assertEqual(len(z.namelist()), 3 if sid else 2)
+                    if sid:
+                        sidecar, = [n for n in z.namelist() if f"fault_8_{sid}_" in n]
+                        self.assertEqual(report["first_fault"]["first_sample"], sid)
+                        self.assertEqual(report["fault_sample"], json.loads(z.read(sidecar)))
+                        self.assertEqual(report["fault_sample"]["sample"]["sample_id"], sid)
+                    else:
+                        self.assertIsNone(report["first_fault"])
+                        self.assertNotIn("fault_sample", report)
 
     def test_late_fault_after_stop_and_new_record(self):
         self.late_fault(False)
 
     def test_fault_retry_after_stop_and_new_record(self):
         self.late_fault(True)
+
+    def test_new_fault_after_previous_latch_clears(self):
+        self.late_fault(False, new_fault=True)
 
     def test_fault_without_recording_stays_standalone(self):
         w = self.w

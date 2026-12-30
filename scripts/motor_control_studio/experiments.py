@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPlainTextEdit, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from .diagnostic_values import first_cause
+from .diagnostic_values import first_cause, history_text
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, armed_window, button, label, window_profile, window_span
@@ -225,9 +225,13 @@ class Comparison(QWidget):
         self.write(path, self.key, self.lines)
 
 
+def event_tick(marker):
+    return marker.get("tick") if marker.get("exact") else None
+
+
 def marker_location(marker, frames):
     """Return the seek tick and a label that keeps observation and event evidence separate."""
-    tick = marker.get("tick") if marker.get("exact") else None
+    tick = event_tick(marker)
     observed = marker.get("observed", marker.get("tick"))
     sample = marker.get("sample_id")
     if "observed_sample_id" not in marker and observed != tick:
@@ -253,6 +257,7 @@ class Experiments(QSplitter):
         self.trace_pending = False
         self.next_poll = 0
         self.path_role = Qt.ItemDataRole.UserRole
+        self.exact_role = Qt.ItemDataRole.UserRole + 1
         self.index = json.loads(w.settings.value("experiments", "{}"))
         self.setChildrenCollapsible(False)
         sidebar = QFrame(objectName="paper")
@@ -483,7 +488,8 @@ class Experiments(QSplitter):
         ref = data.get("trigger_reference", "")
         if data.get("source") == "PC 趋势":
             span = re.search(r"PC 计时 (\d+(?:\.\d+)?) s", data.get("sampling", ""))
-            return "整次实验" + (" · " + Experiments.duration(float(span[1])) if span else "")
+            name = "整次实验" if Experiments.group(data) else "全程记录"
+            return name + (" · " + Experiments.duration(float(span[1])) if span else "")
         if not info.get("triggered"):
             return "单次捕获"
         name = ("对齐卸流" if "对齐" in ref else "开始卸流") if info.get("unload_trigger") else (
@@ -533,7 +539,7 @@ class Experiments(QSplitter):
                 break
 
     def title(self, item, data):
-        title = self.action_title(data) if self.group(data) else data["source"]
+        title = self.action_title(data)
         item.setText(f"{data.get('category', '本机')}   /   {data['name']}\n{data['time'][:19]}   ·   {title}")
         item.setToolTip(item.data(Qt.ItemDataRole.UserRole) + "\n" + data["note"])
 
@@ -605,7 +611,7 @@ class Experiments(QSplitter):
         entries = list(data["events"])
         report = data.get("e42") or {}
         entries.extend(f"{row.get('time', '')}   {row['origin']}" for row in report.get("events", ()) if "origin" in row)
-        self.timeline.setPlainText("\n\n".join(entries) or "无关联事件")
+        self.timeline.setPlainText(history_text("\n\n".join(entries)) or "无关联事件")
         saved = data.get("analyses") or []
         self.analysis_info.setPlainText("\n".join(f"{a.get('pair', '未知')}  ·  {a.get('samples', '—')} 点"
                                                    for a in saved if isinstance(a, dict)) or "打开波形，选择有效参考与反馈区间。点率不足时无法判断带宽。")
@@ -625,7 +631,7 @@ class Experiments(QSplitter):
             info = entry.get("capture") or {}
             if info.get("triggered") and same_boot(info):
                 if entry.get("file"):
-                    events.append((info["trigger_tick"], self.action_title(entry), ("open", path)))
+                    events.append((info["trigger_tick"], self.action_title(entry), ("open", path), None, None))
                 frames[info["trigger_tick"]] = info["trigger_id"]
                 markers.append(dict(label=f"单次捕获 #{entry['capture_id']} 触发", tick=info["trigger_tick"], exact=True))
         packet = report.get("fault_sample") or {}
@@ -634,22 +640,25 @@ class Experiments(QSplitter):
             frames[fault["tick"]] = fault["sample_id"]
             markers = [m for m in markers if m["label"] != "首故障"]
             markers.append(dict(label="首故障拍", tick=fault["tick"], exact=True))
+        items = []
         for m in markers:
-            label = m["label"]
-            tick, _ = marker_location(m, frames)
+            label = history_text(m["label"])
+            tick, when = marker_location(m, frames)
+            exact = event_tick(m) is not None
+            items.append((tick, label, tick, exact, when))
             if "启动已采用" in label:
                 mode = label.split("启动")[0]
-                events.append((tick, "初始对齐" if mode == "对齐" else mode + "闭环" if mode != "电压" else "电压开环", tick))
+                title = "初始对齐" if mode == "对齐" else mode + "闭环" if mode != "电压" else "电压开环"
+                events.append((tick, title, tick, exact, when))
             if label.startswith("首故障"):
                 fault = report.get("first_fault") or {}
                 text = "退出超时" if fault.get("first_reason") == 17 and fault.get("first_state") == 10 else "查看故障前后"
-                events.append((tick, text, tick))
-        for _, title, target in sorted(events, key=lambda event: event[0]):
-            self.jump.addItem(title, target)
-        items = [(marker_location(m, frames), m["label"]) for m in markers]
-        for (tick, when), label in sorted(items, key=lambda item: item[0][0]):
-            self.jump.addItem(label, tick)
-            self.jump.setItemData(self.jump.count() - 1, when, Qt.ItemDataRole.ToolTipRole)
+                events.append((tick, text, tick, exact, when))
+        for group in (events, items):
+            for _, title, target, exact, when in sorted(group, key=lambda item: item[0]):
+                self.jump.addItem(title, target)
+                self.jump.setItemData(self.jump.count() - 1, exact, self.exact_role)
+                self.jump.setItemData(self.jump.count() - 1, when, Qt.ItemDataRole.ToolTipRole)
 
     def jump_to(self, index):
         tick = self.jump.itemData(index)
@@ -664,7 +673,8 @@ class Experiments(QSplitter):
                 self.w.report(self.action_title(self.index[child]) + " · 历史波形")
         elif tick is not None and key in self.index:
             self.grouped_child = None
-            self.w.records.locate_tick(Path(key), tick, self.jump.itemText(index))
+            self.w.records.locate_tick(Path(key), tick, self.jump.itemText(index),
+                                       exact=self.jump.itemData(index, self.exact_role))
 
     def show_overview(self, key, data):
         # Historical entries used PC stopwatch time, including the entire
@@ -687,8 +697,8 @@ class Experiments(QSplitter):
         self.overview.setToolTip(data.get("sampling", ""))
         if data.get("source") == "Trace":
             data = dict(data, sampling=data["sampling"].split(" · PL tick")[0])
-        overview = record_view.overview(data, rows)
-        overview = overview.replace("·   PC 趋势", "·   整次实验").replace("·   Trace", "·   单次捕获")
+        source = "整次实验" if self.group(data) and data["source"] == "PC 趋势" else history_text(data["source"])
+        overview = record_view.overview(dict(data, source=source), rows)
         self.overview.setPlainText(prefix + overview)
 
     def page_ready(self, path, segment):
@@ -878,7 +888,7 @@ class Experiments(QSplitter):
                 sources.add(self.index[path]["source"])
                 files.append((self.index[path]["name"], Path(path)))
         if len(sources) > 1:
-            self.w.report("请选择同类记录，PC 趋势和控制器高速采集须分别比较。")
+            self.w.report("请选择同类记录，全程记录和单次捕获须分别比较。")
             return
         if len(files) < 2:
             self.w.report("请勾选至少两次实验。")
@@ -913,6 +923,8 @@ class Experiments(QSplitter):
 
     def begin_pc(self, cap):
         self.pc = self.last_round = cap
+        if cap.evidence:
+            cap.evidence.prior_fault = self.w.fault_capture.key
         if self.w.e4.active:
             # Preserve the rolling waveform but only label the current recording.
             self.w.charts.event_session = cap.time
@@ -1039,7 +1051,7 @@ class Experiments(QSplitter):
             if data.get("active"):
                 state = armed_window(data) or "采集中"
             elif waiting and r.drive_armed:
-                state = "待下载 · 先回 READY 或停机"
+                state = "待下载 · 先回待运行或停机"
             tail = f" · 采集漏 {data['missed']} 拍" if data.get("missed") else ""
             if data.get("control_missing"):
                 tail += f" · 缺控制回读 {data['control_missing']}"

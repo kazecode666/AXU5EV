@@ -152,7 +152,7 @@ class Records(QWidget):
         self.file_bar = files
         layout.addLayout(files)
         self.file_state = label()
-        self.open_file.setToolTip("打开 PC 趋势 CSV 或控制器 Trace NDJSON")
+        self.open_file.setToolTip("打开全程记录 CSV 或单次捕获 NDJSON")
         layout.addWidget(self.file_state)
         layout.addWidget(self.charts, 1)
         self.set_connected(False)
@@ -247,9 +247,9 @@ class Records(QWidget):
         start = self.csv_pages[index] if index < len(self.csv_pages) else self.csv_next
         self.load_csv(path, index, start)
 
-    def locate_tick(self, path, tick, title="故障"):
+    def locate_tick(self, path, tick, title="故障", *, exact=True):
         self.cancel_page()
-        self.event_title = title
+        self.event_title, self.event_exact = title, exact
         self.load_csv(path, 0, PageStart(), tick)
 
     def load_csv(self, path, index, start, tick=None):
@@ -303,10 +303,14 @@ class Records(QWidget):
                     self.charts.place(self.charts.x[idx])
                 self.charts.focus_tick(self.seek_tick)
                 actual = rows_in_page[idx][1]["tick"]
-                delta = actual - self.seek_tick
-                offset = ("晚" if delta > 0 else "早") + f" {abs(delta) * 1000 / TICK_HZ:.3f} 毫秒"
-                status = f"已定位到{self.event_title} · " + ("正好采到事件时刻" if not delta else "最近实测点比事件" + offset)
-                self.file_state.setToolTip(self.file_state.toolTip() + f" · 事件 tick {self.seek_tick} · 实测 tick {actual}")
+                if self.event_exact:
+                    delta = actual - self.seek_tick
+                    offset = ("晚" if delta > 0 else "早") + f" {abs(delta) * 1000 / TICK_HZ:.3f} 毫秒"
+                    status = f"已定位到{self.event_title} · " + ("正好采到事件时刻" if not delta else "最近实测点比事件" + offset)
+                else:
+                    status = f"已定位到首次观测到该状态的位置 · {self.event_title}"
+                source = "事件" if self.event_exact else "首次观测"
+                self.file_state.setToolTip(self.file_state.toolTip() + f" · {source} tick {self.seek_tick} · 实测 tick {actual}")
                 self.file_state.setText(status)
                 self.report(status)
             self.page_ready.emit(path, start.segment)

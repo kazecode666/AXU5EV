@@ -26,6 +26,11 @@ STOP_REASONS = (
 DISPLAY_STATES = ("已停止", "反馈监测", "校准中", "预充准备", "已许可", "继电器逻辑开",
                   "驱动使能", "对齐中", "待运行", "运行中", "停机中", "故障停机")
 
+
+def history_text(text):
+    return text.replace("READY", DISPLAY_STATES[8]).replace("PC 趋势", "全程记录").replace("Trace", "单次捕获")
+
+
 # Wire values in e4_control.h. Earlier revisions multiplexed several
 # independent failures onto code 20 and did not latch the triggering sum.
 FAULT_DETAILS = {

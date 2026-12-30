@@ -265,6 +265,7 @@ class Evidence:
         self.existing = existing
         self.last_applied = None
         self.boots = pick(identity, "boot net_boot")
+        self.prior_fault = None
         self.report = dict(boot_ids=self.boots, firmware_commit=identity.get("firmware_commit"),
                            a53_commit=identity.get("a53_commit"), r5_commit=identity.get("r5_commit"),
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
@@ -289,6 +290,9 @@ class Evidence:
         self.report["fault_i_observation"] = message
         self.event("operator_note", "灯态确认", text=message)
 
+    def prior_latch(self, e):
+        return self.prior_fault == (self.boots["boot"], self.boots["net_boot"], e.get("first_sample"))
+
     def status(self, r, accepted_reset=False):
         e = r.get("e4", {})
         flags, frame, state = e.get("flags"), r.get("r5_frame"), e.get("state")
@@ -300,12 +304,16 @@ class Evidence:
         same_frame = accepted_reset and frame == self.frame and flags == self.flags
         if self.frame is not None and not same_frame and not 0 < (frame - self.frame) % 2**32 < 2**31:
             return
+        if e.get("first_reason") == 0 and state != 11:
+            self.prior_fault = None
         first = self.flags is None
         if first:
             self.report["baseline"] = dict(
                 r5_frame=frame, state=state, flags=flags, healthy=e.get("healthy"),
                 reset_fault=e.get("reset_fault"), reset_epoch=e.get("reset_epoch"),
                 origin="本轮复位回执" if accepted_reset else "记录开始前已存在")
+            if self.prior_latch(e):
+                self.report["baseline"].update(pick(e, "first_reason first_sample"))
         # The PL toggle survives STOP. Only an accepted command in this
         # recording can attribute recovery to a reset.
         reset = flags & (RESET_SPENT | RESET_PL)
@@ -337,7 +345,7 @@ class Evidence:
         self.frame = frame
         if not zero_feedback(e):
             self.window = None
-        if e.get("first_reason") and not self.report["first_fault"]:
+        if e.get("first_reason") and not self.report["first_fault"] and not self.prior_latch(e):
             fault = {k: v for k, v in e.items() if k.startswith("first_") or k in EXIT_EVIDENCE}
             fault["first_sum_q24"] = first_sum_q24(e)
             fault.update(pick(e, "cal_version bus_version"))
@@ -487,6 +495,9 @@ class Evidence:
             if 0 < delta <= TREND_GAP * TICK_HZ and frame_match(delta, sid - self.anchor[1]):
                 span = delta // 5000
         self.anchor = (now, sid) if paired else None
+        if phase == 11 and self.prior_latch(e):
+            # Keep the time anchor without consuming the next fault transition.
+            return
 
         def mark(label, *, tick=None, sample=None, rev=revision, **details):
             if tick is not None:

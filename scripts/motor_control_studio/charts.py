@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from .diagnostic_values import stop_reason
+from .diagnostic_values import history_text, stop_reason
 from .scope import DEFAULT_COLORS, REFERENCES, ScopeTools, signal_pen
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
 from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, display_value, meaning
@@ -37,6 +37,7 @@ def preset_visible(indices, key):
 
 def event_marker(text, e):
     """Classify the event, not the latch which also persists on later STOP rows."""
+    text = history_text(text)
     tip = "事件标在下一次 PC 采样处<br>" + escape(text)
     match = re.search(r"(?:^| · )码 ([0-9]{1,4})(?= · |$)", text)
     code = int(match[1]) if match else 13 if "相电流超限" in text else None

@@ -201,7 +201,7 @@ class Library(QWidget):
                 return
             selected.append((Path(key), entry["source"], tuple(entry["file"])))
         if not selected:
-            self.w.report("请先在列表中勾选需要打包的记录，可同时选择 PC 趋势和高速采样。")
+            self.w.report("请先在列表中勾选需要打包的记录，可同时选择全程记录和单次捕获。")
             return
         home = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
         default = Path(home) / datetime.now().strftime("实验记录_%Y%m%d_%H%M%S.zip")
