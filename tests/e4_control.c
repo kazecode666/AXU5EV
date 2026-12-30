@@ -1161,6 +1161,11 @@ static void back_to_ready(bool expected_alignment)
         assert(!!(pl.offered_flags & E4_OPEN_VOLTAGE) == (mode == AX05A_VOLTAGE));
         assert(!!(pl.offered_flags & E4_TEST_ANGLE) == (!aligned || mode == AX05A_VOLTAGE));
     }
+    while (drive.sent == 7 && safety.armed) {
+        test_peak = 0x80000000u | ((e4.wait % 2 ? 1660944u : 1694499u) << 4);
+        advance_frames(1);
+    }
+    test_peak = 0x80000000u;
     advance_frames(2800);
     assert(e4.state == E4_READY && !selection_confirmed && !selected.online_revision && !e4.wait);
     assert(aligned == expected_alignment && referenced && (simulated_drive & 15u) == 1);
@@ -1334,6 +1339,86 @@ static void five_modes(const char *name)
            name, counters.frames, pl.acknowledgments, pl.commits, e4.first_reason);
 }
 
+static void servo_case(const char *name)
+{
+    bus_frame(48);
+    arm_idle();
+    ok(AX05A_RELAY);
+    advance_frames(3);
+    ok(AX05A_CONTACT);
+    mode = strstr(name,"current") ? AX05A_CURRENT : strstr(name,"speed") ? AX05A_SPEED : AX05A_POSITION;
+    assert(act(AX05A_SERVO, 1, 0).decision != AX05A_ACCEPTED);
+    Ax05aReply servo = act(AX05A_SERVO, 0, 0);
+    assert(servo.decision == AX05A_ACCEPTED);
+    revision = servo.accepted_revision;
+    assert(act(AX05A_SERVO, 0, 0).decision != AX05A_ACCEPTED);
+    advance_frames(10);
+    assert(e4.state == E4_ALIGNMENT);
+    if (strstr(name,"pause")) {
+        ok(AX05A_PAUSE);
+        advance_frames(500);
+        printf("alignment interrupted state=%u stage=%u reason=%u step=%u mask=%u aligned=%u done=%u\n",
+               e4.state, drive.adopted, e4.first_reason, e4.step, e4.break_mask, aligned, latest.alignment_done);
+        assert(e4.state == E4_READY && !aligned && !selection_confirmed && drive.adopted == 1);
+        return;
+    }
+    for (unsigned i = 0; i < 100; ++i) { ++pl.feedback.raw_count; advance_frames(1); }
+    advance_frames(MC_ALIGN_N - 1 - e4.align_frames);
+    assert(pending_done && !aligned && drive.adopted_mode == AX05A_ALIGNMENT);
+    if (strstr(name,"abort")) {
+        ok(AX05A_STOP);
+        advance_frames(5);
+        assert(!safety.armed && !aligned && e4.state == E4_STOP && !(simulated_drive & 15));
+        return;
+    }
+    if (strstr(name,"invalid")) selection_confirmed = false;
+    for (unsigned k = 0; k < 5; ++k) {
+        advance_frames(1);
+        if (strstr(name,"invalid")) {
+            assert(e4.state == E4_FAULT && e4.first_detail == 14 && !safety.armed);
+            return;
+        }
+        printf("handoff %u frame=%u state=%u stage=%u adopted=%u sent=%u flags=%x ref=%u/%u\n",
+               k, e4.align_frames, e4.state, simulated_drive & 15, drive.adopted_mode,
+               drive.sent_mode, pl.offered_flags, pl.offered_id, pl.offered_iq);
+        assert(safety.armed && aligned && (simulated_drive & 15) == 15 &&
+               !pl.offered_id && !pl.offered_iq && !(pl.offered_flags & AX04B_FIXED_ANGLE));
+    }
+    assert((e4.flags & E4_TAKEN_OVER) && e4.state == E4_RUN && drive.adopted_mode == mode);
+    advance_frames(600);
+    if (mode == AX05A_POSITION) {
+        assert(fabs(AXU5EV_Motor_Control_System_Y.runtime_frame[12] - .1) < 1e-9);
+        assert(!AXU5EV_Motor_Control_System_DW.move_busy);
+    }
+    if (mode != AX05A_CURRENT) {
+        assert(act(AX05A_SETPOINT, mode == AX05A_POSITION ? 2 : 0,
+                   mode == AX05A_SPEED ? 3 : 0).decision == AX05A_ACCEPTED);
+        advance_frames(100);
+        ok(AX05A_HALT);
+        advance_frames(600);
+        assert(e4.state == E4_RUN && (simulated_drive & 15) == 15 && !last_ps()->speed_ref_mm_s);
+        if (mode == AX05A_POSITION)
+            assert(fabs(AXU5EV_Motor_Control_System_Y.runtime_frame[12] - .1) < 1e-9);
+    }
+    ok(AX05A_PWM_OFF);
+    advance_frames(500);
+    assert(e4.state == E4_DRIVE_ENABLED && drive.adopted == 3 && (simulated_drive & 15) == 3 &&
+           !selection_confirmed && aligned && safety.armed);
+    assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
+    ok(AX05A_SERVO);
+    advance_frames(600);
+    assert(e4.state == E4_RUN && !pl.offered_id && !pl.offered_iq);
+    ok(AX05A_END);
+    while (drive.sent == 7 && safety.armed) {
+        test_peak = 0x80000000u | ((e4.wait % 2 ? 1660944u : 1694499u) << 4);
+        advance_frames(1);
+    }
+    test_peak = 0x80000000u;
+    advance_frames(200);
+    assert(e4.state == E4_STOP && !e4.first_reason && !(simulated_drive & 15));
+    printf("PASS %s 7->3->7->0\n", name);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -1362,6 +1447,7 @@ int main(int argc, char **argv)
     bad_mask = !strcmp(name, "cal-mask");
     if (!strncmp(name, "ch5-", 4) || !strncmp(name, "feedback-", 9)) feedback_case = name;
     calibrate();
+    if (!strncmp(name, "servo-", 6)) { servo_case(name); return 0; }
     if (!strcmp(name, "noise")) { rebound_at_commit(true, true); return 0; }
     if (!strcmp(name, "precharge-current")) {
         unarmed_current(name);

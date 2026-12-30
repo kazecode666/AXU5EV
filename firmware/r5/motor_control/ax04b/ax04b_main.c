@@ -852,7 +852,7 @@ static void frame_interrupt(void *unused)
     uint32_t travel_mode = selected.online_mode;
 #ifdef E4_CONTROL
     // END discards the selection immediately, not the alignment travel guard.
-    if (e4.state == E4_STOPPING) travel_mode = command->online_mode;
+    if (e4.state == E4_STOPPING || command->online_mode == AX05A_ALIGNMENT) travel_mode = command->online_mode;
 #endif
     if (safety.armed && referenced && !travel_allowed(travel_mode, feedback.raw_count))
         revoke_permission(AX04B_STOP_TRAVEL, status, command);
@@ -1280,7 +1280,7 @@ static void frame_interrupt(void *unused)
         ps_frame.ptp_tick = e4.ptp.tick;
         /* After COMMIT and ACK. Latch identity only, never read the diagnostic
          * slave or copy a second sample from the control interrupt. */
-        if (trigger.waiting && (!trigger.unload || unloading) && ps_frame.p0_valid && (ps_frame.stage_readback & 7u) == 7u &&
+        if (trigger.waiting && (!trigger.update || e4.state == E4_RUN) && (!trigger.unload || unloading) && ps_frame.p0_valid && (ps_frame.stage_readback & 7u) == 7u &&
             (!trigger.update || (ps_frame.adopted_revision &&
                                  ps_frame.adopted_revision != trigger.revision))) {
             trigger.id = feedback.id;
@@ -2139,7 +2139,7 @@ Ax05aReply ax05a_submit(const Ax05aRequest *request)
         const uint32_t lock = irq_lock();
         const uint32_t status = read_rt(AX04B_STATUS);
         observe_pl_permission(status, &command_slots[active_command]);
-        reply.decision = e4_special(request, status);
+        reply.decision = e4_special(request, status, &reply.accepted_revision);
         irq_unlock(lock);
         return reply;
     }
@@ -2777,9 +2777,10 @@ bool ax05a_trace_start(uint32_t groups)
 #ifdef E4_CONTROL
         || (online_trace.count && saved != online_trace.capture_id)
         || ((groups == E4_ALIGN_TRACE || groups == E4_UNLOAD_TRACE) && (e4.wait ||
-            (e4.state != E4_DRIVE_ENABLED && e4.state != E4_RUN &&
-             !(groups == E4_UNLOAD_TRACE && e4.state == E4_ALIGNMENT)) ||
-            selected.online_mode == AX05A_IDLE || !selection_confirmed))
+            (groups == E4_ALIGN_TRACE ?
+                (e4.state != E4_DRIVE_ENABLED && e4.state != E4_RUN &&
+                 e4.state != E4_READY && e4.state != E4_RELAY_ON) :
+                (e4.state != E4_ALIGNMENT && e4.state != E4_RUN && e4.state != E4_DRIVE_ENABLED))))
 #endif
 #ifdef AX04B_TIMING
         || timing.detailed
