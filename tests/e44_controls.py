@@ -579,6 +579,83 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     test.assertEqual(w.edits.baseline["position_mm"], .25)
     test.assertEqual(sum(x.get("action") == Action.PTP for x in traffic), 1)
     screenshot("arrived", "回到 A · 到位保持")
+    # Repeat with real Qt controls and the C loopback. The second draft must
+    # follow the held endpoint, independent of the operator's chart tools.
+    for tool in ("zoom", "pin"):
+        w.nav[0].click()
+        update(dict(position_mm=0))
+        with board.lock:
+            board.c.fixture_move(-2, 125 if tool == "zoom" else 2000)
+        w.nav[3].click()
+        until(lambda: page.move.isEnabled() and page.origin == 0)
+        test.assertIsNone(page.accepted)
+        test.assertNotIn("理论时长", page.summary.text())
+        mark = len(traffic)
+        page.kind.setCurrentIndex(1)
+        for k, v in dict(position_mm=0, b_mm=10, cycles=1, dwell_ms=20, v_traj=20).items():
+            page.edits[k].setText(str(v))
+        page.view.setCurrentIndex(0)
+        samples(2)
+        touch(page.move)
+        until(lambda: w.latest.get("adopted_position_mm") == 10 and page.accepted)
+        test.assertIn("已采用", page.summary.text())
+        page.kind.setCurrentIndex(0)
+        spin = page.edits["position_mm"]
+        spin.setFocus()
+        spin.selectAll()
+        QTest.keyClicks(spin, "4")
+        page.view.setCurrentIndex(0)
+        samples(2)
+        c = page.charts
+        test.assertEqual(page.plan[3], "10 → 4 mm")
+        test.assertLess(min(c.curves["v_plan_mm_s"].yData), 0)
+        view = c.plots[2].getViewBox()
+        if tool == "zoom":
+            view.setXRange(.04, .18, padding=0)
+            c.manual_view(2, (True, False))
+            span = view.viewRange()[0]
+        else:
+            c.restore()
+            samples(1)
+            pos = view.sceneBoundingRect().center()
+            QTest.mouseClick(c.plots[2].viewport(), Qt.MouseButton.LeftButton,
+                             pos=c.plots[2].mapFromScene(pos))
+            until(lambda: c.pinned)
+            at = c.x[c.positions[0]]
+        for sign in (1, -1):
+            for frames in (2000, 2000, 1000):
+                with board.lock:
+                    board.c.fixture_move(2*sign, frames)
+                samples(2)
+            if sign == 1:
+                until(lambda: w.latest.get("adopted_position_mm") == 0 and not w.latest["host_ready"])
+        until(lambda: page.move.isEnabled() and w.latest.get("ptp_cycles") == 1)
+        samples(2)
+        test.assertEqual(page.plan[3], "0 → 4 mm")
+        test.assertEqual(c.curves["position_ref_mm"].yData[0], 0)
+        test.assertEqual(min(c.curves["v_plan_mm_s"].yData), 0)
+        test.assertGreater(max(c.curves["v_plan_mm_s"].yData), 0)
+        if tool == "zoom":
+            test.assertEqual(view.viewRange()[0], span)
+        else:
+            test.assertTrue(c.pinned)
+            test.assertAlmostEqual(c.x[c.positions[0]], at, delta=.005)
+        screenshot(tool, "返 A 后 · 单次预览 0 → 4 mm")
+        w.nav[0].click()
+        w.nav[3].click()
+        samples(1)
+        test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"], [Action.PTP])
+        touch(page.move)
+        until(lambda: w.latest.get("adopted_position_mm") == 4 and page.accepted and w.latest["v_plan_mm_s"] > 0)
+        test.assertEqual(page.accepted[3], "0 → 4 mm")
+        test.assertIn(page.accepted[2], page.summary.text())
+        test.assertEqual([x["command_args"][3] for x in traffic[mark:] if x["verb"] == "command"], [0, 4])
+        print("PASS", tool, page.accepted[3], "v_plan", w.latest["v_plan_mm_s"],
+              "revision", w.latest["adopted_revision"], flush=True)
+        with board.lock:
+            board.c.fixture_move(2, 2000)
+        until(page.move.isEnabled)
+    screenshot("adopted", "单次 PTP · 已采用 0 → 4 mm")
     touch(page.proxies[Action.PAUSE])
     state(8)
     w.nav[0].click()

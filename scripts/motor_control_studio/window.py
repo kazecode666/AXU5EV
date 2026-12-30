@@ -1817,6 +1817,8 @@ class Studio(QMainWindow):
             # even when the values have not changed since that choice.
             if action in (Action.LIMIT, Action.PTP, Action.CANCEL_PTP):
                 self.position_page.reply(action, reply, sent, decision)
+            elif not index and action in (Action.START, Action.SETPOINT, Action.PAUSE, Action.STOP, Action.END):
+                self.position_page.clear_task()
             rejected = self.edits.reply(action, reply, mode, sent, decision)
             self.restore_rejected_position(rejected)
             self.workspace.tuning.refresh()

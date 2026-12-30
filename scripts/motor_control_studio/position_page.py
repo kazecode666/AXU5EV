@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
 
 from scripts.motor_control_client import Action, Mode
 from .charts import Charts
+from .e4 import position_ready
 from .motion_limit import MotionLimit, number
 from .panels import button, label
 from .style import set_alert
@@ -175,7 +176,7 @@ class PositionPage(QWidget):
         self.change_view()
 
     def reset(self):
-        self.last_drawn = self.last_segment = self.origin = self.pending = None
+        self.last_drawn = self.origin = self.pending = self.pending_revision = None
         self.plot_tick = None
         self.plan = self.accepted = None
         self.error = ""
@@ -256,15 +257,29 @@ class PositionPage(QWidget):
 
     def submit(self):
         w = self.w
+        shown = self.origin
         w.e4.refresh()
-        if not w.e4.active or not self.move.isEnabled() or not self.valid_task(w.e4.fresh_sample()):
+        self.refresh()
+        sample = w.e4.fresh_sample()
+        if not w.e4.active or not self.move.isEnabled() or not self.valid_task(sample):
+            return
+        if (not position_ready(w.fresh_status(), sample) or self.origin is None
+                or self.origin != sample.get("adopted_position_mm")):
+            return
+        if not self.view.currentIndex() and self.charts.rows:
+            shown = self.charts.rows[0][1]["position_ref_mm"]
+        if self.origin != shown:
+            if not self.view.currentIndex():
+                self.plot_preview()
+            self.receipt.setText("预览已更新 · 请核对起点与方向")
             return
         task = dict(self.task, id_a=w.refs["id_a"].draft_value())
         spin = w.refs["position_mm"]
         spin.position_typed = True
         w.edits.invalid.discard("position_mm")
         spin.setValue(task["position_mm"])
-        self.pending = self.plan
+        self.pending, self.pending_revision = self.plan, None
+        self.accepted = None
         self.receipt.setText("等待控制器回执")
         w.send_action(Action.PTP, values=task)
 
@@ -276,16 +291,21 @@ class PositionPage(QWidget):
                 master.requested = None
             return
         failed = bool(reply["decision"])
-        if action == Action.PTP and failed:
-            self.pending = None
+        if action == Action.PTP:
+            if failed:
+                self.clear_task()
+            else:
+                self.pending_revision = reply["accepted_revision"]
         title = "取消后续段" if action == Action.CANCEL_PTP else "位置任务"
         self.receipt.setText(title + " · " + decision)
         set_alert(self.receipt, failed)
 
+    def clear_task(self):
+        self.pending = self.pending_revision = self.accepted = None
+        self.receipt.clear()
+
     def refresh(self):
         w = self.w
-        if not self.isVisible():
-            return
         active = w.identity.get("e4_schema") == 8
         status = w.fresh_status() if active else {}
         sample = w.e4.fresh_sample() if active else {}
@@ -293,6 +313,19 @@ class PositionPage(QWidget):
         task = e.get("ptp", {})
         phase = task.get("phase", 0)
         moving = phase in (1, 2)
+        if self.pending_revision and sample.get("ptp_tick") and sample.get("adopted_revision") == self.pending_revision:
+            self.accepted = self.pending
+            self.pending = self.pending_revision = None
+            self.view.setCurrentIndex(1)
+        if phase == 5 and (not self.pending or self.pending_revision and
+                           sample.get("host_receipt_revision") == self.pending_revision):
+            self.clear_task()
+            self.receipt.setText("控制器拒绝位置给定 · 请核对当前目标")
+            set_alert(self.receipt, True)
+        elif self.accepted and status and (not phase or e.get("state") != 9):
+            self.clear_task()
+        if not self.isVisible():
+            return
         mode = w.mode.currentData() == Mode.POSITION
         self.record.setEnabled(active and not w.e3.enabled)
         recording = w.trend_file is not None
@@ -331,10 +364,6 @@ class PositionPage(QWidget):
                 text += (f" · 任务 V {task['v_traj']:g} mm/s · A {task['a_traj']:g} mm/s²"
                          f" · J {task['j_traj']:g} mm/s³")
             self.applied.setText(text)
-        if phase == 5 and w.e4.busy != Action.PTP:
-            self.pending = self.accepted = None
-            self.receipt.setText("控制器拒绝位置给定 · 请核对当前目标")
-            set_alert(self.receipt, True)
         limiting = self.task and self.task["v_pos"] > sample.get("v_limit", 30)
         error = self.error or ("位置环限速超过生效上限，请调整" if limiting else "")
         hint = ("离线预览 · 连接 E4 后可运行" if not active else "等待读取状态" if not status
@@ -364,8 +393,8 @@ class PositionPage(QWidget):
         for item, value in zip(self.values.values(), values):
             item.setText(value)
         start = target if target is not None else position
-        following = self.charts.follow and not self.charts.pinned
-        if self.task and (self.plan is None or following and start is not None and start != self.origin and not moving):
+        # A new adopted endpoint changes the draft even with a fixed viewport.
+        if self.task and (self.plan is None or start is not None and start != self.origin):
             self.origin = start
             self.plan = preview(start or 0., self.task)
             self.offline = start is None
@@ -373,12 +402,6 @@ class PositionPage(QWidget):
                 self.preview_draw.start(0)
         elif not self.task and not self.view.currentIndex() and self.charts.rows:
             self.preview_draw.start(0)
-        adopted = sample.get("ptp_tick")
-        if adopted and adopted != self.last_segment:
-            self.last_segment = adopted
-            if sample.get("ptp_phase") in (1, 2, 3) and self.pending is not None:
-                self.accepted, self.pending = self.pending, None
-                self.view.setCurrentIndex(1)
         live = self.view.currentIndex()
         if live:
             caption = ("断开前历史" if not active and self.charts.rows else "未连接" if not active
@@ -389,9 +412,10 @@ class PositionPage(QWidget):
             self.description.setText(("预览 · 假定起点 0 mm · " if self.offline else "预览 · ") + self.plan[3])
         else:
             self.description.setText("请核对运动设置")
-        plan = (self.accepted if self.plot_tick else None) if live else self.plan
+        plan = (self.pending or self.accepted) if live else self.plan
         if plan:
-            self.summary.setText(f"理论时长 {plan[2]} · 可达峰速 {plan[1]:.3f} mm/s · 未计到位等待"
+            prefix = ("待采用 · " if self.pending else "已采用 · ") if live else ""
+            self.summary.setText(f"{prefix}理论时长 {plan[2]} · 可达峰速 {plan[1]:.3f} mm/s · 未计到位等待"
                                  " · 速度参考另受 100 mm/s² 斜坡限制")
         else:
             self.summary.setText("v_plan 规划速度 · v_ref_pos 位置环输出 · v_ref 最终参考 · v 实测速度")
@@ -429,8 +453,19 @@ class PositionPage(QWidget):
         self.refresh()
 
     def plot_preview(self):
-        self.charts.show_rows(self.plan[0] if self.plan else [])
-        self.charts.restore()
+        self.preview_draw.stop()
+        c = self.charts
+        # Keep time cursors, not indices or stale values from a different route.
+        times = c.x[c.positions]
+        pinned = c.pinned
+        c.show_rows(self.plan[0] if self.plan else [])
+        if c.rows and len(times):
+            c.clear_cursor()
+            for t in times:
+                c.place(t)
+            if pinned:
+                c.pinned = True
+                c.show_probe(*c.pinned_signal, c.positions[-1])
 
     def pause_label(self):
         self.pause.setText("继续跟随" if self.pause.isChecked() else "暂停显示")

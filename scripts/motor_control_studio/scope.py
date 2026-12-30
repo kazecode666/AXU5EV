@@ -207,13 +207,18 @@ class ScopeTools:
             self.hide_tip()
             return
         self.hover_at = index, pos
-        _, _, key, title, n, value = min(nearest)
-        at = self.x[n]
+        _, _, key, title, n, _ = min(nearest)
         if pin:
             if not self.positions:
                 self.selection.setCurrentIndex(self.selection.findData(key))
-            self.place(at)
+            self.place(self.x[n])
             self.pinned = True
+            self.pinned_signal = index, key, title
+        self.show_probe(index, key, title, n)
+
+    def show_probe(self, index, key, title, n):
+        view = self.plots[index].getViewBox()
+        at, value = self.x[n], self.curves[key].yData[n]
         for i in self.indices:
             vertical, horizontal, tip = self.hairs[i]
             vertical.setValue(at)
