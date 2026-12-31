@@ -179,17 +179,19 @@ class LoopTuning(QWidget):
     def origin(self):
         return "本机自动恢复 · " if self.automatic else ""
 
-    def cancel(self):
+    def cancel(self, *, disconnected=False):
         if self.pending is not None:
+            # STOP can follow adoption before the first readback. Only a lost
+            # connection may need to match a submission without its receipt.
+            if self.pending or disconnected:
+                self.recheck = (self.submitted, self.pending, self.seen,
+                                self.w.identity["boot"], self.w.identity["net_boot"])
             self.note = self.origin() + "未确认 · 请求中断，请核对回读"
             self.pending = None
-            self.status.setText(self.note)
+            self.refresh(self.w.latest or {})
 
     def interrupt(self):
-        if self.pending is not None:
-            # Keep only the evidence for a readback, never a request to replay.
-            self.recheck = self.submitted, self.pending, self.seen, self.w.identity["boot"], self.w.identity["net_boot"]
-        self.cancel()
+        self.cancel(disconnected=True)
         self.reset_session()
 
     def adoption_key(self, sample, pair, actual):
@@ -261,6 +263,8 @@ class LoopTuning(QWidget):
             self.note = ""
         if self.pending and self.pending != pair and not data.get("pending", 0) & self.bit:
             self.cancel()
+        if tick and self.recheck and pair == self.seen:
+            self.recheck = None  # STOP revoked the write before adoption.
         if tick and pair != self.seen and (self.pending is None or self.pending == pair):
             save_key = self.adoption_key(sample, pair, actual)
             confirmed = self.pending == pair
