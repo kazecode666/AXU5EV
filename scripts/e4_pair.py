@@ -119,7 +119,8 @@ def hardware(candidate):
     print("E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)")
     ports = io_check(reports)
     print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
-    assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "e4_motor.json").read_bytes()
+    assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "package23/motor.json").read_bytes()
+    assert STUDIO.with_name("e4_motor_app22.json").read_bytes() == (candidate / "e4_motor.json").read_bytes()
     drivers = (reports / "mbdl4_drivers.txt").read_text().splitlines()
     assert len(drivers) == 11
     for row in drivers:

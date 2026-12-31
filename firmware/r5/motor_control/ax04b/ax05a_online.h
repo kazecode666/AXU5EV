@@ -116,6 +116,8 @@ typedef struct {
     uint32_t sample, speed_sample, position_sample, speed_version, position_version;
     uint32_t speed_request, position_request, speed_active, position_active;
     uint32_t revision, version, target, committed, p0, saturated, hits, starts, ends;
+    /* Tail padding in ABI 9. Group masks: bit 0 speed, bit 1 position. */
+    uint8_t pending, initial, source, end_reason;
 } E4Loops;
 void e4_loops(E4Loops *out);
 #endif

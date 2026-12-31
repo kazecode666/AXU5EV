@@ -115,6 +115,10 @@ static void write_loops(Response *response, const E4Loops *l)
     UINT_FIELD(l, hits);
     UINT_FIELD(l, starts);
     UINT_FIELD(l, ends);
+    UINT_FIELD(l, pending);
+    UINT_FIELD(l, initial);
+    UINT_FIELD(l, source);
+    UINT_FIELD(l, end_reason);
     append(response, "}");
 }
 #endif
