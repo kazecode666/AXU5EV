@@ -147,6 +147,7 @@ class FaultCapture(QPushButton):
         if self.context:
             w.nav[0].click()
             w.pause_draw.setChecked(True)
+            w.history_tag.setText("故障回看")
             c = w.charts
             c.fault_packet = self.packet
             c.show_rows(self.context, c.window)

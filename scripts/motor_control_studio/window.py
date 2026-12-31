@@ -495,7 +495,6 @@ class Studio(QMainWindow):
         elif self.identity and urgent:
             self.alert_line.setText(self.an706_panel.summary.text() if operation or not stopping else "STOP · 停机待确认")
         self.alert_line.setVisible(self.output_unknown or bool(self.identity and urgent))
-        self.history_tag.setText("故障回看" if self.charts.fault_packet and self.pause_draw.isChecked() else "历史波形")
         self.history_tag.setVisible(bool(self.timeline.rows and (not self.identity or self.pause_draw.isChecked())))
         self.watch.refresh()
         self.update_cards()
@@ -2309,6 +2308,7 @@ class Studio(QMainWindow):
         self.pause_draw.setText("回到实时" if paused else "暂停画面")
         self.pause_draw.setToolTip("已暂停显示，采集与控制继续。点击跟到最新数据。" if paused else "实时跟随 · 暂停只冻结显示")
         if not paused:
+            self.history_tag.setText("历史波形")
             self.charts.fault_packet = None
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()
