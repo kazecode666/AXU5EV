@@ -60,7 +60,10 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
+        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
+                    *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")
+                      for n in (499, 500, 501) for sign in ("+", "-")),
+                    "servo-handoff+", "servo-handoff-", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
                     "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
                     "retry-cal", "deny-cal", "reject-config", "zero-exact", "zero-cross", "zero-timeout",
@@ -78,9 +81,9 @@ if __name__ == "__main__":
                          "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
                          "run-fault-under", "run-fault-over", "run-fault-invalid",
                          "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
-                         "pending+", "pending-", "rise+", "rise-", "hold+", "hold-", "drop+", "drop-",
+                         "pending+", "pending-", "rise+", "rise-", "hold+", "hold-", "hold-edge+", "hold-edge-", "drop+", "drop-",
                          "switch+", "switch-", "exit-speed", "exit-speed-", "speed-over+", "speed-over-",
-                         "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-run+", "speed-ready", "travel",
+                         "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-run+", "speed-ready", "speed-ready-", "pwm-off+", "pwm-off-", "travel",
                          "ptp-stop", "ptp-fault", "ptp-loss",
                          "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
         ("short", ["short-cal", "missing-cal"]))

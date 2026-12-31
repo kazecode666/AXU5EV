@@ -45,14 +45,15 @@ def name(values, n):
 
 def first_speed_text(e):
     speed = first_speed_um_s(e)
-    return "不可用" if speed is None else f"{speed/1000:g}"
+    return "未知" if speed is None else f"{speed/1000:g}"
 
 
 def first_fault(e):
     if not e.get("first_reason"):
         return "无首故障记录"
-    limit = e["first_v_limit_um_s"]
-    protection = ("对齐期间超速判停未启用" if not limit and e.get("first_state") == 7
+    limit = e.get("first_v_limit_um_s")
+    protection = ("未知" if limit is None else
+                  "本阶段未启用超速判停" if not limit
                   else f"±{limit/1000:g} mm/s")
     phase, signed = e.get("first_phase"), e.get("first_signed_q24")
     current = (f"{'ABC'[phase-1]} 相 {signed/2**24:+.4f} Apeak · "
@@ -299,8 +300,11 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None):
     if phase == 7:
         n = e["align_frames"]
         stage = "升流" if n < 10000 else "保持" if n < 40000 else "降流" if n < 42000 else "切角"
-        speed = ("测速无效" if not sample.get("speed_valid") else "超速保护 ±100 mm/s"
-                 if sample.get("speed_trip_enabled") else "超速保护未启用或未回读")
+        enabled = sample.get("speed_trip_enabled")
+        speed = ("本阶段未启用超速判停" if enabled == 0 else
+                 "超速保护 ±100 mm/s" if enabled else "超速保护状态未知")
+        if not sample.get("speed_valid"):
+            speed += " · 测速无效" if "speed_valid" in sample else " · 测速未知"
         return f"初始对齐 · {stage} · {n} / 42000 拍 · {speed}"
     if phase == 9:
         if s["selected_mode"] == Mode.POSITION and not position_ready(s, sample):

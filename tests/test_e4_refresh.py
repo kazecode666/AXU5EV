@@ -2,6 +2,7 @@
 from collections import Counter
 import csv
 import json
+import os
 from pathlib import Path
 from time import monotonic
 import unittest
@@ -99,7 +100,7 @@ class Refresh(unittest.TestCase):
         root.mkdir(parents=True)
         print("Output", root, flush=True)
         lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                            run=ROOT / ".runtime/e4/r13/profiles/formal")
+                            run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23")))
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         with patch("scripts.motor_control_studio.window.QSettings", return_value=settings), Loopback(lib) as board:
@@ -202,13 +203,18 @@ class Refresh(unittest.TestCase):
                 # and the refresh. STOP stays available until disconnect.
                 w.status_time -= 1
                 w.refresh_feedback()
-                self.assertFalse(w.fresh_status() or a.isEnabled() or w.mode.isEnabled())
+                self.assertFalse(w.fresh_status())
+                # Stale status leaves the local draft editable, never the send actions.
+                self.assertTrue(w.mode.isEnabled())
+                self.assertFalse(any(b.isEnabled() for op, b in w.actions.items() if op != Action.STOP))
                 self.assertTrue(w.actions[Action.STOP].isEnabled())
-                self.assertIn("未知", w.reason.text())
+                self.assertIn("未知", w.running.text())
                 w.disconnect_button.click()
                 self.assertFalse(any(button.isEnabled() for button in w.actions.values()))
                 until(lambda: w.worker is None)
-                self.assertTrue(w.history_tag.isVisible() and w.live_state.isVisible())
+                self.assertTrue(w.history_tag.isVisible())
+                self.assertEqual(w.monitor.values["ia_a"].text(), "—")
+                self.assertFalse(w.latest or w.fresh_status())
                 self.assertIn("未知", w.live_state.text())
                 print("Single receipts", receipts, w.history_tag.text(), w.live_state.text(), flush=True)
             finally:
@@ -235,6 +241,8 @@ class Refresh(unittest.TestCase):
         self.assertNotEqual(probe.draws[0][5], probe.axis.tickSpacing(*probe.axis.range, probe.axis.width())[0][0])
         c.set_preset((0, 11))
         c.mode_button.click()
+        self.assertFalse(w.pause_draw.isChecked())
+        w.pause_draw.click()
         self.assertTrue(w.pause_draw.isChecked())
         self.assertEqual(len(c.positions), 2)
         paused, before = c.last_drawn_time, w.trend_file.count
@@ -244,9 +252,9 @@ class Refresh(unittest.TestCase):
         c.plots[0].getViewBox().sigRangeChangedManually.emit([True, False])
         self.assertFalse(c.follow)
         self.assertEqual(c.plots[0].viewRange()[0], c.plots[11].viewRange()[0])
-        w.fit.click()
+        w.pause_draw.click()
         until(lambda: c.follow and c.last_drawn_time > paused)
-        self.assertEqual(c.synced_x[1] - c.synced_x[0], 10)
+        self.assertAlmostEqual(c.synced_x[1] - c.synced_x[0], 3)
         self.assertTrue(w.actions[Action.STOP].isEnabled())
 
 

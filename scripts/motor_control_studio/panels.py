@@ -268,22 +268,24 @@ class Records(QWidget):
         self.csv_timer.stop()
         self.open_file.setEnabled(True)
         path, index, start = self.pending_page
+        # Selecting the opened recording can synchronously change the list
+        # selection. The completed read is no longer a pending page to cancel.
+        job, self.csv_job = self.csv_job, None
         try:
             if self.seek_tick is None:
-                rows_in_page, following = self.csv_job.result()
+                rows_in_page, following = job.result()
             else:
-                self.csv_pages, rows_in_page, following = self.csv_job.result()
+                self.csv_pages, rows_in_page, following = job.result()
                 index, start = len(self.csv_pages) - 1, self.csv_pages[-1]
-                self.opened.emit(path, None)
         except (OSError, ValueError, csv.Error) as error:
             self.report(f"无法读取趋势 CSV：{error}")
         else:
             self.csv_pages = self.csv_pages[:index] + [start]
             self.csv_path = path
-            if not index and self.seek_tick is None:
-                self.opened.emit(path, None)
             self.csv_index = index
             self.csv_next = following
+            if not index or self.seek_tick is not None:
+                self.opened.emit(path, None)
             self.loaded = None
             self.export.setEnabled(True)
             self.flat_adc.setVisible(any(sample and sample.get("adc_schema") == 2 for _, sample in rows_in_page))
@@ -320,7 +322,6 @@ class Records(QWidget):
         self.next_page.setVisible(paged)
         self.prev_page.setEnabled(bool(self.csv_pages) and self.csv_index > 0)
         self.next_page.setEnabled(self.csv_next is not None)
-        self.csv_job = None
 
     def choose_record(self):
         path, _ = QFileDialog.getOpenFileName(self, "打开实验记录", "", "实验记录 (*.ndjson *.csv)")

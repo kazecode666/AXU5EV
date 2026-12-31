@@ -718,8 +718,8 @@ class Experiments(QSplitter):
         data = self.index.get(self.opened_path, {})
         fault = (data.get("e42") or {}).get("fault_sample") or {}
         boots = data.get("device", {})
-        chart.fault_tick = (fault.get("sample", {}).get("tick") if data.get("source") == "PC 趋势"
-                            and all(fault.get(k) and fault[k] == boots.get(k) for k in ("boot", "net_boot")) else None)
+        chart.fault_packet = (fault if data.get("source") == "PC 趋势" and
+                              all(fault.get(k) and fault[k] == boots.get(k) for k in ("boot", "net_boot")) else None)
         chart.show_events()
         loaded = self.w.records.loaded
         if loaded and loaded[0].get("channel_mask") in (31, 47):

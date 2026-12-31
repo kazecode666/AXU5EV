@@ -801,13 +801,18 @@ class E4Studio(unittest.TestCase):
         w.start_trend_button.click()
         until(lambda: w.trend_file is not None)
         path = w.trend_file.path
-        for fault, speed, title, peak, current in ((22, None, "不可用", None, "未知"),
+        for fault, speed, title, peak, current in ((22, None, "未知", None, "未知"),
                                                   (13, 0, "0", 0, "0"), (19, 0, "0", 1 << 24, "1")):
             wire.first_peak = peak
             wire.first_speed, wire.fault, wire.phase = speed, fault, 11
             self.phase(11)
-            self.assertIn(f"速度 / 阈值 {title} /", w.reason.text())
-            self.assertIn(f"电流峰值 / 阈值 {current} /", w.reason.text())
+            from scripts.motor_control_studio.e4 import first_fault
+            # The full latch lives in device details. Only 13/14 duplicate it on the deck.
+            detail = first_fault(w.control["e4"])
+            self.assertIn(f"速度 / 阈值 {title} /", detail)
+            self.assertIn(f"电流峰值 / 阈值 {current} /", detail)
+            if fault == 13:
+                self.assertIn(detail, w.reason.text())
             t = w.workspace.tuning
             t.filter.setCurrentText("控制与联锁")
             until(lambda: t.table.item(t.rows["e4.first_speed"], 1).text() == title)
@@ -836,7 +841,7 @@ class E4Studio(unittest.TestCase):
         events = w.experiments.index[str(path)]["events"]
         for current in ("未知", "0", "1"):
             self.assertTrue(any(f"电流峰值 / 阈值 {current} /" in row for row in events))
-        for title in ("不可用", "0"):
+        for title in ("未知", "0"):
             self.assertTrue(any(f"速度 / 阈值 {title} /" in row for row in events))
         print("Fault speed export", sorted(rows), path, flush=True)
 

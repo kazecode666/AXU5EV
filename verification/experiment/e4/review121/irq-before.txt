@@ -1,0 +1,36 @@
+FEEDBACK trip=100000 um/s sample=52000 reason=14
+PASS feedback-speed+ writes=0 outputs=0 reason=0 fault=0
+FEEDBACK trip=-100000 um/s sample=52000 reason=14
+PASS feedback-speed- writes=0 outputs=0 reason=0 fault=0
+PASS lost 5000 frames
+PASS rise+ state=7 step=1 trip=100000 um/s sample=634500
+PASS rise+ state=11 reason=14 frame=1269
+PASS rise- state=7 step=1 trip=-100000 um/s sample=634500
+PASS rise- state=11 reason=14 frame=1269
+PASS hold+ state=7 step=2 trip=100200 um/s sample=5634500
+PASS hold+ state=11 reason=14 frame=11269
+PASS hold- state=7 step=2 trip=-100200 um/s sample=5634500
+PASS hold- state=11 reason=14 frame=11269
+PASS hold-edge+ state=7 step=2 align_frames=10295 trip=100000 um/s sample=5781000 reason=14
+PASS hold-edge+ state=11 reason=14 frame=11562
+PASS hold-edge- state=7 step=2 align_frames=10295 trip=-100000 um/s sample=5781000 reason=14
+PASS hold-edge- state=11 reason=14 frame=11562
+PASS drop+ state=7 step=3 trip=100200 um/s sample=20634500
+PASS drop+ state=11 reason=14 frame=41269
+PASS drop- state=7 step=3 trip=-100200 um/s sample=20634500
+PASS drop- state=11 reason=14 frame=41269
+PASS switch+ state=7 step=4 trip=100000 um/s sample=21633000
+PASS switch+ state=11 reason=14 frame=43266
+PASS switch- state=7 step=4 trip=-100000 um/s sample=21633000
+PASS switch- state=11 reason=14 frame=43266
+PASS exit-speed state=10 step=2 trip=100000 um/s sample=634000
+PASS exit-speed state=11 reason=14 frame=1268
+PASS exit-speed- state=10 step=2 trip=-100000 um/s sample=634000
+PASS exit-speed- state=11 reason=14 frame=1268
+PASS trip-travel state=11 reason=12 frame=1268
+PASS trip-invalid state=11 reason=15 frame=1268
+PASS trip-stop state=0 reason=0 frame=1267
+PASS speed-run trip=-100000 um/s
+PASS speed-run+ trip=100000 um/s
+PASS speed-ready
+PASS r5-current state=11 reason=13 frame=1268

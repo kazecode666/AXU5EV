@@ -1,0 +1,27 @@
+app22 model 1.179 schema 8 commit 53cdaa9f03974b63a6258ed91cf9253118076722 manifest 9732d405ec17e64aaa729ae554ccccaadfb49b0812881fb007d05b7a66f17568 OK 26/26 changed from review119: []
+app23 model 1.185 schema 9 commit 2e0d901f1a714dbb1759480cda822db297f71036 manifest 327f3fa361eeef66471d0a7d56616aacfc5bc78f2c181c73e7f1e1e47d486719 OK 26/26 changed from r4: ['app23/network/build/network.elf', 'app23/control/build/control.elf']
+
+firmware.ps1 app23 + check_a53_ro.py --e4
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source 2e0d901f1a714dbb1759480cda822db297f71036
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity b1341ecd022728707d3b52e715b5356ec6d7b4dd8d30680211df000d62bfc6ba PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit 2e0d901f1a714dbb1759480cda822db297f71036
+AArch64 0x10000000 cc5c1edd5c7b6c924e0f455695adff2d69e1e33a4f7a3bba952df1ed2619943e
+control 0x0 0x7d8
+control 0x100000 0x1b89f0
+control loaded commit 2e0d901f1a714dbb1759480cda822db297f71036
+ARM 0x3c 5671dd22efb63a242d2cb3eece3a3d0b238efa6da6722974a8838a69172de066
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d6\app23\manifest.json 327f3fa361eeef66471d0a7d56616aacfc5bc78f2c181c73e7f1e1e47d486719
+PASS
+
+A53 JSON + TrendCsv + read_page (policy.py)
+{'sample_id': 831000, 'stage_readback': 51, 'control_state': 6, 'speed_valid': True, 'speed_mm_s': 0, 'speed_trip_enabled': 0, 'v_trip': 0}
+{'sample_id': 6871000, 'stage_readback': 63, 'control_state': 7, 'speed_valid': True, 'speed_mm_s': 0, 'speed_trip_enabled': 0, 'v_trip': 0}
+{'sample_id': 22456000, 'stage_readback': 49, 'control_state': 8, 'speed_valid': True, 'speed_mm_s': 0, 'speed_trip_enabled': 0, 'v_trip': 0}
+{'sample_id': 22736000, 'stage_readback': 63, 'control_state': 9, 'speed_valid': True, 'speed_mm_s': 0, 'speed_trip_enabled': 1, 'v_trip': 100}
+{'sample_id': 24161000, 'stage_readback': 49, 'control_state': 8, 'speed_valid': True, 'speed_mm_s': 0, 'speed_trip_enabled': 0, 'v_trip': 0}
+PASS A53 sample + trend round trip

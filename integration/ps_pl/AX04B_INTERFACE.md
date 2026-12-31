@@ -6,7 +6,11 @@
 
 ### d6/app23 当前配套
 
-协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `26c8b01`。[清单](../../verification/experiment/e4/review120/r4/manifest.json) · [验证](../../verification/experiment/e4/review120/r4/README.md)。沿用下节的 PL、控制动作、保护和诊断。无新增寄存器。原硬件摘要 968149401。
+协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `f8252c0`。[清单](../../verification/experiment/e4/review121/r1/manifest.json) · [验证](../../verification/experiment/e4/review121/r1/README.md)。沿用下节的 PL、控制动作和诊断。无新增寄存器。原硬件摘要 968149401。
+
+SERVO 在阶段 3 准备首次请求阶段 7 时复用 `e4_start_feedback()`。仅速度许可不满足时，取消本次请求，沿原保留继电器的退出路径回 READY，不锁故障、不撤权、不自动重试。独立故障仍优先处理。已输出的对齐接管不走这条路径。
+
+PS 帧的 `speed_trip_enabled` 取本拍测量阶段，复用原布尔字段后的对齐空位。A53 在有效 PS 组输出此位与当拍 `v_trip`（启用为 100，未启用为 0，单位 mm/s）。版本回读的 `v_trip` 仍是构建阈值 100。`speed_valid` 独立。首故障 `first_v_limit_um_s` 与峰值 `trip_enabled` 按各自事件拍保存。历史文件不按新固件重算。PWM 逻辑状态不能证明动力隔离。
 
 - TCP 独立调参动作 `command 34 0 0 kp ki L enable amp`、`command 35 0 0 kp_pos 0 0 0 0`。动作决定 E4Plan 联合体的内容，不带运动请求。模式和 selected_revision 为零。原 56 字节 E4Plan、168 字节 Call、184 字节 Request 不变。Snapshot 从偏移 2624 追加 E4Loops 272 字节。新 Snapshot 2896、Mailbox 3136。见[静态断言](../../firmware/a53_ro/link_ro.h)。两核需同版。
 - 受理返回 firmware_request_id 和该组 accepted_revision。分组暂存，尚未采用时同组新写入被拒绝。实际使用 ERT 在有效速度 / 位置拍报告的值，sample.loops 分列 speed 和 position 的 request、version、sample、tick、active。运动 command_revision 独立不变。取得有效反馈后可在 PWM 关闭时装载，无反馈时返回 NOT_READY。STOP、故障或断线先撤销输出，再取消未采用的组。两核按提交身份配对，不能混用首轮 app23。
@@ -25,7 +29,7 @@
 | 正式使能 | Studio 在 RELAY_ON 或 READY 获得一次授权。SERVO 31 仅携带目标模式，数值给定均为零。自动按 1→3→7 使能，按需对齐。独立对齐正常回 READY，正式闭环切角确认后保持 7 接管。电压及固定角调试用原 SELECT→CONFIRM→ENABLE→START，按版本和回读推进，不自动对齐。 |
 | 临时操作 | HALT 33 受控减速，恢复零速或按当前位置保持。位置环进入时沿用零速指令，待 ERT 本拍更新位置参考再交接。PAUSE 17 退至 1，END 20 退到 0，STOP 4 直接抢占。PWM_OFF 32 的 7→3 语义保留用于协议兼容，Studio 不再提供此入口。 |
 | 扩展状态 | e4.flags 位 17 为本次伺服授权，18 为正在单关 PWM，19 为正在受控停止运动，20 为本轮已连续接管。命令与 PL 回读分列，drive_status 位 3 为 PWM 输出逻辑，位 1 为 ENCON，位 0 为 RELCON，触点另由人工确认。 |
-| 速度 | LIMIT 28 申请正上限 1～30 mm/s。应用后读 `v_limit`、`v_transition`、有符号采用目标和最终参考。实测速度有效且绝对值 ≥100 mm/s 判停，含对齐。分阶段速度峰值保留符号、采样号和保护状态，测速使用 50 个 100 µs 间隔。 |
+| 速度 | LIMIT 28 申请正上限 1～30 mm/s。应用后读 `v_limit`、`v_transition`、有符号采用目标和最终参考。P0 回读校验及阶段接管后，仅当 `stage_readback` 位 3 为 1 且状态非 `E4_ALIGNMENT`，有效实测速度绝对值 ≥100 mm/s 当拍判停。确认关闭即撤销幅值判停。回读失配仍按原故障处理。分阶段速度峰值保留符号、采样号和保护状态，测速使用 50 个 100 µs 间隔。 |
 | 位置 | PTP 29 传入绝对点位或 A/B、次数、停留及 V/A/J、位置环上限。就绪后才接受。R5F 按实际到位和停留换段。CANCEL_PTP 30 取消后续段，当前返程到 A 后仍计一次。PS 侧复用双核快照 3 个预留字，`e4.ptp.arrival_revision` 非零时，`arrival_leg` 与 `arrival_sample` 给出最近完成的段与到位采样号。按实际采用时刻、方向、计数和轨迹回读对时，`v_plan`、位置环限速、位置环输出与最终参考见[模型](../../verification/experiment/e4/review116/MODEL.md)。 |
 | 正常退出 | 速度与位置保留斜坡。归零、关 PWM、撤 ENCON、按需释放 RELCON 逐级核对命令采用及输出。无静止单相电流门槛，无连续 100 拍放行条件。保留命令失配、阶段超时、反馈失效及独立保护。 |
 | A53 通信 | app22 仅在既有 `diagnostics` JSON 追加 `a53_link`、`a53_previous_link`。见[字段语义与限制](../../verification/experiment/e4/review119/README.md#断线取证)。无 PL 寄存器、IPC 布局和保护变更。 |

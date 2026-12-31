@@ -12,11 +12,11 @@ from PySide6.QtWidgets import QPlainTextEdit
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
-from PySide6.QtCore import QEvent, QTimer, QSettings, Qt
+from PySide6.QtCore import QEvent, QTimer, QSettings, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QScrollArea, QSpinBox, QStackedWidget, QSplitter, QSizePolicy,
-    QVBoxLayout, QWidget, QToolButton, QApplication, QMenu,
+    QVBoxLayout, QWidget, QToolButton, QApplication, QMenu, QInputDialog,
 )
 
 from scripts.motor_control_client import Action, Mode
@@ -495,7 +495,6 @@ class Studio(QMainWindow):
         elif self.identity and urgent:
             self.alert_line.setText(self.an706_panel.summary.text() if operation or not stopping else "STOP · 停机待确认")
         self.alert_line.setVisible(self.output_unknown or bool(self.identity and urgent))
-        self.history_tag.setText("故障回看" if self.fault_capture.key and self.pause_draw.isChecked() else "历史波形")
         self.history_tag.setVisible(bool(self.timeline.rows and (not self.identity or self.pause_draw.isChecked())))
         self.watch.refresh()
         self.update_cards()
@@ -767,6 +766,7 @@ class Studio(QMainWindow):
         self.sample_line.setWordWrap(False)
         self.trend_window = QComboBox()
         self.trend_window.setAccessibleName("实时趋势时间窗")
+        self.trend_window.setToolTip("末项可自定义跨度。实时缓存最多 1000 点，长时回看请打开记录。")
         for seconds in TREND_WINDOWS:
             self.trend_window.addItem(f"{seconds} 秒", seconds)
         self.trend_window.setCurrentIndex(self.trend_window.findData(20))
@@ -779,7 +779,10 @@ class Studio(QMainWindow):
         self.trend_window.currentIndexChanged.connect(self.change_trend_window)
         self.charts.hint = self.empty_reason
         self.charts.update_hints()
-        self.charts.locked.connect(lambda: self.pause_draw.setChecked(True))
+        self.trend_window.addItem("自定义…")
+        self.trend_window.activated.connect(self.custom_span)
+        self.charts.span_changed.connect(self.show_span)
+        self.charts.window = self.trend_window.currentData()
         self.channel_menu = self.charts.channel_button()
         trend_bar.addWidget(self.channel_menu)
         self.plot_config = QToolButton()
@@ -891,7 +894,6 @@ class Studio(QMainWindow):
         self.shortcuts.append((self.download_now, self.records.download))
         recording_bar.addWidget(self.download_now)
         self.fault_capture = FaultCapture(self)
-        self.charts.locked.connect(self.fault_capture.freeze_view)
         self.header_tools.addWidget(self.fault_capture)
         self.sample_line.setParent(trend)
         self.sample_line.hide()
@@ -951,7 +953,7 @@ class Studio(QMainWindow):
         self.link_context = {}
         self.status_time = self.sample_time = self.diag_time = None
         self.control, self.latest = {}, {}
-        self.timeline = Timeline(window=max(TREND_WINDOWS))
+        self.timeline = Timeline(window=max(max(TREND_WINDOWS), self.trend_window.currentData()))
         self.pause_draw.setChecked(False)
         self.charts.follow = True
         self.charts.show_rows((), self.trend_window.currentData())
@@ -2302,25 +2304,47 @@ class Studio(QMainWindow):
         self.frame_receipt.setToolTip("PL 接收依据 COMMIT 应答。当前使用依据 P0 生效记录。")
 
     def resume_drawing(self, paused):
+        self.charts.follow = not paused
         self.pause_draw.setText("回到实时" if paused else "暂停画面")
         self.pause_draw.setToolTip("已暂停显示，采集与控制继续。点击跟到最新数据。" if paused else "实时跟随 · 暂停只冻结显示")
         if not paused:
-            self.fault_capture.freeze_view()
-            self.charts.fault_tick = None
+            self.history_tag.setText("历史波形")
+            self.charts.fault_packet = None
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()
-            self.charts.follow = True
             self.redraw = True
 
     def draw_trend(self):
         if self.tabs.currentWidget() is self.position_page:
             self.position_page.draw()
         if self.redraw and not self.pause_draw.isChecked() and self.tabs.currentIndex() == 0:
-            self.charts.show_rows(self.timeline.rows, self.trend_window.currentData())
+            self.charts.fault_packet = self.fault_capture.packet
+            self.charts.show_rows(self.timeline.rows, self.charts.window)
             self.redraw = False
 
+    def show_span(self, seconds):
+        combo = self.trend_window
+        with QSignalBlocker(combo):
+            index = combo.findData(seconds)
+            if index < 0:
+                index = len(TREND_WINDOWS)
+                combo.setItemText(index, f"{seconds:.7g} 秒…")
+                combo.setItemData(index, seconds)
+            combo.setCurrentIndex(index)
+        self.timeline.window = max(max(TREND_WINDOWS), seconds)
+
+    def custom_span(self, index):
+        if index == len(TREND_WINDOWS):
+            span, ok = QInputDialog.getDouble(self, "自定义时间窗", "显示跨度（秒）",
+                                              self.charts.window, 1e-7, 1e14, 7)
+            self.show_span(span if ok else self.charts.window)
+            self.charts.set_window(self.trend_window.currentData())
+
     def change_trend_window(self):
-        self.charts.set_window(self.trend_window.currentData())
+        if self.trend_window.currentIndex() != len(TREND_WINDOWS):
+            seconds = self.trend_window.currentData()
+            self.timeline.window = max(max(TREND_WINDOWS), seconds)
+            self.charts.set_window(seconds)
 
     def choose_trend_file(self):
         self.library.begin("PC 趋势")

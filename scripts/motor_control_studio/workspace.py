@@ -282,7 +282,8 @@ class Workspace(QWidget):
         c.set_preset(data["indices"])
         c.resize_plots(data["heights"])
         c.timebase.setChecked(data["absolute"])
-        self.w.trend_window.setCurrentIndex(self.w.trend_window.findData(data["seconds"]))
+        self.w.show_span(data["seconds"])
+        c.set_window(data["seconds"])
         c.stats_action.setChecked(data["stats"])
         c.more.setChecked(data["more"])
         c.select_stat(data["stat"])
@@ -364,6 +365,8 @@ class Workspace(QWidget):
         menu.addAction(c.stats_action)
         for pos, i in enumerate(c.indices):
             sub = menu.addMenu(f"图 {pos+1} · {PLOT_PANELS[i][0]}")
+            sub.addAction("手动设置轴限…", lambda checked=False, n=i: c.axes(n))
+            sub.addAction("纵轴自动缩放", lambda checked=False, n=i: c.auto_y(n))
             sub.addAction("最大化 / 还原", lambda checked=False, n=i: c.maximize(n))
             if pos:
                 sub.addAction("上移", lambda checked=False, n=pos: self.reorder(n))

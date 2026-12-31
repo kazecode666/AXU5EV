@@ -167,9 +167,7 @@ class PositionPage(QWidget):
         c.splitter.setMinimumHeight(338)
         c.timebase.setEnabled(False)
         c.position_view = True
-        c.locked.connect(lambda: self.pause.setChecked(True) if self.view.currentIndex() else None)
         self.pause.toggled.connect(self.pause_label)
-        c.locked.connect(w.fault_capture.freeze_view)
         c.mode_button.hide()
         self.area.insertWidget(self.area.indexOf(self.feedback), c, 1)
         # Validate every edit immediately, draw just the last preview in
@@ -423,8 +421,7 @@ class PositionPage(QWidget):
             caption = ("断开前历史" if not active and self.charts.rows else "未连接" if not active
                        else "已暂停显示 · 底栏仍为当前读数" if self.pause.isChecked()
                        else "运行实测" if sample else "等待有效采样")
-            self.description.setText("故障回看 · 实验相对时间，底栏为当前读数" if self.charts.fault_tick is not None
-                                     else caption + (" · 所示段实际采用为 0 s" if self.plot_tick else " · 趋势时间"))
+            self.description.setText(caption + (" · 所示段实际采用为 0 s" if self.plot_tick else " · 趋势时间"))
         elif self.plan:
             self.description.setText(("预览 · 假定起点 0 mm · " if self.offline else "预览 · ") + self.plan[3])
         else:
@@ -455,12 +452,13 @@ class PositionPage(QWidget):
 
     def change_view(self):
         self.preview_draw.stop()
-        self.charts.fault_tick = None
+        self.charts.fault_packet = None
         self.pause.setChecked(False)
         live = self.view.currentIndex()
         self.pause.setVisible(bool(live))
         self.charts.mode_button.setChecked(False)
         self.charts.planning = not live
+        self.charts.follow = True
         self.charts.show_rows([])
         self.traces()
         self.last_drawn = None
@@ -490,12 +488,11 @@ class PositionPage(QWidget):
         self.refresh()
 
     def pause_draw(self, paused):
+        self.charts.follow = not paused
         if not paused:
-            self.w.fault_capture.freeze_view()
-            self.charts.fault_tick = None
+            self.charts.fault_packet = None
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()
-            self.charts.follow = True
             self.last_drawn = None
             self.draw()
 
@@ -523,4 +520,5 @@ class PositionPage(QWidget):
                     rows.append(((sample["tick"]-adopted)/TICK_HZ, sample))
         else:
             rows = line.rows
-        self.charts.show_rows(rows)
+        self.charts.fault_packet = self.w.fault_capture.packet
+        self.charts.show_rows(rows, self.charts.window)

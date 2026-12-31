@@ -1,0 +1,154 @@
+R5F IRQ + ERT, GCC host, formal package23
+49/49 exit 0 (tests/test_e4_control.py, check_returncode per case)
+--cases feedback-speed+ feedback-speed- pending+ pending- rise+ rise- hold+ hold- hold-edge+ hold-edge- drop+ drop- switch+ switch- exit-speed exit-speed- speed-ready speed-run speed-run+ trip-travel trip-invalid trip-stop r5-current lost speed+ speed- speed-over+ speed-over- voltage-speed current-speed servo-speed servo-current servo-position stage invalid a-90 servo-handoff+ servo-handoff- speed-ready- pwm-off+ pwm-off- warnings warning-trip hard+ hard- trace fault servo-invalid servo-pause
+
+Selected stdout per case. Speed unit um/s unless labelled.
+[feedback-speed+]
+feedback-speed+ state=1 readback=0 step=0 peak=99800 sample=51500 trip=0 armed=0
+feedback-speed+ state=1 readback=0 step=0 peak=100000 sample=52000 trip=0 armed=0
+feedback-speed+ state=1 readback=0 step=0 peak=100200 sample=52500 trip=0 armed=0
+PASS feedback-speed+ writes=0 outputs=0 reason=0 fault=0
+[feedback-speed-]
+feedback-speed- state=1 readback=0 step=0 peak=-99800 sample=51500 trip=0 armed=0
+feedback-speed- state=1 readback=0 step=0 peak=-100000 sample=52000 trip=0 armed=0
+feedback-speed- state=1 readback=0 step=0 peak=-100200 sample=52500 trip=0 armed=0
+PASS feedback-speed- writes=0 outputs=0 reason=0 fault=0
+[pending+]
+PASS pending+ pending PWM readback=55 speed=100000
+[pending-]
+PASS pending- pending PWM readback=55 speed=-100000
+[rise+]
+rise+ state=7 readback=63 step=1 peak=99800 sample=634000 trip=0 armed=1
+rise+ state=7 readback=63 step=1 peak=100000 sample=634500 trip=0 armed=1
+rise+ state=7 readback=63 step=1 peak=100200 sample=635000 trip=0 armed=1
+PASS rise+ state=7 reason=0 frame=1270
+[rise-]
+rise- state=7 readback=63 step=1 peak=-99800 sample=634000 trip=0 armed=1
+rise- state=7 readback=63 step=1 peak=-100000 sample=634500 trip=0 armed=1
+rise- state=7 readback=63 step=1 peak=-100200 sample=635000 trip=0 armed=1
+PASS rise- state=7 reason=0 frame=1270
+[hold+]
+hold+ state=7 readback=63 step=2 peak=99800 sample=5634000 trip=0 armed=1
+hold+ state=7 readback=63 step=2 peak=100000 sample=5634500 trip=0 armed=1
+hold+ state=7 readback=63 step=2 peak=100200 sample=5635000 trip=0 armed=1
+PASS hold+ state=7 reason=0 frame=11270
+[hold-]
+hold- state=7 readback=63 step=2 peak=-99800 sample=5634000 trip=0 armed=1
+hold- state=7 readback=63 step=2 peak=-100000 sample=5634500 trip=0 armed=1
+hold- state=7 readback=63 step=2 peak=-100200 sample=5635000 trip=0 armed=1
+PASS hold- state=7 reason=0 frame=11270
+[hold-edge+]
+PASS hold-edge+ state=7 step=2 align_frames=10295 peak=100000 um/s sample=5780500 reason=0
+PASS hold-edge+ state=7 reason=0 frame=11561
+[hold-edge-]
+PASS hold-edge- state=7 step=2 align_frames=10295 peak=-100000 um/s sample=5780500 reason=0
+PASS hold-edge- state=7 reason=0 frame=11561
+[drop+]
+drop+ state=7 readback=63 step=3 peak=99800 sample=20634000 trip=0 armed=1
+drop+ state=7 readback=63 step=3 peak=100000 sample=20634500 trip=0 armed=1
+drop+ state=7 readback=63 step=3 peak=100200 sample=20635000 trip=0 armed=1
+PASS drop+ state=7 reason=0 frame=41270
+[drop-]
+drop- state=7 readback=63 step=3 peak=-99800 sample=20634000 trip=0 armed=1
+drop- state=7 readback=63 step=3 peak=-100000 sample=20634500 trip=0 armed=1
+drop- state=7 readback=63 step=3 peak=-100200 sample=20635000 trip=0 armed=1
+PASS drop- state=7 reason=0 frame=41270
+[switch+]
+PASS switch+ state=7 step=4 peak=100000 sample=21633000 trip=0
+PASS switch+ state=10 reason=0 frame=43266
+[switch-]
+PASS switch- state=7 step=4 peak=-100000 sample=21633000 trip=0
+PASS switch- state=10 reason=0 frame=43266
+[exit-speed]
+PASS exit-speed state=10 step=2 peak=100000 sample=634000 trip=1
+PASS exit-speed state=11 reason=14 frame=1268
+[exit-speed-]
+PASS exit-speed- state=10 step=2 peak=-100000 sample=634000 trip=1
+PASS exit-speed- state=11 reason=14 frame=1268
+[speed-ready]
+speed-ready state=8 readback=49 step=0 peak=99800 sample=21884000 trip=0 armed=1
+speed-ready state=8 readback=49 step=0 peak=100000 sample=21884500 trip=0 armed=1
+speed-ready state=8 readback=49 step=0 peak=100200 sample=21885000 trip=0 armed=1
+[speed-run]
+PASS speed-run trip=-100000 um/s
+[speed-run+]
+PASS speed-run+ trip=100000 um/s
+[trip-travel]
+PASS trip-travel state=11 reason=12 frame=1268
+[trip-invalid]
+PASS trip-invalid state=11 reason=15 frame=1268
+[trip-stop]
+PASS trip-stop state=0 reason=0 frame=1267
+[r5-current]
+PASS r5-current state=11 reason=13 frame=1268
+[lost]
+PASS lost 5000 frames
+[speed+]
+speed+ state=3 readback=32 step=0 peak=99800 sample=626500 trip=0 armed=0
+speed+ state=3 readback=32 step=0 peak=100000 sample=627000 trip=0 armed=0
+speed+ state=3 readback=32 step=0 peak=100200 sample=627500 trip=0 armed=0
+[speed-]
+speed- state=3 readback=32 step=0 peak=-99800 sample=626500 trip=0 armed=0
+speed- state=3 readback=32 step=0 peak=-100000 sample=627000 trip=0 armed=0
+speed- state=3 readback=32 step=0 peak=-100200 sample=627500 trip=0 armed=0
+[speed-over+]
+PASS speed-over+ speed 99.8, trip=100200 um/s sample=22386000
+[speed-over-]
+PASS speed-over- speed 99.8, trip=-100200 um/s sample=22386000
+[voltage-speed]
+PASS voltage-speed frames=1280 ACK=1280 commits=27 fault=14
+[current-speed]
+PASS current-speed frames=1280 ACK=1280 commits=27 fault=14
+[servo-speed]
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=2 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+PASS servo-speed 7->3->7->0
+[servo-current]
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=1 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=1 sent=1 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=1 sent=1 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=1 sent=1 flags=3a ref=0/0
+PASS servo-current 7->3->7->0
+[servo-position]
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=3 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+PASS servo-position 7->3->7->0
+[stage]
+PASS stage state=11 reason=18 frame=1268
+[invalid]
+PASS invalid state=11 reason=19 frame=1268
+[a-90]
+ANGLE deg=-90 peak_v=-132.286 measured_peak=-132.200 peak_dx=12.663 state=8 reason=0 frame=43270 hold=6128 release=3350 speed_hold=97600 speed_release=-85200 switched=1
+PASS a-90 state=8 reason=0 frame=43270
+[servo-handoff+]
+PASS servo-handoff+ first RUN=21633500 speed=100000
+[servo-handoff-]
+PASS servo-handoff- first RUN=21633500 speed=-100000
+[speed-ready-]
+speed-ready- state=8 readback=49 step=0 peak=-99800 sample=21884000 trip=0 armed=1
+speed-ready- state=8 readback=49 step=0 peak=-100000 sample=21884500 trip=0 armed=1
+speed-ready- state=8 readback=49 step=0 peak=-100200 sample=21885000 trip=0 armed=1
+[pwm-off+]
+PASS pwm-off+ off=635000 readback=51 speed=100000
+PASS pwm-off+ state=10 reason=0 frame=1270
+[pwm-off-]
+PASS pwm-off- off=635000 readback=51 speed=-100000
+PASS pwm-off- state=10 reason=0 frame=1270
+[warnings]
+[warning-trip]
+[hard+]
+[hard-]
+[trace]
+PASS Trace count=256 valid=256 missed=0 span=1275000 ticks
+[fault]
+PASS fault state=11 reason=21 frame=44971
+[servo-invalid]
+[servo-pause]
+alignment interrupted state=8 stage=1 reason=0 step=0 mask=0 aligned=0 done=0

@@ -221,7 +221,8 @@ static void write_sample(Response *response, const Ax05aSample *sample)
     const Ax05aPsFrame *ps = &sample->ps;
 #ifdef E4_CONTROL
     if (sample->groups & AX05A_PS) {
-        append(response, ",\"speed_trip_enabled\":1,\"v_trip\":%.17g", (double)MC_V_TRIP);
+        UINT_FIELD(ps, speed_trip_enabled);
+        number(response, "v_trip", ps->speed_trip_enabled ? MC_V_TRIP : 0.0);
         REAL_FIELD(ps, v_limit);
         REAL_FIELD(ps, v_pos);
         REAL_FIELD(ps, v_plan_mm_s);

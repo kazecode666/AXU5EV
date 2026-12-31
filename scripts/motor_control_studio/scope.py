@@ -5,7 +5,7 @@ import pyqtgraph as pg
 from pyqtgraph.graphicsItems.LegendItem import ItemSample
 from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
 from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QPainter, QShortcut
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PySide6.QtWidgets import (QLabel, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFormLayout, QMenu, QToolButton, QFileDialog, QMessageBox)
 
 from .style import AXIS_TEXT, CURVE_COLORS
@@ -118,6 +118,7 @@ class ScopeTools:
             self.drag_buttons[mode] = item
             group.addAction(item)
         self.escape = QShortcut(Qt.Key.Key_Escape, self)
+        self.escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.escape.activated.connect(self.clear_cursor)
 
     def snapshot(self):
@@ -157,25 +158,6 @@ class ScopeTools:
                 used.append(QColor(color).getRgb()[:3])
 
     def eventFilter(self, watched, event):
-        if event.type() in (QEvent.Type.Wheel, QEvent.Type.MouseButtonDblClick):
-            for i in self.indices:
-                plot = self.plots[i]
-                if watched is not plot.viewport():
-                    continue
-                view = plot.getViewBox()
-                point = plot.mapToScene(event.position().toPoint())
-                if not view.sceneBoundingRect().contains(point):
-                    break
-                if event.type() == QEvent.Type.MouseButtonDblClick:
-                    self.restore()
-                    return True
-                if self.drag != "仅纵轴" and event.angleDelta().y():
-                    center = view.mapSceneToView(point).x()
-                    left, right = view.viewRange()[0]
-                    scale = .82 ** (event.angleDelta().y() / 120.)
-                    plot.setXRange(center + (left-center)*scale, center + (right-center)*scale, padding=0)
-                    self.manual_view(i, (True, False))
-                    return True
         if event.type() == QEvent.Type.Leave and not self.pinned:
             self.hide_tip()
         return super().eventFilter(watched, event)
@@ -280,7 +262,6 @@ class ScopeTools:
         n = min(valid, key=lambda j: abs(self.x[j]-target))
         if len(self.positions) == 2:
             self.clear_cursor()
-        self.locked.emit()
         markers = self.second if self.positions else self.markers
         self.positions.append(n)
         for marker in markers:
@@ -325,11 +306,16 @@ class ScopeTools:
             view.setMouseMode(pg.ViewBox.RectMode if mode == "框选放大" else pg.ViewBox.PanMode)
             view.setMouseEnabled(x=mode != "仅纵轴", y=mode != "仅横轴")
 
+    def auto_y(self, index):
+        self.plots[index].enableAutoRange(axis=pg.ViewBox.YAxis)
+
     def axes(self, index):
         dialog = QDialog(self)
         dialog.setWindowTitle("手动设置轴限")
         layout = QFormLayout(dialog)
         editors = []
+        if self.follow and (self.window is not None or self.position_view and not self.planning):
+            layout.addRow(QLabel("实时跟随最新采样，时间上下限之差为显示跨度。"))
         for label, value in zip(("时间下限 (s)", "时间上限 (s)", "纵轴下限", "纵轴上限"),
                                 np.ravel(self.plots[index].viewRange())):
             box = QDoubleSpinBox()
@@ -342,11 +328,16 @@ class ScopeTools:
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addRow(buttons)
+        original = [b.value() for b in editors]
         if dialog.exec():
             x1, x2, y1, y2 = [b.value() for b in editors]
             if x1 < x2 and y1 < y2:
-                self.plots[index].setRange(xRange=(x1, x2), yRange=(y1, y2), padding=0)
-                self.manual_view(index, (True, True))
+                # A live range can move while the dialog is open.
+                if [y1, y2] != original[2:]:
+                    self.plots[index].setYRange(y1, y2, padding=0)
+                if [x1, x2] != original[:2]:
+                    self.plots[index].setXRange(x1, x2, padding=0)
+                    self.manual_view(index, (True, False))
 
     def configure(self, key, style=None, width=None):
         # Older layouts stored arbitrary line styles. Keep their widths only.
@@ -359,7 +350,7 @@ class ScopeTools:
         menu.addActions(list(self.drag_buttons.values()))
         menu.addAction("手动设置轴限…", lambda: self.axes(index))
         menu.addAction("恢复当前片段", self.restore)
-        menu.addAction("纵轴自动缩放", lambda: self.plots[index].enableAutoRange(axis=pg.ViewBox.YAxis))
+        menu.addAction("纵轴自动缩放", lambda: self.auto_y(index))
         menu.addAction("清除游标  Esc", self.clear_cursor)
         menu.addAction("导出当前视野…", self.export_view)
         menu.addAction(self.stats_action)

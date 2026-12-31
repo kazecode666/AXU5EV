@@ -2,7 +2,7 @@
 
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause, alignment_text, exit_text
-from .parameters import D5_FIRMWARE
+from .parameters import ALIGNMENT_FIRMWARE, D5_FIRMWARE
 from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
@@ -33,6 +33,8 @@ def parameters(entry):
             name, units = PARAMS.get(field, LIMITS.get(field, (field, unit.rstrip("]"))))
             if field == "v_trip" and device.get("firmware_commit") == D5_FIRMWARE:
                 name = "速度保护（初始对齐除外）"
+            if field == "v_trip" and device.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+                name = "速度保护（有 PWM 输出且非初始对齐）"
             if field in LIMITS and local.get("trip_ready", device.get("trip_ready")) is False:
                 value = "未配置"
             yield "本地 · " + name, f"{value:.8g}" if isinstance(value, float) else value, units
@@ -93,7 +95,7 @@ def overview(entry, rows=()):
     if fault:
         v = fault.get("first_speed_um_s") if fault.get("first_speed_valid") else None
         limit = fault.get("first_v_limit_um_s")
-        speed = "无效" if v is None else f"{v/1000:g} mm/s"
+        speed = "未知" if v is None else f"{v/1000:+g} mm/s"
         trip = "未知" if limit is None else f"±{limit/1000:g} mm/s" if limit else "未启用"
         cause += f"\n{exit_text(fault)}\n故障拍速度 {speed} · 超速保护 {trip}"
     if motion.get("angle_switched") or motion.get("speed_peaks"):

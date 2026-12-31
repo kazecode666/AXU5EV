@@ -402,7 +402,11 @@ static uint32_t alignment_stages, running_frames, done_version;
 static volatile StopReason trip_latch;
 static volatile bool feedback_safe;
 
+#ifdef E4_CONTROL
+static double speed_trip_limit(void);
+#else
 #define speed_trip_limit() MC_V_TRIP
+#endif
 
 static StopReason measured_trip(uint32_t sample, bool valid, double speed)
 {
@@ -752,7 +756,8 @@ static void frame_interrupt(void *unused)
     feedback.fault &= 15u;
 #ifdef E4_CONTROL
     drive.speed_valid = false;
-    drive.stage_readback = 0;
+    /* Freeze the same output bits for adoption, supervision and telemetry. */
+    drive.stage_readback = (uint8_t)(mbdl4_status() & 127u);
     drive.id = feedback.id;
     drive.sample_tick = feedback.tick;
     drive.fault = feedback.fault;
@@ -913,6 +918,7 @@ static void frame_interrupt(void *unused)
 #ifdef E4_CONTROL
     /* Preserve the phase used for this measurement across DONE or a trip. */
     const uint8_t sample_state = (uint8_t)e4.state;
+    const bool sample_speed_trip = speed_trip_limit() > 0.0;
     const bool unloading = e4.state == E4_STOPPING && e4.step == E4_UNLOAD;
 #endif
     if (dispatch == AX04B_DUPLICATE) {
@@ -1238,6 +1244,7 @@ static void frame_interrupt(void *unused)
 #ifdef E4_CONTROL
             .sample_bus_valid = (e4.flags & E4_BUS_VALID) != 0u,
             .stage_readback = drive.stage_readback, .control_state = sample_state,
+            .speed_trip_enabled = sample_speed_trip,
             .v_limit = e4.v_limit, .v_pos = result.v_pos_mm_s, .v_plan_mm_s = result.v_plan_mm_s,
 #endif
             .host_status = host_receipt_status, .host_receipt_revision = host_receipt_revision,

@@ -1134,8 +1134,8 @@ class StudioTests(unittest.TestCase):
         window.timeline.append({"tick": 3_800_000_000})
         for seconds in (10, 60, 20):
             window.trend_window.setCurrentIndex(window.trend_window.findData(seconds))
-            for plot in window.charts.plots:
-                left, right = plot.getViewBox().viewRange()[0]
+            for i in window.charts.indices:
+                left, right = window.charts.plots[i].getViewBox().viewRange()[0]
                 self.assertAlmostEqual(right, 75)
                 self.assertAlmostEqual(right - left, seconds)
             self.assertEqual(window.charts.curves["ia_a"].xData.tolist(), retained.tolist())
@@ -1192,6 +1192,7 @@ class StudioTests(unittest.TestCase):
             self.assertIn(expected, charts.stats.text())
         charts.set_timebase(True)
         self.assertEqual(charts.x.tolist(), [10., 10.1, 10.2, 10.3])
+        window.pause_draw.click()
         charts.plots[1].setXRange(10.05, 10.25, padding=0)
         charts.manual_view(1, (True, True))
         charts.show_rows(timeline.rows, 10)
@@ -1223,18 +1224,20 @@ class StudioTests(unittest.TestCase):
         QTest.qWait(100)
         center = plot.mapFromScene(plot.getViewBox().sceneBoundingRect().center())
         QTest.mouseClick(plot.viewport(), Qt.MouseButton.LeftButton, pos=center)
-        self.assertTrue(window.pause_draw.isChecked())
+        self.assertFalse(window.pause_draw.isChecked())
         self.assertIn("15.000000", charts.cursor.text())
         self.assertFalse(charts.cursor.isHidden())
         window.pause_draw.setChecked(True)
         window.on_event("sample", dict(base, tick=5000, ia_a=-3))
         self.assertTrue(charts.cursor.isHidden())
         self.assertTrue(all(not marker.isVisible() for marker in charts.markers))
-        self.assertTrue(charts.follow)
+        self.assertTrue(window.pause_draw.isChecked())
+        self.assertFalse(charts.follow)
         self.assertEqual(charts.stats.text(), "—")
         window.pause_draw.setChecked(False)
+        self.assertTrue(charts.follow)
         window.draw_trend()
-        self.assertEqual(plot.getViewBox().viewRange()[0], [0, 20])
+        self.assertEqual(plot.getViewBox().viewRange()[0], [-10, 0])
         self.assertIn("有效 1", charts.stats.text())
         self.assertIn("均值 -3", charts.stats.text())
 

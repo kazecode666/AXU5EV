@@ -1,0 +1,91 @@
+Baseline Studio probe (37e0454)
+Saved without pause 112.2021
+manual 故障回看 (92.2021, 112.2021) 92.2021 至 112.2021 s   v 有效 97 点   最小 0   最大 0.8   均值 0.01030928
+PL (92.2021, 112.2021) 286.5382 —
+earlier 首故障 #1421147000   t 109.893200 s   锁存 +10 mm/s   阈值 ±100 mm/s   PC 趋势峰值（本段） +0.8 mm/s   控制器阶段峰值 未知
+
+Studio R1 / Qt offscreen / 018 replay and synthetic packets
+Saved without pause 112.2021
+live relative 106.9521 112.2021 47 25 点   最小 0   最大 0.8   均值 0.04 [('latch', 2.9411), ('伺服使能 · 对齐启动已采用 #4', 1.9441), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.9431)]
+live PL 281.2882 286.5382 47 25 点   最小 0   最大 0.8   均值 0.04 [('latch', 2.9411), ('伺服使能 · 对齐启动已采用 #4', 1.9441), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.9431)]
+live relative 106.9521 112.2021 47 25 点   最小 0   最大 0.8   均值 0.04 [('latch', 2.9411), ('伺服使能 · 对齐启动已采用 #4', 1.9441), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.9431)]
+历史波形 drawn 1432691500 received 1433256500 saved 120
+manual-default relative 92.2021 112.2021 119 97 点   最小 0   最大 0.8   均值 0.01030928 [('latch', 17.6911), ('伺服使能 · 对齐启动已采用 #4', 16.6941), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 17.6931)]
+manual-default PL 266.5382 286.5382 119 97 点   最小 0   最大 0.8   均值 0.01030928 [('latch', 17.6911), ('伺服使能 · 对齐启动已采用 #4', 16.6941), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 17.6931)]
+manual-default relative 92.20209999999999 112.2021 119 97 点   最小 0   最大 0.8   均值 0.01030928 [('latch', 17.6911), ('伺服使能 · 对齐启动已采用 #4', 16.6941), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 17.6931)]
+manual relative 106.9521 112.2021 47 25 点   最小 0   最大 0.8   均值 0.04 [('latch', 2.9411), ('伺服使能 · 对齐启动已采用 #4', 1.9441), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.9431)]
+manual PL 281.2882 286.5382 47 25 点   最小 0   最大 0.8   均值 0.04 [('latch', 2.9411), ('伺服使能 · 对齐启动已采用 #4', 1.9441), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.9431)]
+manual relative 106.95209999999999 112.2021 47 25 点   最小 0   最大 0.8   均值 0.04 [('latch', 2.9411), ('伺服使能 · 对齐启动已采用 #4', 1.9441), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.9431)]
+live drawn 1433766500 received 1433766500 saved 121
+故障回看 drawn 1430501500 received 1434286500 saved 122
+review relative 104.89320000000001 111.89320000000001 61 43 点   最小 0   最大 0.8   均值 0.02325581 [('latch', 5.0), ('伺服使能 · 对齐启动已采用 #4', 4.003), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 5.002)]
+review PL 279.22929999999997 286.22929999999997 61 43 点   最小 0   最大 0.8   均值 0.02325581 [('latch', 5.0), ('伺服使能 · 对齐启动已采用 #4', 4.003), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 5.002)]
+review relative 104.89319999999998 111.89319999999998 61 43 点   最小 0   最大 0.8   均值 0.02325581 [('latch', 5.0), ('伺服使能 · 对齐启动已采用 #4', 4.003), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 5.002)]
+review 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 运行中 · 速度 +30 mm/s
+review 9 {'adopted_mode': 3} （本段） +0.8 mm/s   控制器阶段峰值 运行中 · 位置 -70 mm/s
+review 9 {'adopted_mode': None} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 9 {'adopted_mode': 2, 'sample_id': 1421146999} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 9 {'adopted_mode': 2, 'p0_valid': False} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 7 {} （本段） +0.8 mm/s   控制器阶段峰值 对齐中 · 保持 -30 mm/s
+review 10 {} （本段） +0.8 mm/s   控制器阶段峰值 停机中 · 卸流 +30 mm/s
+review 10 {} （本段） +0.8 mm/s   控制器阶段峰值 未知
+review 8 {} （本段） +0.8 mm/s   控制器阶段峰值 待运行 +30 mm/s
+首故障 #1421147000   t 109.893200 s   锁存 +100 mm/s   阈值 ±100 mm/s   PC 趋势峰值（本段） +0.8 mm/s   控制器阶段峰值 对齐中 · 保持 +100 mm/s 104.8932 至 111.8932 s   v 有效 43 点   最小 0   最大 0.8   均值 0.02325581
+live drawn 1434821500 received 1434821500 saved 123
+历史波形 drawn 1434821500 received 1435346500 saved 124
+history relative 104.8932 111.8932 62 43 点   最小 0   最大 0.8   均值 0.02325581 [('latch', 5.0), ('伺服使能 · 对齐启动已采用 #4', 4.003), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 5.002)]
+history PL 279.2293 286.2293 62 43 点   最小 0   最大 0.8   均值 0.02325581 [('latch', 5.0), ('伺服使能 · 对齐启动已采用 #4', 4.003), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 5.002)]
+history relative 104.8932 111.8932 62 43 点   最小 0   最大 0.8   均值 0.02325581 [('latch', 5.0), ('伺服使能 · 对齐启动已采用 #4', 4.003), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 5.002)]
+history 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 运行中 · 速度 +30 mm/s
+history 9 {'adopted_mode': 3} （本段） +0.8 mm/s   控制器阶段峰值 运行中 · 位置 -70 mm/s
+history 9 {'adopted_mode': None} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 9 {'adopted_mode': 2, 'sample_id': 1421146999} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 9 {'adopted_mode': 2, 'p0_valid': False} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 9 {'adopted_mode': 2} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 7 {} （本段） +0.8 mm/s   控制器阶段峰值 对齐中 · 保持 -30 mm/s
+history 10 {} （本段） +0.8 mm/s   控制器阶段峰值 停机中 · 卸流 +30 mm/s
+history 10 {} （本段） +0.8 mm/s   控制器阶段峰值 未知
+history 8 {} （本段） +0.8 mm/s   控制器阶段峰值 待运行 +30 mm/s
+首故障 #1421147000   t 109.893200 s   锁存 +100 mm/s   阈值 ±100 mm/s   PC 趋势峰值（本段） +0.8 mm/s   控制器阶段峰值 对齐中 · 保持 +100 mm/s 104.8932 至 111.8932 s   v 有效 43 点   最小 0   最大 0.8   均值 0.02325581
+history-edges relative 107.2326 112.2021 45 23 点   最小 0   最大 0.8   均值 0.04347826 [('latch', 2.6606), ('伺服使能 · 对齐启动已采用 #4', 1.6636), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.6626)]
+history-edges PL 281.5687 286.5382 45 23 点   最小 0   最大 0.8   均值 0.04347826 [('latch', 2.6606), ('伺服使能 · 对齐启动已采用 #4', 1.6636), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.6626)]
+history-edges relative 107.2326 112.2021 45 23 点   最小 0   最大 0.8   均值 0.04347826 [('latch', 2.6606), ('伺服使能 · 对齐启动已采用 #4', 1.6636), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.6626)]
+history-cursors relative 107.2326 112.2021 45 10 点   最小 0   最大 0.8   均值 0.1   峰峰 0.8   总体 σ 0.240832   RMS 0.2608   中位数 0 [('latch', 2.6606), ('伺服使能 · 对齐启动已采用 #4', 1.6636), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.6626)]
+history-cursors PL 281.5687 286.5382 45 10 点   最小 0   最大 0.8   均值 0.1   峰峰 0.8   总体 σ 0.240832   RMS 0.2608   中位数 0 [('latch', 2.6606), ('伺服使能 · 对齐启动已采用 #4', 1.6636), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.6626)]
+history-cursors relative 107.2326 112.2021 45 10 点   最小 0   最大 0.8   均值 0.1   峰峰 0.8   总体 σ 0.240832   RMS 0.2608   中位数 0 [('latch', 2.6606), ('伺服使能 · 对齐启动已采用 #4', 1.6636), ('阶段 对齐中 · 码 14 · 实测速度超限 · 三相代数和 -174.86 mA · 单相电流峰值 0.41022 A · 首故障', 2.6626)]
+PASS missing data remains unknown
+PASS synthetic archive 首故障 #1421147000   t 109.893200 s   锁存 +10 mm/s   阈值 ±100 mm/s   PC 趋势峰值（本段） +0.8 mm/s   控制器阶段峰值 运行中 · 速度 +30 mm/s 104.8932 至 111.8932 s   v 有效 43 点   最小 0   最大 0.8   均值 0.02325581
+
+Manual scaling / pause / resume
+{'case': 'initial', 'sample': 1414960000, 'drawn': 1414960000, 'x': [107.4058, 108.6558], 'current': [-0.6, 0.6], 'speed': [-0.1, 1.0], 'paused': False}
+{'case': 'tracking', 'sample': 1416736500, 'drawn': 1416736500, 'x': [107.7611, 109.0111], 'current': [-0.6, 0.6], 'speed': [-0.1, 1.0], 'paused': False}
+{'case': 'paused', 'sample': 1418445500, 'drawn': 1416736500, 'x': [108.0611, 108.8111], 'current': [-0.6, 0.6], 'speed': [-0.1, 1.0], 'paused': True}
+{'case': 'resumed', 'sample': 1420606000, 'drawn': 1420606000, 'x': [109.035, 109.785], 'current': [-0.6, 0.6], 'speed': [-0.1, 1.0], 'paused': False}
+PASS independent auto Y, position view manual pause and resume
+
+Selected unittest output and adoption samples
+P0 {'mode': 'CURRENT', 'input': {'id_a': 0.125}, 'adopted': {'id_a': 0.125, 'iq_a': 0}, 'sample_id': 62526000, 'tick': 625260000, 'adopted_revision': 6, 'stage_readback': 63, 'fixed_angle': False, 'ud_v': 0.19190692901611328, 'uq_v': 0, 'id_ref_a': 0.125, 'id_a': 0.12484550476074219, 'iq_ref_a': 0, 'iq_a': 0, 'speed_mm_s': 0, 'speed_ref_mm_s': 0, 'position_mm': 0, 'position_ref_mm': 0, 'position_loop_speed_ref_mm_s': 0}
+P0 {'mode': 'CURRENT', 'input': {'id_a': 0.0, 'iq_a': 0.125}, 'adopted': {'id_a': 0, 'iq_a': 0.125}, 'sample_id': 68206000, 'tick': 682060000, 'adopted_revision': 8, 'stage_readback': 63, 'fixed_angle': False, 'ud_v': -0.0001201629638671875, 'uq_v': -0.0020036697387695312, 'id_ref_a': 0, 'id_a': 0, 'iq_ref_a': 0.125, 'iq_a': 0.1281414031982422, 'speed_mm_s': 0, 'speed_ref_mm_s': 0, 'position_mm': 0, 'position_ref_mm': 0, 'position_loop_speed_ref_mm_s': 0}
+P0 {'mode': 'CURRENT', 'input': {'id_a': 0.0, 'iq_a': -0.125}, 'adopted': {'id_a': 0, 'iq_a': -0.125}, 'sample_id': 70676000, 'tick': 706760000, 'adopted_revision': 9, 'stage_readback': 63, 'fixed_angle': False, 'ud_v': -0.0001201629638671875, 'uq_v': -0.23233795166015625, 'id_ref_a': 0, 'id_a': 0, 'iq_ref_a': -0.125, 'iq_a': -0.12413692474365234, 'speed_mm_s': 0, 'speed_ref_mm_s': 0, 'position_mm': 0, 'position_ref_mm': 0, 'position_loop_speed_ref_mm_s': 0}
+test_servo (test_e42_flow.Flow.test_servo) ... ok
+Ran 1 test in 84.853s
+OK
+
+test_fault_without_recording_stays_standalone (test_e44_bundle.BundleTest.test_fault_without_recording_stays_standalone) ... ok
+test_late_fault_after_stop_and_new_record (test_e44_bundle.BundleTest.test_late_fault_after_stop_and_new_record) ... ok
+test_new_fault_after_previous_latch_clears (test_e44_bundle.BundleTest.test_new_fault_after_previous_latch_clears) ... ok
+Ran 3 tests in 44.585s
+OK
+
+test_edit_and_record (test_studio_record_name.RecordName.test_edit_and_record) ... ok
+test_live (test_e46_scope.Scope.test_live) ... ok
+test_archives (test_e46_scope.Scope.test_archives) ... ok
+Ran 3 tests in 32.552s
+OK

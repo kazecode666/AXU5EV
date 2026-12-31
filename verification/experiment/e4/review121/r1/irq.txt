@@ -1,0 +1,143 @@
+R5F IRQ + ERT / formal package23 / GCC host
+Before (37e0454 with new test, assertion failed as expected)
+servo-cold+500 before PWM readback=51 speed=100000 target=7 sent=3 reason=0 armed=1
+Assertion failed: !(e4.flags & E4_SERVO) && e4.target != 7 && !selection_confirmed
+
+After (f8252c0) 35/35 exit 0, tests/test_e4_control.py checks every return code.
+--cases servo-cold+499 servo-cold-499 servo-cold+500 servo-cold-500 servo-cold+501 servo-cold-501 servo-ready+499 servo-ready-499 servo-ready+500 servo-ready-500 servo-ready+501 servo-ready-501 pending+ pending- servo-handoff+ servo-handoff- exit-speed exit-speed- pwm-off+ pwm-off- servo-current servo-speed servo-position servo-invalid servo-pause stage trip-invalid trip-travel r5-current hold-edge+ hold-edge- speed-ready speed-ready- speed-run speed-run+
+
+Selected output per case, speed in um/s.
+
+[servo-cold+499] exit 0
+servo-cold+499 before PWM readback=51 speed=99800 target=7 sent=3 reason=0 armed=1
+PASS servo-cold+499 state=7 PWM=63 reason=0
+
+[servo-cold-499] exit 0
+servo-cold-499 before PWM readback=51 speed=-99800 target=7 sent=3 reason=0 armed=1
+PASS servo-cold-499 state=7 PWM=63 reason=0
+
+[servo-cold+500] exit 0
+servo-cold+500 before PWM readback=51 speed=100000 target=3 sent=3 reason=0 armed=1
+servo-cold+500 after recovery READY armed=1 readback=49 aligned=0 manual retry
+PASS servo-cold+500 state=7 PWM=63 reason=0
+
+[servo-cold-500] exit 0
+servo-cold-500 before PWM readback=51 speed=-100000 target=3 sent=3 reason=0 armed=1
+servo-cold-500 after recovery READY armed=1 readback=49 aligned=0 manual retry
+PASS servo-cold-500 state=7 PWM=63 reason=0
+
+[servo-cold+501] exit 0
+servo-cold+501 before PWM readback=51 speed=100200 target=3 sent=3 reason=0 armed=1
+servo-cold+501 after recovery READY armed=1 readback=49 aligned=0 manual retry
+PASS servo-cold+501 state=7 PWM=63 reason=0
+
+[servo-cold-501] exit 0
+servo-cold-501 before PWM readback=51 speed=-100200 target=3 sent=3 reason=0 armed=1
+servo-cold-501 after recovery READY armed=1 readback=49 aligned=0 manual retry
+PASS servo-cold-501 state=7 PWM=63 reason=0
+
+[servo-ready+499] exit 0
+servo-ready+499 before PWM readback=51 speed=99800 target=7 sent=3 reason=0 armed=1
+PASS servo-ready+499 state=9 PWM=63 reason=0
+
+[servo-ready-499] exit 0
+servo-ready-499 before PWM readback=51 speed=-99800 target=7 sent=3 reason=0 armed=1
+PASS servo-ready-499 state=9 PWM=63 reason=0
+
+[servo-ready+500] exit 0
+servo-ready+500 before PWM readback=51 speed=100000 target=3 sent=3 reason=0 armed=1
+servo-ready+500 after recovery READY armed=1 readback=49 aligned=1 manual retry
+PASS servo-ready+500 state=9 PWM=63 reason=0
+
+[servo-ready-500] exit 0
+servo-ready-500 before PWM readback=51 speed=-100000 target=3 sent=3 reason=0 armed=1
+servo-ready-500 after recovery READY armed=1 readback=49 aligned=1 manual retry
+PASS servo-ready-500 state=9 PWM=63 reason=0
+
+[servo-ready+501] exit 0
+servo-ready+501 before PWM readback=51 speed=100200 target=3 sent=3 reason=0 armed=1
+servo-ready+501 after recovery READY armed=1 readback=49 aligned=1 manual retry
+PASS servo-ready+501 state=9 PWM=63 reason=0
+
+[servo-ready-501] exit 0
+servo-ready-501 before PWM readback=51 speed=-100200 target=3 sent=3 reason=0 armed=1
+servo-ready-501 after recovery READY armed=1 readback=49 aligned=1 manual retry
+PASS servo-ready-501 state=9 PWM=63 reason=0
+
+[pending+] exit 0
+PASS pending+ pending PWM readback=55 speed=100000
+
+[pending-] exit 0
+PASS pending- pending PWM readback=55 speed=-100000
+
+[servo-handoff+] exit 0
+PASS servo-handoff+ first RUN=21633500 speed=100000
+
+[servo-handoff-] exit 0
+PASS servo-handoff- first RUN=21633500 speed=-100000
+
+[exit-speed] exit 0
+PASS exit-speed state=10 step=2 peak=100000 sample=634000 trip=1
+PASS exit-speed state=11 reason=14 frame=1268
+
+[exit-speed-] exit 0
+PASS exit-speed- state=10 step=2 peak=-100000 sample=634000 trip=1
+PASS exit-speed- state=11 reason=14 frame=1268
+
+[pwm-off+] exit 0
+PASS pwm-off+ off=635000 readback=51 speed=100000
+PASS pwm-off+ state=10 reason=0 frame=1270
+
+[pwm-off-] exit 0
+PASS pwm-off- off=635000 readback=51 speed=-100000
+PASS pwm-off- state=10 reason=0 frame=1270
+
+[servo-current] exit 0
+PASS servo-current 7->3->7->0
+
+[servo-speed] exit 0
+PASS servo-speed 7->3->7->0
+
+[servo-position] exit 0
+PASS servo-position 7->3->7->0
+
+[servo-invalid] exit 0
+
+[servo-pause] exit 0
+alignment interrupted state=8 stage=1 reason=0 step=0 mask=0 aligned=0 done=0
+
+[stage] exit 0
+PASS stage state=11 reason=18 frame=1268
+
+[trip-invalid] exit 0
+PASS trip-invalid state=11 reason=15 frame=1268
+
+[trip-travel] exit 0
+PASS trip-travel state=11 reason=12 frame=1268
+
+[r5-current] exit 0
+PASS r5-current state=11 reason=13 frame=1268
+
+[hold-edge+] exit 0
+PASS hold-edge+ state=7 step=2 align_frames=10295 peak=100000 um/s sample=5780500 reason=0
+PASS hold-edge+ state=7 reason=0 frame=11561
+
+[hold-edge-] exit 0
+PASS hold-edge- state=7 step=2 align_frames=10295 peak=-100000 um/s sample=5780500 reason=0
+PASS hold-edge- state=7 reason=0 frame=11561
+
+[speed-ready] exit 0
+speed-ready state=8 readback=49 step=0 peak=99800 sample=21884000 trip=0 armed=1
+speed-ready state=8 readback=49 step=0 peak=100000 sample=21884500 trip=0 armed=1
+speed-ready state=8 readback=49 step=0 peak=100200 sample=21885000 trip=0 armed=1
+
+[speed-ready-] exit 0
+speed-ready- state=8 readback=49 step=0 peak=-99800 sample=21884000 trip=0 armed=1
+speed-ready- state=8 readback=49 step=0 peak=-100000 sample=21884500 trip=0 armed=1
+speed-ready- state=8 readback=49 step=0 peak=-100200 sample=21885000 trip=0 armed=1
+
+[speed-run] exit 0
+PASS speed-run trip=-100000 um/s
+
+[speed-run+] exit 0
+PASS speed-run+ trip=100000 um/s

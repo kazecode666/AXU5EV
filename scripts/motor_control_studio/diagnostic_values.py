@@ -175,14 +175,35 @@ def alignment_text(e, sample, *, history=False):
 PEAK_CAPTION = "各阶段最大 |v| 对应的有符号实测速度 · 5 ms 滑窗 · 分辨率 0.2 mm/s"
 
 
+def fault_peak(latch, sample):
+    """Use the same phase and substep key as R5F e4_record_peak."""
+    state = latch.get("first_state")
+    if latch.get("first_sample") is None or sample.get("sample_id") != latch["first_sample"]:
+        sample = {}
+    step = {7: sample.get("alignment_state"),
+            9: sample.get("adopted_mode") if sample.get("p0_valid") else None,
+            10: latch.get("step")}.get(state, 0)
+    if state not in range(1, 11) or (state in (7, 9, 10) and not step):
+        return "未知"
+    matches = [p for p in latch.get("speed_peaks") or ()
+               if p.get("state") == state and p.get("step", 0) == step]
+    if len(matches) != 1 or matches[0].get("speed_um_s") is None:
+        return "未知"
+    name, speed, _, _ = next(peak_rows({"speed_peaks": matches}))
+    return f"{name} {speed} mm/s"
+
+
 def peak_rows(e):
-    for peak in e.get("speed_peaks", ()):
-        phase, step = peak["state"], peak["step"]
+    for peak in e.get("speed_peaks") or ():
+        phase, step = peak.get("state"), peak.get("step")
         group = {7: ALIGN_STEPS, 9: MODES, 10: EXIT_STEPS}.get(phase, ())
         name = DISPLAY_STATES[phase] if phase in range(len(DISPLAY_STATES)) else "未知"
         if step in range(len(group)):
             name += " · " + group[step]
-        yield (name, f"{peak['speed_um_s']/1000:+g}", peak["sample"], "启用" if peak["trip_enabled"] else "关闭")
+        speed = peak.get("speed_um_s")
+        enabled = peak.get("trip_enabled")
+        yield (name, "未知" if speed is None else f"{speed/1000:+g}", peak.get("sample", "未知"),
+               "未知" if enabled is None else "启用" if enabled else "关闭")
 
 
 def signed32(value):
