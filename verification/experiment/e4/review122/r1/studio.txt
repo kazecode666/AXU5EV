@@ -1,0 +1,79 @@
+[Before P2/P3]
+test_alignment_heartbeat_phase (test_e4_studio.E4Studio.test_alignment_heartbeat_phase) ... FAIL
+test_short_exit_warning (test_e4_studio.E4Studio.test_short_exit_warning) ... FAIL
+FAIL: test_alignment_heartbeat_phase (test_e4_studio.E4Studio.test_alignment_heartbeat_phase)
+AssertionError: '当前不可用' not found in 'QEP 原始电角 0.000°    FOC 采用角 —    本轮可用\n控制器已完成 42000 拍并切角 · 正常退出 成功 · 磁极与偏置重复性待实机复核\n保持末    QEP 0    x_rel +2.7970 mm    v +0 mm/s\n降流末    QEP 0    x_rel +2.7950 mm    v +0 mm/s\n回移 -0.002 mm\n电角零点 x_align +2.7970 mm · 行程零点处偏置 +326.436°\n控制角 = 360° × (x_rel − x_align) / 30 mm，按 360° 取模'
+FAIL: test_short_exit_warning (test_e4_studio.E4Studio.test_short_exit_warning)
+AssertionError: '实测速度 1.6 mm/s' not found in 'CH5 无效 · 等待同帧电压回读。\n退出告警 #122500 · 实测速度绝对值超过 1 mm/s'
+Ran 2 tests in 32.267s
+FAILED (failures=2)
+
+[After P2/P3]
+test_alignment_heartbeat_phase (test_e4_studio.E4Studio.test_alignment_heartbeat_phase) ... ok
+test_short_exit_warning (test_e4_studio.E4Studio.test_short_exit_warning) ... ok
+test_short_heartbeat_evidence (test_e4_studio.E4Studio.test_short_heartbeat_evidence) ... ok
+test_exit_warning_and_pwm (test_e4_studio.E4Studio.test_exit_warning_and_pwm) ... ok
+Ran 4 tests in 60.793s
+OK
+PASS alignment status 9->10, latch edge, expiry, full status and new session
+PASS signed exit speed, either order, exact frame, no duplicate, live/position/history
+
+[Supplemental Qt initial run]
+test_stop_after_fragment (test_e4_studio.E4Studio.test_stop_after_fragment) ... ok
+test_disconnect_history (test_e4_studio.E4Studio.test_disconnect_history) ... ok
+test_fault_and_stop_preemption (test_e4_studio.E4Studio.test_fault_and_stop_preemption) ... ok
+test_hold_and_exit (test_e4_studio.E4Studio.test_hold_and_exit) ... FAIL
+FAIL: test_hold_and_exit (test_e4_studio.E4Studio.test_hold_and_exit)
+AssertionError: Lists differ: [<Action.CLEAR: 11>] != [<Action.CLEAR: 11>, <Action.ARM_MBDL4: 15>]
+Ran 4 tests in 68.036s
+FAILED (failures=1)
+18:34:42.267  本机提交 · 申请运行许可 · 解除控制器锁定 · 供电准备
+18:34:42.562  许可状态待核实
+18:34:42.587  申请运行许可 · 解除控制器锁定 · 已接受 · 继电器逻辑回读 0
+18:34:43.165  断开连接 · 主动断开
+
+[Isolated rerun]
+Heartbeat intervals ms 44 80.113 375.265
+Commands ['CLEAR', 'ARM_MBDL4', 'RELAY', 'CONTACT', 'SERVO', 'SERVO', 'PAUSE', 'SERVO', 'SETPOINT', 'END']
+Capture 48 states ['0', '10', '3', '4', '5', '7', '8', '9']
+test_hold_and_exit (test_e4_studio.E4Studio.test_hold_and_exit) ... ok
+Ran 1 test in 22.657s
+OK
+
+[Same group, same order]
+test_stop_after_fragment (test_e4_studio.E4Studio.test_stop_after_fragment) ... ok
+test_disconnect_history (test_e4_studio.E4Studio.test_disconnect_history) ... ok
+test_fault_and_stop_preemption (test_e4_studio.E4Studio.test_fault_and_stop_preemption) ... ok
+Heartbeat intervals ms 48 80.475 311.326
+Commands ['CLEAR', 'ARM_MBDL4', 'RELAY', 'CONTACT', 'SERVO', 'SERVO', 'PAUSE', 'SERVO', 'SETPOINT', 'END']
+Capture 50 states ['0', '10', '3', '4', '5', '7', '8', '9']
+test_hold_and_exit (test_e4_studio.E4Studio.test_hold_and_exit) ... ok
+Ran 4 tests in 72.580s
+OK
+
+[Short heartbeat, owner, Trace, IRQ (four cases exit=0)]
+HOST A53 ae7901f72908a1dfedb86450e78908234f4e22a1 R5F ae7901f72908a1dfedb86450e78908234f4e22a1
+alignment [817, 7]
+ready [839, 8]
+zero [838, 9]
+status [2596, 9]
+speed [843, 9]
+exit [834, 10]
+ptp [1078, 9]
+fault [33, None]
+PASS heartbeat credit 5000 after four reads 4960
+PASS heartbeat credit 5000 after four reads 4960
+PASS disconnect, no owner, no replay
+PASS STOP preempted queued READY download, original 256 records still intact
+Max serialized response 5007
+exit warning=2 stages=800a final=8 sample=21641000
+exit warning=4 stages=800a final=8 sample=26647500
+exit warning=8 stages=800a final=8 sample=31654000
+exit warning=8 stages=800a final=8 sample=36660500
+exit warning=14 stages=800a final=8 sample=41665000
+exit warning=14 stages=800b final=0 sample=46673500
+PASS lost 5000 frames
+PASS trip-stop state=0 reason=0 frame=1267
+
+[PC length / received / ms / reads / result]
+6022 1460 350.0 1 TimeoutError timed out
