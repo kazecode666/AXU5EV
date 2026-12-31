@@ -355,8 +355,12 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(w.latest["v_limit"], 20)
         test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"],
                          [Action.LIMIT, Action.SETPOINT])
-        for key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s", "iq_a", "iq_ref_a", "id_a", "id_ref_a"):
+        test.assertEqual(w.charts.indices, (3, 2, 12))
+        for key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s", "position_mm", "iq_a", "iq_ref_a"):
             test.assertTrue(w.charts.curves[key].isVisible(), key)
+        for key in ("id_a", "id_ref_a", "position_ref_mm", "adopted_position_mm",
+                    "v_plan_mm_s", "position_loop_speed_ref_mm_s"):
+            test.assertFalse(w.charts.curves[key].isVisible(), key)
         capture(w, root / "speed.png", "上限 20 · 目标 10 mm/s · 模拟编码器静止，参考与反馈分列", stage="PR119")
         from e4_loop_checks import speed_checks, position_checks, recorded
         loop_results = speed_checks(test, w, traffic, touch, samples, capture, root)
