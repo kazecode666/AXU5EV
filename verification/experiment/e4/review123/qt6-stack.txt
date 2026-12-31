@@ -1,0 +1,31 @@
+stats parent QMenu
+test_menus (test_e4_layout.Layout.test_menus) ... Traceback (most recent call last):
+  File "scripts\motor_control_studio\workspace.py", line 365, in build_plot_menu
+    menu.addAction(c.stats_action)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+RuntimeError: libshiboken: Internal C++ object (PySide6.QtGui.QAction) already deleted.
+FAIL
+Traceback (most recent call last):
+  File "scripts\motor_control_studio\window.py", line 1082, in connection_finished
+    self.close()
+    ~~~~~~~~~~^^
+  File "scripts\motor_control_studio\scope.py", line 161, in eventFilter
+    if event.type() == QEvent.Type.Leave and not self.pinned:
+       ~~~~~~~~~~^^
+  File "scripts\motor_control_studio\scope.py", line 161, in eventFilter
+    if event.type() == QEvent.Type.Leave and not self.pinned:
+       ~~~~~~~~~~^^
+  File "scripts\motor_control_studio\scope.py", line 161, in eventFilter
+    if event.type() == QEvent.Type.Leave and not self.pinned:
+       ~~~~~~~~~~^^
+  [Previous line repeated 5 more times]
+  File "scripts\motor_control_studio\window.py", line 1098, in closeEvent
+    self.workspace.persist()
+    ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "scripts\motor_control_studio\workspace.py", line 355, in persist
+    self.w.settings.setValue("lastWorkspace", json.dumps(self.snapshot(), ensure_ascii=False))
+                                                         ~~~~~~~~~~~~~^^
+  File "scripts\motor_control_studio\workspace.py", line 261, in snapshot
+    stats=c.stats_action.isChecked(), more=c.more.isChecked(), stat=c.selection.currentData(),
+          ~~~~~~~~~~~~~~~~~~~~~~~~^^
+RuntimeError: Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QWidget::eventFilter(): Error calling Python override of QMainWindow::closeEvent(): libshiboken: Internal C++ object (PySide6.QtGui.QAction) already deleted.
