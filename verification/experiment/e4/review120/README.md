@@ -1,6 +1,6 @@
 # PR #120 · app23 工程交付和离线验收
 
-> 本页保留第 7 节首轮证据。[第 8 节整改](r1/README.md)保留首轮版本。[第 9 节整改](r2/README.md)保留第二轮证据。当前 app23 配套见[第 10 节整改](r3/README.md)。
+> 本页保留第 7 节首轮证据。[第 8 节整改](r1/README.md)保留首轮版本。[第 9 节整改](r2/README.md)保留第二轮证据。[第 10 节整改](r3/README.md)保留第三轮证据。当前 app23 配套见[第 11 节整改](r4/README.md)。
 
 [kazecode666/AXU5EV #120](https://github.com/kazecode666/AXU5EV/pull/120) · [第二阶段计算与选择](design.md) · [第四阶段复测卡](CARD.md) · [运行摘录](validation.txt) · [本机清单及每个文件的 SHA-256](manifest.json)
 

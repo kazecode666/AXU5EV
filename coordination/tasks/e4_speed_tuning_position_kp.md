@@ -10,4 +10,4 @@
 
 ## 交付
 
-`922ea5e` 同步 #119 合并点 `d55fa75`。[第二阶段](../../verification/experiment/e4/review120/design.md) · [首轮交付](../../verification/experiment/e4/review120/README.md) · [第 8 节整改](../../verification/experiment/e4/review120/r1/README.md) · [第 9 节整改](../../verification/experiment/e4/review120/r2/README.md) · [第 10 节整改与当前配套](../../verification/experiment/e4/review120/r3/README.md) · [第四阶段人工复测卡](../../verification/experiment/e4/review120/CARD.md)。实机 NOT_RUN。
+`922ea5e` 同步 #119 合并点 `d55fa75`。[第二阶段](../../verification/experiment/e4/review120/design.md) · [首轮交付](../../verification/experiment/e4/review120/README.md) · [第 8 节整改](../../verification/experiment/e4/review120/r1/README.md) · [第 9 节整改](../../verification/experiment/e4/review120/r2/README.md) · [第 10 节整改](../../verification/experiment/e4/review120/r3/README.md) · [第 11 节整改与当前配套](../../verification/experiment/e4/review120/r4/README.md) · [第四阶段人工复测卡](../../verification/experiment/e4/review120/CARD.md)。实机 NOT_RUN。
