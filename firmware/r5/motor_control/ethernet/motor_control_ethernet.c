@@ -81,9 +81,54 @@ static void write_status(Response *response, const Ax05aControlStatus *status)
 #endif
 }
 
+#if defined(E4_CONTROL) && defined(RO_NETWORK)
+static void write_loops(Response *response, const E4Loops *l)
+{
+    static const char *const names[] = {"kp_asr", "ki_asr", "iq_int_limit", "assist", "amplitude",
+        "r", "v", "e", "p", "i", "f", "reset", "clear_i", "kp_pos"};
+    append(response, ",\"loops\":{\"tick\":%" PRIu64, l->tick);
+    for (unsigned i = 0; i < 14; ++i) number(response, names[i], l->obs[i]);
+    REAL_FIELD(l, u);
+    REAL_FIELD(l, q);
+    REAL_FIELD(l, delta);
+    REAL_FIELD(l, dx);
+    REAL_FIELD(l, peak);
+    append(response, ",\"speed_tick\":%" PRIu64, l->speed_tick);
+    append(response, ",\"position_tick\":%" PRIu64, l->position_tick);
+    append(response, ",\"start_tick\":%" PRIu64, l->start_tick);
+    append(response, ",\"end_tick\":%" PRIu64, l->end_tick);
+    UINT_FIELD(l, sample);
+    UINT_FIELD(l, speed_sample);
+    UINT_FIELD(l, position_sample);
+    UINT_FIELD(l, speed_version);
+    UINT_FIELD(l, position_version);
+    UINT_FIELD(l, speed_request);
+    UINT_FIELD(l, position_request);
+    UINT_FIELD(l, speed_active);
+    UINT_FIELD(l, position_active);
+    UINT_FIELD(l, revision);
+    UINT_FIELD(l, version);
+    UINT_FIELD(l, target);
+    UINT_FIELD(l, committed);
+    UINT_FIELD(l, p0);
+    UINT_FIELD(l, saturated);
+    UINT_FIELD(l, hits);
+    UINT_FIELD(l, starts);
+    UINT_FIELD(l, ends);
+    UINT_FIELD(l, pending);
+    UINT_FIELD(l, initial);
+    UINT_FIELD(l, source);
+    UINT_FIELD(l, end_reason);
+    append(response, "}");
+}
+#endif
+
 static void write_sample(Response *response, const Ax05aSample *sample)
 {
     append(response, "{\"sample_id\":%" PRIu32, sample->sample_id);
+#if defined(E4_CONTROL) && defined(RO_NETWORK)
+    if (sample == &view.sample) write_loops(response, &view.loops);
+#endif
 #ifdef E4_CONTROL
     if (sample->tick == UINT64_MAX) append(response, ",\"tick\":null");
     else
@@ -792,6 +837,10 @@ static const char *dispatch_control(Response *response, const char *verb, const 
         if (!motor_control_parse_request(args, &request)) {
             return "BAD_REQUEST";
         }
+#ifdef E4_CONTROL
+        if ((request.action == AX05A_SPEED_CONFIG || request.action == AX05A_POSITION_CONFIG)
+            && !e4_tuning_valid(&request)) return "OUT_OF_RANGE";
+#endif
         const Ax05aReply reply = motor_control_submit(request);
         const Ax05aControlStatus status = ax05a_control_status();
         append(response, ",\"firmware_request_id\":%" PRIu32, reply.request_id);
@@ -872,7 +921,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E4_CONTROL
         append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
             "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
-        append(response, ",\"e4_schema\":8,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":9,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -919,7 +968,11 @@ static const char *dispatch_control(Response *response, const char *verb, const 
             return "NO_SAMPLE";
         }
         append(response, ",\"sample\":");
+#if defined(E4_CONTROL) && defined(RO_NETWORK)
+        write_sample(response, &view.sample);
+#else
         write_sample(response, &sample);
+#endif
 #if defined(E4_CONTROL) && defined(RO_NETWORK)
     } else if (!strcmp(verb, "fault-sample")) {
         if (*args || !view.e4.first_reason || !send_call((Call){.op = E4_FAULT_READ, .arg = view.e4.first_sample}))

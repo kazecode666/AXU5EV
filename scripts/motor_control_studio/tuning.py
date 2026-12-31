@@ -44,7 +44,7 @@ E4_FIELDS = {
     "raw": "CH5 有效原码", "adc": "CH5 ADC 端名义", "ch5": "CH5 母线换算",
     "foc": "FOC 电压资格", "charge": "预充确认", "contact": "触点确认",
     "step": "退出步骤", "source": "保护来源",
-    "i_trip": "相电流保护", "v_trip": "速度保护", "v_margin": "构建余量",
+    "i_trip": "实测相电流过流阈值", "v_trip": "速度保护", "v_margin": "构建余量",
     "v_limit": "当前运行上限", "v_pos": "当段位置环限速",
     "heartbeat": "心跳剩余", "first": "首故障采样号",
     "first_current": "首故障单相电流峰值", "first_speed": "首故障速度", "record": "保护记录",

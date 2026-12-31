@@ -296,7 +296,7 @@ def ax04b_sources(e4_package=None):
             raise ValueError('Mismatch between ERT, motor_params.h and Studio')
     header=(generated/(model+'.h')).read_text(encoding='utf-8')
     version=re.search(r'^ \* Model version\s+: (\d+\.\d+)\s*$',header,re.M)
-    expected_version = '1.179' if e4_package else MODEL_VERSION
+    expected_version = '1.185' if e4_package else MODEL_VERSION
     if (not version or version[1]!=expected_version or f"model '{model}'" not in header
             or 'ARM Compatible->ARM Cortex-R' not in header or 'ert.tlc' not in header):
         raise ValueError(f'Expected Cortex-R ERT export of {model} v{expected_version}')

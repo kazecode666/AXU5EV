@@ -754,6 +754,7 @@ static void frame_interrupt(void *unused)
     drive.speed_valid = false;
     drive.stage_readback = 0;
     drive.id = feedback.id;
+    drive.sample_tick = feedback.tick;
     drive.fault = feedback.fault;
     drive.phase = phase_sample;
     drive.peak = (phase_sample >> 4) & 0x7ffffffu;
@@ -1269,6 +1270,7 @@ static void frame_interrupt(void *unused)
         ps_frame.p0_valid = record.applied_coherent && record.applied_target == feedback.id;
 #ifdef E4_CONTROL
         e4_publish_adoption(&ps_frame, &effective, &result);
+        e4_loop_step(&ps_frame, &result);
 #endif
         ps_frame.stop_reason = (uint32_t)record.stop_reason;
         ps_frame.alignment_state = record.alignment_state;
@@ -1383,19 +1385,33 @@ static bool setup_interrupt(void)
     return true;
 }
 
-static void disarm(void)
+static void disarm_from(bool disconnected)
 {
     const uint32_t cpsr = irq_lock();
     const Ax04bCommand command = stopped_command();
+#ifdef E4_CONTROL
+    const uint32_t ends = loops.ends;
+#else
+    (void)disconnected;
+#endif
     revoke_permission(AX04B_STOP_REQUEST, read_rt(AX04B_STATUS), &command);
     publish_command(&command);
+#ifdef E4_CONTROL
+    if (disconnected && loops.ends != ends && loops.end_reason == ASSIST_STOP)
+        loops.end_reason = ASSIST_LINK;
+#endif
     irq_unlock(cpsr);
+}
+
+static void disarm(void)
+{
+    disarm_from(false);
 }
 
 #ifdef MBDL4_CONTROL
 void mbdl4_disconnected(void)
 {
-    disarm();
+    disarm_from(true);
 #ifdef E4_CONTROL
     same_power = false;
 #endif

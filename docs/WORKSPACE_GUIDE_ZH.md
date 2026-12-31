@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#119 交付索引](../coordination/tasks/e4_a53_link_studio_edit.md) · [操作卡](../verification/experiment/e4/review118/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app22 优先带出同链、同量程、同配套的最新合格回读记录，无匹配时再核验待下发 P3，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
+[#120 交付索引](../coordination/tasks/e4_speed_tuning_position_kp.md) · [现场复测卡](../verification/experiment/e4/review120/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app22、app23 优先带出同链、同量程、同配套的最新合格回读记录，无匹配时再核验待下发 P3，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
 
 | 位置 | 使用方式 |
 |---|---|
-| 桌面入口原工作树 t11 | PR #119 分支 `codex/e4-a53-link-studio-edit`，Studio 起始目录不变。 |
+| 桌面入口原工作树 t11 | PR #120 分支 `codex/e4-speed-tuning-position-kp`，Studio 起始目录不变。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
-| `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、`package/` 和 `e4_motor.json` 按[清单](../verification/experiment/e4/review119/manifest.json)配套。 |
-| `d6/app22` | 当前 Vitis 2026.1 工作区，沿用 d6 和 e4_03。双核源 `53cdaa9`，见[配套清单](../verification/experiment/e4/review119/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
+| `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、原 `package/` 和 `e4_motor.json` 按[app22 清单](../verification/experiment/e4/review119/manifest.json)配套。 |
+| `d6/app23` | 当前 Vitis 2026.1 工作区，e4_04、`d6/package23/`，双核 `26c8b01`。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。[清单](../verification/experiment/e4/review120/r4/manifest.json) · [入口核实与回退](../verification/experiment/e4/review120/r4/README.md)。 |
+| `d6/app22` | 原工作区，沿用 d6 和 e4_03。完整回退配用 e4 根下 `app22-studio-d55fa75/Motor Control Studio app22.lnk`。新 Studio 保留原操作，隐藏在线整定。双核源 `53cdaa9`，见[配套清单](../verification/experiment/e4/review119/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
 | `d6/app21` | [#118 原清单](../verification/experiment/e4/review118/app21/manifest.json)，双核源 `ea188a7`。当前入口仅监测与 STOP。整套回退配用 e4 根下 `app21-studio-3ad3ba1/Motor Control Studio app21.lnk`。旧工作区启动文件有本地修改，使用前先按[差异与恢复说明](../verification/experiment/e4/review119/README.md#回退)核对。 |
 | `d6/app20` | [第 8 节原清单](../verification/experiment/e4/review118/app20/manifest.json)，双核源 `0aa9b1a`，保留对照。当前桌面入口仅监测与 STOP。 |
 | `d6/app19` | [第 7 节原清单](../verification/experiment/e4/review118/manifest.json)，双核源 `d88ea35`，保留对照。当前桌面入口仅监测与 STOP。 |

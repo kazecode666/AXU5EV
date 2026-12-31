@@ -1,0 +1,44 @@
+[
+  {
+    "tick": 524110000,
+    "sample_id": 52411000,
+    "adopted_mode": 1,
+    "iq_ref_a": 0.30000001192092896,
+    "iq_a": 0.30033016204833984,
+    "p0_version": 85339,
+    "foc_reference_version": 85339,
+    "source": 0,
+    "reset": 1.0,
+    "speed_active": 0,
+    "q": 0.0,
+    "dq_match": 0
+  },
+  {
+    "tick": 771910000,
+    "sample_id": 77191000,
+    "adopted_mode": 2,
+    "iq_ref_a": 0.819100022315979,
+    "iq_a": 0.8209028244018555,
+    "p0_version": 134899,
+    "foc_reference_version": 134899,
+    "source": 2,
+    "reset": 0.0,
+    "speed_active": 1,
+    "q": 0.8191,
+    "dq_match": 1
+  },
+  {
+    "tick": 814010000,
+    "sample_id": 81401000,
+    "adopted_mode": 3,
+    "iq_ref_a": 0.0,
+    "iq_a": 0.0,
+    "p0_version": 143319,
+    "foc_reference_version": 143319,
+    "source": 3,
+    "reset": 0.0,
+    "speed_active": 1,
+    "q": 0.0,
+    "dq_match": 1
+  }
+]

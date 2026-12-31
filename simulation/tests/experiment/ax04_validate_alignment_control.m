@@ -15,7 +15,7 @@ if ~isfolder(output_dir)
 end
 p=axu5ev_experiment_parameters();
 assert(p.Tau_e_mm==30 && p.Id_Init_Target==0.5 && ...
-    p.Experiment_Id_Limit_A==0.5 && p.Experiment_Iq_Limit_A==0.3);
+    p.Experiment_Id_Limit_A==0.5 && p.Experiment_Iq_Limit_A==1.2 && p.Speed_loop_Iq_Limit==1.2);
 assert(p.Ramp_Ticks==10000 && p.Hold_Ticks==30000 && ...
     p.Id_Release_Ramp_Ticks==2000);
 initial=ax04_control_mex('initialize');

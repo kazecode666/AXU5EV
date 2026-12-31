@@ -53,6 +53,7 @@ typedef struct {
 #ifdef E4_CONTROL
     /* Voltage never enters the ERT current reference ports. */
     double ud_v, uq_v;
+    double loop_tuning[6];
     double motion_limits[5];  /* V_lim, V_pos, V_traj, A_traj, J_traj */
     bool fixed_test_angle;
 #endif
@@ -79,7 +80,9 @@ typedef struct {
     uint32_t host_status, host_accept_count, host_reject_count;
     bool host_ready;
 #ifdef E4_CONTROL
-    bool speed_pi_reset;
+    bool speed_pi_reset, speed_ran, position_ran, position_enabled;
+    const double *loop_observation; /* borrowed until the next IRQ */
+    double loop_q, loop_delta;
     double target_accepted_mm, v_plan_mm_s, v_pos_mm_s;
 #endif
 #endif

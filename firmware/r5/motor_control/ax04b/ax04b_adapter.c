@@ -215,6 +215,7 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     const ExtY_AXU5EV_Motor_Control_Sys_T *const y = &AXU5EV_Motor_Control_System_Y;
     memcpy(u->CommandFrame, command->frame, sizeof(u->CommandFrame));
 #ifdef E4_CONTROL
+    memcpy(u->loop_tuning, command->loop_tuning, sizeof(u->loop_tuning));
     memcpy(u->motion_limits, command->motion_limits, sizeof(u->motion_limits));
 #endif
     u->CommandFrame[AX04B_CMD_ALIGN_START] = start ? 1.0 : 0.0;
@@ -277,7 +278,13 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     result->speed_mm_s = y->speed_mm_s;
     result->position_ref_mm = y->runtime_frame[12];
 #ifdef E4_CONTROL
-    result->speed_pi_reset = speed && dw->PI_Reset_EN && dw->spd_cnt_z_DSTATE == 0;
+    result->speed_ran = speed && dw->spd_cnt_z_DSTATE == 0;
+    result->position_ran = position && result->speed_ran && dw->pos_cnt_z_DSTATE == 0;
+    result->position_enabled = dw->Position_Loop_EN != 0;
+    result->speed_pi_reset = result->speed_ran && dw->PI_Reset_EN;
+    result->loop_observation = y->loop_observation;
+    result->loop_q = dw->PI_Reset_Output;
+    result->loop_delta = dw->UnitDelay_DSTATE;
     result->target_accepted_mm = y->runtime_frame[23];
     result->v_plan_mm_s = y->v_plan_mm_s;
     result->v_pos_mm_s = y->v_pos_mm_s;

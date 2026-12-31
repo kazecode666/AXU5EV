@@ -1,0 +1,422 @@
+{
+  "seed": {
+    "steps": [
+      {
+        "case": "D",
+        "speed": [
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #1",
+        "position_status": "已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 5565000,
+        "position_tick": 7465000,
+        "speed_auto": 0,
+        "position_auto": 0
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4.0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
+  "restore": {
+    "steps": [
+      {
+        "case": "cold",
+        "speed": [
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "本机自动恢复 · 已采用 #1",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 5015000,
+        "position_tick": 5865000,
+        "speed_auto": 1,
+        "position_auto": 1
+      },
+      {
+        "case": "Kp only",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #3",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 2,
+        "position_version": 1,
+        "speed_request": 3,
+        "position_request": 2,
+        "speed_tick": 7765000,
+        "position_tick": 5865000,
+        "speed_auto": 0,
+        "position_auto": 1
+      },
+      {
+        "case": "TCP reconnect",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "",
+        "position_status": "",
+        "speed_version": 2,
+        "position_version": 1,
+        "speed_request": 3,
+        "position_request": 2,
+        "speed_tick": 7765000,
+        "position_tick": 5865000,
+        "speed_auto": 0,
+        "position_auto": 0
+      },
+      {
+        "case": "six digits",
+        "speed": [
+          0.013139,
+          0.355103,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #5",
+        "position_status": "",
+        "speed_version": 3,
+        "position_version": 1,
+        "speed_request": 5,
+        "position_request": 2,
+        "speed_tick": 14920000,
+        "position_tick": 5865000,
+        "speed_auto": 0,
+        "position_auto": 0
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          4,
+          0,
+          0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.013139,
+          0.355103,
+          0.6,
+          1,
+          0.1
+        ]
+      ]
+    ]
+  },
+  "six": {
+    "steps": [
+      {
+        "case": "cold six",
+        "speed": [
+          0.013139,
+          0.355103,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "本机自动恢复 · 已采用 #1",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 5015000,
+        "position_tick": 5865000,
+        "speed_auto": 1,
+        "position_auto": 1
+      },
+      {
+        "case": "reset speed",
+        "speed": [
+          0.03,
+          0.05,
+          0.2,
+          0,
+          0
+        ],
+        "position": 4,
+        "speed_status": "已采用 #3",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 2,
+        "position_version": 1,
+        "speed_request": 3,
+        "position_request": 2,
+        "speed_tick": 7765000,
+        "position_tick": 5865000,
+        "speed_auto": 0,
+        "position_auto": 1
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.013139,
+          0.355103,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.05,
+          0.2,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
+  "position": {
+    "steps": [
+      {
+        "case": "position only",
+        "speed": [
+          0.03,
+          0.05,
+          0.2,
+          0,
+          0
+        ],
+        "position": 4,
+        "speed_status": "",
+        "position_status": "本机自动恢复 · 已采用 #1",
+        "speed_version": 0,
+        "position_version": 1,
+        "speed_request": 0,
+        "position_request": 1,
+        "speed_tick": 3665000,
+        "position_tick": 5365000,
+        "speed_auto": 0,
+        "position_auto": 1
+      },
+      {
+        "case": "reset position",
+        "speed": [
+          0.03,
+          0.05,
+          0.2,
+          0,
+          0
+        ],
+        "position": 5,
+        "speed_status": "",
+        "position_status": "已采用 #2",
+        "speed_version": 0,
+        "position_version": 2,
+        "speed_request": 0,
+        "position_request": 2,
+        "speed_tick": 3665000,
+        "position_tick": 7365000,
+        "speed_auto": 0,
+        "position_auto": 0
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          5,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
+  "defaults": {
+    "steps": [
+      {
+        "case": "both defaults",
+        "speed": [
+          0.03,
+          0.05,
+          0.2,
+          0,
+          0
+        ],
+        "position": 5,
+        "speed_status": "",
+        "position_status": "",
+        "speed_version": 0,
+        "position_version": 0,
+        "speed_request": 0,
+        "position_request": 0,
+        "speed_tick": 4215000,
+        "position_tick": 4415000,
+        "speed_auto": 0,
+        "position_auto": 0
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ]
+    ]
+  }
+}

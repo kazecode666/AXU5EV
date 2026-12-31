@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from itertools import count
 
-from .telemetry import (first_peak_q24, ADOPTION_FIELDS, AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
+from .telemetry import (LOOP_FIELDS, LOOP_REAL, first_peak_q24, ADOPTION_FIELDS, AN706_COLUMNS, AN706_CSV_FIELDS, E4_FIELDS, SERIES, TICK_MASK, TREND_COLUMNS, TREND_FLAGS, Timeline)
 
 
 @dataclass(frozen=True)
@@ -79,6 +79,9 @@ def read_page(path, start, limit=400):
                 return tuple(timeline.rows), PageStart(offset, timeline.last_tick, timeline.elapsed_ticks,
                                                        timeline.last_id, start.segment, timeline.last_qep_epoch)
             sample = {"tick": tick, "sample_id": sid, "groups": groups}
+            if row.get("loop_tick"):
+                sample["loops"] = {k: (float if k in LOOP_REAL else int)(row["loop_" + k])
+                                   for k in LOOP_FIELDS if row.get("loop_" + k)}
             if row.get("e4_r5_frame"):
                 sample["r5_frame"] = int(row["e4_r5_frame"])
                 sample["e4"] = {key: json.loads(row["e4_" + key]) if key in ("speed_peaks", "ptp") else

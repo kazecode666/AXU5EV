@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 typedef struct {
+    double loop_observation[14];
     double runtime_frame[41];
     double position_mm;
     double speed_mm_s;
@@ -22,6 +23,7 @@ typedef struct {
 } ax04_control_observation;
 
 void ax04_control_initialize(void);
+void ax04_tune(const double values[6]);
 void ax04_control_irq(const double command_frame[20], uint32_t raw_count,
     uint32_t sample_id, uint64_t sample_tick, bool encoder_ready,
     uint32_t illegal_count, bool current_valid, bool erri_n, bool erru_n,

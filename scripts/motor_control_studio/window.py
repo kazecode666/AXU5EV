@@ -4,7 +4,8 @@ from collections import deque
 from datetime import datetime
 from time import monotonic
 from .fault_capture import FaultCapture
-from .parameters import E4_APP, E4_BUILD, config_for, version_matches, describe
+from .telemetry import loop_match
+from .parameters import APP22_ID, E4_APP, E4_BUILD, config_for, version_matches, describe
 from .ch5 import CH5_MODE
 from .e4 import E4Panel, ACTIONS as E4_ACTIONS, CHECKS as E4_CHECKS
 from PySide6.QtWidgets import QPlainTextEdit
@@ -214,6 +215,8 @@ class Studio(QMainWindow):
         self.e3 = E3Panel(self)
         self.position_page = PositionPage(self)
         self.tabs.addWidget(self.position_page)
+        self.loop_boxes = {Action.SPEED_CONFIG: self.e4.deck.tuning,
+                           Action.POSITION_CONFIG: self.position_page.tuning}
         self.records.start.clicked.disconnect()
         self.records.start.clicked.connect(lambda: self.library.begin("Trace"))
         self.records.download.clicked.disconnect()
@@ -474,7 +477,7 @@ class Studio(QMainWindow):
         return self.control
 
     def update_shared(self):
-        self.nav[3].setVisible(not self.identity or self.identity.get("e4_schema") == 8)
+        self.nav[3].setVisible(not self.identity or self.identity.get("e4_schema") in (8, 9))
         if self.e3.enabled:
             self.position_page.refresh()
             self.e3.refresh()
@@ -978,6 +981,8 @@ class Studio(QMainWindow):
             self.refresh_controls()
 
     def connection_finished(self):
+        for box in self.loop_boxes.values():
+            box.interrupt()
         worker = self.worker
         self.worker = None
         if worker is not None:
@@ -1010,6 +1015,9 @@ class Studio(QMainWindow):
         self.an706_panel.interrupt_bus("连接中断")
         # The failing request already has its own event and timing.
         self.experiments.log("断开连接 · 输出未知" if failed and not manual else "断开连接 · " + reason)
+        for cap in (self.experiments.pc, self.experiments.trace):
+            if cap and cap.evidence and cap.duration is None:
+                cap.evidence.interrupt_assist()
         if self.experiments.pc and hasattr(self.experiments.pc, "record"):
             self.experiments.pc.record["interrupted"] = True
         if self.experiments.trace and self.experiments.trace.duration is None:
@@ -1549,7 +1557,7 @@ class Studio(QMainWindow):
                     detail = "供电准备"
                 elif action == Action.LIMIT:
                     detail = f"申请运行上限 {values['speed_mm_s']:g} mm/s"
-                elif action == Action.PTP:
+                elif action == Action.PTP or action in self.loop_boxes:
                     detail = " · ".join(f"{key}={value}" for key, value in values.items())
                 elif action == Action.CH5_RELAY:
                     detail = f"人工确认预充 · 三相校准 #{revision}"
@@ -1568,6 +1576,8 @@ class Studio(QMainWindow):
             self.worker.submit(kind, *args)
 
     def action_name(self, action):
+        if action in self.loop_boxes:
+            return "速度环调参" if action == Action.SPEED_CONFIG else "位置环调参"
         if self.e4.active and action == Action.ARM_MBDL4:
             return "申请运行许可"
         if self.e4.active and action == Action.CLEAR:
@@ -1779,6 +1789,10 @@ class Studio(QMainWindow):
                 return
         if self.e4.active:
             self.e4.on_packet(topic, data)
+        if topic == "sample" and data.get("loops"):
+            data["loops"]["dq_match"] = int(loop_match(data))
+            for box in self.loop_boxes.values():
+                box.observe(data)
         self.experiments.observe_packet(topic, data)
         self.fault_capture.observe(topic, data)
         if topic == "traffic":
@@ -1807,7 +1821,9 @@ class Studio(QMainWindow):
         elif topic == "connected":
             self.accepted_selection = None
             self.identity = data
-            if self.tabs.currentWidget() is self.position_page and data.get("e4_schema") != 8:
+            for box in self.loop_boxes.values():
+                box.bind()
+            if self.tabs.currentWidget() is self.position_page and data.get("e4_schema") not in (8, 9):
                 self.tabs.setCurrentWidget(self.live)
             self.show_connection("已连接")
             self.charts.update_hints()
@@ -1820,9 +1836,9 @@ class Studio(QMainWindow):
                 self.device.bus.setChecked(False)
             self.workspace.tuning.rebuild()
             app_id = data.get("application_id")
-            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d, E4_APP),
-                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520d, E4_APP),
-                                         t11=app_id in (0x41585208, 0x4158520d, E4_APP), mbdl4=app_id in (0x4158520d, E4_APP), e4=self.e4.active)
+            self.an706_panel.set_nominal(app_id in (0x41585206, 0x41585207, 0x41585208, 0x4158520d, APP22_ID, E4_APP),
+                                         unified=app_id in (0x41585207, 0x41585208, 0x4158520d, APP22_ID, E4_APP),
+                                         t11=app_id in (0x41585208, 0x4158520d, APP22_ID, E4_APP), mbdl4=app_id in (0x4158520d, APP22_ID, E4_APP), e4=self.e4.active)
             self.an706_panel.reset("等待反馈")
             self.trend_flat_adc.setToolTip("查看 CH1–5 原码和 ADC 端名义电压，录制文件列固定，导出时可选精简或展开")
             self.trace_trigger.hide()
@@ -1858,11 +1874,11 @@ class Studio(QMainWindow):
                 f"协议 {data['protocol']} · schema {data['schema']} · Profile {data['hardware_profile']}\n"
                 f"App 0x{data['application_id']:08X} · PL 0x{data['pl_interface_id']:08X}")
             if self.is_an706():
-                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id in (0x4158520d, E4_APP) else
+                self.identity_line.setText("MBDL4 · 实际驱动输出" if app_id in (0x4158520d, APP22_ID, E4_APP) else
                                            "T11 电机控制预演 · 外部输出已关闭" if app_id == 0x41585208 else
                                            "名义参数 + 编码器 · 无功率" if self.an706_panel.unified else
                                            "名义参数 · 无功率" if self.an706_panel.nominal else "设备已连接")
-                if app_id in (0x4158520d, E4_APP):
+                if app_id in (0x4158520d, APP22_ID, E4_APP):
                     self.profile_badge.setText("实机控制")
                 else:
                     self.identity_line.setToolTip("")
@@ -1877,7 +1893,8 @@ class Studio(QMainWindow):
                 self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif self.e4.active:
-                self.profile_badge.setText("E4 · 保护已配置")
+                app = {8: "app22", 9: "app23"}.get(data.get("e4_schema"), "E4")
+                self.profile_badge.setText(f"{app} · 保护已配置" if version_matches(data) else "E4 · 配套待核对")
                 self.identity_line.setText("10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif data.get("transport_core") == "A53_0":
@@ -1887,7 +1904,7 @@ class Studio(QMainWindow):
             else:
                 self.identity_line.setText("R5F_0 · " + self.identity_line.text())
             self.records.set_connected(not data.get("read_only"))
-            if data.get("e4_schema") == 8 and not data.get("read_only"):
+            if data.get("e4_schema") in (8, 9) and not data.get("read_only"):
                 self.send("request", "trace-status")
             self.refresh_controls()
         elif topic == "status":
@@ -1896,6 +1913,8 @@ class Studio(QMainWindow):
                 self.advance_debug(Action.START)
             if self.is_an706():
                 self.an706_panel.update_status(data)
+        elif topic == "loop_cancelled":
+            self.loop_boxes[data].cancel()
         elif topic == "reply":
             action, reply, mode, revision, sent = data
             apply_selection = (self.e4.debug is not None and action == self.e4.busy == Action.SELECT
@@ -1916,7 +1935,13 @@ class Studio(QMainWindow):
                 decision += "，驱动仍可能输出，请重试暂停或 STOP"
             if index == 6 and self.identity.get("mbdl4_control") and action in DRIVE_CHECKS:
                 decision = "等待 PL 采用上一步，请核对输出后重试"
-            if action == Action.CAUSE_CLEARED:
+            if action in self.loop_boxes:
+                box = self.loop_boxes[action]
+                box.reply(reply, decision)
+                box.refresh(self.latest or {})
+                detail = box.origin() + f"参数版本 {reply['accepted_revision']} · 请求 #{reply['firmware_request_id']}"
+                self.experiments.log(f"{self.action_name(action)} · {decision} · {detail}")
+            elif action == Action.CAUSE_CLEARED:
                 detail = f"原始码 {sent['position_mm']} · 故障 #{revision}"
                 self.experiments.log(f"驱动板复位（F_Reset） · {decision} · {detail}")
             elif self.e4.active and action in self.e4.ch5_buttons and (
@@ -1973,6 +1998,8 @@ class Studio(QMainWindow):
                 if not index:
                     self.notice_timeout.start()
             if action == Action.STOP:
+                for box in self.loop_boxes.values():
+                    box.cancel()
                 self.events.append(f"{datetime.now():%H:%M:%S}  {self.receipt.text()}")
             self.update_status(reply)
             if apply_selection and not index:
@@ -2213,7 +2240,7 @@ class Studio(QMainWindow):
             self.update_shared()
         relay = self.e4.active and status["e4"]["flags"] & CH5_MODE and status["e4"]["target"] == 1
         self.records.drive_armed = bool(self.identity.get("mbdl4_control") and (status["armed"] or relay)
-                                        and not (self.identity.get("e4_schema") == 8 and ready_download(status)))
+                                        and not (self.identity.get("e4_schema") in (8, 9) and ready_download(status)))
         self.records.update_buttons()
         mode = MODES.get(status["selected_mode"], "未知")
         ready = "已确认" if status["selection_confirmed"] else "待确认"

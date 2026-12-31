@@ -1,0 +1,138 @@
+kazecode666/AXU5EV #120 / 7ad70da to 1.184 / host only / hardware NOT_RUN
+MATLAB MCP R2026b, ARM Cortex-R target, host MEX
+SLX layout XML unchanged. Changes in chart_176.xml, chart_285.xml and save metadata.
+1.184 SLX SHA256 548d5904ae3542caeee243269db3add5a7882b75a1f872cf027cc9aa205b5300
+alignment_control_result.json {'status': 'PASS', 'irq_calls': 269316}
+alignment_safety_result.json {'status': 'PASS', 'checks': 42, 'irq_calls': 227186}
+control_generation.json {'status': 'PASS', 'production': 'ARM Compatible->ARM Cortex-R', 'host_mex': 'PASS'}
+feedback_direction_wrap_result.json {'status': 'PASS', 'checks': 183, 'irq_calls': 183}
+generated_control_result.json {'status': 'PASS', 'checks': 317, 'irq_calls': 275136}
+travel_control_result.json {'status': 'PASS', 'irq_calls': 5490}
+compare_model: loop_observation 14500 frames, max abs 8.272674212328468e-12
+runtime_frame 14500 frames, max abs 1.057834375650657e-14
+reference_commit 14500 frames, max abs 1.057834375650657e-14
+SOURCE_MEX_PASS
+Existing warning: runtime_y uses default zero initial value for Init_Done.
+compare_start timing probe: last IRQ time 1999/10000 vs solver 1999*0.0001 differs by 2.7755575615628914e-17 s.
+Only the last I differed by 0.00075 A. Using solver time grid (unchanged 1e-11 tolerance):
+direction +1 reverse 0 frames 2000 max abs 0 r990 5.00 F 0.00 starts 0
+direction +1 reverse 1 frames 2000 max abs 0 r990 -5.00 F -0.10 starts 1
+direction -1 reverse 0 frames 2000 max abs 0 r990 -5.00 F 0.00 starts 0
+direction -1 reverse 1 frames 2000 max abs 0 r990 5.00 F 0.10 starts 1
+r1/review_sil.py byte-identical to r1/speed.csv incl original labels, 136 rows
+sil.py --baseline-only
+position 9999 0.49999999999999606
+position 10499 0.39999999999999686
+maxerr, saturated, clear 4.973799150320701e-14 7 30
+matched saturated and overshoot reset ticks 7 30
+baseline 10000 x 55 identical, replay 14500 frames, CSV error 4.973799150320701e-14
+peak 2.4 0.0 2.4 0.072 0.00414 0.1 0.0 0.0 0.17614 0.0045 0.0
+fade 5.0 3.0 2.0 0.06 0.034725 0.0475 0.0 0.0 0.142225 0.035025 0.0
+peak -2.4 0.0 -2.4 -0.072 -0.00414 -0.1 0.0 0.0 -0.17614 -0.0045 0.0
+fade -5.0 -3.0 -2.0 -0.06 -0.034725 -0.0475 0.0 0.0 -0.142225 -0.035025 0.0
+PASS
+
+7ad70da vs 1.184 / soft_limit.py / 24 runs x 3050 IRQs, 648 selected frames
+model dir case starts_at_990 F_at_990 starts_at_1990 F_at_1990
+1.183 1 early 1 0.1 2 -0.1
+1.183 1 late 0 0.0 1 -0.1
+1.183 1 1ms 0 0.0 1 -0.1
+1.183 1 repeat 1 0.1 2 -0.1
+1.183 1 reverse 1 -0.1 1 -0.1
+1.183 1 normal 1 0.1 2 -0.1
+1.183 -1 early 1 -0.1 2 0.1
+1.183 -1 late 0 0.0 1 0.1
+1.183 -1 1ms 0 0.0 1 0.1
+1.183 -1 repeat 1 -0.1 2 0.1
+1.183 -1 reverse 1 0.1 1 0.1
+1.183 -1 normal 1 -0.1 2 0.1
+1.184 1 early 0 0.0 1 -0.1
+1.184 1 late 0 0.0 1 -0.1
+1.184 1 1ms 0 0.0 1 -0.1
+1.184 1 repeat 0 0.0 1 -0.1
+1.184 1 reverse 1 -0.1 1 -0.1
+1.184 1 normal 1 0.1 2 -0.1
+1.184 -1 early 0 0.0 1 0.1
+1.184 -1 late 0 0.0 1 0.1
+1.184 -1 1ms 0 0.0 1 0.1
+1.184 -1 repeat 0 0.0 1 0.1
+1.184 -1 reverse 1 0.1 1 0.1
+1.184 -1 normal 1 -0.1 2 0.1
+
+Studio / Qt offscreen, localhost only
+Tests: reg
+PASS dropped accepted receipt, readback after reconnect, no replay
+Ran 6 tests in 42.492s
+OK
+PASS restore scope, active, pending, rejection and cancellation
+PASS cold boot recovery and grouped defaults
+PASS app22 paired and STOP 53cdaa9f03974b63a6258ed91cf9253118076722
+Tests: ownership
+Ran 1 test in 2.666s
+OK
+PASS submission ownership switch
+PASS submission ownership receipt
+PASS submission ownership wrong_request
+PASS submission ownership wrong_values
+PASS submission ownership wrong_version
+PASS submission ownership other_root
+PASS restore scope, active, pending, rejection and cancellation
+
+Vitis 2026.1, existing d6 platform and PL reports, check_a53_ro.py --e4 d6 app23
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=968149401 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.648, 'adc_input_min': 18.547, 'adc_output_max': 1.495, 'adc_output_min': 3.226, 'bus_skew': 9.163}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.68, 'WHS': 0.009, 'WPWS': 4.0} {'bit': 'c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84', 'xsa': '29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source 0e18cec86ab0772c3b00af3c4d73e4caaef432f0
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity d5322378d9ad769fd5542a5c1fbab9d4d5c930feac7b87951d206c1b7dba644a PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit 0e18cec86ab0772c3b00af3c4d73e4caaef432f0
+AArch64 0x10000000 fcabdbb75d47d2ff029b28240dbbc011df33b352e719058a02fb0a03124af942
+control 0x0 0x7d8
+control 0x100000 0x1b8870
+control loaded commit 0e18cec86ab0772c3b00af3c4d73e4caaef432f0
+ARM 0x3c 846e47c403abdca8fd9af48abd7d316cd8f4836c20a34aeb543126ed815ccb9e
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d6\app23\manifest.json 6857b538658debb66ff2846180739fb5612aaae7919a6fae497d2028b52a2173
+PASS
+
+SHA-256 checks of generated inputs, packages and firmware manifests (archived paths remapped by suffix)
+PASS e4_03 d55fa75 generation 22 7953fd535235364422b0568dee86aa23e5ded0c173c745a3ba31ffc2f43987e6
+PASS e4_04 0e18cec generation 25 a3db236c3866fef5bc64c8bbe0753efc39fe5c26b3b528bdbb7311796e642e35
+hardware/ax04b_an706.bit c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84
+hardware/ax04b_an706.xsa 29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d
+platform/dual/export/dual/sw/boot/fsbl.elf e02c15ad0d1a77b572e41476505ed47bb73f8de204c9ee4b95c1fe29112baca6
+app22/network/build/network.elf 1c8bc00cf9b1b7f4e51c94d8182746bdce07e022b8d8ed6e7b4dd8baace3a541
+app22/control/build/control.elf c00f4c764f895f1dc3a71370db407a93d1156a8ef2c75f898c937bfc20e3902d
+app22/network/_ide/launch.json 3e26b0e1bb447d531d6e0448043224031f980bdcb6b7df5aa7292d9772607e8a
+PASS app22 26 manifest 9732d405ec17e64aaa729ae554ccccaadfb49b0812881fb007d05b7a66f17568
+PASS package 45 files MBDL4_E4_Unified_Auto MBDL4_E4_Unified_Manual
+1.179 8 53cdaa9f03974b63a6258ed91cf9253118076722 bbe2f676b7a7af7929bc99b213adeddc8e9209b2879a7c76cb6d59206414be90 968149401
+hardware/ax04b_an706.bit c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84
+hardware/ax04b_an706.xsa 29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d
+platform/dual/export/dual/sw/boot/fsbl.elf e02c15ad0d1a77b572e41476505ed47bb73f8de204c9ee4b95c1fe29112baca6
+app23/network/build/network.elf ae900e438e873b0b20a0d0d8a219fdffc6d080619551b94ba90ed0b9196dfd42
+app23/control/build/control.elf b175ebc2e4cad9f8a8b11f3de64401654031a5a567cc9849c8c3258dfdb004bd
+app23/network/_ide/launch.json 3e26b0e1bb447d531d6e0448043224031f980bdcb6b7df5aa7292d9772607e8a
+PASS app23.7ad70da 26 manifest beb8f5f0f4209df16611278322203edcd502bf6ad8525d48c42ac0238bfbba9e
+PASS package23.7ad70da 45 files MBDL4_E4_Unified_Auto MBDL4_E4_Unified_Manual
+1.183 9 3ed24bdfbbac4ee66c3cdd5f66e02a2edb27492f 5070a81798ca561d1d1e04062620a3e7979020d34244397ef97e501c3361b6c9 968149401
+hardware/ax04b_an706.bit c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84
+hardware/ax04b_an706.xsa 29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d
+platform/dual/export/dual/sw/boot/fsbl.elf e02c15ad0d1a77b572e41476505ed47bb73f8de204c9ee4b95c1fe29112baca6
+app23/network/build/network.elf fcabdbb75d47d2ff029b28240dbbc011df33b352e719058a02fb0a03124af942
+app23/control/build/control.elf 846e47c403abdca8fd9af48abd7d316cd8f4836c20a34aeb543126ed815ccb9e
+app23/network/_ide/launch.json 3e26b0e1bb447d531d6e0448043224031f980bdcb6b7df5aa7292d9772607e8a
+PASS app23 26 manifest 6857b538658debb66ff2846180739fb5612aaae7919a6fae497d2028b52a2173
+PASS package23 45 files MBDL4_E4_Unified_Auto MBDL4_E4_Unified_Manual
+1.184 9 0e18cec86ab0772c3b00af3c4d73e4caaef432f0 d5322378d9ad769fd5542a5c1fbab9d4d5c930feac7b87951d206c1b7dba644a 968149401
+PASS frozen params 1bcfbb4e6662b513df78dfb1dec42c9cab32e4db8fe31f1c38948810d4191dff
+
+Windows shortcut targets and actual imports from shortcut working directories, no device access
+%USERPROFILE%\Desktop/Motor Control Studio.lnk -> D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe -m scripts.motor_control_studio
+t11\scripts\motor_control_studio\window.py 0e18cec86ab0772c3b00af3c4d73e4caaef432f0 d5322378d9ad769fd5542a5c1fbab9d4d5c930feac7b87951d206c1b7dba644a
+D:/Project/AXU5EV/.runtime/e4/app22-studio-d55fa75/Motor Control Studio app22.lnk -> D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe -m scripts.motor_control_studio
+D:\Project\AXU5EV\.runtime\e4\app22-studio-d55fa75\scripts\motor_control_studio\window.py 53cdaa9f03974b63a6258ed91cf9253118076722 bbe2f676b7a7af7929bc99b213adeddc8e9209b2879a7c76cb6d59206414be90

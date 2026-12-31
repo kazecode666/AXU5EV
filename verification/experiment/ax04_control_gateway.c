@@ -31,11 +31,12 @@ static mxArray *read_observation(void)
     const char *fields[] = {
         "runtime_frame", "position_mm", "speed_mm_s", "position_valid", "speed_valid",
         "history_count", "feedback_status", "continuous_count", "reference_commit",
-        "commit_sample_id", "reference_version", "drive_outputs", "telemetry", "service_count"
+        "commit_sample_id", "reference_version", "drive_outputs", "telemetry", "service_count", "loop_observation"
     };
     ax04_control_observation observation;
     ax04_control_read(&observation);
-    mxArray *result = mxCreateStructMatrix(1, 1, 14, fields);
+    mxArray *result = mxCreateStructMatrix(1, 1, 15, fields);
+    mxSetField(result, 0, "loop_observation", double_vector(observation.loop_observation, 14));
     mxSetField(result, 0, "runtime_frame", double_vector(observation.runtime_frame, 41));
     mxSetField(result, 0, "position_mm", mxCreateDoubleScalar(observation.position_mm));
     mxSetField(result, 0, "speed_mm_s", mxCreateDoubleScalar(observation.speed_mm_s));
@@ -70,6 +71,10 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     if (strcmp(action, "initialize") == 0 && nrhs == 1) {
         ax04_control_initialize();
         initialized = true;
+    } else if (strcmp(action, "tune") == 0 && initialized && nrhs == 2 &&
+               mxIsDouble(prhs[1]) && !mxIsComplex(prhs[1]) && !mxIsSparse(prhs[1]) &&
+               mxGetNumberOfElements(prhs[1]) == 6) {
+        ax04_tune(mxGetPr(prhs[1]));
     } else if (strcmp(action, "service") == 0 && nrhs == 1) {
         if (!initialized) {
             mxFree(action);

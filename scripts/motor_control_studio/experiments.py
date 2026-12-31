@@ -70,16 +70,23 @@ class Capture:
     """Lifetime of a PC file or a specific controller capture, never an input to control."""
 
     def __init__(self, w):
-        self.time = stamp()
-        self.start = monotonic()
-        self.params = snapshot(w)
-        self.evidence = Evidence(w.identity, existing=w.an706_panel.applied) if w.e4.active else None
+        self.mark_start(w)
         self.events = []
         self.count = 0
         self.duration = None
         self.capture_id = None
         self.last_tick = None
         self.applied = None
+
+    def mark_start(self, w):
+        # Refresh the same snapshot at the storage callback, before the first
+        # recorded sample. Earlier adoptions belong to the initial state.
+        self.time = stamp()
+        self.start = monotonic()
+        self.params = snapshot(w)
+        self.evidence = Evidence(w.identity, existing=w.an706_panel.applied) if w.e4.active else None
+        if self.evidence:
+            self.evidence.begin_loops(w.latest)
 
     def observe(self, sample):
         if self.duration is not None or sample["tick"] == self.last_tick:
@@ -981,7 +988,7 @@ class Experiments(QSplitter):
             return False
         if self.trace and hasattr(self.trace, "record") and self.trace.capture_id == r.info.get("capture_id"):
             return self.trace.record.get("state") != "已保存"
-        return self.w.identity.get("e4_schema") == 8 and not self.saved_capture(r.info)
+        return self.w.identity.get("e4_schema") in (8, 9) and not self.saved_capture(r.info)
 
     def saved_capture(self, info):
         identity = self.w.identity
@@ -1026,7 +1033,7 @@ class Experiments(QSplitter):
         data = r.info
         saved = bool(self.trace and getattr(self.trace, "record", {}).get("state") == "已保存")
         prior = None
-        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") == 8:
+        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") in (8, 9):
             prior = self.saved_capture(data)
             saved = bool(prior)
         waiting = self.awaiting_download()

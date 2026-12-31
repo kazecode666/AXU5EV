@@ -276,9 +276,37 @@ def measured(sample, series):
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
+LOOP_REAL = ("kp_asr ki_asr iq_int_limit assist amplitude r v e p i f reset clear_i kp_pos u q delta dx peak").split()
+LOOP_FIELDS = LOOP_REAL + ("tick speed_tick position_tick start_tick end_tick sample speed_sample position_sample "
+                           "speed_version position_version speed_request position_request speed_active position_active "
+                           "revision version target committed p0 saturated hits starts ends dq_match pending initial source end_reason speed_auto position_auto").split()
+
+
+def loop_match(sample):
+    """A speed result is held for ten frames. Keep the original PL and dq frame ids."""
+    l = sample.get("loops")
+    if (not l or not l.get("speed_active") or l.get("reset") or not l.get("committed")
+            or l.get("source") not in (2, 3) or l["source"] != sample.get("adopted_mode")
+            or l["source"] != sample.get("mode") or (sample.get("stage_readback") or 0) & 7 != 7
+            or not l["p0"] or not sample.get("p0_valid") or sample.get("groups", 0) & 13 != 13):
+        return False
+    age = (sample["tick"] - l["tick"]) & TICK_MASK
+    return (0 < age <= 50000 and frame_match(age, (sample["sample_id"] - l["sample"]) & 0xffffffff)
+            # PAUSE can keep the mode and command revision while P0 has
+            # already adopted the withdrawal command (revision zero).
+            and l["revision"] != 0 and l["revision"] == sample.get("command_revision") == sample.get("adopted_revision")
+            and sample.get("foc_reference_version") == sample.get("p0_version")
+            and sample.get("p0_target") == sample["sample_id"])
+
+
 def display_value(sample, series):
     """A placeholder zero in an inactive loop is not an applied reference."""
     key = series[1]
+    if key.startswith("loop_"):
+        data = (sample or {}).get("loops", {})
+        if data.get("tick") and 0 <= sample["tick"] - data["tick"] <= 50000:
+            return data.get(key[5:])
+        return None
     if key == "position_error_mm":
         # Derived display only. Keep the wire format and the raw CSV schema unchanged.
         actual, reference = (display_value(sample, line) for line in PANELS[2][2][:2])
@@ -341,7 +369,8 @@ class TrendCsv:
                                   *(ADOPTION_FIELDS if e4 else ()),
                                   *(("e4_" + key for key in E4_FIELDS) if e4 else ()),
                                   *(("e4_ch5_converted_valid", "e4_ch5_foc_valid", "e4_precharged",
-                                     "e4_ch5_manual_permit", "e4_events") if e4 else ())))
+                                     "e4_ch5_manual_permit", "e4_events") if e4 else ()),
+                                  *(("loop_" + key for key in LOOP_FIELDS) if e4 else ())))
         except OSError:
             self.stream.close()
             raise
@@ -354,7 +383,8 @@ class TrendCsv:
                               sample.get("mode"), sample.get("reference_permitted"),
                               *(adc_value(sample, line[1]) for _, line in self.adc_columns),
                               *(tuple(sample.get(key) for key in ADOPTION_FIELDS) if self.e4 else ()),
-                              *(e4_csv(sample) if self.e4 else ())))
+                              *(e4_csv(sample) if self.e4 else ()),
+                              *((sample.get("loops", {}).get(k) for k in LOOP_FIELDS) if self.e4 else ())))
         self.count += 1
 
     def close(self):

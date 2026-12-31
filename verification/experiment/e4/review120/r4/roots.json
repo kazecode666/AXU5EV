@@ -1,0 +1,333 @@
+{
+  "switch": {
+    "steps": [
+      {
+        "case": "D",
+        "speed": [
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #1",
+        "position_status": "已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 19315000,
+        "position_tick": 23965000,
+        "speed_auto": 0,
+        "position_auto": 0
+      },
+      {
+        "case": "B speed",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #3",
+        "position_status": "已采用 #2",
+        "speed_version": 2,
+        "position_version": 1,
+        "speed_request": 3,
+        "position_request": 2,
+        "speed_tick": 34165000,
+        "position_tick": 23965000,
+        "speed_auto": 0,
+        "position_auto": 0
+      },
+      {
+        "case": "B both",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 5.5,
+        "speed_status": "已采用 #3",
+        "position_status": "已采用 #4",
+        "speed_version": 2,
+        "position_version": 2,
+        "speed_request": 3,
+        "position_request": 4,
+        "speed_tick": 34165000,
+        "position_tick": 37465000,
+        "speed_auto": 0,
+        "position_auto": 0
+      },
+      {
+        "case": "B read back in A",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 5.5,
+        "speed_status": "",
+        "position_status": "",
+        "speed_version": 2,
+        "position_version": 2,
+        "speed_request": 3,
+        "position_request": 4,
+        "speed_tick": 34165000,
+        "position_tick": 37465000,
+        "speed_auto": 0,
+        "position_auto": 0,
+        "shown": [
+          0.035,
+          5.5
+        ],
+        "saved_before": [
+          [
+            0.03,
+            0.15,
+            0.6,
+            1,
+            0.1
+          ],
+          [
+            4
+          ],
+          [
+            0.035,
+            0.15,
+            0.6,
+            1,
+            0.1
+          ],
+          [
+            5.5
+          ]
+        ],
+        "saved_after": [
+          [
+            0.03,
+            0.15,
+            0.6,
+            1,
+            0.1
+          ],
+          [
+            4
+          ],
+          [
+            0.035,
+            0.15,
+            0.6,
+            1,
+            0.1
+          ],
+          [
+            5.5
+          ]
+        ],
+        "actions": [
+          34,
+          35,
+          34,
+          35
+        ]
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4.0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          5.5,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        "command",
+        [
+          4,
+          0,
+          0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      ],
+      [
+        "qep-feedback",
+        null
+      ]
+    ]
+  },
+  "coldA": {
+    "steps": [
+      {
+        "case": "coldA",
+        "speed": [
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "本机自动恢复 · 已采用 #1",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 23715000,
+        "position_tick": 24365000,
+        "speed_auto": 1,
+        "position_auto": 1
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
+  "coldB": {
+    "steps": [
+      {
+        "case": "coldB",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 5.5,
+        "speed_status": "本机自动恢复 · 已采用 #1",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 24815000,
+        "position_tick": 25515000,
+        "speed_auto": 1,
+        "position_auto": 1
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          5.5,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  }
+}

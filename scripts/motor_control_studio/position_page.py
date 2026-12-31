@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
 
 from scripts.motor_control_client import Action, Mode
 from .charts import Charts
+from .loop_tuning import LoopTuning, POSITION
 from .e4 import position_ready
 from .motion_limit import MotionLimit, number
 from .panels import button, label
@@ -100,6 +101,8 @@ class PositionPage(QWidget):
         left.addWidget(self.receipt)
         self.limit = MotionLimit(w, w.e4.deck.limit)
         left.addWidget(self.limit)
+        self.tuning = LoopTuning(w, POSITION)
+        left.addWidget(self.tuning)
         left.addWidget(label("绝对目标相对本轮行程零点，范围 ±110 mm。独立超速保护 100 mm/s。", "detail"))
         self.end = button("结束本轮 · 释放继电器", w.actions[Action.END].click)
         left.addWidget(self.end)
@@ -307,7 +310,7 @@ class PositionPage(QWidget):
 
     def refresh(self):
         w = self.w
-        active = w.identity.get("e4_schema") == 8
+        active = w.identity.get("e4_schema") in (8, 9)
         status = w.fresh_status() if active else {}
         sample = w.e4.fresh_sample() if active else {}
         e = status.get("e4", {})
@@ -339,6 +342,7 @@ class PositionPage(QWidget):
         if recording:
             self.record.setEnabled(w.stop_trend_button.isEnabled())
         self.limit.refresh(status, sample)
+        self.tuning.refresh(sample)
         self.apply.setEnabled(active and w.mode.isEnabled() and e.get("state") in (5, 8) and bool(e.get("flags", 0) & 64))
         self.end.setEnabled(active and w.actions[Action.END].isEnabled())
         for action, proxy in self.proxies.items():

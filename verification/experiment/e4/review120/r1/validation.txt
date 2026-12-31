@@ -1,0 +1,149 @@
+kazecode666/AXU5EV PR120 section 8 / t11 / host verification / physical hardware NOT_RUN
+
+MATLAB MCP / axu5ev_experiment_generate_control / .runtime/pr120r1/run/ert_work
+alignment_control_result.json {'status': 'PASS', 'irq_calls': 269316}
+alignment_safety_result.json {'status': 'PASS', 'checks': 42, 'irq_calls': 227186}
+control_generation.json {'status': 'PASS', 'model': 'AXU5EV_Motor_Control_System', 'generated_target': 't11\\.runtime\\pr120r1\\run\\ert_work\\code\\AXU5EV_Motor_Control_System_ert_rtw'}
+feedback_direction_wrap_result.json {'status': 'PASS', 'checks': 183, 'irq_calls': 183}
+generated_control_result.json {'status': 'PASS', 'checks': 317, 'irq_calls': 275136}
+travel_control_result.json {'status': 'PASS', 'irq_calls': 5490}
+Simulink vs generated MEX / compare_model(W) / 14500 frames / max abs < 1e-11
+loop_observation 8.272674212328468e-12, runtime_frame and reference_commit <= 1.058e-14
+SOURCE_MEX_PASS
+
+review_sil.py / 018751d vs regenerated / 68 observations per model, speed.csv
+sil.py --baseline-only
+position 9999 0.49999999999999606
+position 10499 0.39999999999999686
+maxerr, saturated, clear 4.973799150320701e-14 7 30
+matched saturated and overshoot reset ticks 7 30
+baseline 10000 x 55 identical, replay 14500 frames, CSV error 4.973799150320701e-14
+short first 5.0 0.0 5.0 0.0657 0.0 0.0 0.0 0.0 0.0657 0.0017755 0.0
+short second 5.0 0.0 5.0 0.0657 0.0017755 0.0 0.0 0.0 0.0674755 0.003551 0.0
+5kg_T3 first 5.0 0.0 5.0 0.20955 0.0 0.0 0.0 0.0 0.20955 0.01887841 0.0
+5kg_T3 second 5.0 0.0 5.0 0.20955 0.01887841 0.0 0.0 0.0 0.22842841 0.03775682 0.0
+charged 5.0 0.0 5.0 0.20955 0.4 0.0 0.0 0.0 0.60955 0.4 0.0
+lower L 5.0 0.0 5.0 0.20955 0.1 0.0 0.0 0.0 0.30955 0.1 0.0
+raise L and change Ki 5.0 0.0 5.0 0.20955 0.1 0.0 0.0 0.0 0.30955 0.10075 0.0
+u=1.30 5.0 0.0 5.0 1.19925 0.10075 0.0 0.0 0.0 1.2 0.1015 0.1
+delayed Kaw 5.0 0.0 5.0 0.15 0.1015 0.0 0.0 0.0 0.2515 0.06225 0.0
+zero 0.0 0.0 0.0 0.0 0.080625 0.0 0.0 0.0 0.080625 0.080625 0.0
+reverse 26ms -2.6 0.0 -2.6 -0.078 0.07575 0.0 0.0 0.0 -0.00225 0.07536 0.0
+disable -2.7 0.0 -2.7 -0.081 0.07536 0.0 1.0 1.0 0.0 0.0 0.0
+reentry -2.6 0.0 -2.6 -0.078 0.0 0.0 0.0 0.0 -0.078 -0.00039 0.0
+start 0.5 0.0 0.5 0.015 0.00015 0.005 0.0 0.0 0.02015 0.000225 0.0
+peak 2.4 0.0 2.4 0.072 0.00414 0.1 0.0 0.0 0.17614 0.0045 0.0
+two windows 3.9 3.0 0.9 0.027 0.005715 0.0975 0.0 0.0 0.130215 0.00585 0.0
+fade 5.0 3.0 2.0 0.06 0.034725 0.0475 0.0 0.0 0.142225 0.035025 0.0
+retired 5.0 0.0 5.0 0.15 0.115875 0.0 0.0 0.0 0.265875 0.116625 0.0
+new direction -5.0 0.0 -5.0 -0.15 0.147375 -0.1 0.0 0.0 -0.102625 0.146625 0.0
+start -0.5 0.0 -0.5 -0.015 -0.00015 -0.005 0.0 0.0 -0.02015 -0.000225 0.0
+peak -2.4 0.0 -2.4 -0.072 -0.00414 -0.1 0.0 0.0 -0.17614 -0.0045 0.0
+two windows -3.9 -3.0 -0.9 -0.027 -0.005715 -0.0975 0.0 0.0 -0.130215 -0.00585 0.0
+fade -5.0 -3.0 -2.0 -0.06 -0.034725 -0.0475 0.0 0.0 -0.142225 -0.035025 0.0
+retired -5.0 0.0 -5.0 -0.15 -0.115875 0.0 0.0 0.0 -0.265875 -0.116625 0.0
+new direction 5.0 0.0 5.0 0.15 -0.147375 0.1 0.0 0.0 0.102625 -0.146625 0.0
+timeout 5.0 0.0 5.0 0.15 0.6 0.1 0.0 0.0 0.85 0.6 0.0
+timeout retired 5.0 0.0 5.0 0.15 0.6 0.0 0.0 0.0 0.75 0.6 0.0
+cancel off 3.1 0.0 3.1 0.093 0.006975 0.0 0.0 0.0 0.099975 0.00744 0.0
+cancel zero 2.9 0.0 2.9 0.087 0.006975 0.0 0.0 0.0 0.093975 0.00741 0.0
+cancel opposite 2.9 0.0 2.9 0.087 0.006975 0.0 0.0 0.0 0.093975 0.00741 0.0
+cancel disable 3.1 0.0 3.1 0.093 0.006975 0.0 1.0 1.0 0.0 0.0 0.0
+cancel reset 3.1 0.0 3.1 0.093 0.006975 0.0 1.0 1.0 0.0 0.0 0.0
+cancel position 2.9 0.0 2.9 0.087 0.006975 0.0 0.0 0.0 0.093975 0.00741 0.0
+cancel overshoot 3.1 8.0 -4.9 -0.147 0.006975 0.0 0.0 1.0 -0.140025 0.0 0.0
+cancel limit 0.0 0.2 -0.2 -0.006 0.006975 0.0 0.0 0.0 0.000975 0.006945 0.0
+cancel fault 3.1 0.0 3.1 0.093 0.006975 0.0 1.0 1.0 0.0 0.0 0.0
+encoder invalid held observation 0.1 committed q, PWM, valid 0.0 0.0 0.0
+recovery frames 10
+cancel encoder 3.1 0.0 3.1 0.093 0.006975 0.0 1.0 1.0 0.0 0.0 0.0
+PASS
+
+paired.py --current 8f2c046 / compare 59 values each frame against d55fa75
+PASS servo-speed 45904 frames x 59 677c43bb798c7857990c66edc5af2288fed95acf972e5574bdbe768aeb56c4a6
+PASS servo-position 45904 frames x 59 eff56166c27751325da3243bb1005a05b67e18004cf3c762fc092fa43c55d1e3
+PASS servo-reentry 169563 frames x 59 d82833aba8b9f49557de48c54c3582b9560f3c4299029e77d5a8df154043ad63
+PASS servo-pause 1771 frames x 59 bf6f88204854fe478971d27dc73cc48dc94cf4f61c08dfac73f5239ac250da37
+PASS speed-ready 43768 frames x 59 42595414a2ba26f5adde8643cda78e86f525a3c62940135f3b45518dd43973af
+
+Studio and protocol / isolated Qt tests and loopback
+test_e42_flow.Flow.test_servo / only this test from flow2 (old recording fixtures subsequently corrected and rerun in regB)
+PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END
+PASS single approval, config then 1024-point zero, versions 1 2 mask 7
+PASS app23 servo mask=23 version=3 G24=57638 B16=16013616 PREPARE ready
+WIRE current sample [39, 5259, 5259, 5259] roundtrip [39, 0.592, 1.101, 1.734] queue [39, 0.69, 1.496, 1.926] gap [38, 101.553, 103.785, 104.935]
+WIRE speed sample [40, 5608, 5608, 5608] roundtrip [40, 0.634, 1.842, 2.003] queue [40, 0.801, 1.33, 1.855] gap [39, 101.912, 102.801, 105.607]
+PASS Qt keyboard + paste, dual config, same-tick readback, record and export 11
+regB
+REVIEW end STOP 249315000 249315000 249315000 1 1 1 0
+REVIEW end link 249315000 249415000 249315000 3 1 1 0
+REVIEW end fault 249315000 249320000 249320000 2 1 1 11
+REVIEW end ramp 249315000 311815000 307765000 0 1 1 9
+PASS cold boot recovery and grouped defaults
+PASS dropped accepted receipt, readback after reconnect, no replay
+PASS app22 paired and STOP 53cdaa9f03974b63a6258ed91cf9253118076722 t11\.runtime\e4\handshake\3365c1a7f8354937b5458a5aa5188e6e
+PASS output retry, STOP, rollover, drain, peer replacement and disconnect
+Ran 69 tests in 35.657s
+OK
+policy
+Ran 1 test in 2.498s
+OK
+PASS restore scope, active, pending, rejection and cancellation
+pr119
+PASS waiting cancelled 主动断开
+PASS delayed start and recovered pair 8f2c046afb5dd6fe36ff1998c7f3da918d29601f STOP available
+Ran 7 tests in 53.998s
+OK
+rows=288 peak_bytes=5885 heartbeats=312 max_gap_s=0.30983
+
+Vitis 2026.1 / check_a53_ro.py --e4 d6 app23
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=968149401 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.648, 'adc_input_min': 18.547, 'adc_output_max': 1.495, 'adc_output_min': 3.226, 'bus_skew': 9.163}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.68, 'WHS': 0.009, 'WPWS': 4.0} {'bit': 'c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84', 'xsa': '29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source 8f2c046afb5dd6fe36ff1998c7f3da918d29601f
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity 8370ccda7c41d56f9abcca983ebfb30d7f5d17d12bae733295608a6ec66a9e31 PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit 8f2c046afb5dd6fe36ff1998c7f3da918d29601f
+AArch64 0x10000000 b9f4bb106cd7c09c1218e853a1d0ff1f7251e2517d63a89ca64f9c001921fb5d
+control 0x0 0x7d8
+control 0x100000 0x1b87a0
+control loaded commit 8f2c046afb5dd6fe36ff1998c7f3da918d29601f
+ARM 0x3c 3eae5b8ebbb892b60055c0c71fc495519dfd2578e119c54bd0456d2a850cee3f
+E4 manifest d6\app23\manifest.json e83ed68d88e3ea02042ec700abc552f3d7c358bcca189c9e9b85632a700d50b0
+PASS
+
+d6 (manifest entries verified using SHA-256, prior app23 and package23 under .018751d)
+PASS e4_04 8f2c046 generation entries 25 seal b5f0953cddcf3bec6a744df3dd999c45e024d7ee1e9c60da5dda8603bf4c06a0
+PASS e4_03 d55fa75 generation entries 22 seal 7953fd535235364422b0568dee86aa23e5ded0c173c745a3ba31ffc2f43987e6
+PASS app22 26 1.179 53cdaa9f03974b63a6258ed91cf9253118076722 9732d405ec17e64aaa729ae554ccccaadfb49b0812881fb007d05b7a66f17568
+MBDL4_E4_Unified_Auto MBDL4_E4_Unified_Manual bbe2f676b7a7af7929bc99b213adeddc8e9209b2879a7c76cb6d59206414be90 968149401
+platform/dual/export/dual/sw/boot/fsbl.elf e02c15ad0d1a77b572e41476505ed47bb73f8de204c9ee4b95c1fe29112baca6
+app22/network/build/network.elf 1c8bc00cf9b1b7f4e51c94d8182746bdce07e022b8d8ed6e7b4dd8baace3a541
+app22/control/build/control.elf c00f4c764f895f1dc3a71370db407a93d1156a8ef2c75f898c937bfc20e3902d
+app22/network/_ide/launch.json 3e26b0e1bb447d531d6e0448043224031f980bdcb6b7df5aa7292d9772607e8a
+PASS app23.018751d 26 1.180 5aafad7d810654daee0840b3d72265a24592e456 928c78b1a87c78d25ff5d56ed41d013b24957fc10dc323e8403fafc1b0751a72
+MBDL4_E4_Unified_Auto MBDL4_E4_Unified_Manual 0b9b23021b218454841103f4d95310d5d88eaef30d7af81e636dc4966fa0da03 968149401
+platform/dual/export/dual/sw/boot/fsbl.elf e02c15ad0d1a77b572e41476505ed47bb73f8de204c9ee4b95c1fe29112baca6
+app23/network/build/network.elf 8ca9f48f87b40947d2d2e98437a50a587e311e145a65c433a81456a6b3d30eaf
+app23/control/build/control.elf 4767b276f9aa0b9a53c77e0d8f25374ffcd5c2d6bf6c27baa76f701607adf592
+app23/network/_ide/launch.json 3e26b0e1bb447d531d6e0448043224031f980bdcb6b7df5aa7292d9772607e8a
+PASS app23 26 1.181 8f2c046afb5dd6fe36ff1998c7f3da918d29601f e83ed68d88e3ea02042ec700abc552f3d7c358bcca189c9e9b85632a700d50b0
+MBDL4_E4_Unified_Auto MBDL4_E4_Unified_Manual 8370ccda7c41d56f9abcca983ebfb30d7f5d17d12bae733295608a6ec66a9e31 968149401
+platform/dual/export/dual/sw/boot/fsbl.elf e02c15ad0d1a77b572e41476505ed47bb73f8de204c9ee4b95c1fe29112baca6
+app23/network/build/network.elf b9f4bb106cd7c09c1218e853a1d0ff1f7251e2517d63a89ca64f9c001921fb5d
+app23/control/build/control.elf 3eae5b8ebbb892b60055c0c71fc495519dfd2578e119c54bd0456d2a850cee3f
+app23/network/_ide/launch.json 3e26b0e1bb447d531d6e0448043224031f980bdcb6b7df5aa7292d9772607e8a
+PASS package e4_motor_app22.json
+PASS package23 e4_motor.json
+PASS identical frozen params 1bcfbb4e6662b513df78dfb1dec42c9cab32e4db8fe31f1c38948810d4191dff
+
+Shortcuts, target interpreter -m scripts.motor_control_studio / module import only
+%USERPROFILE%\Desktop\Motor Control Studio.lnk -> D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe -m scripts.motor_control_studio
+t11\scripts\motor_control_studio\window.py 8f2c046afb5dd6fe36ff1998c7f3da918d29601f 8370ccda7c41d56f9abcca983ebfb30d7f5d17d12bae733295608a6ec66a9e31
+D:/Project/AXU5EV/.runtime/e4/app22-studio-d55fa75/Motor Control Studio app22.lnk -> D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe -m scripts.motor_control_studio
+D:\Project\AXU5EV\.runtime\e4\app22-studio-d55fa75\scripts\motor_control_studio\window.py 53cdaa9f03974b63a6258ed91cf9253118076722 bbe2f676b7a7af7929bc99b213adeddc8e9209b2879a7c76cb6d59206414be90

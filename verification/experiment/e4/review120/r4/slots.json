@@ -1,0 +1,364 @@
+[
+  {
+    "automatic": true,
+    "case": "QEP off",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "speed invalid",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "wrong boot",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "two slots behind",
+    "tick": 1405000,
+    "sample": 140500,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "wrong id",
+    "tick": 1410000,
+    "sample": 141001,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "old loop",
+    "tick": 1470000,
+    "sample": 147000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "aligned bad id",
+    "tick": 1415000,
+    "sample": 141499,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": true,
+    "case": "diagnostic one slot behind",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": true,
+    "case": "aligned, pending",
+    "tick": 1415000,
+    "sample": 141500,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": true,
+    "case": "adopted",
+    "tick": 2415000,
+    "sample": 241500,
+    "loop_tick": 2415000,
+    "loop_sample": 241500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ],
+    "kp_asr": 0.03,
+    "ki_asr": 0.15,
+    "iq_int_limit": 0.6,
+    "assist": 1,
+    "amplitude": 0.1,
+    "kp_pos": 4,
+    "speed_tick": 1465000,
+    "position_tick": 1665000,
+    "speed_request": 1,
+    "position_request": 2
+  },
+  {
+    "automatic": true,
+    "case": "normal ten slots",
+    "tick": 2465000,
+    "sample": 246500,
+    "loop_tick": 2415000,
+    "loop_sample": 241500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": true,
+    "case": "expired",
+    "tick": 2470000,
+    "sample": 247000,
+    "loop_tick": 2415000,
+    "loop_sample": 241500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": false,
+    "case": "QEP off",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "speed invalid",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "wrong boot",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "two slots behind",
+    "tick": 1405000,
+    "sample": 140500,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "wrong id",
+    "tick": 1410000,
+    "sample": 141001,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "old loop",
+    "tick": 1470000,
+    "sample": 147000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "aligned bad id",
+    "tick": 1415000,
+    "sample": 141499,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "automatic": false,
+    "case": "diagnostic one slot behind",
+    "tick": 1410000,
+    "sample": 141000,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": false,
+    "case": "aligned, pending",
+    "tick": 1415000,
+    "sample": 141500,
+    "loop_tick": 1415000,
+    "loop_sample": 141500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": false,
+    "case": "adopted",
+    "tick": 2415000,
+    "sample": 241500,
+    "loop_tick": 2415000,
+    "loop_sample": 241500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ],
+    "kp_asr": 0.03,
+    "ki_asr": 0.15,
+    "iq_int_limit": 0.6,
+    "assist": 1,
+    "amplitude": 0.1,
+    "kp_pos": 4,
+    "speed_tick": 1465000,
+    "position_tick": 1665000,
+    "speed_request": 1,
+    "position_request": 2
+  },
+  {
+    "automatic": false,
+    "case": "normal ten slots",
+    "tick": 2465000,
+    "sample": 246500,
+    "loop_tick": 2415000,
+    "loop_sample": 241500,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "automatic": false,
+    "case": "expired",
+    "tick": 2470000,
+    "sample": 247000,
+    "loop_tick": 2415000,
+    "loop_sample": 241500,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  }
+]

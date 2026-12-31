@@ -249,11 +249,15 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertTrue(edit.hasSelectedText())
         enter(dict(id_a=.125))
         for start_at, end_at in ((2, 4), (4, 2)):
-            edit.setCursorPosition(start_at)
-            a = edit.cursorRect().center()
-            edit.setCursorPosition(end_at)
-            b = edit.cursorRect().center()
             w.refs["iq_a"].setFocus()
+            samples(1)
+            # Derive hit positions from the painted editor after focus-out has
+            # settled the inline undo icon, rather than a stale cursor rect.
+            def point(at):
+                y = edit.height() // 2
+                xs = [x for x in range(edit.width()) if edit.cursorPositionAt(QPoint(x, y)) == at]
+                return QPoint(xs[len(xs)//2], y)
+            a, b = point(start_at), point(end_at)
             QTest.mousePress(edit, left, pos=a)
             QTest.mouseMove(edit, b)
             samples(2)
@@ -300,8 +304,14 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(w.refs["id_a"].cleanText(), "0.125")
         capture(w, root / "servo.png", "电流闭环 · 0.125 A 已采用，顶栏分别显示 PWM 请求和回读", stage="PR119")
         update(dict(id_a=0))
-        for value in (.125, -.125, 0):
+        for value in (.125, -.125, .30, 0):
             update(dict(iq_a=value), right=value < 0)
+            if value == .30:
+                samples(3)
+                row = w.latest
+                test.assertAlmostEqual(row["iq_ref_a"], value, places=6)
+                test.assertEqual(row["loops"]["q"], 0)
+                test.assertFalse(row["loops"]["dq_match"])
         with patch.object(w.records, "begin_download", side_effect=lambda path: w.records.finish_download(None)) as failed:
             ready()
             until(lambda: failed.called and w.download_now.isVisible())
@@ -348,6 +358,8 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         for key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s", "iq_a", "iq_ref_a", "id_a", "id_ref_a"):
             test.assertTrue(w.charts.curves[key].isVisible(), key)
         capture(w, root / "speed.png", "上限 20 · 目标 10 mm/s · 模拟编码器静止，参考与反馈分列", stage="PR119")
+        from e4_loop_checks import speed_checks, position_checks, recorded
+        loop_results = speed_checks(test, w, traffic, touch, samples, capture, root)
         update(dict(speed_mm_s=0))
         ready()
         w.nav[3].click()
@@ -363,6 +375,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             check({})
             test.assertAlmostEqual(w.latest["position_mm"], w.latest["position_ref_mm"], places=3)
             if _ == 0:
+                position_checks(test, w, touch, samples, capture, root)
                 capture(w, root / "position.png", "位置闭环 · 两页共用使能、停止运动与下使能", stage="PR118")
             touch(page.proxies[Action.HALT])
             until(lambda: e.busy is None)
@@ -370,7 +383,8 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             touch(page.proxies[Action.PAUSE])
             state(8)
             test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"],
-                             [Action.SERVO, Action.HALT, Action.PAUSE])
+                             [Action.SERVO, *([Action.POSITION_CONFIG]*2 if _ == 0 else []),
+                              Action.HALT, Action.PAUSE])
             test.assertEqual(w.control["drive_status"] & 127, 49)
         w.nav[0].click()
         act(Action.END)
@@ -382,6 +396,7 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         while more:
             page, more = read_page(trend, more)
             rows.extend(row for _, row in page if row)
+        recorded(test, loop_results, trend, rows, traffic, root)
         test.assertTrue(any(row.get("id_ref_a") == .125 for row in rows))
         test.assertTrue(any(row.get("adopted_speed_mm_s") == 10 for row in rows))
         test.assertTrue(all(x["rx_bytes"] and x["first_byte"] <= x["received"]
