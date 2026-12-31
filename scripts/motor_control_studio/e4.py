@@ -45,14 +45,15 @@ def name(values, n):
 
 def first_speed_text(e):
     speed = first_speed_um_s(e)
-    return "不可用" if speed is None else f"{speed/1000:g}"
+    return "未知" if speed is None else f"{speed/1000:g}"
 
 
 def first_fault(e):
     if not e.get("first_reason"):
         return "无首故障记录"
-    limit = e["first_v_limit_um_s"]
-    protection = ("对齐期间超速判停未启用" if not limit and e.get("first_state") == 7
+    limit = e.get("first_v_limit_um_s")
+    protection = ("未知" if limit is None else
+                  "对齐期间超速判停未启用" if not limit and e.get("first_state") == 7
                   else f"±{limit/1000:g} mm/s")
     phase, signed = e.get("first_phase"), e.get("first_signed_q24")
     current = (f"{'ABC'[phase-1]} 相 {signed/2**24:+.4f} Apeak · "

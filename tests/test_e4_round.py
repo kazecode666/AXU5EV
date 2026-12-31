@@ -217,7 +217,7 @@ class Round(unittest.TestCase):
         self.assertGreater(len(pages), 1)
         text = overview(manifest, samples)
         for item in ("初始对齐已完成，退出时卸流等待超时", "等待 10001 拍", "连续达标 41 拍", "上次中断 未知",
-                     "故障拍速度 无效", "±30 mm/s", "QEP -6235", "回移 +0.000 mm", "+74.808°"):
+                     "故障拍速度 未知", "±30 mm/s", "QEP -6235", "回移 +0.000 mm", "+74.808°"):
             self.assertIn(item, text)
         sample["boot"] += 1
         self.assertIn("x_align 未知", overview(manifest, samples))

@@ -67,8 +67,6 @@ class FaultCapture(QPushButton):
         self.key = self.saved = self.packet = None
         self.owners = []
         self.context = []
-        self.follow_fault = False
-        self.chart = None
         self.until = None
         self.hide()
 
@@ -99,14 +97,6 @@ class FaultCapture(QPushButton):
             now = rows[-1][0] if rows else 0
             self.context = [r for r in rows if r[0] >= now - 10]
             self.until = now + 2
-            p = w.position_page
-            if w.tabs.currentWidget() is w.live and not w.pause_draw.isChecked():
-                self.chart = w.charts
-                w.pause_draw.setChecked(True)
-            elif w.tabs.currentWidget() is p and p.view.currentIndex() and not p.pause.isChecked():
-                self.chart = p.charts
-                p.pause.setChecked(True)
-            self.follow_fault = self.chart is not None
             self.show()
             self.setToolTip(f"#{key[-1]} · {first_cause(e)}。独立读取故障拍，缺少的组保持未知。")
             self.action()
@@ -129,8 +119,7 @@ class FaultCapture(QPushButton):
             tick = row.get("tick")
             self.setToolTip(f"采样号 {row['sample_id']} · tick {tick if tick is not None else '未知'} · 保存独立 JSON")
             self.action()
-            if self.follow_fault:
-                self.present()
+            w.redraw = True
 
     def append(self, timeline):
         if not self.key or self.until is None or not timeline.rows:
@@ -142,20 +131,6 @@ class FaultCapture(QPushButton):
         if len(timeline.rows) > 1 and timeline.rows[-2][1] is None:
             self.context.append(timeline.rows[-2])
         self.context.append(row)
-        if self.follow_fault:
-            self.present()
-
-    def freeze_view(self):
-        self.follow_fault = False
-
-    def present(self):
-        if not self.context:
-            return
-        c = self.chart
-        tick = self.packet and self.packet["sample"].get("tick")
-        c.fault_tick = tick
-        c.show_rows(self.context)
-        c.focus_tick(tick)
 
     def review(self):
         w = self.w
@@ -171,9 +146,11 @@ class FaultCapture(QPushButton):
             w.report("本轮缺少故障前的有效曲线。首次故障详情已保存。")
         if self.context:
             w.nav[0].click()
-            self.chart = w.charts
             w.pause_draw.setChecked(True)
-            self.present()
+            c = w.charts
+            c.fault_packet = self.packet
+            c.show_rows(self.context, c.window)
+            c.focus_tick(tick)
         else:
             w.report("缺少本轮故障前后采样，仅能查看首次故障详情。")
 

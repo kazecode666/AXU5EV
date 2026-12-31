@@ -93,7 +93,7 @@ def overview(entry, rows=()):
     if fault:
         v = fault.get("first_speed_um_s") if fault.get("first_speed_valid") else None
         limit = fault.get("first_v_limit_um_s")
-        speed = "无效" if v is None else f"{v/1000:g} mm/s"
+        speed = "未知" if v is None else f"{v/1000:+g} mm/s"
         trip = "未知" if limit is None else f"±{limit/1000:g} mm/s" if limit else "未启用"
         cause += f"\n{exit_text(fault)}\n故障拍速度 {speed} · 超速保护 {trip}"
     if motion.get("angle_switched") or motion.get("speed_peaks"):

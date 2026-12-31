@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from .diagnostic_values import history_text, stop_reason
+from .diagnostic_values import history_text, stop_reason, peak_rows
 from .scope import DEFAULT_COLORS, REFERENCES, ScopeTools, signal_pen
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
 from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, display_value, meaning
@@ -77,7 +77,7 @@ def event_marker(text, e):
             latch.append(f"相电流门限 {limit/2**24:g} Apeak")
         speed = first_speed_um_s(e)
         if speed is not None:
-            latch.append(f"速度 {speed/1000:g} mm/s")
+            latch.append(f"速度 {speed/1000:+g} mm/s")
         elif e.get("first_speed_valid") == 0:
             latch.append("故障拍速度无效")
         if limit := e.get("first_v_limit_um_s"):
@@ -94,7 +94,7 @@ def event_slot(line, x, box, occupied):
     lanes = max(1, min(4, int(box.height() / (height + 4))))
     # A short panel can have just one row beneath the title. A fault
     # at the right edge must then sit beside the legend, not under it.
-    if line.event_priority == 2:
+    if line.event_priority >= 2:
         legend = occupied[0]
         starts.extend((legend.left() - width - 5, legend.right() + 5))
     for start in starts:
@@ -195,7 +195,11 @@ class Charts(ScopeTools, QWidget):
         self.markers = []
         self.event_lines = {}
         self.event_session = None
-        self.fault_tick = None
+        self.fault_packet = None
+        self.fault_info = Readings()
+        self.fault_info.setStyleSheet("color: #a63021")
+        self.fault_info.hide()
+        outer.insertWidget(0, self.fault_info)
         self.frames = []
         self.rows = ()
         self.x = np.array([])
@@ -632,6 +636,35 @@ class Charts(ScopeTools, QWidget):
             return
         self.probe(index, event.scenePos(), pin=True)
 
+    @property
+    def fault_tick(self):
+        return (self.fault_packet or {}).get("sample", {}).get("tick")
+
+    def show_fault(self, at):
+        """Keep latch evidence outside the y axes and out of the measured series."""
+        packet = self.fault_packet
+        if not packet or not self.rows or (at is not None and not self.x[0] <= at <= self.x[-1]):
+            self.fault_info.hide()
+            return
+        latch = packet.get("latch", {})
+        speed = first_speed_um_s(latch)
+        limit = latch.get("first_v_limit_um_s")
+        value = "未知" if speed is None else f"{speed/1000:+g} mm/s"
+        threshold = "未知" if limit is None else f"±{limit/1000:g} mm/s" if limit else "未启用"
+        time = "时间未知" if at is None else f"t {at:.6f} s"
+        sid = latch.get("first_sample")
+        measured = (v for _, r in self.rows if (v := display_value(r, PANELS[3][2][0])) is not None)
+        pc = max(measured, key=abs, default=None)
+        trend = "未知" if pc is None else f"{pc:+g} mm/s"
+        peaks = latch.get("speed_peaks", ())
+        step = packet.get("sample", {}).get("alignment_state")
+        stage = next((f"{name} {v} mm/s" for p, (name, v, sample, _) in zip(peaks, peak_rows(latch))
+                      if sample == sid or (latch.get("first_state") == p["state"] == 7 and p["step"] == step)), "未知")
+        self.fault_info.set_groups(
+            (f"首故障 #{sid if sid is not None else '未知'}", time, f"锁存 {value}", f"阈值 {threshold}"),
+            (f"PC 趋势峰值（本段） {trend}", f"控制器阶段峰值 {stage}"))
+        self.fault_info.show()
+
     def show_events(self):
         # Associate a receipt with the next PC sample only. Keep the full
         # event set in the hover text when several occur between samples.
@@ -640,6 +673,7 @@ class Charts(ScopeTools, QWidget):
                   for i, (_, row) in enumerate(self.rows)
                   if row and row.get("e4_events")
                   and (self.event_session is None or row.get("e4_session") == self.event_session)}
+        at = None
         if self.fault_tick is not None:
             # Position the latch on the controller timebase. Do not synthesize
             # a measurement at that time or assign it to the nearest PC row.
@@ -648,7 +682,10 @@ class Charts(ScopeTools, QWidget):
                 i, row = anchor
                 at = self.x[i] + (self.fault_tick - row["tick"]) / self.frequency
                 if self.x[0] <= at <= self.x[-1]:
-                    events[index, float(at), "latch"] = ("首故障", 1, f"控制器锁存 tick {self.fault_tick}")
+                    speed = first_speed_um_s(self.fault_packet.get("latch", {}))
+                    caption = "首故障 · 速度未知" if speed is None else f"首故障 {speed/1000:+g} mm/s"
+                    events[index, float(at), "latch"] = (caption, 3, f"控制器锁存 tick {self.fault_tick}")
+        self.show_fault(at)
         for key, line in tuple(self.event_lines.items()):
             target = (index, *key[1:])
             keep = target in events and line.toolTip() == events[target][2]
