@@ -1411,6 +1411,48 @@ static void position_reentry(void)
     printf("PASS position reentry, x=%.3f v_ref=%.3f\n", last_ps()->position_mm, last_ps()->speed_ref_mm_s);
 }
 
+/* Move the feedback between SERVO acceptance and the stage-3 receipt.
+ * The 5 ms window gives 0.2 mm/s per count, in either direction. */
+static void servo_before_pwm(const char *name, bool ready)
+{
+    if (ready) {
+        mode = AX05A_ALIGNMENT;
+        ok(AX05A_SERVO);
+        advance_frames(MC_ALIGN_N + 500);
+        assert(aligned && e4.state == E4_READY);
+    }
+    mode = AX05A_SPEED;
+    const int counts = atoi(name + (ready ? 11 : 10));
+    assert(!drive.speed && e4_start_feedback() && aligned == ready);
+    ok(AX05A_SERVO);
+    relay_required = true;
+    advance_frames(1);
+    assert(drive.sent == 3 && e4.target == 3 && (e4.flags & E4_SERVO));
+    pl.feedback.raw_count += counts;
+    advance_frames(1);
+    printf("%s before PWM readback=%u speed=%d target=%u sent=%u reason=%u armed=%u\n",
+           name, drive.stage_readback, um_s(drive.speed), e4.target, drive.sent, e4.first_reason, safety.armed);
+    assert(drive.stage_readback == 51 && drive.speed_valid && um_s(drive.speed) == counts * 200);
+    if (abs(counts) >= 500) {
+        assert(!(e4.flags & E4_SERVO) && e4.target != 7 && !selection_confirmed);
+        for (unsigned i = 0; i < 100; ++i) {
+            assert(drive.sent != 7 && e4.target != 7 && !(pl.offered_flags & AX04B_PWM_ENABLE) &&
+                   !(drive.stage_readback & 8u) && !e4.first_reason && safety.armed && pl.io_enable &&
+                   (e4.flags & E4_CONTACT) && an706_qep.qualified && read_rt(AX04B_IO_CONTROL) == 1u);
+            advance_frames(1);
+        }
+        assert(e4.state == E4_READY && drive.adopted == 1 && aligned == ready &&
+               !drive.speed && e4_start_feedback() && !e4.wait);
+        printf("%s after recovery READY armed=%u readback=%u aligned=%u manual retry\n",
+               name, safety.armed, drive.stage_readback, aligned);
+        ok(AX05A_SERVO);
+    }
+    advance_frames(20);
+    assert(e4.state == (ready ? E4_RUN : E4_ALIGNMENT) && drive.adopted == 7 &&
+           drive.stage_readback == 63 && !e4.first_reason && safety.armed);
+    printf("PASS %s state=%u PWM=%u reason=%u\n", name, e4.state, drive.stage_readback, e4.first_reason);
+}
+
 static void servo_case(const char *name)
 {
     bus_frame(48);
@@ -1418,6 +1460,10 @@ static void servo_case(const char *name)
     ok(AX05A_RELAY);
     advance_frames(3);
     ok(AX05A_CONTACT);
+    if (strstr(name, "cold") || strstr(name, "ready")) {
+        servo_before_pwm(name, strstr(name, "ready") != NULL);
+        return;
+    }
     mode = strstr(name,"current") ? AX05A_CURRENT : strstr(name,"speed") ? AX05A_SPEED : AX05A_POSITION;
     assert(act(AX05A_SERVO, 1, 0).decision != AX05A_ACCEPTED);
     Ax05aReply servo = act(AX05A_SERVO, 0, 0);

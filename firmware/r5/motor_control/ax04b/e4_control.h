@@ -564,6 +564,7 @@ static void e4_record_peak(const Ax04bModelResult *r)
 
 static uint32_t next_revision(void);
 static bool e4_mode_ready(uint32_t mode);
+static bool e4_start_feedback(void);
 
 /* No MOVE edge, stale goal, fixed test angle or PI reset across handover.
  * The generated Host captures measured position on position-loop entry. */
@@ -610,6 +611,12 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         const uint32_t mode = aligned ? selected.online_mode : AX05A_ALIGNMENT;
         if (!feedback_safe || !e4_mode_ready(mode) || !selection_confirmed ||
             !(e4.flags & E4_CONTACT)) return e4_issue(AX04B_STOP_STAGE, 13);
+        /* SERVO was accepted before this stage-3 receipt. Cancel rather
+         * than waiting for a slower sample to start PWM without a new request. */
+        if (!e4_start_feedback()) {
+            e4_exit(true);
+            return AX04B_STOP_NONE;
+        }
         /* Keep the stage-3 reset command until the 1 kHz PI has sampled it.
          * A reset already consumed during withdrawal or READY needs no wait. */
         if (drive.speed_reset_pending && (mode == AX05A_SPEED || mode == AX05A_POSITION))
