@@ -1,4 +1,12 @@
-# AXU5EV 当前交接 · E4 在线整定
+# AXU5EV 当前交接 · E4 超速判停与 Studio 实时波形
+
+[PR #121](https://github.com/kazecode666/AXU5EV/pull/121) · Draft 待 Review。t11 分支 `codex/e4-alignment-speed-studio-live`，基线 main `474e8a9`。见[验证、截图与复测](../verification/experiment/e4/review121/README.md)和[工作区入口](../docs/WORKSPACE_GUIDE_ZH.md)。
+
+- d6 复用 PL、e4_04（1.185）和 package23，app23 双核 `2e0d901`，桌面入口不变。e4_03、原 package、app22 和独立入口保留。
+- 无 PWM 输出或处于实际初始对齐时保留有效测速但不按幅值判停。有输出且非对齐时保留 ±100 mm/s 当拍判停。Studio 仅手动暂停和进入故障回看。018 的故障阈值来自旧版，同拍原始测速窗缺失。
+- 仅做离线验证。现场与板端操作均为 NOT_RUN。未合并。
+
+## #120 已合入 main，以下为当时记录
 
 **[PR #120](https://github.com/kazecode666/AXU5EV/pull/120) · Draft 待人工 Review**　t11 分支 `codex/e4-speed-tuning-position-kp` 同步 main `d55fa75`。第 11 节 P2-1、P2-3 已完成离线复核，待复审。第四阶段待用户决定，硬件 NOT_RUN。
 

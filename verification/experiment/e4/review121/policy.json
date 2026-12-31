@@ -1,0 +1,47 @@
+[
+  {
+    "sample_id": 831000,
+    "stage_readback": 51,
+    "control_state": 6,
+    "speed_valid": true,
+    "speed_mm_s": 0,
+    "speed_trip_enabled": 0,
+    "v_trip": 0
+  },
+  {
+    "sample_id": 6871000,
+    "stage_readback": 63,
+    "control_state": 7,
+    "speed_valid": true,
+    "speed_mm_s": 0,
+    "speed_trip_enabled": 0,
+    "v_trip": 0
+  },
+  {
+    "sample_id": 22456000,
+    "stage_readback": 49,
+    "control_state": 8,
+    "speed_valid": true,
+    "speed_mm_s": 0,
+    "speed_trip_enabled": 0,
+    "v_trip": 0
+  },
+  {
+    "sample_id": 22736000,
+    "stage_readback": 63,
+    "control_state": 9,
+    "speed_valid": true,
+    "speed_mm_s": 0,
+    "speed_trip_enabled": 1,
+    "v_trip": 100
+  },
+  {
+    "sample_id": 24161000,
+    "stage_readback": 49,
+    "control_state": 8,
+    "speed_valid": true,
+    "speed_mm_s": 0,
+    "speed_trip_enabled": 0,
+    "v_trip": 0
+  }
+]

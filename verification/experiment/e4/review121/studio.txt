@@ -1,0 +1,57 @@
+Qt offscreen, selected test methods (run by module).
+PASS test_studio_record_name.RecordName.test_edit_and_record
+PASS test_motor_control_studio.StudioTests.test_wrap_gap_and_vertical_zoom_preserve_horizontal_view
+PASS test_motor_control_studio.StudioTests.test_tick_restart_discards_cursor_manual_view_and_statistics
+PASS test_motor_control_studio.StudioTests.test_live_window_switch_preserves_history_when_paused
+PASS test_motor_control_studio.StudioTests.test_visible_statistics_timebase_and_gaps
+PASS test_e46_scope.Scope.test_live
+PASS test_e46_scope.Scope.test_archives
+PASS test_motor_control_studio.StudioTests.test_scope_measurements
+PASS test_motor_control_studio.StudioTests.test_legend_clicks
+PASS test_motor_control_studio.StudioTests.test_a53_stop_receipt
+PASS test_e44_bundle.BundleTest.test_fault_without_recording_stays_standalone
+PASS test_e44_bundle.BundleTest.test_late_fault_after_stop_and_new_record
+PASS test_e4_studio.E4Studio.test_first_speed_validity
+PASS test_e4_round.Round.test_app16_history
+PASS test_e42_recording.Recording.test_first_fault_preserves_stage_and_signed_sum
+PASS test_e4_refresh.Refresh.test_steady_feedback
+PASS test_e4_studio.E4Studio.test_stale_live_feedback
+PASS test_e42_flow.Flow.test_servo
+PASS test_e42_flow.Flow.test_direct_high
+
+probe122
+Events Counter({'sample': 206, 'sample.done': 206, 'status': 206, 'status.done': 206, 'timer': 193, 'timer.done': 193, 'conditions.Paint': 1})
+Geometry [((168, 233, 0, 30, 0, 0, 0, 0, 30, 271, 36, 36, 36), 1211)]
+Draws Counter({(940.0, 5.0, 5.0, 5.0): 194}) (0.0997, 21, 222.271, 242.271, 940.0, 5.0, 5.0, 5.0, 225.0, 230.0, 235.0, 240.0) (21.1007, 226, 242.38, 262.38, 940.0, 5.0, 5.0, 5.0, 245.0, 250.0, 255.0, 260.0)
+Single receipts Counter({'qep-feedback': 1, 'CAUSE_CLEARED': 1, 'LAMP': 1, 'an706-config': 1, 'an706-zero': 1, 'STOP': 1}) 历史波形 输出未知，请检查独立急停
+
+pair121
+WIRE current sample [36, 5264, 5264, 5264] roundtrip [36, 5.176, 22.939, 31.418] queue [36, 2.338, 17.677, 27.767] gap [35, 113.305, 133.398, 139.675]
+P0 {'mode': 'CURRENT', 'input': {'id_a': 0.125}, 'adopted': {'id_a': 0.125, 'iq_a': 0}, 'sample_id': 62291000, 'tick': 622910000, 'adopted_revision': 6, 'stage_readback': 63, 'fixed_angle': False, 'ud_v': 0.19190692901611328, 'uq_v': 0, 'id_ref_a': 0.125, 'id_a': 0.12484550476074219, 'iq_ref_a': 0, 'iq_a': 0, 'speed_mm_s': 0, 'speed_ref_mm_s': 0, 'position_mm': 0, 'position_ref_mm': 0, 'position_loop_speed_ref_mm_s': 0}
+P0 {'mode': 'CURRENT', 'input': {'id_a': 0.0, 'iq_a': 0.125}, 'adopted': {'id_a': 0, 'iq_a': 0.125}, 'sample_id': 67231000, 'tick': 672310000, 'adopted_revision': 8, 'stage_readback': 63, 'fixed_angle': False, 'ud_v': -0.0001201629638671875, 'uq_v': 0.23348331451416016, 'id_ref_a': 0, 'id_a': 0, 'iq_ref_a': 0.125, 'iq_a': 0.12413692474365234, 'speed_mm_s': 0, 'speed_ref_mm_s': 0, 'position_mm': 0, 'position_ref_mm': 0, 'position_loop_speed_ref_mm_s': 0}
+P0 {'mode': 'CURRENT', 'input': {'id_a': 0.0, 'iq_a': -0.125}, 'adopted': {'id_a': 0, 'iq_a': -0.125}, 'sample_id': 70931000, 'tick': 709310000, 'adopted_revision': 9, 'stage_readback': 63, 'fixed_angle': False, 'ud_v': -0.0001201629638671875, 'uq_v': -0.23188495635986328, 'id_ref_a': 0, 'id_a': 0, 'iq_ref_a': -0.125, 'iq_a': -0.12413692474365234, 'speed_mm_s': 0, 'speed_ref_mm_s': 0, 'position_mm': 0, 'position_ref_mm': 0, 'position_loop_speed_ref_mm_s': 0}
+PASS Qt keyboard + paste, dual config, same-tick readback, record and export 11
+PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END
+
+direct123
+STOP 133 29162 pending True -> 29172 False sample 29182 passed
+PASS STOP status + sample, reopened/exported 44 samples 235 columns, config / zero 1 2 reset writes 0
+PASS -100 mm/s, FEEDBACK retained, no fault or reset
+STOP 264 58352 pending True -> 58362 False sample 58372 passed
+PASS STOP status + sample, reopened/exported 40 samples 235 columns, config / zero 3 4 reset writes 0
+
+fui
+Saved without pause 112.2021
+首故障 #1421147000   t 109.893200 s   锁存 +100 mm/s   阈值 ±100 mm/s   PC 趋势峰值（本段） +0.8 mm/s   控制器阶段峰值 对齐中 · 保持 +100 mm/s 104.8932 至 111.8932 s   v 有效 43 点   最小 0   最大 0.8   均值 0.02325581
+首故障 #1421147000   t 109.893200 s   锁存 +100 mm/s   阈值 ±100 mm/s   PC 趋势峰值（本段） +0.8 mm/s   控制器阶段峰值 对齐中 · 保持 +100 mm/s 104.8932 至 111.8932 s   v 有效 43 点   最小 0   最大 0.8   均值 0.02325581
+PASS missing data remains unknown
+
+UI replay, same data, 10 warmup + 50 measured frames. [n,p50,p95,max] ms.
+before
+stream sha256 1abb6854db8585f067bef38ee575fd6c07aab6527506373aa05723f2827393ea
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\pr121\baseline\scripts\motor_control_studio\parameters.py 26c8b016eb09ae2b6bd8dc4fc4d87ab499b5e897 C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\pr121\baseline\scripts\motor_control_studio\window.py
+{"table": [50, 0.098, 0.114, 0.134], "shared": [50, 0.627, 0.787, 0.81], "stats": [50, 0.033, 0.042, 0.052], "chart": [50, 5.384, 6.345, 6.869], "ime_to_paint": [50, 10.584, 12.251, 13.224], "frame": [50, 19.644, 22.457, 25.569]} points 601
+after
+stream sha256 1abb6854db8585f067bef38ee575fd6c07aab6527506373aa05723f2827393ea
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\parameters.py 2e0d901f1a714dbb1759480cda822db297f71036 C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\window.py
+{"table": [50, 0.098, 0.14, 0.184], "shared": [50, 0.613, 0.94, 1.177], "stats": [50, 0.031, 0.041, 0.052], "chart": [50, 1.614, 2.027, 2.084], "ime_to_paint": [50, 6.479, 9.143, 10.662], "frame": [50, 14.93, 23.338, 26.145]} points 601
