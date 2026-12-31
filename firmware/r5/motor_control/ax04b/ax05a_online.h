@@ -84,6 +84,16 @@ typedef struct {
     uint8_t state, step, trip_enabled, valid;
 } E4Peak;
 
+/* ABI 10. QEP relative to the referenced origin, in signed micrometres.
+ * Index 0..3 is the fit, 4..5 are held out. Version zero is a valid wrap. */
+typedef struct {
+    int32_t count[6], response[6];
+    uint32_t sample[6], version[6];
+    double theta, bias;
+    int32_t low, high, path;
+    uint16_t seen, error;
+} E4Probe;
+
 typedef struct {
     uint32_t state, step, target, wait, flags;
     uint32_t healthy, arrival_leg, settled, heartbeat, cal_version; /* ABI 6 reserved slot */
@@ -106,6 +116,7 @@ typedef struct {
     E4Ptp ptp;
     E4Peak speed_peaks[21];
     uint32_t v_transition;
+    E4Probe probe;
 } E4Status;
 bool ax05a_an706_bus(uint32_t version, uint32_t enable, int32_t bias, int32_t gain);
 void e4_status(E4Status *s);

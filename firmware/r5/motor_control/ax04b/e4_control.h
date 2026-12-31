@@ -589,6 +589,49 @@ static void e4_zero_start(uint32_t mode)
     publish_command(&c);
 }
 
+/* The chart alone decides whether motion identifies a pole. Here bind
+ * each window to the receipt already checked by e4_adoption on this IRQ.
+ * No I/O, retries, or floating point fitting inside the supervisor. */
+static StopReason e4_probe_sample(const Ax04bModelResult *r)
+{
+    E4Probe *p = &e4.probe;
+    const double *s = r->probe;
+    const uint32_t n = r->probe_frame - 1u;
+    if (n == 0) {
+        *p = (E4Probe){0};
+        e4.angle_switched = e4.alignment_exit_ok = 0;
+    }
+    if (!s || n >= MC_ALIGN_N || !isfinite(s[18]) || s[18] < 0 || s[18] > 9)
+        return e4_issue(AX04B_STOP_STAGE, 30);
+    p->low = (int32_t)s[11];
+    p->high = (int32_t)s[12];
+    p->path = (int32_t)s[22];
+    if (s[18] != 0) {
+        p->error = (uint16_t)s[18];
+        return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
+    }
+    if (n == 30000u) {
+        p->theta = s[19];
+        p->bias = s[17];
+    }
+    if (n && (drive.adopted != 7 || drive.adopted_fixed != (n <= 30000u)))
+        return e4_issue(AX04B_STOP_STAGE, 30);
+    /* One window endpoint per IRQ. Store the actual P0 of the first
+     * sample, not the version of the request queued on that sample. */
+    static const uint16_t starts[6] = {501,10501,16501,22501,30051,40051};
+    for (unsigned i = 0; i < 6; ++i) {
+        if (n == starts[i]) {
+            p->count[i] = (int32_t)s[i < 4 ? 5+i : 9];
+            p->sample[i] = drive.id;
+            p->version[i] = drive.version;
+        } else if (n == starts[i] + (i < 4 ? 120u : 180u)) {
+            p->response[i] = (int32_t)s[i < 4 ? i : 4];
+            p->seen |= 1u << i;
+        }
+    }
+    return AX04B_STOP_NONE;
+}
+
 static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
 {
     drive.speed = r->speed_mm_s;
@@ -605,6 +648,11 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     if (trip != AX04B_STOP_NONE) return trip;
     if (!r->value[7] || r->model_sample != drive.id || r->drives[4])
         return AX04B_STOP_LIVE;
+    if ((e4.state == E4_DRIVE_ENABLED || e4.state == E4_ALIGNMENT) &&
+        r->alignment_state >= 1 && r->alignment_state <= 3) {
+        const StopReason failure = e4_probe_sample(r);
+        if (failure) return failure;
+    }
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
     if (r->speed_pi_reset) drive.speed_reset_pending = false;
     if (e4.state == E4_DRIVE_ENABLED && !e4.wait && (e4.flags & E4_SERVO)) {
@@ -626,7 +674,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_04 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_05 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&
@@ -706,7 +754,7 @@ static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
     drive.previous_state = r->alignment_state;
     if (pending_done) {
         if (running_frames != MC_ALIGN_N || !r->alignment_done || r->alignment_state != 4 ||
-            drive.adopted != 7 || drive.version != done_version || e4.state != E4_ALIGNMENT)
+            drive.adopted != 7 || drive.adopted_fixed || drive.version != done_version || e4.state != E4_ALIGNMENT)
             revoke_permission(AX04B_STOP_STAGE, status, command);
         else {
             aligned = true;
@@ -723,7 +771,7 @@ static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
             }
         }
     } else if (!was_done && r->alignment_done) {
-        if (alignment_stages != 30u || running_frames != MC_ALIGN_N - 1 ||
+        if (e4.probe.seen != 63u || alignment_stages != 30u || running_frames != MC_ALIGN_N - 1 ||
             !(rec->flags & AX04B_PWM_ENABLE) || (rec->flags & AX04B_FIXED_ANGLE))
             revoke_permission(AX04B_STOP_STAGE, status, command);
         else {
