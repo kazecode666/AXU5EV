@@ -6,7 +6,9 @@
 
 ### d6/app23 当前配套
 
-协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `2e0d901`。[清单](../../verification/experiment/e4/review121/manifest.json) · [验证](../../verification/experiment/e4/review121/README.md)。沿用下节的 PL、控制动作和诊断，仅调整速度幅值判停的适用阶段。无新增寄存器。原硬件摘要 968149401。
+协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `f8252c0`。[清单](../../verification/experiment/e4/review121/r1/manifest.json) · [验证](../../verification/experiment/e4/review121/r1/README.md)。沿用下节的 PL、控制动作和诊断。无新增寄存器。原硬件摘要 968149401。
+
+SERVO 在阶段 3 准备首次请求阶段 7 时复用 `e4_start_feedback()`。仅速度许可不满足时，取消本次请求，沿原保留继电器的退出路径回 READY，不锁故障、不撤权、不自动重试。独立故障仍优先处理。已输出的对齐接管不走这条路径。
 
 PS 帧的 `speed_trip_enabled` 取本拍测量阶段，复用原布尔字段后的对齐空位。A53 在有效 PS 组输出此位与当拍 `v_trip`（启用为 100，未启用为 0，单位 mm/s）。版本回读的 `v_trip` 仍是构建阈值 100。`speed_valid` 独立。首故障 `first_v_limit_um_s` 与峰值 `trip_enabled` 按各自事件拍保存。历史文件不按新固件重算。PWM 逻辑状态不能证明动力隔离。
 
