@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'AXU5EV_Motor_Control_System'.
  *
- * Model version                  : 1.180
+ * Model version                  : 1.181
  * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Thu Dec 31 02:06:53 2026
+ * C/C++ source code generated on : Thu Dec 31 11:32:24 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-R
@@ -293,7 +293,7 @@ void PL_Frame_IRQ(void)
 {
   double rtb_clean[20];
   double rtb_TmpSignalConversionAtSFun_h[11];
-  double rtb_TmpSignalConversionAtSFunct[8];
+  double rtb_TmpSignalConversionAtSFunct[9];
   double tmp[4];
   double cfg[3];
   double D;
@@ -303,13 +303,13 @@ void PL_Frame_IRQ(void)
   double amp;
   double dx;
   double dx_tmp;
+  double enable;
   double profile_idx_0;
   double profile_idx_1;
   double profile_idx_2;
   double q;
   double rtb_Software_Time_s;
   double s;
-  double target;
   double tick;
   int64_t delta;
   uint64_t id_delta;
@@ -1294,11 +1294,11 @@ void PL_Frame_IRQ(void)
           AXU5EV_Motor_Control_System_DW.move_state[14];
       } else {
         s = rtb_Software_Time_s - AXU5EV_Motor_Control_System_DW.move_state[4];
-        target = AXU5EV_Motor_Control_System_DW.move_state[3] -
+        amp = AXU5EV_Motor_Control_System_DW.move_state[3] -
           AXU5EV_Motor_Control_System_DW.move_state[2];
-        D = fabs(target);
+        D = fabs(amp);
         dx = 0.0;
-        amp = 0.0;
+        enable = 0.0;
         if (!(D == 0.0)) {
           tmp[0] = AXU5EV_Motor_Control_System_DW.move_state[22];
           tmp[1] = D / 0.2;
@@ -1314,7 +1314,7 @@ void PL_Frame_IRQ(void)
                         AXU5EV_Motor_Control_System_DW.move_state[24]);
           Ta = AXU5EV_Motor_Control_Sy_maximum(cfg);
           Tc = fmax(0.0, D / V - Ta);
-          amp = 2.0 * Ta + Tc;
+          enable = 2.0 * Ta + Tc;
           if (!(s <= 0.0)) {
             if (s < Ta) {
               s /= Ta;
@@ -1324,7 +1324,7 @@ void PL_Frame_IRQ(void)
               V *= (10.0 * rt_powd_snf(s, 3.0) - 15.0 * D) + 6.0 * dx_tmp;
             } else if (s < Ta + Tc) {
               dx = V * Ta / 2.0 + (s - Ta) * V;
-            } else if (s < amp) {
+            } else if (s < enable) {
               s = ((s - Ta) - Tc) / Ta;
               D = V * Ta;
               dx_tmp = rt_powd_snf(s, 4.0);
@@ -1338,12 +1338,12 @@ void PL_Frame_IRQ(void)
               V = 0.0;
             }
 
-            if (rtIsNaN(target)) {
+            if (rtIsNaN(amp)) {
               D = (rtNaN);
-            } else if (target < 0.0) {
+            } else if (amp < 0.0) {
               D = -1.0;
             } else {
-              D = (target > 0.0);
+              D = (amp > 0.0);
             }
 
             dx *= D;
@@ -1355,9 +1355,9 @@ void PL_Frame_IRQ(void)
 
         AXU5EV_Motor_Control_System_DW.x_ref_mm =
           AXU5EV_Motor_Control_System_DW.move_state[2] + dx;
-        AXU5EV_Motor_Control_System_DW.move_state[17] = amp;
+        AXU5EV_Motor_Control_System_DW.move_state[17] = enable;
         AXU5EV_Motor_Control_System_DW.move_state[6] = (rtb_Software_Time_s -
-          AXU5EV_Motor_Control_System_DW.move_state[4] >= amp);
+          AXU5EV_Motor_Control_System_DW.move_state[4] >= enable);
       }
 
       if ((AXU5EV_Motor_Control_System_mod(tick, 100.0) == 99.0) && (tick + 1.0
@@ -1605,9 +1605,13 @@ void PL_Frame_IRQ(void)
 
       /* End of Outputs for SubSystem: '<S18>/Position_Loop' */
 
-      /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' */
+      /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' incorporates:
+       *  Constant: '<S18>/Alignment_Speed_Zero'
+       */
       if (rtb_Software_Alignment_Permit) {
-        /* Switch: '<S23>/Switch9' */
+        /* Switch: '<S23>/Switch9' incorporates:
+         *  Constant: '<S23>/Constant15'
+         */
         if (AXU5EV_Motor_Control_System_DW.Close_Loop_EN > 0.5) {
           /* Switch: '<S23>/v_ref_closed_sel' */
           if (AXU5EV_Motor_Control_System_DW.Position_Loop_EN > 0.5) {
@@ -1630,38 +1634,28 @@ void PL_Frame_IRQ(void)
             rtb_Software_Time_s = -0.01;
           }
 
-          /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' incorporates:
+          /* Sum: '<S29>/Add' incorporates:
            *  Saturate: '<S29>/Saturation'
-           *  Sum: '<S29>/Add'
            *  UnitDelay: '<S29>/v_ref_set_lim_z'
            */
-          AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE +=
-            rtb_Software_Time_s;
+          profile_idx_2 = rtb_Software_Time_s +
+            AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE;
 
           /* Saturate: '<S23>/Saturation' */
-          if (AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE > 30.0) {
-            /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' */
-            AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = 30.0;
-          } else if (AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE <
-                     -30.0) {
-            /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' */
-            AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = -30.0;
+          if (profile_idx_2 > 30.0) {
+            profile_idx_2 = 30.0;
+          } else if (profile_idx_2 < -30.0) {
+            profile_idx_2 = -30.0;
           }
 
           /* End of Saturate: '<S23>/Saturation' */
         } else {
-          /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' incorporates:
-           *  Constant: '<S23>/Constant15'
-           */
-          AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = 0.0;
+          profile_idx_2 = 0.0;
         }
 
         /* End of Switch: '<S23>/Switch9' */
       } else {
-        /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' incorporates:
-         *  Constant: '<S18>/Alignment_Speed_Zero'
-         */
-        AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = 0.0;
+        profile_idx_2 = 0.0;
       }
 
       /* End of Switch: '<S18>/MIL_Init_Done_Vref_Gate' */
@@ -1679,6 +1673,7 @@ void PL_Frame_IRQ(void)
        *  Constant: '<S18>/X_min_soft'
        *  Outport: '<Root>/position_mm'
        *  Switch: '<S18>/Explicit_Travel_Fault_Clear'
+       *  UnitDelay: '<S29>/v_ref_set_lim_z'
        *
        * Block description for '<S18>/Travel_Safety_Manager':
        *  Soft +/-110 mm acts on the final speed reference before Speed_Loop and
@@ -1691,19 +1686,14 @@ void PL_Frame_IRQ(void)
         ((AXU5EV_Motor_Control_System_DW.Travel_Fault_State_DSTATE > 0.5) ||
          rtb_LogicalOperator3);
       if (rtb_LogicalOperator3) {
-        /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' incorporates:
-         *  UnitDelay: '<S29>/v_ref_set_lim_z'
-         */
         AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = 0.0;
       } else if (((AXU5EV_Motor_Control_System_Y.position_mm >= 110.0) &&
-                  (AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE > 0.0))
-                 || ((AXU5EV_Motor_Control_System_Y.position_mm <= -110.0) &&
-                     (AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE <
-                      -0.0))) {
-        /* Switch: '<S18>/MIL_Init_Done_Vref_Gate' incorporates:
-         *  UnitDelay: '<S29>/v_ref_set_lim_z'
-         */
+                  (profile_idx_2 > 0.0)) ||
+                 ((AXU5EV_Motor_Control_System_Y.position_mm <= -110.0) &&
+                  (profile_idx_2 < -0.0))) {
         AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = 0.0;
+      } else {
+        AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE = profile_idx_2;
       }
 
       /* Switch: '<S18>/Explicit_Travel_Fault_Clear' incorporates:
@@ -1788,22 +1778,22 @@ void PL_Frame_IRQ(void)
          *  UnitDelay: '<S25>/x_s_z'
          *  UnitDelay: '<S29>/v_ref_set_lim_z'
          */
-        profile_idx_2 = rtb_TmpSignalConversionAtSFunct[0];
+        tick = rtb_TmpSignalConversionAtSFunct[0];
         q = rtb_TmpSignalConversionAtSFunct[1];
         profile_idx_0 = rtb_TmpSignalConversionAtSFunct[2];
-        tick = rtb_TmpSignalConversionAtSFunct[3];
+        enable = rtb_TmpSignalConversionAtSFunct[3];
         amp = rtb_TmpSignalConversionAtSFunct[4];
         if (rtb_TmpSignalConversionAtSFunct[2] == 0.0) {
-          profile_idx_2 = 0.03;
+          tick = 0.03;
           q = 0.05;
           profile_idx_0 = 0.2;
-          tick = 0.0;
+          enable = 0.0;
           amp = 0.0;
         }
 
         profile_idx_1 = fmin(profile_idx_0, fmax(-profile_idx_0,
           AXU5EV_Motor_Control_System_DW.x_s_z_DSTATE));
-        target = profile_idx_2 * rtb_Software_Time_s;
+        dx = tick * rtb_Software_Time_s;
         if (AXU5EV_Motor_Control_System_DW.v_ref_cmd < 0.0) {
           d = -1;
         } else {
@@ -1812,9 +1802,10 @@ void PL_Frame_IRQ(void)
 
         if (d != AXU5EV_Motor_Control_System_DW.last) {
           AXU5EV_Motor_Control_System_DW.armed = ((d != 0) && ((fabs
-            (AXU5EV_Motor_Control_System_Y.speed_mm_s) <= 1.0) && ((tick == 1.0)
-            && (amp > 0.0) && ((AXU5EV_Motor_Control_System_DW.Position_Loop_EN ==
-                                0.0) && !rtb_LogicalOperator3))));
+            (AXU5EV_Motor_Control_System_Y.speed_mm_s) <= 1.0) && ((enable ==
+            1.0) && (amp > 0.0) &&
+            ((AXU5EV_Motor_Control_System_DW.Position_Loop_EN == 0.0) &&
+             !rtb_LogicalOperator3))));
           AXU5EV_Motor_Control_System_DW.age = 0.0;
           AXU5EV_Motor_Control_System_DW.windows = 0.0;
           AXU5EV_Motor_Control_System_DW.fade = -1.0;
@@ -1822,32 +1813,47 @@ void PL_Frame_IRQ(void)
         }
 
         AXU5EV_Motor_Control_System_DW.last = d;
-        dx = 0.0;
-        V = (double)d * AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE;
-        AXU5EV_Motor_Control_System_DW.armed = (!rtb_LogicalOperator_b &&
-          !rtb_LogicalOperator3 && !(tick != 1.0) && !(amp <= 0.0) &&
-          (!(AXU5EV_Motor_Control_System_DW.Position_Loop_EN != 0.0) && ((d != 0)
-          && (!(AXU5EV_Motor_Control_System_DW.age > 0.0) || !(V <= 0.5)) &&
-          AXU5EV_Motor_Control_System_DW.armed)));
-        if (AXU5EV_Motor_Control_System_DW.armed && (V > 0.5)) {
+        V = 0.0;
+        if (rtb_LogicalOperator_b || rtb_LogicalOperator3 || (enable != 1.0) ||
+            (amp <= 0.0)) {
+          AXU5EV_Motor_Control_System_DW.armed = false;
+        } else if (AXU5EV_Motor_Control_System_DW.Position_Loop_EN != 0.0) {
+          AXU5EV_Motor_Control_System_DW.armed = false;
+        } else if (d == 0) {
+          AXU5EV_Motor_Control_System_DW.armed = false;
+        } else if (profile_idx_2 !=
+                   AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE) {
+          AXU5EV_Motor_Control_System_DW.armed = false;
+        } else if ((AXU5EV_Motor_Control_System_DW.age == 0.0) && (fabs
+                    (AXU5EV_Motor_Control_System_Y.speed_mm_s) > 1.0)) {
+          AXU5EV_Motor_Control_System_DW.armed = false;
+        } else {
+          AXU5EV_Motor_Control_System_DW.armed =
+            ((!(AXU5EV_Motor_Control_System_DW.age > 0.0) || !((double)d *
+               AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE <= 0.5)) &&
+             AXU5EV_Motor_Control_System_DW.armed);
+        }
+
+        if (AXU5EV_Motor_Control_System_DW.armed && ((double)d *
+             AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE > 0.5)) {
           AXU5EV_Motor_Control_System_DW.age++;
           if (AXU5EV_Motor_Control_System_DW.fade < 0.0) {
             AXU5EV_Motor_Control_System_DW.peak = fmin(1.0,
               AXU5EV_Motor_Control_System_DW.age / 20.0) * amp;
             if (rtIsNaN(AXU5EV_Motor_Control_System_DW.age)) {
-              dx = (rtNaN);
+              profile_idx_2 = (rtNaN);
             } else if (rtIsInf(AXU5EV_Motor_Control_System_DW.age)) {
-              dx = (rtNaN);
+              profile_idx_2 = (rtNaN);
             } else {
-              dx = fmod(AXU5EV_Motor_Control_System_DW.age, 5.0);
-              if (dx == 0.0) {
-                dx = 0.0;
-              } else if (dx < 0.0) {
-                dx += 5.0;
+              profile_idx_2 = fmod(AXU5EV_Motor_Control_System_DW.age, 5.0);
+              if (profile_idx_2 == 0.0) {
+                profile_idx_2 = 0.0;
+              } else if (profile_idx_2 < 0.0) {
+                profile_idx_2 += 5.0;
               }
             }
 
-            if (dx == 0.0) {
+            if (profile_idx_2 == 0.0) {
               if ((double)d * AXU5EV_Motor_Control_System_Y.speed_mm_s >= 3.0) {
                 AXU5EV_Motor_Control_System_DW.windows++;
               } else {
@@ -1861,70 +1867,75 @@ void PL_Frame_IRQ(void)
                 AXU5EV_Motor_Control_System_DW.age;
             }
 
-            dx = (double)d * AXU5EV_Motor_Control_System_DW.peak;
+            V = (double)d * AXU5EV_Motor_Control_System_DW.peak;
           } else {
             AXU5EV_Motor_Control_System_DW.peak = fmin
               (AXU5EV_Motor_Control_System_DW.peak, amp);
-            V = AXU5EV_Motor_Control_System_DW.age -
+            profile_idx_2 = AXU5EV_Motor_Control_System_DW.age -
               AXU5EV_Motor_Control_System_DW.fade;
-            dx = fmax(0.0, 1.0 - V / 200.0) * ((double)d *
+            V = fmax(0.0, 1.0 - profile_idx_2 / 200.0) * ((double)d *
               AXU5EV_Motor_Control_System_DW.peak);
-            AXU5EV_Motor_Control_System_DW.armed = !(V >= 200.0);
+            AXU5EV_Motor_Control_System_DW.armed = !(profile_idx_2 >= 200.0);
           }
         }
 
-        AXU5EV_Motor_Control_System_DW.obs[0] = profile_idx_2;
+        AXU5EV_Motor_Control_System_DW.obs[0] = tick;
         AXU5EV_Motor_Control_System_DW.obs[1] = q;
         AXU5EV_Motor_Control_System_DW.obs[2] = profile_idx_0;
-        AXU5EV_Motor_Control_System_DW.obs[3] = tick;
+        AXU5EV_Motor_Control_System_DW.obs[3] = enable;
         AXU5EV_Motor_Control_System_DW.obs[4] = amp;
         AXU5EV_Motor_Control_System_DW.obs[5] =
           AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE;
         AXU5EV_Motor_Control_System_DW.obs[6] =
           AXU5EV_Motor_Control_System_Y.speed_mm_s;
         AXU5EV_Motor_Control_System_DW.obs[7] = rtb_Software_Time_s;
-        AXU5EV_Motor_Control_System_DW.obs[8] = target;
+        AXU5EV_Motor_Control_System_DW.obs[8] = dx;
         AXU5EV_Motor_Control_System_DW.obs[9] = profile_idx_1;
-        AXU5EV_Motor_Control_System_DW.obs[10] = dx;
+        AXU5EV_Motor_Control_System_DW.obs[10] = V;
         AXU5EV_Motor_Control_System_DW.obs[11] = rtb_LogicalOperator3;
         AXU5EV_Motor_Control_System_DW.obs[12] = rtb_LogicalOperator_b;
 
         /* Sum: '<S25>/Add1' incorporates:
          *  MATLAB Function: '<S25>/SpeedTerms'
          */
-        profile_idx_2 = (dx + target) + profile_idx_1;
+        profile_idx_2 = (V + dx) + profile_idx_1;
 
         /* UnitDelay: '<S25>/Unit Delay' */
         tick = AXU5EV_Motor_Control_System_DW.UnitDelay_DSTATE;
 
         /* Saturate: '<S25>/Saturation1' */
         if (profile_idx_2 > 1.2) {
-          amp = 1.2;
+          /* Saturate: '<S25>/Saturation1' */
+          AXU5EV_Motor_Control_System_DW.PI_Reset_Output = 1.2;
         } else if (profile_idx_2 < -1.2) {
-          amp = -1.2;
+          /* Saturate: '<S25>/Saturation1' */
+          AXU5EV_Motor_Control_System_DW.PI_Reset_Output = -1.2;
         } else {
-          amp = profile_idx_2;
+          /* Saturate: '<S25>/Saturation1' */
+          AXU5EV_Motor_Control_System_DW.PI_Reset_Output = profile_idx_2;
         }
 
         /* End of Saturate: '<S25>/Saturation1' */
 
-        /* Switch: '<S25>/PI_Reset_Output' */
+        /* Switch: '<S25>/PI_Reset_Output' incorporates:
+         *  Constant: '<S25>/Constant4'
+         *  Sum: '<S25>/Subtract'
+         *  Switch: '<S25>/ResetDelayedDifference'
+         *  UnitDelay: '<S25>/Unit Delay'
+         */
         if (rtb_LogicalOperator3) {
-          /* Switch: '<S25>/PI_Reset_Output' incorporates:
+          /* Saturate: '<S25>/Saturation1' incorporates:
            *  Constant: '<S25>/Constant4'
+           *  Switch: '<S25>/PI_Reset_Output'
            */
           AXU5EV_Motor_Control_System_DW.PI_Reset_Output = 0.0;
+          AXU5EV_Motor_Control_System_DW.UnitDelay_DSTATE = 0.0;
         } else {
-          /* Switch: '<S25>/PI_Reset_Output' */
-          AXU5EV_Motor_Control_System_DW.PI_Reset_Output = amp;
+          AXU5EV_Motor_Control_System_DW.UnitDelay_DSTATE = profile_idx_2 -
+            AXU5EV_Motor_Control_System_DW.PI_Reset_Output;
         }
 
         /* End of Switch: '<S25>/PI_Reset_Output' */
-
-        /* Sum: '<S25>/Subtract' incorporates:
-         *  UnitDelay: '<S25>/Unit Delay'
-         */
-        AXU5EV_Motor_Control_System_DW.UnitDelay_DSTATE = profile_idx_2 - amp;
 
         /* Switch: '<S25>/Switch1' */
         if (rtb_LogicalOperator_b) {
