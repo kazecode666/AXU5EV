@@ -17,7 +17,7 @@ from .telemetry import first_peak_q24, first_speed_um_s
 
 MOTION, PHASES, DQ, ENCODER = (3, 2), (0,), (1, 12), (9, 10)
 VOLTAGE_PHASES = (4, 0, 11)
-SPEED_RESPONSE = (3, 12, 1)
+SPEED_RESPONSE = (3, 2, 12)
 PRESETS = (("速度与位置", MOTION), ("三相电流", PHASES), ("dq 电流", DQ), ("编码器", ENCODER),
            ("电压指令与三相电流", VOLTAGE_PHASES),
            ("三相与电流和", (0, 11)), ("dq 电压与母线", (4, 6)), ("速度响应", SPEED_RESPONSE), ("位置响应", (2,)), ("位置与误差", (2, 14)), ("位移与速度", (2, 3)),
@@ -42,7 +42,8 @@ PLOT_PANELS = PANELS + ADC_PANELS + ENCODER_PANELS + (
 
 def preset_visible(indices, key):
     if indices == SPEED_RESPONSE:
-        return key not in ("v_plan_mm_s", "position_loop_speed_ref_mm_s")
+        return key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s",
+                       "position_mm", "iq_a", "iq_ref_a")
     if indices == VOLTAGE_PHASES:
         return key in ("ud_v", "uq_v", "ia_a", "ib_a", "ic_a", "current_sum_a")
     return key != "current_sum_a" or 11 in indices
@@ -363,19 +364,10 @@ class Charts(ScopeTools, QWidget):
             self.fit_legend(index)
 
     def choose(self, indices):
-        indices = tuple(indices)
         self.targets.clear()
-        for i in indices:
-            for _, key, *_ in PLOT_PANELS[i][2]:
-                # set_preset refreshes titles, channel toggles and statistics
-                # once. Avoid re-laying out the plots for every single signal.
-                visible = preset_visible(indices, key)
-                with QSignalBlocker(self.channels[key]):
-                    self.channels[key].setChecked(visible)
-                self.curves[key].setVisible(visible)
-        self.set_preset(indices)
+        self.set_preset(indices, apply_defaults=True)
 
-    def set_preset(self, indices):
+    def set_preset(self, indices, *, apply_defaults=False):
         indices = tuple(indices)
         if self.solo is not None:
             self.maximize(self.solo)
@@ -388,6 +380,14 @@ class Charts(ScopeTools, QWidget):
         routes = self.targets.copy()
         for key, default in desired.items():
             self.move_signal(key, routes.get(key, default))
+            # Only explicit preset selection resets visibility. Panel 12 gets
+            # its q curves from panel 1 and has no static channels of its own.
+            if apply_defaults and (default in indices or
+                                   indices == SPEED_RESPONSE and key in ("id_a", "id_ref_a")):
+                visible = preset_visible(indices, key)
+                with QSignalBlocker(self.channels[key]):
+                    self.channels[key].setChecked(visible)
+                self.curves[key].setVisible(visible)
         self.targets = routes
         self.resolve_colors()
         indices = tuple(i for i in indices if self.series[i]) or (next(i for i, x in enumerate(self.series) if x),)
@@ -449,7 +449,7 @@ class Charts(ScopeTools, QWidget):
                 title = "规划" + title + " · 预览"
             if i == 1 and 12 in self.indices:
                 title = "d 轴电流"
-            if i == 2 and getattr(self, "relative", False):
+            if i == 2 and (self.indices == SPEED_RESPONSE or getattr(self, "relative", False)):
                 title = "相对位置 · 本次反馈起点"
             if i == 4 and self.indices == VOLTAGE_PHASES and not custom:
                 title = "限幅后电压指令（非端电压）"
