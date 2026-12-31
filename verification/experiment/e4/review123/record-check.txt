@@ -1,0 +1,22 @@
+PASS archive, fault identity, time base and valid groups
+SHA-256 {"experiment.json": "7c2928e5f584e178a7c6861915db0d70be480afd87618f6a90cea00f83e4122e", "trend.csv": "939849c06c258af858cfa2f115f3431c33a1a387b43590b2280ed8e93c4838b7", "fault_131203_821366204_001.json": "d76596e81448cfe8ccc94fc9aaf9d042702fa152968e0d939f17eefc00acabb8"}
+速度闭环实验通信重启 dfd7c6bab5264352bc3f9185f353003c ae7901f72908a1dfedb86450e78908234f4e22a1 {'head': '85f286e668215a0de6be2e829d2c8f2a3936bff9', 'local_edits': False}
+ALIGN points / HOLD points 38 27
+id_a mean A 0.49779207
+iq_a mean A 0.00466562
+current_sum_a mean A -0.1685457
+HOLD/DROP mm 0.001 0
+ZERO n / adopted seconds 4316 476.4973
+rev8 adopted_tick 51151445000 target mm/s 5
+PC row, dt ms, x, v, ref, iq_ref, iq 8573 17.8 0.0 0.0 1.8 0.054262 0.0421133
+PC row, dt ms, x, v, ref, iq_ref, iq 8574 136.7 -0.009 0.0 5.0 0.20645 0.2543478
+FAULT rows sharing ONE retained speed-loop calculation 379
+retained loop dt ms 237.4 {'loop_dq_match': '0', 'loop_dx': '-1.592', 'loop_e': '104', 'loop_f': '0', 'loop_i': '-0.4', 'loop_p': '3.12', 'loop_q': '1.2', 'loop_r': '5', 'loop_revision': '8', 'loop_sample': '821364704', 'loop_saturated': '1', 'loop_tick': '51163315000', 'loop_u': '2.72', 'loop_v': '-99'}
+first fault dt ms 237.7 gap from last PC RUN ms 101.0
+first fault {'sample_id': 821366204, 'tick': 51163330000, 'qep_count': -1624, 'position_mm': -1.625, 'speed_mm_s': -100.2, 'iq_ref_a': 1.199999988079071, 'iq_a': None, 'groups': 7}
+phase peak A 1.236021339893341 trip A 1.5
+electrical angle deg (signed) -19.512
+PC Park check N, max abs d/q error A 4356 9.885260917816274e-07 2.2018102512899596e-06
+offline estimate only in CONTROL axes id/iq A 0.029500419655834276 1.1937012241164466
+diagnostics 898 overruns {236869} rejects {0}
+No interpolation, no absolute magnetic phase measurement, no claim of bench validation.
