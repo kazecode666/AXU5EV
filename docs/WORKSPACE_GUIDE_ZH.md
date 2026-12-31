@@ -9,7 +9,7 @@
 | 桌面入口原工作树 t11 | PR #120 分支 `codex/e4-speed-tuning-position-kp`，Studio 起始目录不变。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、原 `package/` 和 `e4_motor.json` 按[app22 清单](../verification/experiment/e4/review119/manifest.json)配套。 |
-| `d6/app23` | 当前 Vitis 2026.1 工作区，e4_04、`d6/package23/`，双核 `5aafad7`。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。[清单](../verification/experiment/e4/review120/manifest.json) · [入口核实与回退](../verification/experiment/e4/review120/README.md)。 |
+| `d6/app23` | 当前 Vitis 2026.1 工作区，e4_04、`d6/package23/`，双核 `8f2c046`。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。[清单](../verification/experiment/e4/review120/r1/manifest.json) · [入口核实与回退](../verification/experiment/e4/review120/r1/README.md)。 |
 | `d6/app22` | 原工作区，沿用 d6 和 e4_03。完整回退配用 e4 根下 `app22-studio-d55fa75/Motor Control Studio app22.lnk`。新 Studio 保留原操作，隐藏在线整定。双核源 `53cdaa9`，见[配套清单](../verification/experiment/e4/review119/manifest.json)。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。 |
 | `d6/app21` | [#118 原清单](../verification/experiment/e4/review118/app21/manifest.json)，双核源 `ea188a7`。当前入口仅监测与 STOP。整套回退配用 e4 根下 `app21-studio-3ad3ba1/Motor Control Studio app21.lnk`。旧工作区启动文件有本地修改，使用前先按[差异与恢复说明](../verification/experiment/e4/review119/README.md#回退)核对。 |
 | `d6/app20` | [第 8 节原清单](../verification/experiment/e4/review118/app20/manifest.json)，双核源 `0aa9b1a`，保留对照。当前桌面入口仅监测与 STOP。 |

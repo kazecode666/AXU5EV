@@ -1,5 +1,7 @@
 # PR #120 · app23 工程交付和离线验收
 
+> 本页保留第 7 节首轮证据。当前 app23 配套、断电恢复与第 8 节验收见[首轮 Review 整改](r1/README.md)。
+
 [kazecode666/AXU5EV #120](https://github.com/kazecode666/AXU5EV/pull/120) · [第二阶段计算与选择](design.md) · [第四阶段复测卡](CARD.md) · [运行摘录](validation.txt) · [本机清单及每个文件的 SHA-256](manifest.json)
 
 **第二、三阶段离线通过，第四阶段 NOT_RUN。** 分支 `codex/e4-speed-tuning-position-kp`，`922ea5e` 纳入 main `d55fa75`（含 #118、#119）。历史 015～017 是 app21 的实测。本目录的控制响应、截图和通信数字均来自离线环境。未连接板卡，未执行复位、下载、上电、运动、PL 重建或合并。
