@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'AXU5EV_Motor_Control_System'.
  *
- * Model version                  : 1.183
+ * Model version                  : 1.184
  * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Thu Dec 31 12:33:27 2026
+ * C/C++ source code generated on : Thu Dec 31 13:20:58 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-R
@@ -93,6 +93,7 @@ typedef struct {
   double x_s_z_DSTATE;                 /* '<S25>/x_s_z' */
   double UnitDelay_DSTATE;             /* '<S25>/Unit Delay' */
   double Software_Tick_DSTATE;         /* '<S17>/Software_Tick' */
+  double blocked;                      /* '<S18>/Travel_Safety_Manager' */
   double last;                         /* '<S25>/SpeedTerms' */
   double age;                          /* '<S25>/SpeedTerms' */
   double windows;                      /* '<S25>/SpeedTerms' */
@@ -120,7 +121,6 @@ typedef struct {
   bool External_Fault_Latch_Z_DSTATE;  /* '<S13>/External_Fault_Latch_Z' */
   bool Initialized;                    /* '<Root>/Initialized' */
   bool icLoad;                         /* '<S8>/Speed_Window_Delay' */
-  bool blocked;                        /* '<S18>/Travel_Safety_Manager' */
   bool armed;                          /* '<S25>/SpeedTerms' */
   bool Start_Armed;                    /* '<S19>/Angle_Init' */
   bool fault;                         /* '<S2>/Frame_And_Fault_Qualification' */
