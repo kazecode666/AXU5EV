@@ -1,4 +1,12 @@
-# AXU5EV 当前交接 · E4 对齐复核与速度波形
+# AXU5EV 当前交接 · E4 四方向微动辨相
+
+[PR #123 R2](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等用户复审。当前使用 t11 的 `codex/e4-alignment-and-speed-layout`，R1 起点 a6b81cf。见[离线报告与复跑命令](../verification/experiment/e4/review123/r2/README.md)及[配套清单](../verification/experiment/e4/review123/r2/manifest.json)。
+
+- 实机源 1.186 → e4_05 → d6/package24 → d6/app24b，双核 709bf5f，Studio b51aaa6，桌面入口未变。app24 是中间构建，暂停与接管边界已在 app24b 修正。旧 app23、配套 Studio 快照和所有历史工作区保留。
+- 228 个正常工况全部正确接管。608 个压力工况全部拒绝，含 8 个误拒。固定双窗校验无重试，拒绝后无自动启动。沿用 R1 速度三图和菜单修复。
+- 现场磁极、两端余量、滑行、物理方向、相电流和实板 IRQ 最坏拍待核实。未连接、未下载、未上电、未实机运动、未合并。请先审查离线证据，不能据此放行现场运动。
+
+## R1 历史 · E4 对齐复核与速度波形
 
 [PR #123](https://github.com/kazecode666/AXU5EV/pull/123) · Draft 待用户复审。t11 分支 `codex/e4-alignment-and-speed-layout`，main 基线 `837187b`，交接 `17987cd`。[复核入口](../verification/experiment/e4/review123/README.md) · [四组比较](../verification/experiment/e4/review123/RESULTS.md) · [窗口证据和版本](../verification/experiment/e4/review123/STUDIO.md)
 
