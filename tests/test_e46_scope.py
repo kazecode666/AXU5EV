@@ -419,6 +419,13 @@ class Scope(unittest.TestCase):
         path = w.trend_file.path
         plot = c.plots[2]
         wheel(plot)
+        self.assertFalse(w.pause_draw.isChecked())
+        span = c.window
+        at = c.last_drawn_time
+        until(lambda: c.last_drawn_time > at)
+        self.assertAlmostEqual(plot.viewRange()[0][1], c.last_drawn_time)
+        self.assertAlmostEqual(np.ptp(plot.viewRange()[0]), span)
+        w.pause_draw.click()
         self.assertTrue(w.pause_draw.isChecked())
         count = len(c.rows)
         last = c.x[-1]
@@ -490,7 +497,7 @@ class Scope(unittest.TestCase):
         drag(chart, point(chart, .15, .21), point(chart, .83, .87))
         self.assertLess(np.ptp(v.viewRange()[0]), np.ptp(yzoom[0]))
         c.restore()
-        np.testing.assert_allclose(v.viewRange()[0], before[0])
+        np.testing.assert_allclose(v.viewRange()[0], [c.x.min(), c.x.max()])
         c.drag_buttons["平移"].trigger()
         c.mode_button.click()
         QTest.keyClick(c, Qt.Key.Key_Escape)
@@ -563,9 +570,13 @@ class Scope(unittest.TestCase):
         view = w.records
         c = view.charts
         anchor = next(r["tick"] for _, r in rows if r and r.get("mode") == Mode.ALIGNMENT and r.get("id_ref_a"))
+        until(lambda: not w.library.jobs.pending)
         view.locate_tick(path, anchor)
-        until(lambda: view.csv_job is None and view.csv_path == path)
+        until(lambda: view.csv_job is None)
+        self.assertEqual(view.raw_path, path)
+        visible = c.synced_x
         c.choose((1,))
+        np.testing.assert_allclose(c.plots[1].viewRange()[0], visible)
         self.assertEqual(len(c.legends[1].items), 4)
         n = np.flatnonzero(np.isfinite(c.curves["id_a"].yData))
         self.assertEqual(len(n), 48)

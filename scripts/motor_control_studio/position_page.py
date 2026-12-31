@@ -167,7 +167,6 @@ class PositionPage(QWidget):
         c.splitter.setMinimumHeight(338)
         c.timebase.setEnabled(False)
         c.position_view = True
-        c.locked.connect(lambda: self.pause.setChecked(True) if self.view.currentIndex() else None)
         self.pause.toggled.connect(self.pause_label)
         c.mode_button.hide()
         self.area.insertWidget(self.area.indexOf(self.feedback), c, 1)
@@ -459,6 +458,7 @@ class PositionPage(QWidget):
         self.pause.setVisible(bool(live))
         self.charts.mode_button.setChecked(False)
         self.charts.planning = not live
+        self.charts.follow = True
         self.charts.show_rows([])
         self.traces()
         self.last_drawn = None
@@ -488,11 +488,11 @@ class PositionPage(QWidget):
         self.refresh()
 
     def pause_draw(self, paused):
+        self.charts.follow = not paused
         if not paused:
             self.charts.fault_packet = None
             self.charts.mode_button.setChecked(False)
             self.charts.clear_cursor()
-            self.charts.follow = True
             self.last_drawn = None
             self.draw()
 
@@ -521,4 +521,4 @@ class PositionPage(QWidget):
         else:
             rows = line.rows
         self.charts.fault_packet = self.w.fault_capture.packet
-        self.charts.show_rows(rows)
+        self.charts.show_rows(rows, self.charts.window)

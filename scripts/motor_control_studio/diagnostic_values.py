@@ -176,13 +176,16 @@ PEAK_CAPTION = "各阶段最大 |v| 对应的有符号实测速度 · 5 ms 滑�
 
 
 def peak_rows(e):
-    for peak in e.get("speed_peaks", ()):
-        phase, step = peak["state"], peak["step"]
+    for peak in e.get("speed_peaks") or ():
+        phase, step = peak.get("state"), peak.get("step")
         group = {7: ALIGN_STEPS, 9: MODES, 10: EXIT_STEPS}.get(phase, ())
         name = DISPLAY_STATES[phase] if phase in range(len(DISPLAY_STATES)) else "未知"
         if step in range(len(group)):
             name += " · " + group[step]
-        yield (name, f"{peak['speed_um_s']/1000:+g}", peak["sample"], "启用" if peak["trip_enabled"] else "关闭")
+        speed = peak.get("speed_um_s")
+        enabled = peak.get("trip_enabled")
+        yield (name, "未知" if speed is None else f"{speed/1000:+g}", peak.get("sample", "未知"),
+               "未知" if enabled is None else "启用" if enabled else "关闭")
 
 
 def signed32(value):

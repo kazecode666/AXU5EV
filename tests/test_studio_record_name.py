@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from test_motor_control_studio import Action, QApplication, QFontDatabase, QSettings, QTest, Qt, Studio, style, until
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QInputMethodEvent
 from PySide6.QtTest import QSignalSpy
 
@@ -67,6 +68,19 @@ class RecordName(unittest.TestCase):
             self.assertEqual(editor.text(), previous + words)
             self.assertEqual(w.library.name.text(), previous + words)
 
+        y = editor.rect().center().y()
+        def at(index):
+            return next(QPoint(x, y) for x in range(editor.width())
+                        if editor.cursorPositionAt(QPoint(x, y)) == index)
+        QTest.mousePress(editor, Qt.LeftButton, pos=at(2))
+        QTest.mouseMove(editor, at(0))
+        w.refresh_controls()
+        QTest.mouseRelease(editor, Qt.LeftButton, pos=at(0))
+        self.assertEqual(editor.selectedText(), "中文")
+        QTest.keyClicks(editor, "AB")
+        self.assertEqual(editor.text(), "AB测试")
+        QTest.keyClick(editor, Qt.Key_Z, Qt.ControlModifier)
+        QTest.keyClick(editor, Qt.Key_End)
         for key in (Qt.Key_Return, Qt.Key_Return, Qt.Key_Space):
             QTest.keyClick(app.focusWindow(), key)
         QTest.keyClicks(editor, "A")
@@ -113,7 +127,7 @@ class RecordName(unittest.TestCase):
         self.assertEqual(editor.text(), "")
         self.click(w.start_trend_button)
         until(lambda: w.trend_file and not w.library.jobs.pending)
-        self.assertEqual(w.experiments.pc.record["name"], w.library.category.currentText())
+        self.assertRegex(w.experiments.pc.record["name"], r"^\d{4}-\d{2}-\d{2} \d{2}时\d{2}分\d{2}秒$")
         self.click(w.stop_trend_button)
         until(lambda: not w.library.jobs.pending)
 

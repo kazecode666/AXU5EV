@@ -173,7 +173,7 @@ class Readings(QLabel):
 
 
 class Charts(ScopeTools, QWidget):
-    locked = Signal()
+    span_changed = Signal(float)
     preset_changed = Signal(tuple)
 
     def __init__(self):
@@ -292,15 +292,19 @@ class Charts(ScopeTools, QWidget):
 
     def manual_view(self, source, axes):
         left, right = self.plots[source].getViewBox().viewRange()[0]
-        # Axis drags in pyqtgraph may report both mouse-enabled axes.
-        self.follow = False
-        self.locked.emit()
-        if not axes[0] or (left, right) == self.synced_x:
-            return
-        self.synced_x = left, right
-        for index in self.indices:
-            if index != source:
-                self.plots[index].setXRange(left, right, padding=0)
+        # pyqtgraph can report both axes even on a vertical drag.
+        if axes[0] and (left, right) != self.synced_x:
+            if self.window is not None or (self.position_view and not self.planning):
+                self.window = right - left
+                self.span_changed.emit(self.window)
+                if self.follow:
+                    right = self.last_drawn_time
+                    left = right - self.window
+            else:
+                self.follow = False
+            self.synced_x = left, right
+            for i in self.indices:
+                self.plots[i].setXRange(left, right, padding=0)
         self.update_stats()
 
     def heights(self):
@@ -404,10 +408,12 @@ class Charts(ScopeTools, QWidget):
         # Newly routed curves receive their current data in show_rows below.
         with QSignalBlocker(self.selection):
             self.select_stat(self.selection.currentData())
-        self.follow = True
         self.update_titles()
         self.show_rows(self.rows, self.window)
-        self.restore()
+        if not self.follow:
+            for i in indices:
+                self.plots[i].setXRange(*self.synced_x, padding=0)
+            self.update_stats()
         if indices in getattr(self, "presets", {}):
             self.presets[indices].setChecked(True)
         self.preset_changed.emit(indices)
@@ -606,7 +612,6 @@ class Charts(ScopeTools, QWidget):
 
     def set_timebase(self, absolute):
         self.absolute = absolute
-        self.follow = True
         self.update_titles()
         self.clear_cursor()
         self.show_rows(self.rows, self.window)
@@ -656,10 +661,11 @@ class Charts(ScopeTools, QWidget):
         measured = (v for _, r in self.rows if (v := display_value(r, PANELS[3][2][0])) is not None)
         pc = max(measured, key=abs, default=None)
         trend = "未知" if pc is None else f"{pc:+g} mm/s"
-        peaks = latch.get("speed_peaks", ())
+        peaks = latch.get("speed_peaks") or ()
         step = packet.get("sample", {}).get("alignment_state")
         stage = next((f"{name} {v} mm/s" for p, (name, v, sample, _) in zip(peaks, peak_rows(latch))
-                      if sample == sid or (latch.get("first_state") == p["state"] == 7 and p["step"] == step)), "未知")
+                      if (sid is not None and sample == sid) or
+                      (step and latch.get("first_state") == p.get("state") == 7 and p.get("step") == step)), "未知")
         self.fault_info.set_groups(
             (f"首故障 #{sid if sid is not None else '未知'}", time, f"锁存 {value}", f"阈值 {threshold}"),
             (f"PC 趋势峰值（本段） {trend}", f"控制器阶段峰值 {stage}"))
@@ -739,9 +745,13 @@ class Charts(ScopeTools, QWidget):
                 label.hide()
 
     def show_rows(self, rows, window=None):
-        if self.positions and self.rows != tuple(rows):
-            self.clear_cursor()
-        self.rows = tuple(rows)
+        anchors = [self.rows[i] for i in self.positions]
+        rows = tuple(rows)
+        # The live deque normally appends one immutable point. Reuse only
+        # an identical suffix. Gaps, rerouting and page changes rebuild it.
+        keep = len(rows) - 1
+        reuse = not self.planning and keep > 0 and rows[:-1] == self.rows[-keep:]
+        self.rows = rows
         self.window = window
         self.x = np.array([time for time, _ in self.rows], dtype=float)
         if self.absolute and self.rows:
@@ -752,14 +762,27 @@ class Charts(ScopeTools, QWidget):
                     tick = sample["tick"]
                 self.x[index] = tick / self.frequency
         self.last_drawn_time = float(self.x[-1]) if self.x.size else 0.
+        if anchors:
+            # A rolling deque shifts indices. Keep cursors on the original samples.
+            try:
+                self.positions = [self.rows.index(row) for row in anchors]
+            except ValueError:
+                self.clear_cursor()
         self.show_events()
-        dq_empty = not any(sample and sample.get("groups", 0) & 12 and
-                           any(display_value(sample, line) is not None for line in PANELS[1][2])
-                           for _, sample in self.rows)
+        dq_empty = self.dq_empty
+        if 1 in self.indices or 12 in self.indices:
+            dq_empty = not any(sample and sample.get("groups", 0) & 12 and
+                               any(display_value(sample, line) is not None for line in PANELS[1][2])
+                               for _, sample in self.rows)
         for line in (line for i in self.indices for line in self.series[i]):
-            data = np.array([sample.get(line[1]) if self.planning else display_value(sample, line)
-                             for _, sample in self.rows], dtype=float)
             curve = self.curves[line[1]]
+            if reuse:
+                data = np.empty(len(rows))
+                data[:-1] = curve.yData[-keep:]
+                data[-1] = display_value(rows[-1][1], line)
+            else:
+                data = np.array([sample.get(line[1]) if self.planning else display_value(sample, line)
+                                 for _, sample in self.rows], dtype=float)
             # Keep lone valid samples in the source and cursor/statistics.
             # No symbols or interpolation across gaps, even in short windows.
             curve.setData(self.x, data, connect="finite", symbol=None)
@@ -774,7 +797,13 @@ class Charts(ScopeTools, QWidget):
             # Scrolling every hidden axis on every poll can starve the UI.
             self.apply_range(visible_only=True)
         self.update_stats()
-        if self.hover_at and not self.pinned:
+        if self.pinned and self.positions:
+            i, key, title = self.pinned_signal
+            if i in self.indices and self.curves[key].isVisible() and any(k == key for _, k, *_ in self.series[i]):
+                self.show_probe(i, key, title, self.positions[-1])
+            else:
+                self.hide_tip()
+        elif self.hover_at:
             self.probe(*self.hover_at)
         if not self.rows or (not self.cursor.isHidden() and not self.x.min() <= self.markers[0].value() <= self.x.max()):
             self.clear_cursor()
@@ -801,7 +830,8 @@ class Charts(ScopeTools, QWidget):
                 self.center(i)
 
     def restore(self):
-        self.follow = True
+        if self.window is None:
+            self.follow = True
         for i in self.indices:
             self.plots[i].enableAutoRange(axis=pg.ViewBox.YAxis)
         self.apply_range(visible_only=True)
@@ -810,7 +840,7 @@ class Charts(ScopeTools, QWidget):
 
     def apply_range(self, *, visible_only=False):
         if self.window is not None:
-            right = max(self.window, self.last_drawn_time)
+            right = self.last_drawn_time if self.rows else self.window
             left = right - self.window
         elif self.x.size:
             left, right = float(self.x.min()), float(self.x.max())
@@ -826,7 +856,8 @@ class Charts(ScopeTools, QWidget):
 
     def set_window(self, seconds):
         self.window = seconds
-        self.restore()
+        self.apply_range(visible_only=True)
+        self.update_stats()
 
     def update_stats(self):
         self.place_events()
