@@ -6,7 +6,13 @@
 
 ### d6/app23 当前配套
 
-协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `f8252c0`。[清单](../../verification/experiment/e4/review121/r1/manifest.json) · [验证](../../verification/experiment/e4/review121/r1/README.md)。沿用下节的 PL、控制动作和诊断。无新增寄存器。原硬件摘要 968149401。
+协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `72feabb`。[清单](../../verification/experiment/e4/review122/manifest.json) · [验证](../../verification/experiment/e4/review122/README.md)。沿用下节的 PL、控制动作和诊断。无新增寄存器。原硬件摘要 968149401。
+
+**TCP 协议补充（#122）**　沿用单连接、请求 ID、换行 JSON 与 E4 的 12288 B 上限。`version.tcp_session` 是本次 A53 启动内接受连接的序号。联合 boot、net_boot、会话和请求 ID 定位。与前一版交叉组合保留身份、状态及 STOP 核对，原版本匹配检查阻止 PREPARE。
+
+- `drive-heartbeat` 仍只在原所有权与 IPC 成功时续期。成功行有新控制状态、首故障标识、退出拍、模式及速度上限。常规行省去 speed_peaks、hold/drop 历史详情和未触发的首故障明细，空闲 ptp 仅含 phase=0。非零任务与首故障保留详情。`NOT_ARMED` 走原状态确认。`sample`、`status` 和 `diagnostics` 保留完整 E4，不续期。见[字段和长度](../../verification/experiment/e4/review122/README.md)。
+- `diagnostics.a53_link` 是序列化时快照。received_id 为已解析请求，completed_id 为已组装回复，tx_id 标识当前或最近进入发送区的回复。三者可因本次诊断或 STOP 插队而不同。session、mss 标识连接与 TCP 有效 MSS。tx_bytes 是含 LF 的总长，tx_written 是累计 COPY 成功量，tx_remaining 为差值，sndbuf_zero 表示本行曾在有待写数据时遇到零空间。
+- tx_acked 仅为本行被 tcp_sent 回调确认的负载字节，可能落后于线上 ACK。stack_unsent 是最近轮询的连接级待发标志，不能按行分摊。write_blocked_id、output_error_id 为会话内最近出错的 ID，计数为会话累计。`a53_previous_link` 保留上一有效连接的最后快照。会话为 0 或缺少字段时无对应证据。应用写完、对端 TCP 确认和 PC 读完整行分别核对。
 
 SERVO 在阶段 3 准备首次请求阶段 7 时复用 `e4_start_feedback()`。仅速度许可不满足时，取消本次请求，沿原保留继电器的退出路径回 READY，不锁故障、不撤权、不自动重试。独立故障仍优先处理。已输出的对齐接管不走这条路径。
 

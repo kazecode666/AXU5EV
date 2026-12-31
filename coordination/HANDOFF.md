@@ -1,4 +1,11 @@
-# AXU5EV 当前交接 · E4 超速判停与 Studio 实时波形
+# AXU5EV 当前交接 · E4 心跳与长回复
+
+[PR #122](https://github.com/kazecode666/AXU5EV/pull/122) · Draft 待人工 Review。t11 分支 `codex/e4-heartbeat-reply-timeout`，基线 main `abadf0d`。[复盘、分层证据与最短复测卡](../verification/experiment/e4/review122/README.md) · [配套与回退](../docs/WORKSPACE_GUIDE_ZH.md)
+
+- d6 / e4_04（1.185）/ package23，app23 双核源 `72feabb`，Studio `681db37`，桌面入口不变。`app23.f8252c0` 与独立 Studio 快照配套回退。原 IDE 文件另存 `app23.f8252c0.ide`，app22、原 package 和 e4_03 保留。
+- 9802 已组装，PC 读到 1460 B，缺当时的线上 ACK/序列和逐行写入进度。修正应用主动分轮，短心跳与长行分别验收。两版各 14100 次混合回环零超时，不能据此认定现场根因已消除。实机 NOT_RUN，禁止据离线结果启动或合并。
+
+## #121 已合入 main，以下为当时记录
 
 [PR #121](https://github.com/kazecode666/AXU5EV/pull/121) · Draft 待 Review。t11 分支 `codex/e4-alignment-speed-studio-live`，基线 main `474e8a9`。见[验证、截图与复测](../verification/experiment/e4/review121/r1/README.md)和[工作区入口](../docs/WORKSPACE_GUIDE_ZH.md)。
 

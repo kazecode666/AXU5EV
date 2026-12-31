@@ -7,3 +7,9 @@
 - 对照 2026-12-31 17:26:17 的请求 `9802` 与同一启动周期重连后的诊断 `159`。PC 收到 1460 B 后超时，A53 已组装并交给应用发送队列，余下数据去向待查。
 - 修复有证据的收发问题，精简常规心跳，验证多段回复、STOP 与失联。保留时限、保护、正常采集和现有 Studio 工作流程。不加复杂判断。
 - 沿用 d6、e4_04 与 package23。保护 app23 原配套、app22 回退、用户工作区及原始记录。离线实现和验证，保留 Draft 待人工审查。现场操作另由用户决定。
+
+## 离线交付
+
+[复盘、测试和现场卡](../../verification/experiment/e4/review122/README.md) · [构建与配套](../../verification/experiment/e4/review122/build.txt) · [清单](../../verification/experiment/e4/review122/manifest.json)
+
+`b1b2bcd` 发送及确认进度，`72feabb` 短心跳与双核，`681db37` Studio。现场 9802 尾部去向仍未知。保留原时限与保护，ARM 和运动 NOT_RUN，待人工 Review。

@@ -1,0 +1,33 @@
+experiment.json 37bb1bdcdb1081f054f1804d9a35e46b6ccd636387ee278ce48e5ba4ca4dd7ba
+trend.csv 70b417a5f5751c2d703be7be69917346d60682b2b5c8732051810a575aecb1b9
+boots {'boot': 131328, 'net_boot': 16711681} firmware f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761 Studio {'head': 'a35f4e43e9c3d3d133d21efe788476a80b77702d', 'local_edits': False}
+Counter({'drive-heartbeat': 22, 'sample': 17, 'diagnostics': 1})
+9800 drive-heartbeat 2726 queue/first/end ms 14.6347 1.5842 1.5923 None
+9801 sample 6022 queue/first/end ms 4.2382 1.6022 1.614 None
+9802 drive-heartbeat 1460 queue/first/end ms 1.39 1.2078 351.0286 TimeoutError timed out
+9802 timer_lag, ui_lag ms 11.1 0.1
+9800 {'id': 9800, 'r5_frame': 4712543, 'ipc_request_id': 4894, 'armed': True} {'state': 9, 'target': 7, 'heartbeat': 4999, 'first_reason': 0}
+drive-heartbeat successful n/min/max bytes 21 2726 2726
+sample successful n/min/max bytes 17 6021 6031
+diagnostics successful n/min/max bytes 1 3937 3937
+successful heartbeat count, median, max ms 21 1.7822000004343863 8.138099999996484
+9802 gap, after first byte, from 9801, diagnostic age at send (ms) 81.9197 349.8208 353.3816 1056.8061
+9800 compact bytes incl comma speed_peaks 1122
+9800 compact bytes incl comma ptp 229
+PC 轮询 · PL 时基 50 MHz · PC 计时 404.02 s · 3622 新帧 tail 24624530000 2462453500 9 7 0
+adopted_speed_mm_s [mm/s] 989 0.0 0.0
+speed_ref_mm_s [mm/s] 989 0.0 0.0
+speed_mm_s [mm/s] 989 0.0 0.0
+position_mm [mm] 989 2.794 2.795
+SERVO 7473 2026-12-31 17:24:28.291000 2026-12-31 17:26:17.791000 109.5 s
+last experiment event 2026-12-31T17:26:17.770+08:00
+controller peak [{'speed_um_s': -200, 'state': 9, 'step': 2, 'sample': 1916939000, 'trip_enabled': 1}]
+reconnected {'id': 159, 'r5_frame': 6160981, 'rt_tick': 31862775000, 'rt_sample_id': 3186278000, 'pwm_adopted_sequence': 2464223000}
+PWM adoption delta frames 3539
+9780 {'received_id': 9780, 'completed_id': 9779, 'ipc_error_id': 0, 'tx_id': 9779, 'write_blocked_id': 0, 'output_error_id': 0, 'tx_output_mem_errors': 0, 'tx_output_retries': 0, 'output_error': 0, 'retry_output': 0}
+159 {'received_id': 159, 'completed_id': 158, 'ipc_error_id': 0, 'tx_id': 158, 'write_blocked_id': 0, 'output_error_id': 0, 'tx_output_mem_errors': 0, 'tx_output_retries': 0, 'output_error': 0, 'retry_output': 0}
+159 previous {'received_id': 9802, 'completed_id': 9802, 'ipc_error_id': 0, 'tx_id': 9802, 'write_blocked_id': 0, 'output_error_id': 0, 'tx_output_mem_errors': 0, 'tx_output_retries': 0, 'output_error': 0, 'retry_output': 0}
+overruns 367 211574 211574 reconnected 211574
+{'state': 0, 'target': 0, 'drive_status': 160, 'rt_ctrl_enable': 0, 'pwm_use_permission': 0, 'stop_reason': 1, 'first_reason': 0, 'rt_fault': 4, 'pwm_off_sample': 1139365500}
+通信中断 · 输出未知 · 末次请求 #9802 drive-heartbeat · 已收 1460 B · TimeoutError timed out
+[('本地 · 速度保护（有 PWM 输出且非初始对齐）', 100, 'mm/s')]

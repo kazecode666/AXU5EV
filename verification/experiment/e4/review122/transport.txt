@@ -1,0 +1,70 @@
+f8252c0 + a35f4e4 | requested, received, ms, reads (legacy unknown), result
+2726 2726 2.0 None OK
+2726 2726 341.0 None OK
+2726 1460 350.0 None TimeoutError timed out
+2726 0 350.0 None TimeoutError timed out
+2726 1460 2.0 None ConnectionError incomplete motor-control response
+2726 1500 350.0 None TimeoutError timed out
+840 840 3.0 None OK
+6022 6022 3.0 None OK
+12288 12288 3.0 None OK
+12289 12288 1.0 None ConnectionError incomplete motor-control response
+
+72feabb + PR122 | same inputs
+2726 2726 2.0 2 OK
+2726 2726 341.0 2 OK
+2726 1460 350.0 1 TimeoutError timed out
+2726 0 350.0 0 TimeoutError timed out
+2726 1460 2.0 1 ConnectionError incomplete motor-control response
+2726 1500 350.0 3 TimeoutError timed out
+840 840 3.0 4 OK
+6022 6022 3.0 4 OK
+12288 12288 3.0 4 OK
+12289 12288 1.0 1 ConnectionError incomplete motor-control response
+
+f8252c0 | production callbacks, injected credit and window
+no extra output, tail pending until stack service
+PASS output retry, STOP, rollover, drain, peer replacement and disconnect
+2726 B after first poll 1460, writes 1, output calls 1
+no credit: remaining 1266, blocked id 0
+6031 B, held window: first poll output count 6, total 10
+PASS exact stream, sndbuf 0, partial, ERR_MEM, window, STOP, new session
+test_output (test_e4_link.Link.test_output) ... ok
+----------------------------------------------------------------------
+Ran 1 test in 2.746s
+OK
+
+72feabb | same fixtures, with progress assertions
+no extra output, tail pending until stack service
+PASS output retry, STOP, rollover, drain, peer replacement and disconnect
+2726 B after first poll 2726, writes 1, output calls 1
+no credit: remaining 1266, blocked id 0
+6031 B, held window: first poll output count 5, total 5
+PASS exact stream, sndbuf 0, partial, ERR_MEM, window, STOP, new session
+test_output (test_e4_link.Link.test_output) ... ok
+----------------------------------------------------------------------
+Ran 1 test in 2.647s
+OK
+
+d6 | lwip220 / no hardware / simulated time
+0 ms payload=1460
+ERR_OK, unsent=1266, unacked=1460
+ACK +1460 total=1460 sndbuf=6926
+0 ms payload=1266
+ACK +1266 total=2726 sndbuf=8192
+0 ms payload=1460
+0 ms payload=1266
+ACK +1460 total=4186 sndbuf=6926
+350 ms without final ACK, unacked=1266 RTO=6 ticks
+2750 ms payload=1266
+ACK +1266 total=5452 sndbuf=8192
+PASS d6 lwIP core / simulated window and missing ACK
+
+72feabb | production dual IRQ and client disconnect
+PASS heartbeat credit 5000 after four reads 4960
+PASS heartbeat credit 5000 after four reads 4960
+PASS disconnect, no owner, no replay
+PASS STOP preempted queued READY download, original 256 records still intact
+Max serialized response 5007
+PASS lost 5000 frames
+PASS trip-stop state=0 reason=0 frame=1267
