@@ -1,0 +1,159 @@
+/* Host only. The controller sees only the quantized incremental encoder. */
+#include <assert.h>
+#include <stdint.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#ifdef SIL
+#include "AXU5EV_Motor_Control_System.h"
+#define Y AXU5EV_Motor_Control_System_Y
+#define DW AXU5EV_Motor_Control_System_DW
+void begin(void);
+void frame(unsigned,unsigned,double*,double*,double*);
+#else
+#include "microstep.h"
+#include "microstep_initialize.h"
+#endif
+enum { EST=1, SWITCH, VERSION, REVERSE, SPIKE, PHASES, PUSH, STICK, ASYM, CHAIN,
+       COG, GAIN, DELAY, JAM, LAST_SWITCH, CURRENT, POSITION, QUADRATURE };
+static const double deg=0.017453292519943295, kf=30.4/1.4142135623730951;
+static double fixed(double x,int bits) { return ldexp(round(ldexp(x,bits)),-bits); }
+
+int main(int argc,char **argv)
+{
+    double init,mass,drag,visc,load,cog,v0,x0;
+    int jam,fault,sign,id;
+    const int monitor=argc>1 ? atoi(argv[1]) : -1;
+#ifndef SIL
+    microstep_initialize();
+#endif
+    while (scanf("%d%lf%lf%lf%lf%lf%lf%lf%lf%d%d%d",&id,&init,&mass,&drag,&visc,&load,
+                 &cog,&v0,&x0,&jam,&fault,&sign)==12) {
+        const int base=(int)round(x0*1000);
+        double x=0,v=v0,a=0,b=0,alpha=0,beta=0,lo=0,hi=0,path=0,peak=0,imax=0,brake=0;
+        double d=0,q=0,bias=0,e=0,th=0,end_v=0,end_x=0,last_x=0,forward=0,back=0;
+        int n,ok=0,why=0,trip=0,wrap=0,sat=0,truth=0,valid=0;
+        uint32_t prev=(uint32_t)base;
+        double delayed[6]={0};
+#ifdef SIL
+        double cmd[20]={0},cfg[]={.03,.10,.40,0,0,5},out[69]={0};
+        begin();
+        cmd[7]=cmd[15]=1;
+        for (int j=0;j<1000;j++) frame(j,(uint32_t)base,cmd,cfg,out);
+        double *s=DW.probe;
+#else
+        double s[23]={0};
+#endif
+        if (id==monitor) fprintf(stderr,"n,raw,x_mm,v_mm_s,d,q,bias,angle,alpha,beta,force,reason\n");
+        for (n=0;n<=74000;n++) {
+            int count=(int)round(x*1000);
+            if (fault==REVERSE) count=-count;
+            if (fault==SPIKE && n==620) count+=501;
+            const uint32_t raw=(uint32_t)(base+count);
+            wrap|=(raw>prev ? raw-prev : prev-raw)>0x80000000u;
+            prev=raw;
+            const double xp=.001*(count+base);
+            #ifdef SIL
+            int fixed_angle=n<30000;
+            cmd[16]=n==0;
+            cmd[6]=n>=42000 && fault!=CURRENT;
+            if (fault==CURRENT) {
+                cmd[3]=n>=42000;
+                cmd[4]=(n>=43000 && n<43100) ? sign*.15 : 0;
+            } else if (fault==POSITION) cmd[5]=n>=42000;
+            else if (n>=43000) cmd[1]=n<53000 ? 5*sign : n<57000 ? 0 : n<69000 ? -5*sign : 0;
+            frame(1000+n,raw,cmd,cfg,out);
+            assert(fabs(Y.position_mm-xp)<1e-7);
+            d=out[41]; q=out[42]; bias=out[44];
+            if (n<42000 && !s[18]) {
+                assert(out[4]==(n<10000 ? 1 : n<30000 ? 2 : 3));
+                assert(!out[3] && out[45]==fixed_angle && out[46] && out[48]);
+            }
+            if (n>=42000) {
+                assert(out[3] && out[4]==4 && !out[45] && out[46] && out[48]);
+                if (n==42000) assert(d==0 && q==0);
+                if (fabs(Y.speed_mm_s)>=100 || fabs(xp)>=120) { trip=1;break; }
+                sat|=fabs(q)>=1.2;
+            }
+#else
+            microstep(s,n,xp,&d,&q);
+            bias=s[17];
+#endif
+            if (n<42000 && s[18]) why=(int)s[18];
+            if (fault==VERSION && n==10621) why=11;
+            if (fault==EST && n>=30000) bias+=150*deg;
+            if (fault==SWITCH && n>=30000) bias+=180*deg;
+            if (fault==LAST_SWITCH && n==42000) {
+                bias+=180*deg;
+                if (fixed(bias,32)!=fixed(th,32)) why=10;
+            }
+            if (why) break;
+            if (n<42000) assert(hypot(d,q)<=.50000001);
+            if (n==30000) valid=1;
+            const double phi=(init+12*x)*deg;
+            if (n==42000) {
+                ok=1; end_v=v; end_x=x;
+                truth=!(jam || fault==JAM) && peak<=35 && fabs(v)<=1 &&
+                      fmax(fabs(lo),fabs(hi))<=3 && x0+lo> -110 && x0+hi<110;
+            }
+            /* At P0 the preceding current request uses this slot's QEP. */
+            double theta=n<=30000 ? 0 : fixed(xp*12*deg,32)+fixed(th,32);
+            if (n==42000) e=remainder((fault==PHASES ? 180-(theta+phi)/deg : (theta-phi)/deg),360);
+            double al=a*cos(theta)-b*sin(theta),be=a*sin(theta)+b*cos(theta);
+            if (fault==PHASES) be=-be;
+            if (fault==DELAY) {
+                int j=2*(n%3);
+                double aa=delayed[j],bb=delayed[j+1];
+                delayed[j]=al; delayed[j+1]=be; al=aa; be=bb;
+            }
+            alpha+=(al-alpha)*(1-exp(-.5));
+            beta+=((fault==GAIN ? .85 : 1)*be-beta)*(1-exp(-.5));
+            double force=kf*(-alpha*sin(phi)+beta*cos(phi));
+            if (id==monitor)
+                fprintf(stderr,"%d,%u,%.8f,%.8f,%.6f,%.6f,%.10f,%.10f,%.8f,%.8f,%.8f,%d\n",
+                        n,raw,x,v,d,q,bias,theta,alpha,beta,force,why);
+            a=fixed(d,24); b=fixed(q,24); th=bias;
+            double ext=load+(fault==COG ? 1.5 : cog)*sin(x*2*180*deg/5);
+            if (fault==PUSH && n>30000) ext-=30;
+            if (fault==CHAIN) ext+=1.5-.35*x;
+            if (fault==POSITION && n>=43000 && n<43200) ext+=sign*6;
+            double dragA=drag;
+            if (fault==STICK && v==0) dragA=.25;
+            if (fault==ASYM && v>0) dragA=.2;
+            const double fv=v+(force+ext-visc*v*.001)*.1/mass;
+            const double next=jam || fault==JAM ? 0 :
+                copysign(fmax(0,fabs(fv)-kf*dragA*.1/mass),fv);
+            const double dx=(next+v)*.00005;
+            x+=dx;v=next;
+            if (n<42000) {
+                lo=fmin(lo,x); hi=fmax(hi,x); path+=fabs(dx);
+                peak=fmax(peak,fabs(v)); imax=fmax(imax,hypot(alpha,beta));
+                double net=kf*drag-fabs(load)-cog;
+                brake=net>0 ? fmax(brake,fabs(x)+mass*v*v*.0005/net) : -1;
+            }
+            if (n==52999) forward=x-end_x;
+            if (n==57000) last_x=x;
+            if (n==68999) back=x-last_x;
+#ifndef SIL
+            if (ok) break;
+#endif
+        }
+        if (!ok) {
+            end_v=v; end_x=x;
+            if (valid) {
+                double encoded=th/deg+12*((fault==REVERSE ? -x : x)+x0);
+                e=remainder(fault==PHASES ? 180-encoded-init-12*x : encoded-init-12*x,360);
+            }
+            truth=valid && !jam && fault!=JAM && peak<=35 && fabs(v)<=1 &&
+                  fmax(fabs(lo),fabs(hi))<=3 && x0+lo> -110 && x0+hi<110;
+        }
+        const double projection=valid ? cos(e*deg) : NAN;
+        if (!valid) e=NAN;
+        truth=truth && fabs(e)<=30;
+        printf("%d,%d,%d,%d,%d,%.7f,%.7f,%.8f,%.8f,%.8f,%.7f,%.7f,%.7f,%.7f,%.7f,%d,%d,%d,%d,%.7f,%.7f,%.7f,%.7f",
+               id,ok,why,valid,truth,e,projection,fmax(hi,-lo),hi-lo,path,peak,imax,end_v,end_x,brake,
+               n<42000?n:42000,wrap,trip,sat,forward,back,x,v);
+        for (int i=0;i<23;i++) printf(",%.10g",s[i]);
+        puts("");
+    }
+}
