@@ -119,6 +119,107 @@ class Review(unittest.TestCase):
             writer.writeheader()
             writer.writerows(events)
 
+    def test_stop_readback(self):
+        # Control IRQs and the first delivery to Qt independently. All packets,
+        # including STOP receipts, come from the host builds of both cores.
+        from unittest.mock import patch
+        from test_motor_control_studio import Studio, until
+
+        rows = []
+        for phase, frames in (("before", 0), ("adopted", 200), ("observed", 200), ("mixed", 10)):
+            settings = QSettings(str(self.root/f"stop_{phase}.ini"), QSettings.Format.IniFormat)
+            settings.setValue("experimentRoot", str(self.root))
+            with patch("scripts.motor_control_studio.window.QSettings", return_value=settings):
+                w = Studio("127.0.0.1", 1234, demo_port=1234)
+            boxes = list(w.loop_boxes.values())
+            speed, position = boxes
+            actions = []
+
+            def connect():
+                nonlocal c, d
+                c = self.fresh()
+                d = E4(c)
+                w.identity = d.handshake()
+                c.fixture_e2_stream(0)
+                w.worker = Mock()
+                w.control = {}
+                for box in boxes:
+                    box.bind()
+                d.request("qep-feedback", "enable")
+                observe(250)
+
+            def send(kind, action, mode, revision, args):
+                values = args.get("tuning", [])
+                actions.append(int(action))
+                reply = d.request(kind, int(action), int(mode), revision, *values, *([0]*(5-len(values))))
+                assert not reply["decision"]
+                w.on_event("reply", (action, reply, mode, revision, args))
+
+            def observe(n):
+                c.fixture_advance(n, 0)
+                p = d.request("sample")
+                w.latest = dict(p["sample"], **{k:p[k] for k in ("boot", "net_boot", "e4")})
+                for box in boxes:
+                    box.observe(w.latest)
+                return w.latest["loops"]
+
+            def stored():
+                return [json.loads(settings.value(box.key)) for box in boxes]
+
+            c = d = None
+            w.send = send
+            try:
+                connect()
+                for box, values in zip(boxes, (D, [4])):
+                    box.populate(values)
+                    box.apply.click()
+                # Submit both defaults just after a position tick so only speed
+                # reaches its next sampling instant in the mixed case.
+                for _ in range(100):
+                    if not observe(1)["pending"]:
+                        break
+                original = [list(D), [4]]
+                assert stored() == original
+                for box in boxes:
+                    box.restore.click()
+                receipts = [box.pending for box in boxes]
+                assert all(receipts)
+                if phase == "observed":
+                    observe(frames)
+                else:
+                    c.fixture_advance(frames, 0)
+                send("command", Action.STOP, Mode.IDLE, 0, {})
+                assert all(box.pending is None for box in boxes)
+                assert all(box.apply.isEnabled() and box.restore.isEnabled() for box in boxes)
+                after_stop = stored()
+                loops = observe(20)
+                assert all(box.recheck is None for box in boxes)
+                assert not loops["pending"] and actions == [34, 35, 34, 35, 4]
+                saved = stored()
+                pairs = [(loops[g+"_request"], loops[g+"_version"]) for g in ("speed", "position")]
+                actions.clear()
+                for box in boxes:
+                    box.interrupt()
+                connect()
+                cold = observe(200)
+                observed = [[cold[k] for k in KEYS], [cold["kp_pos"]]]
+                rows.append(dict(phase=phase, accepted=receipts, readback=pairs, at_stop=after_stop,
+                                 saved=saved, cold_actions=actions.copy(), cold_values=observed))
+                print("STOP", json.dumps(rows[-1]), flush=True)
+            finally:
+                w.worker = None
+                w.close()
+                until(lambda: not w.library.jobs.pending)
+        (self.root/"stop_readback.json").write_text(json.dumps(rows, indent=2))
+        for row in rows:
+            phase = row["phase"]
+            expected = [list(D if phase == "before" else DEFAULT), [4 if phase in ("before", "mixed") else 5]]
+            assert row["at_stop"] == (expected if phase == "observed" else original)
+            assert row["saved"] == row["cold_values"] == expected, row
+            assert row["cold_actions"] == {"before":[34, 35], "mixed":[35]}.get(phase, [])
+            assert [a == b for a,b in zip(row["accepted"], row["readback"])] == [
+                phase != "before", phase not in ("before", "mixed")]
+
     def test_restore_policy(self):
         # Exercise the Qt consumer with the real version and idle sample,
         # substituting only the send queue and the indicated negative cases.
@@ -202,6 +303,29 @@ class Review(unittest.TestCase):
             assert w.send.call_count == 1 and box.pending is None
             w.send.reset_mock()
             print("PASS submission ownership", case)
+        # STOP may certify an accepted write only for its own group and session.
+        for case in ("queued", "request", "version", "directory", "boot"):
+            w.identity, w.library.root = identity, self.root
+            box = bind()
+            box.observe(dict(boot, loops=dict(boot["loops"], speed_request=6, speed_version=2)))
+            box.restore.click()
+            if case != "queued":
+                box.reply(dict(decision=0, firmware_request_id=7, accepted_revision=3), "")
+            box.cancel()
+            assert box.pending is None and bool(box.recheck) == (case != "queued")
+            if case == "directory":
+                w.library.root = self.root/"elsewhere"
+                box.update_key()
+            if case == "boot":
+                w.identity = dict(identity, boot=identity["boot"]+1)
+            group = dict(boot["loops"], speed_request=8 if case == "request" else 7,
+                         speed_version=4 if case == "version" else 3)
+            box.observe(dict(boot, boot=w.identity["boot"], loops=group))
+            assert box.recheck is None and json.loads(w.settings.value(key)) == list(D)
+            assert box.key == key or not w.settings.contains(box.key)
+            assert w.send.call_count == 1
+            w.send.reset_mock()
+            print("PASS STOP ignored", case)
         print("PASS restore scope, active, pending, rejection and cancellation")
 
     def test_feedback_slot(self):
