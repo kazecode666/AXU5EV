@@ -48,6 +48,12 @@ def sample_bound(p):
 
 class LoopTest(unittest.TestCase):
     def test_active(self):
+        self.run_active(pause=False)
+
+    def test_unload(self):
+        self.run_active(pause=True)
+
+    def run_active(self, *, pause):
         run = Path(os.environ["E4_PACKAGE"])
         folder = ROOT / ".runtime/pr120" / uuid4().hex
         print("IRQ log", folder, flush=True)
@@ -148,6 +154,9 @@ class LoopTest(unittest.TestCase):
         target(0)
         l = sample("ordinary zero", 600)
         assert l["r"] == 0 and l["i"] > 0
+        if pause:
+            check_unload(c, d, cmd, folder)
+            return
         target(-5)
         start = l["tick"]
         for _ in range(240):
@@ -177,3 +186,53 @@ class LoopTest(unittest.TestCase):
         t = perf_counter()
         c.fixture_advance(100000, 0)
         print("host fixture us/frame, STOP", (perf_counter()-t)*10)
+
+
+def check_unload(c, d, cmd, folder):
+    """Read each P0, including the zero-current handoff before PWM is disabled."""
+    from scripts.motor_control_studio.telemetry import TrendCsv, export_trend
+    from scripts.motor_control_studio.trend_reader import PageStart, read_page
+
+    trace, exported = folder/"trend.csv", folder/"export.csv"
+    writer = TrendCsv(trace, e4=True)
+    rows = []
+    for n in range(2000):
+        if n == 1:
+            cmd(17)
+        if n:
+            c.fixture_advance(1, 0)
+        p = d.request("sample")
+        s = dict(p["sample"], e4=p["e4"], r5_frame=p["r5_frame"])
+        l = s["loops"]
+        l["dq_match"] = int(loop_match(s))
+        writer.append(s)
+        rows.append(dict(frame=n, state=p["e4"]["state"], step=p["e4"]["step"],
+                         **{k:s.get(k) for k in ("tick", "sample_id", "mode", "stage_readback",
+                                                 "command_revision", "adopted_mode", "adopted_revision",
+                                                 "p0_version", "foc_reference_version", "iq_ref_a", "iq_a")},
+                         loop_tick=l["tick"], loop_rev=l["revision"], source=l["source"],
+                         q=l["q"], dq_match=l["dq_match"]))
+        if p["e4"]["state"] == 8:
+            break
+    writer.close()
+    with (folder/"pause.csv").open("w", newline="") as f:
+        out = csv.DictWriter(f, rows[0], lineterminator="\n")
+        out.writeheader()
+        out.writerows(rows)
+    assert rows[-1]["state"] == 8
+    for row in rows[:4]:
+        print("REVIEW", row)
+    assert abs(rows[0]["q"]-.1192) < 1e-9 and rows[0]["dq_match"]
+    assert rows[3]["adopted_revision"] == 0 and rows[3]["iq_ref_a"] == 0 and rows[3]["q"] > .1
+    assert not any(r["dq_match"] for r in rows if not r["adopted_revision"])
+    export_trend(trace, exported, False)
+    page, more = read_page(trace, PageStart(), limit=len(rows)+1)
+    decoded = [x for _, x in page if x]
+    with exported.open(encoding="utf-8-sig") as f:
+        for sample, record, row in zip(decoded, csv.DictReader(f), rows, strict=True):
+            assert sample["tick"] == row["tick"]
+            assert sample["loops"]["dq_match"] == int(record["loop_dq_match"]) == row["dq_match"]
+            for key in ("iq_ref_a", "iq_a"):
+                if row[key] is not None:
+                    assert sample.get(key) == float(record[key+" [A]"]) == row[key]
+    print("PASS PAUSE and CSV", len(rows))

@@ -175,12 +175,99 @@ class Review(unittest.TestCase):
             w.send.reset_mock()
         print("PASS restore scope, active, pending, rejection and cancellation")
 
+    def test_feedback_slot(self):
+        results = []
+        for automatic in (True, False):
+            c = self.fresh()
+            d = E4(c)
+            identity = d.handshake()
+            c.fixture_e2_stream(0)
+            d.request("qep-feedback", "enable")
+
+            def sample(frames):
+                c.fixture_advance(frames, 0)
+                p = d.request("sample")
+                return dict(p["sample"], **{k:p[k] for k in ("boot", "net_boot", "e4")})
+
+            previous, aligned = sample(250), sample(1)
+            offset = dict(previous, loops=aligned["loops"].copy())
+            assert (offset["tick"], offset["sample_id"], offset["loops"]["tick"],
+                    offset["loops"]["sample"]) == (1410000, 141000, 1415000, 141500)
+            actions = []
+            def send(kind, action, mode, revision, args):
+                values = args["tuning"]
+                receipt = d.request(kind, int(action), int(mode), revision, *values, *([0]*(5-len(values))))
+                assert not receipt["decision"]
+                actions.append(int(action))
+                boxes[action].reply(receipt, "受理")
+
+            w = SimpleNamespace(identity=identity, latest=previous, worker=True, disconnecting=False, control={},
+                                library=SimpleNamespace(root=self.root), host=Mock(), port=Mock(), mode=Mock(),
+                                settings=QSettings(str(self.root/f"slot{automatic}.ini"), QSettings.Format.IniFormat),
+                                send=send)
+            w.host.text.return_value = "localhost"
+            w.port.value.return_value = 1234
+            w.mode.currentData.return_value = Mode.SPEED
+            boxes = {a:LoopTuning(w, a) for a in (Action.SPEED_CONFIG, Action.POSITION_CONFIG)}
+            for box, values in zip(boxes.values(), (D, (4,))):
+                box.bind()
+                if automatic:
+                    w.settings.setValue(box.key, json.dumps(values))
+                else:
+                    box.populate(values)
+                    box.dirty.update(box.inputs)
+
+            def check(name, row, expected, click=False):
+                w.latest = row
+                for box in boxes.values():
+                    box.observe(row)
+                    if click and not automatic:
+                        box.apply.click()
+                results.append(dict(automatic=automatic, case=name, tick=row["tick"], sample=row["sample_id"],
+                                    loop_tick=row["loops"]["tick"], loop_sample=row["loops"]["sample"],
+                                    ready=[box.ready for box in boxes.values()], actions=actions.copy()))
+                assert all(box.ready == expected for box in boxes.values()), results[-1]
+
+            for label, changes in (("QEP off", dict(qep_feedback_qualified=False)),
+                                   ("speed invalid", dict(speed_valid=False)), ("wrong boot", dict(boot=0)),
+                                   ("two slots behind", dict(tick=1405000, sample_id=140500)),
+                                   ("wrong id", dict(sample_id=141001)),
+                                   ("old loop", dict(tick=1470000, sample_id=147000)),
+                                   ("aligned bad id", dict(tick=1415000, sample_id=141499))):
+                check(label, dict(offset, **changes), False, True)
+                assert not actions
+            check("diagnostic one slot behind", offset, True, True)
+            assert actions == [34, 35]
+            check("aligned, pending", sample(0), True)
+            adopted = sample(200)
+            check("adopted", adopted, True)
+            l = adopted["loops"]
+            assert actions == [34, 35] and [l[k] for k in KEYS] == list(D) and l["kp_pos"] == 4
+            for box in boxes.values():
+                assert box.pending is None and "已采用" in box.note
+                assert l[box.group+"_version"] == 1 and l[box.group+"_auto"] == int(automatic)
+            results[-1].update({k:l[k] for k in KEYS+["kp_pos","speed_tick","position_tick",
+                                                     "speed_request","position_request"]})
+            check("normal ten slots", dict(adopted, tick=l["tick"]+50000, sample_id=l["sample"]+5000), True)
+            check("expired", dict(adopted, tick=l["tick"]+55000, sample_id=l["sample"]+5500), False, True)
+            assert actions == [34, 35]
+        (self.root/"slots.json").write_text(json.dumps(results, indent=2))
+
+    def test_recording_start(self):
+        self.cold_sessions(("record",))
+
+    def test_directories(self):
+        self.cold_sessions(("switch", "coldA", "coldB"))
+
     def test_restore(self):
+        self.cold_sessions(("seed", "restore", "six", "position", "defaults"))
+
+    def cold_sessions(self, cases):
         # Keep the same TCP listener and QSettings path. Each cold boot loads a
         # pristine DLL (all C statics reset) and starts an independent Qt process.
-        with Loopback(self.lib) as board:
-            for case in ("seed", "restore", "six", "position", "defaults"):
-                if case != "seed":
+        with Loopback(self.fresh()) as board:
+            for case in cases:
+                if case != cases[0]:
                     fresh = Loopback(self.fresh())
                     fresh.listener.close()
                     with board.lock:
@@ -189,6 +276,8 @@ class Review(unittest.TestCase):
                 board.reply_hook = lambda packet: board.c.fixture_advance(100, 0)
                 subprocess.run([sys.executable, str(ROOT/"tests/e4_restore_client.py"),
                                 str(self.root), str(board.port), case], check=True, timeout=50)
+            if "restore" not in cases:
+                return
             with (self.root/"restore.csv").open(encoding="utf-8-sig") as f:
                 rows = list(csv.DictReader(f))
             for group, label in (("speed", "速度环"), ("position", "位置环")):
