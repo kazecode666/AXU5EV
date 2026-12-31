@@ -300,6 +300,14 @@ static void write_link(Response *response, const char *key, const volatile EthLi
     UINT_FIELD(link, completed_id);
     UINT_FIELD(link, ipc_error_id);
     UINT_FIELD(link, tx_id);
+    UINT_FIELD(link, session);
+    UINT_FIELD(link, mss);
+    UINT_FIELD(link, tx_bytes);
+    UINT_FIELD(link, tx_written);
+    append(response, ",\"tx_remaining\":%" PRIu32, link->tx_bytes - link->tx_written);
+    UINT_FIELD(link, tx_acked);
+    UINT_FIELD(link, sndbuf_zero);
+    UINT_FIELD(link, stack_unsent);
     UINT_FIELD(link, write_blocked_id);
     UINT_FIELD(link, output_error_id);
     UINT_FIELD(link, tx_output_mem_errors);
@@ -1139,6 +1147,9 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
            view.boot, view.peer, view.diag.irq_frames);
 #ifdef E4_CONTROL
     const E4Status *e = &view.e4;
+#ifdef RO_NETWORK
+    if (version) append(response, ",\"tcp_session\":%" PRIu32, eth_link.session);
+#endif
     append(response, ",\"e4\":{\"drive_status\":%" PRIu32, view.drive);
     UINT_FIELD(e, state);
     UINT_FIELD(e, step);

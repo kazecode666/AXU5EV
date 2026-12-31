@@ -22,10 +22,12 @@ class Link(unittest.TestCase):
         code = folder / "callbacks.c"
         code.write_text(fixture.replace("/* CALLBACKS */", callbacks))
         gcc = native_compiler()
-        for flags in ([], ["-DRO_NETWORK", "-DCHECK_LINK"]):
+        for flags in ([], ["-DRO_NETWORK", "-DCHECK_LINK", "-DPROGRESS"]):
             binary = folder / ("link.exe" if flags else "legacy.exe")
             subprocess.run([gcc, "-std=c11", "-Wall", "-Werror", "-Wno-unused-function", "-DE2_DUAL",
                             "-DMOTOR_CONTROL_ETHERNET", "-DE4_CONTROL", *flags,
                             "-I" + str(folder), "-I" + str(src), str(code), str(src / "eth_service.c"),
                             "-o", str(binary)], check=True)
             subprocess.run([binary], check=True, timeout=5)
+            if flags:
+                subprocess.run([binary, "pressure"], check=True, timeout=5)

@@ -97,6 +97,19 @@ static err_t received(void *arg,struct tcp_pcb *pcb,struct pbuf *p,err_t error){
  if(EthRxTryPush(packet,p->tot_len)!=ETH_OK)return ERR_MEM;
  pbuf_free(p);return ERR_OK;
 }
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+static u32_t connection, outstanding;
+
+static err_t acknowledged(void *arg,struct tcp_pcb *pcb,u16_t bytes)
+{
+ (void)arg;(void)pcb;
+ /* Cumulative ACKs retire the oldest bytes first. The current reply is
+  * the last tx_written bytes of the stream, even across a queued STOP. */
+ outstanding-=bytes;
+ eth_link.tx_acked=eth_link.tx_written>outstanding ? eth_link.tx_written-outstanding : 0;
+ return ERR_OK;
+}
+#endif
 static err_t accepted(void *arg,struct tcp_pcb *pcb,err_t error){
  (void)arg;(void)error;
 #ifdef MOTOR_CONTROL_ETHERNET
@@ -111,6 +124,12 @@ static err_t accepted(void *arg,struct tcp_pcb *pcb,err_t error){
  ){tcp_abort(pcb);return ERR_ABRT;}
 #endif
  EthSessionReset();peer=pcb;read_closed=0;
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+ outstanding=0;
+ eth_link.session=++connection;
+ eth_link.mss=tcp_mss(pcb);
+ tcp_sent(pcb,acknowledged);
+#endif
 #ifdef ETH02_RUNTIME
  start_connection_closed=0;
 #endif
@@ -144,10 +163,22 @@ static void NetService(void){
  size_t credit=EthRxTakeCredit();if(credit)tcp_recved(peer,(u16_t)credit);
  size_t length;const uint8_t *p=EthTxPeek(&length);
  if(length){
-  u16_t n=tcp_sndbuf(peer);if(n>1460)n=1460;if(n>length)n=(u16_t)length;
+  u16_t n=tcp_sndbuf(peer);
+#if defined(RO_NETWORK) && defined(E4_CONTROL)
+  /* One COPY per poll. Let lwIP segment the available stream credit. */
+  if(!n)eth_link.sndbuf_zero=1;
+#else
+  if(n>1460)n=1460;
+#endif
+  if(n>length)n=(u16_t)length;
   if(n){err_t e=tcp_write(peer,p,n,TCP_WRITE_FLAG_COPY);
 #if defined(RO_NETWORK) && defined(E4_CONTROL)
-   if(e==ERR_OK){EthTxConsume(n);push_output();}
+   if(e==ERR_OK){
+    EthTxConsume(n);
+    eth_link.tx_written+=n;
+    outstanding+=n;
+    push_output();
+   }
    else if(e==ERR_MEM)eth_link.write_blocked_id=eth_link.tx_id;
 #else
    if(e==ERR_OK){EthTxConsume(n);tcp_output(peer);}
@@ -165,6 +196,7 @@ static void NetService(void){
    push_output();
   }
  }
+ if(peer)eth_link.stack_unsent=peer->unsent!=0;
 #endif
  if(peer && read_closed){
   (void)EthTxPeek(&length);

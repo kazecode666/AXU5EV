@@ -5,6 +5,7 @@
 /* Per TCP session. A completed reply is assembled, not necessarily delivered. */
 typedef struct {
     uint32_t received_id, completed_id, ipc_error_id, tx_id;
+    uint32_t session, mss, tx_bytes, tx_written, tx_acked, sndbuf_zero, stack_unsent;
     uint32_t write_blocked_id, output_error_id, tx_output_mem_errors, tx_output_retries;
     int output_error, retry_output;
 } EthLink;
