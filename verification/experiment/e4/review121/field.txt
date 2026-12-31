@@ -1,0 +1,12 @@
+sha256
+fault_428507339_1421147000_001.json d6c3875867112039610ac238730ad4d00bc4e448473fb38b11624133cd6dbe5e
+experiment.json 257a149a217dd266a1a72635c8ec5068865723eb41b5ad83c0085668902b88ed
+trend.csv 3ddb33159e0935b86e97e7353506c6e89cd9d5d5ef4741536d622096a8ea7c9f
+5339 rows. PC abs max 0.8 mm/s
+source sample tick elapsed_s delta_ms QEP speed_mm_s state step id_ref_a id_a
+PC 1420606000 14206055000 109.785 -108.2 37 0.8 7 1 0.46069997549057007 0.4823780059814453
+R5F 1421147000 14211465000 109.8932 0.0 3697 100 7 2 0.5 None
+PC 1421157000 14211565000 109.8952 2.0 3702 ? 11 0 ? ?
+alignment {'speed_um_s': 48800, 'state': 7, 'step': 1, 'sample': 1420997500, 'trip_enabled': 1}
+alignment {'speed_um_s': 100000, 'state': 7, 'step': 2, 'sample': 1421147000, 'trip_enabled': 1}
+peak A 0.41022008657455444 sum A -0.1748589277267456 elapsed from adoption 1.0296

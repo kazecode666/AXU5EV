@@ -1777,6 +1777,24 @@ int main(int argc, char **argv)
     startup();
     if (*name == 'a' && name[1] != 'b') {
         angle_case(atoi(name + 1));
+    } else if (!strncmp(name, "hold-edge", 9)) {
+        /* Synthetic last 50 intervals only. 018 has no raw high-rate history. */
+        const int sign = name[9] == '-' ? -1 : 1;
+        /* The fault IRQ exits before alignment bookkeeping. */
+        advance_frames(10295 + 1 - 50 - e4.align_frames);
+        for (unsigned i = 1; i <= 50; ++i) {
+            pl.feedback.raw_count += sign * 10;
+            advance_frames(1);
+            if (i < 50) assert(!e4.first_reason && um_s(drive.speed) == sign * (int)i * 2000);
+        }
+        const E4Peak p = e4.speed_peaks[7];
+        assert(!pl.io_enable && e4.state == E4_FAULT && e4.first_state == E4_ALIGNMENT);
+        assert(e4.first_reason == AX04B_STOP_SPEED && e4.first_speed_valid &&
+               e4.first_sample == pl.feedback.id && e4.first_v_limit_um_s == 100000 &&
+               e4.first_speed_um_s == sign * 100000 && p.speed_um_s == e4.first_speed_um_s);
+        assert(e4.align_frames == 10295 && p.valid && p.trip_enabled && p.sample == e4.first_sample && p.step == 2);
+        printf("PASS %s state=%u step=%u align_frames=%u trip=%d um/s sample=%u reason=%u\n",
+               name, p.state, p.step, e4.align_frames, p.speed_um_s, p.sample, e4.first_reason);
     } else if (!strncmp(name, "rise", 4) || !strncmp(name, "hold", 4) ||
                !strncmp(name, "drop", 4) || !strncmp(name, "switch", 6) ||
                !strncmp(name, "exit-speed", 10)) {

@@ -78,7 +78,7 @@ if __name__ == "__main__":
                          "precharge-fault-under", "precharge-fault-over", "precharge-fault-invalid",
                          "run-fault-under", "run-fault-over", "run-fault-invalid",
                          "cycle", "no-bus", "lost", "abort", "fault", "stop", "stage", "invalid", "timeout",
-                         "pending+", "pending-", "rise+", "rise-", "hold+", "hold-", "drop+", "drop-",
+                         "pending+", "pending-", "rise+", "rise-", "hold+", "hold-", "hold-edge+", "hold-edge-", "drop+", "drop-",
                          "switch+", "switch-", "exit-speed", "exit-speed-", "speed-over+", "speed-over-",
                          "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-run+", "speed-ready", "travel",
                          "ptp-stop", "ptp-fault", "ptp-loss",
