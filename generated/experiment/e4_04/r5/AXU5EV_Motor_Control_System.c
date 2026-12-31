@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'AXU5EV_Motor_Control_System'.
  *
- * Model version                  : 1.184
+ * Model version                  : 1.185
  * Simulink Coder version         : 26.2 (R2026b) 22-May-2026
- * C/C++ source code generated on : Thu Dec 31 13:20:58 2026
+ * C/C++ source code generated on : Thu Dec 31 14:43:10 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-R
@@ -1837,8 +1837,9 @@ void PL_Frame_IRQ(void)
           AXU5EV_Motor_Control_System_DW.armed = false;
         } else if (d == 0) {
           AXU5EV_Motor_Control_System_DW.armed = false;
-        } else if (profile_idx_2 !=
-                   AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE) {
+        } else if ((profile_idx_2 !=
+                    AXU5EV_Motor_Control_System_DW.v_ref_set_lim_z_DSTATE) &&
+                   ((double)d * profile_idx_2 > 0.0)) {
           AXU5EV_Motor_Control_System_DW.armed = false;
         } else if (AXU5EV_Motor_Control_System_DW.age == 0.0) {
           if (fabs(AXU5EV_Motor_Control_System_Y.speed_mm_s) > 1.0) {
