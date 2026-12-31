@@ -6,7 +6,7 @@
 
 ### d6/app23 当前配套
 
-协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `3ed24bd`。[清单](../../verification/experiment/e4/review120/r2/manifest.json) · [验证](../../verification/experiment/e4/review120/r2/README.md)。沿用下节的 PL、控制动作、保护和诊断。无新增寄存器。原硬件摘要 968149401。
+协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `0e18cec`。[清单](../../verification/experiment/e4/review120/r3/manifest.json) · [验证](../../verification/experiment/e4/review120/r3/README.md)。沿用下节的 PL、控制动作、保护和诊断。无新增寄存器。原硬件摘要 968149401。
 
 - TCP 独立调参动作 `command 34 0 0 kp ki L enable amp`、`command 35 0 0 kp_pos 0 0 0 0`。动作决定 E4Plan 联合体的内容，不带运动请求。模式和 selected_revision 为零。原 56 字节 E4Plan、168 字节 Call、184 字节 Request 不变。Snapshot 从偏移 2624 追加 E4Loops 272 字节。新 Snapshot 2896、Mailbox 3136。见[静态断言](../../firmware/a53_ro/link_ro.h)。两核需同版。
 - 受理返回 firmware_request_id 和该组 accepted_revision。分组暂存，尚未采用时同组新写入被拒绝。实际使用 ERT 在有效速度 / 位置拍报告的值，sample.loops 分列 speed 和 position 的 request、version、sample、tick、active。运动 command_revision 独立不变。取得有效反馈后可在 PWM 关闭时装载，无反馈时返回 NOT_READY。STOP、故障或断线先撤销输出，再取消未采用的组。两核按提交身份配对，不能混用首轮 app23。

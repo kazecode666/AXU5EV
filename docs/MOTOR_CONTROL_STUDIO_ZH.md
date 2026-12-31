@@ -12,15 +12,15 @@ Windows 桌面上位机通过单条 GEM3 TCP 连接控制器。请先核对设�
 
 ### E4 在线整定 · d6/app23
 
-[复测卡](../verification/experiment/e4/review120/CARD.md) · [速度参数](../verification/experiment/e4/review120/gain.png) · [速度环分解](../verification/experiment/e4/review120/terms.png) · [位置参数](../verification/experiment/e4/review120/position_gain.png) · [清单和回退](../verification/experiment/e4/review120/r2/README.md)
+[复测卡](../verification/experiment/e4/review120/CARD.md) · [速度参数](../verification/experiment/e4/review120/gain.png) · [速度环分解](../verification/experiment/e4/review120/terms.png) · [位置参数](../verification/experiment/e4/review120/position_gain.png) · [清单和回退](../verification/experiment/e4/review120/r3/README.md)
 
-当前为双核 `3ed24bd`、e4_04（1.183）、schema 9。沿用桌面快捷方式。app22 保留原功能并隐藏下列写入区。仅调参无需再次使能或对齐。
+当前为双核 `0e18cec`、e4_04（1.184）、schema 9。沿用桌面快捷方式。app22 保留原功能并隐藏下列写入区。仅调参无需再次使能或对齐。
 
 **断电再上电**　沿用同一台电脑、同一实验目录、连接地址与端口及匹配的 app23 配套。连接后由用户按原流程开反馈。控制器新启动、尚未使能且仍是未调过的初值时，Studio 分组自动恢复上次确认采用的参数。无需开记录、保存文件、导入或再次应用。看「本机自动恢复 · 已采用」、请求号和控制器采用列。[速度截图](../verification/experiment/e4/review120/r1/restore.png) · [位置截图](../verification/experiment/e4/review120/r1/restore-position.png)
 
-**切换实验目录**　切换本身不下发或自动恢复参数，控制器继续使用当前值。之后确认采用的速度组或位置组保存到新目录对应的本机设置。各目录的记录独立，未应用的草稿不会保存。切目录前的已采用值仍留在原目录对应的设置中。
+**切换实验目录**　切换本身不下发或自动恢复参数，控制器继续使用当前值。控制器确认采用后，速度组或位置组保存在提交时所在实验目录对应的本机设置中。各目录的记录独立，未应用的草稿不会保存。
 
-**普通重连**　先读板，已有整定的组沿用板上值。未确认或拒绝均看回读，软件不循环下发。草稿和待采用请求不会写入本机设置。换电脑、脱离 Studio 独立启动或无匹配记录时使用构建默认值。Studio 只保存速度五项和位置 Kp，不恢复运动、许可、继电器或控制器内部状态。
+**普通重连**　先读板，界面显示控制器实际值。若从 B 切回 A 后仅断开再连接，读到的 B 值不会覆盖 A 的记录。若本目录上次操作丢失回执，重连时按该组请求、版本和实际采用值核对。未确认或拒绝均看回读，软件不循环下发。草稿和待采用请求不会写入本机设置。换电脑、脱离 Studio 独立启动或无匹配记录时使用构建默认值。Studio 只保存速度五项和位置 Kp，不恢复运动、许可、继电器或控制器内部状态。
 
 1. 速度页的「草稿」输入 Kp、Ki、积分限幅正幅值 L 和单次起步补偿。速度增益为可运算的正有限数，支持键入和粘贴六位以上小数，箭头步长 0.001。L 范围 0.10～0.60 Apeak，补偿 0～0.10 Apeak，步长 0.01。位置页单独调 Kp，4～6 s⁻¹，步长 0.1。拖选、失焦和切页不会发送。
 2. 无有效反馈时可编辑，提示待反馈。STOP、故障或断线会撤销未采用的组。点击「应用参数」只写一次当前组。速度组在下一有效 1 ms 速度拍采用，位置组在 10 ms 位置拍采用。区分「已受理」「已装载 · 未闭环」和「闭环使用」。对照「控制器采用」及悬停显示的请求号、采样号、tick。拒绝后原参数继续生效。若未确认，重连先查回读，无自动重发。
