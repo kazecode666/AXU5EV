@@ -105,6 +105,7 @@ class LoopTuning(QWidget):
         self.bit = 1 if action == SPEED else 2
         self.defaults = [f[2] for f in self.fields]
         self.note, self.pending = "", None
+        self.recheck = None
         self.reset_session()
 
     def reset_session(self):
@@ -169,6 +170,7 @@ class LoopTuning(QWidget):
             self.dirty.clear()
             if defaults:
                 self.populate(values)
+        self.submitted = self.key, values
         self.pending = ()
         self.note = self.origin() + "已申请，等待受理"
         self.refresh(self.w.latest or {})
@@ -184,8 +186,26 @@ class LoopTuning(QWidget):
             self.status.setText(self.note)
 
     def interrupt(self):
+        if self.pending is not None:
+            # Keep only the evidence for a readback, never a request to replay.
+            self.recheck = self.submitted, self.pending, self.seen, self.w.identity["boot"], self.w.identity["net_boot"]
         self.cancel()
         self.reset_session()
+
+    def adoption_key(self, sample, pair, actual):
+        if self.pending == pair:
+            return self.submitted[0]
+        if self.recheck is None:
+            return None
+        (key, values), receipt, previous, boot, net_boot = self.recheck
+        self.recheck = None
+        if key != self.key or (boot, net_boot) != (sample["boot"], sample["net_boot"]):
+            return None
+        # With a lost receipt, match the next group version and the entire submission.
+        if receipt:
+            return key if receipt == pair else None
+        if pair[0] != previous[0] and pair[1] == previous[1] % 0xffffffff + 1 and actual == values:
+            return key
 
     def reply(self, reply, decision):
         if self.pending is None:
@@ -242,6 +262,7 @@ class LoopTuning(QWidget):
         if self.pending and self.pending != pair and not data.get("pending", 0) & self.bit:
             self.cancel()
         if tick and pair != self.seen and (self.pending is None or self.pending == pair):
+            save_key = self.adoption_key(sample, pair, actual)
             confirmed = self.pending == pair
             self.auto_pair = pair if confirmed and self.automatic else None
             if confirmed:
@@ -251,17 +272,17 @@ class LoopTuning(QWidget):
                 self.note = f"已重读控制器 v{pair[1]}"
             self.seen = pair
             self.populate(actual)
-            # A nonzero request/version comes from ERT, including after a lost reply.
-            # Never persist the unconfigured boot sample or any draft.
+            # An existing board version updates the display, not the directory settings.
             if all(pair):
                 self.checked = True
+            if save_key and all(pair):
                 try:
                     validate_tuning(self.action, actual)
                 except (ValueError, TypeError):
                     self.note = "控制器回读无效 · 未保存"
                     self.refresh(sample)
                     return
-                self.w.settings.setValue(self.key, json.dumps(actual))
+                self.w.settings.setValue(save_key, json.dumps(actual))
                 self.w.settings.sync()
                 if self.w.settings.status() != self.w.settings.Status.NoError:
                     self.note += " · 本机保存失败"
