@@ -101,6 +101,9 @@ class Library(QWidget):
         if folder:
             self.root = Path(folder)
             self.w.settings.setValue("experimentRoot", folder)
+            for box in self.w.loop_boxes.values():
+                if box.key:
+                    box.update_key()
             self.category.setToolTip(folder)
             self.scan(self.root)
             self.w.report(f"新实验目录 · {folder}")
@@ -322,8 +325,7 @@ class Library(QWidget):
         if trace and self.e.awaiting_download():
             w.report("请先保存上次捕获，再开始下一次。")
             return
-        from .experiments import Capture, snapshot, stamp
-        from time import monotonic
+        from .experiments import Capture
         worker, cap, root = w.worker, Capture(w), self.root
         n = self.category.currentIndex()
         category = f"{n+1:02}_{self.categories[n]}"
@@ -360,8 +362,7 @@ class Library(QWidget):
                 self.checkpoint(cap, "未开始 · 设备状态已变化")
                 self.fail("设备状态已变化，未开始记录")
                 return
-            cap.time, cap.start = stamp(), monotonic()
-            cap.params = snapshot(w)
+            cap.mark_start(w)
             cap.record.update(time=cap.time, snapshot=cap.params)
             cap.record["category"] = category.split("_", 1)[1]
             if trace:

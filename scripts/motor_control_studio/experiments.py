@@ -70,18 +70,23 @@ class Capture:
     """Lifetime of a PC file or a specific controller capture, never an input to control."""
 
     def __init__(self, w):
-        self.time = stamp()
-        self.start = monotonic()
-        self.params = snapshot(w)
-        self.evidence = Evidence(w.identity, existing=w.an706_panel.applied) if w.e4.active else None
-        if self.evidence:
-            self.evidence.begin_loops(w.latest)
+        self.mark_start(w)
         self.events = []
         self.count = 0
         self.duration = None
         self.capture_id = None
         self.last_tick = None
         self.applied = None
+
+    def mark_start(self, w):
+        # Refresh the same snapshot at the storage callback, before the first
+        # recorded sample. Earlier adoptions belong to the initial state.
+        self.time = stamp()
+        self.start = monotonic()
+        self.params = snapshot(w)
+        self.evidence = Evidence(w.identity, existing=w.an706_panel.applied) if w.e4.active else None
+        if self.evidence:
+            self.evidence.begin_loops(w.latest)
 
     def observe(self, sample):
         if self.duration is not None or sample["tick"] == self.last_tick:

@@ -292,7 +292,9 @@ def loop_match(sample):
         return False
     age = (sample["tick"] - l["tick"]) & TICK_MASK
     return (0 < age <= 50000 and frame_match(age, (sample["sample_id"] - l["sample"]) & 0xffffffff)
-            and l["revision"] == sample.get("command_revision")
+            # PAUSE can keep the mode and command revision while P0 has
+            # already adopted the withdrawal command (revision zero).
+            and l["revision"] != 0 and l["revision"] == sample.get("command_revision") == sample.get("adopted_revision")
             and sample.get("foc_reference_version") == sample.get("p0_version")
             and sample.get("p0_target") == sample["sample_id"])
 

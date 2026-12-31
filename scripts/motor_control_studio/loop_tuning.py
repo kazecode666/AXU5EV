@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QAbstractSpinBox, QCheckBox, QGridLayout, QLabel, 
 from scripts.motor_control_client import Action, Mode, validate_tuning
 from .panels import button, label
 from .style import set_alert
+from .telemetry import TICK_MASK, frame_match
 
 SPEED = Action.SPEED_CONFIG
 POSITION = Action.POSITION_CONFIG
@@ -122,6 +123,11 @@ class LoopTuning(QWidget):
         self.populate(self.defaults)
         if identity.get("e4_schema") != 9 or identity.get("read_only") or not power_ready(identity):
             return
+        self.update_key()
+
+    def update_key(self):
+        # A directory switch changes only where the next confirmation is stored.
+        identity = self.w.identity
         profile = [str(self.w.library.root.resolve()), self.w.host.text().strip().lower(),
                    self.w.port.value(), identity["application_id"], identity["pl_interface_id"],
                    identity["params"], identity["firmware_commit"]]
@@ -217,14 +223,20 @@ class LoopTuning(QWidget):
     def observe(self, sample):
         """Only an actual sample can confirm a request or start a restore."""
         if not self.available() or any(sample.get(k) != self.w.identity.get(k) for k in ("boot", "net_boot")):
+            self.ready = False
             return
         data = sample["loops"]
         group = self.group + "_"
         tick = data[group+"tick"]
         pair = data[group+"request"], data[group+"version"]
         actual = [data[k] for k in self.inputs]
-        self.ready = bool(tick and sample.get("qep_feedback_qualified") and sample.get("speed_valid")
-                          and 0 <= sample["tick"] - data["tick"] <= 50000)
+        # The diagnostic frame can precede the latest loop snapshot by one
+        # IRQ (an706_sample_fresh). The dq path still requires a later P0.
+        age = (sample["tick"] - data["tick"]) & TICK_MASK
+        ids = (sample["sample_id"] - data["sample"]) & 0xffffffff
+        fresh = ((age <= 50000 and frame_match(age, ids))
+                 or (age == (1 << 64) - 5000 and ids == (1 << 32) - 500))
+        self.ready = bool(tick and sample.get("qep_feedback_qualified") and sample.get("speed_valid") and fresh)
         if self.ready and self.note.startswith("待有效反馈"):
             self.note = ""
         if self.pending and self.pending != pair and not data.get("pending", 0) & self.bit:
