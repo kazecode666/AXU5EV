@@ -5,6 +5,7 @@ import csv
 import math
 from pathlib import Path
 import statistics
+from itertools import groupby
 import subprocess
 here=Path(__file__).resolve().parent
 args=argparse.ArgumentParser()
@@ -53,6 +54,15 @@ with (out/"results.csv").open("w",newline="") as file:
         assert len(row.split(","))==len(head) and int(row.split(",")[0])==c[0]
         w.writerow([c[-1],c[1],c[-3],c[-2],*row.split(",")])
 rows=list(csv.DictReader((out/"results.csv").open()))
+if opts.trace is not None:
+    with (out/"trace.csv").open() as source, (out/"alignment.csv").open("w",newline="") as target:
+        reader=csv.reader(source)
+        writer=csv.writer(target,lineterminator="\n")
+        writer.writerow(["n_first","n_last",*next(reader)[1:]])
+        for data,block in groupby((x for x in reader if int(x[0])<=42005),lambda x:x[1:]):
+            first=last=next(block)
+            for last in block: pass
+            writer.writerow([first[0],last[0],*data])
 if opts.one:
     print(rows[0]); raise SystemExit()
 from collections import Counter
@@ -65,3 +75,17 @@ for key,part in [("normal",rows[:228]),("stress",rows[228:836])]+[
           "deg", [statistics.median(err),err[math.ceil(.95*len(err))-1],max(err)] if err else [],
           "peak",*[round(max(abs(float(x[k])) for x in part),4) for k in
                    ("offset","span","path","vmax","imax","exit_v")])
+
+# The truth score comes from the object, never from the controller.
+assert len(rows)==2672
+assert all(x["truth"]=="1" and x["trip"]=="0" for x in rows if x["ok"]=="1")
+assert all(x["ok"]=="1" and x["frames"]=="42000" for x in rows[:228])
+assert all(x["ok"]=="0" for x in rows if x["fault"] in {"1","2","3","4","5","6","7","14","15"})
+assert all(float(x["offset"])==float(x["span"])==0 for x in rows if x["profile"] in ("edge+","edge-"))
+if not opts.prototype:
+    assert all(float(x["forward"])>0>float(x["back"]) and x["sat"]=="0" for x in rows[:228])
+    assert all(x["ok"]=="1" and float(x["forward"])*int(x["sign"])>0
+               for x in rows if x["fault"]=="16")
+    assert all(x["ok"]=="1" and abs(float(x["last_x"])-float(x["exit_x"]))<.1
+               for x in rows if x["fault"]=="17")
+print("PASS",len(rows),"cases")

@@ -87,7 +87,11 @@ int main(int argc,char **argv)
                 bias+=180*deg;
                 if (fixed(bias,32)!=fixed(th,32)) why=10;
             }
-            if (why) break;
+            if (why) {
+                if (id==monitor) fprintf(stderr,"%d,%u,%.8f,%.8f,%.6f,%.6f,%.17g,nan,%.8f,%.8f,nan,%d\n",
+                                         n,raw,x,v,d,q,bias,alpha,beta,why);
+                break;
+            }
             if (n<42000) assert(hypot(d,q)<=.50000001);
             if (n==30000) valid=1;
             const double phi=(init+12*x)*deg;
@@ -97,7 +101,12 @@ int main(int argc,char **argv)
                       fmax(fabs(lo),fabs(hi))<=3 && x0+lo> -110 && x0+hi<110;
             }
             /* At P0 the preceding current request uses this slot's QEP. */
-            double theta=n<=30000 ? 0 : fixed(xp*12*deg,32)+fixed(th,32);
+            int phase=(int)((int32_t)raw%30000);
+            if (phase<0) phase+=30000;
+            int64_t encoder=((int64_t)phase*943231700270LL+524288)>>20;
+            int64_t selected=encoder+(int64_t)llround(ldexp(fmod(th,360*deg),32));
+            if (selected >= 0x6487ed511LL) selected-=0x6487ed511LL;
+            double theta=n<=30000 ? 0 : selected*0x1p-32;
             if (n==42000) e=remainder((fault==PHASES ? 180-(theta+phi)/deg : (theta-phi)/deg),360);
             double al=a*cos(theta)-b*sin(theta),be=a*sin(theta)+b*cos(theta);
             if (fault==PHASES) be=-be;
@@ -110,7 +119,7 @@ int main(int argc,char **argv)
             beta+=((fault==GAIN ? .85 : 1)*be-beta)*(1-exp(-.5));
             double force=kf*(-alpha*sin(phi)+beta*cos(phi));
             if (id==monitor)
-                fprintf(stderr,"%d,%u,%.8f,%.8f,%.6f,%.6f,%.10f,%.10f,%.8f,%.8f,%.8f,%d\n",
+                fprintf(stderr,"%d,%u,%.8f,%.8f,%.6f,%.6f,%.17g,%.17g,%.8f,%.8f,%.8f,%d\n",
                         n,raw,x,v,d,q,bias,theta,alpha,beta,force,why);
             a=fixed(d,24); b=fixed(q,24); th=bias;
             double ext=load+(fault==COG ? 1.5 : cog)*sin(x*2*180*deg/5);

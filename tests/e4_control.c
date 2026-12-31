@@ -596,14 +596,15 @@ static void startup(void)
  * receipt at entry, final HOLD, DROP and pending DONE respectively. */
 static void alignment_guard(const char *name)
 {
-    const unsigned cuts[] = {550, 16550, 30100, MC_ALIGN_N - 1};
+    const unsigned cuts[] = {550, 10550, 16550, 22550, 30100, 40100, MC_ALIGN_N - 1};
+    const unsigned stage[] = {1, 2, 2, 2, 3, 3, 4};
     const unsigned cut = (unsigned)(name[6] - '0');
     const char *event = name + 8;
-    assert(cut < 4 && name[7] == '-');
+    assert(cut < 7 && name[7] == '-');
     startup();
     advance_frames(cuts[cut] - e4.align_frames);
     assert(e4.state == E4_ALIGNMENT && safety.armed && !aligned);
-    assert(latest.alignment_state == cut + 1 && pending_done == (cut == 3));
+    assert(latest.alignment_state == stage[cut] && pending_done == (cut == 6));
     StopReason reason = AX04B_STOP_NONE;
     if (!strcmp(event, "stop")) ok(AX05A_STOP);
     else if (!strcmp(event, "disconnect")) mbdl4_disconnected();
@@ -616,6 +617,9 @@ static void alignment_guard(const char *name)
     } else if (!strcmp(event, "current")) {
         test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
         reason = AX04B_STOP_PHASE_CURRENT;
+    } else if (!strcmp(event, "overrun")) {
+        ++fixture_overruns;
+        reason = AX04B_STOP_OVERRUN;
     } else if (!strcmp(event, "p0")) {
         ++pl.version;
         reason = AX04B_STOP_STAGE;
@@ -880,6 +884,28 @@ static void angle_case(int degrees)
            degrees, p->bias, error, p->path, p->seen);
     assert(e4.state == E4_READY && aligned && e4.angle_switched && e4.alignment_exit_ok);
     assert(fabs(error) < 0.523599 && p->seen == 63 && !p->error);
+    /* Independently check every adopted word including all zero slots.
+     * First PWM receipt carries chart n=0. DONE follows its 42000 slots. */
+    const unsigned start[] = {500,10500,16500,22500,30050,40050};
+    const double ud[] = {1,-1,0,0,.7,.7}, uq[] = {0,0,1,-1,.7,.7};
+    const unsigned zero = p->version[0] - packets[0][10] - start[0];
+    printf("P0 packets=%u origin=%u\n", packet_count, zero);
+    assert(zero == 0 && packet_count > MC_ALIGN_N);
+    for (unsigned n=0; n<=MC_ALIGN_N; ++n) {
+        const uint32_t *a = packets[n+zero];
+        double d=0, q=0;
+        for (unsigned j=0; j<6; ++j) {
+            const unsigned t = n-start[j], width = j<4 ? 120 : 180;
+            if (t >= width) continue;
+            const double current = .025*fmin(20,fmin(t,width-t));
+            d=current*ud[j]; q=current*uq[j];
+            if (!t) assert(a[10] == p->version[j] && (int32_t)(a[0]-a[1]) == p->count[j]);
+        }
+        assert(!a[2] && (int32_t)a[3] == lround(d*0x1p24) && (int32_t)a[4] == lround(q*0x1p24));
+        assert(!!(a[9] & AX04B_FIXED_ANGLE) == (n<30000) && !(a[9] & E4_TEST_ANGLE));
+        assert(a[10] == packets[zero][10] + n);
+        if (n>=30000) assert(ax04b_join_words(a[7],a[8]) == (uint64_t)llround(p->bias*0x1p32));
+    }
     for (unsigned i = 0; i < 6; ++i) {
         printf("window %u start=%d R=%d id=%u version=%u\n", i, p->count[i],
                p->response[i], p->sample[i], p->version[i]);
@@ -1663,6 +1689,23 @@ int main(int argc, char **argv)
     calibrate();
     if (!strcmp(name, "five-modes") || !strncmp(name, "servo-", 6)) test_peak = 0x80000000u | (3355443u << 4);
     if (!strncmp(name, "servo-", 6)) { servo_case(name); return 0; }
+    if (!strncmp(name, "expire-", 7)) {
+        const unsigned end[] = {7000,16550,30100,40100,MC_ALIGN_N};
+        const unsigned cut = name[7]-'0';
+        startup();
+        assert(cut < 5 && MC_HEARTBEAT_N == 5000);
+        advance_frames(end[cut] - MC_HEARTBEAT_N - e4.align_frames);
+        t11_status_received();
+        for (unsigned i = 0; i < MC_HEARTBEAT_N; ++i) {
+            frame(true);
+            assert(!aligned && safety.armed == (i+1 < MC_HEARTBEAT_N));
+        }
+        assert(e4.first_reason == AX04B_STOP_HOST_TIMEOUT && !pl.io_enable);
+        advance_frames(20);
+        assert(!aligned && !safety.armed && !referenced);
+        printf("PASS %s 5000 frames reason=%u\n", name, e4.first_reason);
+        return 0;
+    }
     if (!strcmp(name, "blocked") || !strcmp(name, "bias-corrupt")) {
         fixture_locked = !strcmp(name, "blocked");
         startup();
