@@ -1,0 +1,249 @@
+audit.log
+guard-0-stop n=550 first=0 armed=0 io=0 aligned=0
+guard-0-disconnect n=550 first=0 armed=0 io=0 aligned=0
+guard-0-feedback n=550 first=15 armed=0 io=0 aligned=0
+guard-0-travel n=550 first=12 armed=0 io=0 aligned=0
+guard-0-current n=550 first=13 armed=0 io=0 aligned=0
+guard-0-p0 n=550 first=18 armed=0 io=0 aligned=0
+guard-0-reset n=550 first=6 armed=0 io=0 aligned=0
+guard-0-overrun n=550 first=4 armed=0 io=0 aligned=0
+guard-1-stop n=10550 first=0 armed=0 io=0 aligned=0
+guard-1-disconnect n=10550 first=0 armed=0 io=0 aligned=0
+guard-1-feedback n=10550 first=15 armed=0 io=0 aligned=0
+guard-1-travel n=10550 first=12 armed=0 io=0 aligned=0
+guard-1-current n=10550 first=13 armed=0 io=0 aligned=0
+guard-1-p0 n=10550 first=18 armed=0 io=0 aligned=0
+guard-1-reset n=10550 first=6 armed=0 io=0 aligned=0
+guard-1-overrun n=10550 first=4 armed=0 io=0 aligned=0
+guard-2-stop n=16550 first=0 armed=0 io=0 aligned=0
+guard-2-disconnect n=16550 first=0 armed=0 io=0 aligned=0
+guard-2-feedback n=16550 first=15 armed=0 io=0 aligned=0
+guard-2-travel n=16550 first=12 armed=0 io=0 aligned=0
+guard-2-current n=16550 first=13 armed=0 io=0 aligned=0
+guard-2-p0 n=16550 first=18 armed=0 io=0 aligned=0
+guard-2-reset n=16550 first=6 armed=0 io=0 aligned=0
+guard-2-overrun n=16550 first=4 armed=0 io=0 aligned=0
+guard-3-stop n=22550 first=0 armed=0 io=0 aligned=0
+guard-3-disconnect n=22550 first=0 armed=0 io=0 aligned=0
+guard-3-feedback n=22550 first=15 armed=0 io=0 aligned=0
+guard-3-travel n=22550 first=12 armed=0 io=0 aligned=0
+guard-3-current n=22550 first=13 armed=0 io=0 aligned=0
+guard-3-p0 n=22550 first=18 armed=0 io=0 aligned=0
+guard-3-reset n=22550 first=6 armed=0 io=0 aligned=0
+guard-3-overrun n=22550 first=4 armed=0 io=0 aligned=0
+guard-4-stop n=30100 first=0 armed=0 io=0 aligned=0
+guard-4-disconnect n=30100 first=0 armed=0 io=0 aligned=0
+guard-4-feedback n=30100 first=15 armed=0 io=0 aligned=0
+guard-4-travel n=30100 first=12 armed=0 io=0 aligned=0
+guard-4-current n=30100 first=13 armed=0 io=0 aligned=0
+guard-4-p0 n=30100 first=18 armed=0 io=0 aligned=0
+guard-4-reset n=30100 first=6 armed=0 io=0 aligned=0
+guard-4-overrun n=30100 first=4 armed=0 io=0 aligned=0
+guard-5-stop n=40100 first=0 armed=0 io=0 aligned=0
+guard-5-disconnect n=40100 first=0 armed=0 io=0 aligned=0
+guard-5-feedback n=40100 first=15 armed=0 io=0 aligned=0
+guard-5-travel n=40100 first=12 armed=0 io=0 aligned=0
+guard-5-current n=40100 first=13 armed=0 io=0 aligned=0
+guard-5-p0 n=40100 first=18 armed=0 io=0 aligned=0
+guard-5-reset n=40100 first=6 armed=0 io=0 aligned=0
+guard-5-overrun n=40100 first=4 armed=0 io=0 aligned=0
+guard-6-stop n=41999 first=0 armed=0 io=0 aligned=0
+guard-6-disconnect n=41999 first=0 armed=0 io=0 aligned=0
+guard-6-feedback n=41999 first=15 armed=0 io=0 aligned=0
+guard-6-travel n=41999 first=12 armed=0 io=0 aligned=0
+guard-6-current n=41999 first=13 armed=0 io=0 aligned=0
+guard-6-p0 n=41999 first=18 armed=0 io=0 aligned=0
+guard-6-reset n=41999 first=6 armed=0 io=0 aligned=0
+guard-6-overrun n=41999 first=4 armed=0 io=0 aligned=0
+PASS expire-0 5000 frames reason=11
+PASS expire-1 5000 frames reason=11
+PASS expire-2 5000 frames reason=11
+PASS expire-3 5000 frames reason=11
+PASS expire-4 5000 frames reason=11
+PASS blocked reason=18 detail=25
+PASS bias-corrupt reason=9 detail=0
+PASS servo-handoff+ first RUN=21633500 speed=100000
+PASS servo-handoff- first RUN=21633500 speed=-100000
+PASS position reentry, x=0.802 v_ref=-0.100
+PASS lost 5000 frames
+PASS speed-over+ speed 99.8, trip=100200 um/s sample=22386000
+PASS speed-over- speed 99.8, trip=-100200 um/s sample=22386000
+ANGLE 0 bias=6.250303 error=-0.032882 path=1272 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=0 id=883000 version=513
+window 1 start=0 R=0 id=5883000 version=10513
+window 2 start=0 R=92 id=8883000 version=16513
+window 3 start=314 R=-92 id=11883000 version=22513
+window 4 start=1 R=131 id=15658000 version=30063
+window 5 start=324 R=130 id=20658000 version=40063
+ANGLE 5 bias=6.250617 error=-0.119834 path=1133 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=0 id=883000 version=513
+window 1 start=0 R=0 id=5883000 version=10513
+window 2 start=0 R=91 id=8883000 version=16513
+window 3 start=311 R=-91 id=11883000 version=22513
+window 4 start=4 R=112 id=15658000 version=30063
+window 5 start=262 R=112 id=20658000 version=40063
+ANGLE 15 bias=0.033653 error=-0.228146 path=943 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=-6 id=883000 version=513
+window 1 start=-6 R=5 id=5883000 version=10513
+window 2 start=0 R=88 id=8883000 version=16513
+window 3 start=291 R=-85 id=11883000 version=22513
+window 4 start=9 R=88 id=15658000 version=30063
+window 5 start=188 R=88 id=20658000 version=40063
+ANGLE 45 bias=0.786236 error=0.000838 path=1276 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=-57 id=883000 version=513
+window 1 start=-149 R=55 id=5883000 version=10513
+window 2 start=-8 R=57 id=8883000 version=16513
+window 3 start=141 R=-55 id=11883000 version=22513
+window 4 start=0 R=137 id=15658000 version=30063
+window 5 start=348 R=137 id=20658000 version=40063
+ANGLE 90 bias=1.603678 error=0.032882 path=1370 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=-92 id=883000 version=513
+window 1 start=-314 R=92 id=5883000 version=10513
+window 2 start=-1 R=0 id=8883000 version=16513
+window 3 start=-1 R=0 id=11883000 version=22513
+window 4 start=-1 R=143 id=15658000 version=30063
+window 5 start=371 R=143 id=20658000 version=40063
+ANGLE 180 bias=3.174475 error=0.032882 path=1370 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=0 id=883000 version=513
+window 1 start=0 R=0 id=5883000 version=10513
+window 2 start=0 R=-92 id=8883000 version=16513
+window 3 start=-314 R=92 id=11883000 version=22513
+window 4 start=-1 R=143 id=15658000 version=30063
+window 5 start=371 R=143 id=20658000 version=40063
+ANGLE -90 bias=4.679507 error=-0.032882 path=1272 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=92 id=883000 version=513
+window 1 start=314 R=-92 id=5883000 version=10513
+window 2 start=1 R=0 id=8883000 version=16513
+window 3 start=1 R=0 id=11883000 version=22513
+window 4 start=1 R=131 id=15658000 version=30063
+window 5 start=324 R=130 id=20658000 version=40063
+
+auditpair.log
+PROBE {"seen": 63, "error": 0, "low": 0, "high": 646, "path": 1272, "theta": 6.250512743582252, "bias": 6.250303304072013, "windows": [[0, 0, 3607000, 5631], [0, 0, 8607000, 15631], [0, 92, 11607000, 21631], [314, -92, 14607000, 27631], [1, 131, 18382000, 35181], [324, 130, 23382000, 45181]]}
+CONTINUOUS {(1, 1)} 57070 [0, 1, 3, 7, 3, 1, 3, 7, 3, 1, 3, 7, 3, 1, 0]
+PASS queued STOP preempted CONTACT during TX
+PASS R5_COMMIT_MISMATCH STOP effective, mixed reboot blocked, correct reconnect 0cfc22851cc3dfe27497735e5de9479b4dc7acb032ce8b930ee3577d59b6b3a2 1161035786
+PASS R5_COMMIT_MISSING STOP effective, mixed reboot blocked, correct reconnect 0cfc22851cc3dfe27497735e5de9479b4dc7acb032ce8b930ee3577d59b6b3a2 1161035786
+PASS mismatched R5 rejected
+
+xsim.log
+PASS d6 P0 encoder+selector rows=43001 latency=33
+
+guiFinal.log
+test_alignment_heartbeat_phase (test_e4_studio.E4Studio.test_alignment_heartbeat_phase) ... ok
+test_app15_readonly_stop (test_e4_studio.E4Studio.test_app15_readonly_stop) ... ok
+test_app16_readonly_stop (test_e4_studio.E4Studio.test_app16_readonly_stop) ... ok
+test_app18_readonly_stop (test_e4_studio.E4Studio.test_app18_readonly_stop) ... ok
+test_app19_readonly_stop (test_e4_studio.E4Studio.test_app19_readonly_stop) ... ok
+test_app20_readonly_stop (test_e4_studio.E4Studio.test_app20_readonly_stop) ... ok
+test_app21_readonly_stop (test_e4_studio.E4Studio.test_app21_readonly_stop) ... ok
+test_broken_epoch_requires_stop (test_e4_studio.E4Studio.test_broken_epoch_requires_stop) ... ok
+test_debug_pause_ownership (test_e4_studio.E4Studio.test_debug_pause_ownership) ... ok
+test_default_ack_fault_new_feedback (test_e4_studio.E4Studio.test_default_ack_fault_new_feedback) ... ok
+test_default_both_low_requires_stop (test_e4_studio.E4Studio.test_default_both_low_requires_stop) ... ok
+test_default_c_studio (test_e4_studio.E4Studio.test_default_c_studio) ... ok
+test_default_denied_and_stop (test_e4_studio.E4Studio.test_default_denied_and_stop) ... ok
+test_default_direct_high_requires_lamp (test_e4_studio.E4Studio.test_default_direct_high_requires_lamp) ... ok
+test_default_erru_low_requires_stop (test_e4_studio.E4Studio.test_default_erru_low_requires_stop) ... ok
+test_default_feedback_lost_before_lamp (test_e4_studio.E4Studio.test_default_feedback_lost_before_lamp) ... ok
+test_default_feedback_restart_cancels_apply (test_e4_studio.E4Studio.test_default_feedback_restart_cancels_apply) ... ok
+test_default_recurrent_low_cancels_lamp (test_e4_studio.E4Studio.test_default_recurrent_low_cancels_lamp) ... ok
+test_default_spontaneous_high_cancels_reset (test_e4_studio.E4Studio.test_default_spontaneous_high_cancels_reset) ... ok
+test_disconnect_history (test_e4_studio.E4Studio.test_disconnect_history) ... ok
+test_exit_warning_and_pwm (test_e4_studio.E4Studio.test_exit_warning_and_pwm) ... ok
+test_fault_and_stop_preemption (test_e4_studio.E4Studio.test_fault_and_stop_preemption) ... ok
+test_first_speed_validity (test_e4_studio.E4Studio.test_first_speed_validity) ... ok
+test_hold_and_exit (test_e4_studio.E4Studio.test_hold_and_exit) ... ok
+test_interrupted_fixed_current (test_e4_studio.E4Studio.test_interrupted_fixed_current) ... ok
+test_interrupted_voltage (test_e4_studio.E4Studio.test_interrupted_voltage) ... ok
+test_narrow_disconnect (test_e4_studio.E4Studio.test_narrow_disconnect) ... ok
+test_old_pair_status_and_stop (test_e4_studio.E4Studio.test_old_pair_status_and_stop) ... ok
+test_permit_no_late_arm (test_e4_studio.E4Studio.test_permit_no_late_arm) ... ok
+test_permit_single_click_after_clear (test_e4_studio.E4Studio.test_permit_single_click_after_clear) ... ok
+test_position_rejected_update (test_e4_studio.E4Studio.test_position_rejected_update) ... ok
+test_position_start_hold (test_e4_studio.E4Studio.test_position_start_hold) ... ok
+test_precharge_end (test_e4_studio.E4Studio.test_precharge_end) ... ok
+test_probe_history_and_failure (test_e4_studio.E4Studio.test_probe_history_and_failure) ... ok
+test_ready_end (test_e4_studio.E4Studio.test_ready_end) ... ok
+test_rejected_selection (test_e4_studio.E4Studio.test_rejected_selection) ... ok
+test_request_progress (test_e4_studio.E4Studio.test_request_progress) ... ok
+test_reset_binds_continuous_fault (test_e4_studio.E4Studio.test_reset_binds_continuous_fault) ... ok
+test_run_end (test_e4_studio.E4Studio.test_run_end) ... ok
+test_short_exit_warning (test_e4_studio.E4Studio.test_short_exit_warning) ... ok
+test_short_heartbeat_evidence (test_e4_studio.E4Studio.test_short_heartbeat_evidence) ... ok
+test_stale_live_feedback (test_e4_studio.E4Studio.test_stale_live_feedback) ... ok
+test_stop_after_fragment (test_e4_studio.E4Studio.test_stop_after_fragment) ... ok
+test_stop_during_enable (test_e4_studio.E4Studio.test_stop_during_enable) ... ok
+test_archive (test_e4_layout.Layout.test_archive) ... ok
+test_local_layout (test_e4_layout.Layout.test_local_layout) ... ok
+test_menus (test_e4_layout.Layout.test_menus) ... ok
+test_replay_signals (test_e4_layout.Layout.test_replay_signals) ... ok
+test_restore (test_e4_layout.Layout.test_restore) ... ok
+test_speed (test_e4_layout.Layout.test_speed) ... ok
+test_automatic_selection_uses_only_latest_stable_segment (test_ch5.Ch5.test_automatic_selection_uses_only_latest_stable_segment) ... ok
+test_feedback_phase_sum_is_diagnostic_only (test_ch5.Ch5.test_feedback_phase_sum_is_diagnostic_only) ... ok
+test_independent_zero_does_not_override_adc_clipping (test_ch5.Ch5.test_independent_zero_does_not_override_adc_clipping) ... ok
+test_interruptions_split_intervals (test_ch5.Ch5.test_interruptions_split_intervals) ... ok
+test_invalid_boot_or_incomplete_archive_never_authorizes (test_ch5.Ch5.test_invalid_boot_or_incomplete_archive_never_authorizes) ... ok
+test_measured_gain_and_corrupt_record_recovery (test_ch5.Ch5.test_measured_gain_and_corrupt_record_recovery) ... ok
+test_measured_gain_retains_both_residuals (test_ch5.Ch5.test_measured_gain_retains_both_residuals) ... ok
+test_missing_or_inconsistent_evidence (test_ch5.Ch5.test_missing_or_inconsistent_evidence) ... ok
+test_observed_statistics (test_ch5.Ch5.test_observed_statistics) ... ok
+test_only_matching_measurements_can_be_reused_without_permission (test_ch5.Ch5.test_only_matching_measurements_can_be_reused_without_permission) ... ok
+test_p3_requires_confirmed_relay_only (test_ch5.Ch5.test_p3_requires_confirmed_relay_only) ... ok
+test_rejected_third_point_never_refits (test_ch5.Ch5.test_rejected_third_point_never_refits) ... ok
+test_relative_error_is_signed_and_advisory_within_coarse_limit (test_ch5.Ch5.test_relative_error_is_signed_and_advisory_within_coarse_limit) ... ok
+test_two_point_preview_then_independent_verification (test_ch5.Ch5.test_two_point_preview_then_independent_verification) ... ok
+test_unspecified_chain_is_not_a_wildcard_and_adc_range_still_matters (test_ch5.Ch5.test_unspecified_chain_is_not_a_wildcard_and_adc_range_still_matters) ... ok
+test_zero_polarity_duplicate_clipping_and_quantization (test_ch5.Ch5.test_zero_polarity_duplicate_clipping_and_quantization) ... ok
+test_app15_rollback (test_e4_handshake.Handshake.test_app15_rollback) ... ok
+test_app16_rollback (test_e4_handshake.Handshake.test_app16_rollback) ... ok
+test_app17_rollback (test_e4_handshake.Handshake.test_app17_rollback) ... ok
+test_app22_rollback (test_e4_handshake.Handshake.test_app22_rollback) ... ok
+test_app5_reader_with_app4_header (test_e4_handshake.Handshake.test_app5_reader_with_app4_header) ... ok
+test_prior_abi_timeout_and_reconnect (test_e4_handshake.Handshake.test_prior_abi_timeout_and_reconnect) ... ok
+test_tuning_lost_receipt (test_e4_handshake.Handshake.test_tuning_lost_receipt) ... ok
+Ran 73 tests in 190.184s
+OK
+
+servoFinal.log
+PASS app24 servo mask=23 version=3 G24=57638 B16=16013616 PREPARE ready
+WIRE speed drive-heartbeat [49, 843, 843, 843] roundtrip [49, 0.173, 0.672, 1.864] queue [49, 0.561, 1.277, 2.033] gap [48, 80.5, 81.378, 81.785]
+WIRE speed sample [40, 5971, 5971, 5971] roundtrip [40, 0.643, 1.084, 1.662] queue [40, 0.65, 1.348, 1.683] gap [39, 101.652, 102.527, 103.832]
+WIRE speed diagnostics [3, 4220, 4220, 4220] roundtrip [3, 1.272, 1.272, 1.706] queue [3, 0.712, 0.712, 1.049] gap [2, 1091.719, 1091.719, 1097.353]
+PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END
+Ran 1 test in 35.909s
+OK
+
+version.log
+PASS ae7901f72908a1dfedb86450e78908234f4e22a1 PREPARE blocked locally STOP accepted
+PASS 709bf5f0c4a33bf40860f6ad9aa734266adbcf12 matched STOP accepted
+
+old-version.log
+PASS ae7901f72908a1dfedb86450e78908234f4e22a1 matched STOP accepted
+
+old-new.log
+expected reject E4 双核固件版本缺失或不匹配，请核对工作区
+PASS direct STOP after handshake rejection on separately opened loopback transport
+
+app24b.log
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity 0cfc22851cc3dfe27497735e5de9479b4dc7acb032ce8b930ee3577d59b6b3a2 PL 968149401 trip_ready True
+network loaded commit 709bf5f0c4a33bf40860f6ad9aa734266adbcf12
+AArch64 0x10000000 c6a07f57fb7598e7a6f6ba3b0c78217e4b4d009e302a3d8f641b745e4904b4b9
+control loaded commit 709bf5f0c4a33bf40860f6ad9aa734266adbcf12
+ARM 0x3c 966e8dedb347a1dd361fc56d69f5b6149cc8889caa72171f2074d4e551397910
+PASS
+MIL R2026b compare_r2 build2 / case 34
+locked 0 frames 43010 references 8 max_abs 0 done 1
+locked 1 frames 43010 references 8 max_abs 0 done 0
+Generated C through ax04_control_mex build1 + build2, identical numeric reports
+PASS IRQ 220845 checks 215300

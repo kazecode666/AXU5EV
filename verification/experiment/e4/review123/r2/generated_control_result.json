@@ -1,0 +1,152 @@
+{
+  "status": "PASS",
+  "checks": 215300,
+  "irq_calls": 220845,
+  "frame_cases_irq_calls": 147,
+  "speed_history_entries": 51,
+  "speed_intervals": 50,
+  "speed_test_mm_s": 100,
+  "cases": "normal frames, duplicate and duplicate-clear rejection, gap/reacquisition, active-low fault, REL/EN enable, F_Reset inhibit, explicit clear, PI reset, soft/hard travel, four-vector alignment, locked rejection and held bias, permission-denied start, explicit restart, final-sample safety priority, duplicate/invalid-frame safety, non-real-time service",
+  "hardware": "HW_BINDING_PENDING",
+  "board": "BOARD_NOT_RUN",
+  "source": "Exact ARM Cortex-R generated C through transport-only MEX",
+  "travel": {
+    "status": "PASS",
+    "cases": [
+      {
+        "kind": "soft",
+        "position_count": 110001,
+        "request_mm_s": 0.5,
+        "expected_safe_mm_s": 0,
+        "actual_safe_mm_s": 0,
+        "status": "PASS"
+      },
+      {
+        "kind": "soft",
+        "position_count": 110001,
+        "request_mm_s": -0.5,
+        "expected_safe_mm_s": -0.5,
+        "actual_safe_mm_s": -0.5,
+        "status": "PASS"
+      },
+      {
+        "kind": "soft",
+        "position_count": -110001,
+        "request_mm_s": -0.5,
+        "expected_safe_mm_s": 0,
+        "actual_safe_mm_s": 0,
+        "status": "PASS"
+      },
+      {
+        "kind": "soft",
+        "position_count": -110001,
+        "request_mm_s": 0.5,
+        "expected_safe_mm_s": 0.5,
+        "actual_safe_mm_s": 0.5,
+        "status": "PASS"
+      },
+      {
+        "kind": "hard",
+        "position_count": 120000,
+        "returned_count": 100000,
+        "pi_reset_kept_fault": true,
+        "init_reset_kept_fault": true,
+        "explicit_clear_recovered": true,
+        "status": "PASS"
+      },
+      {
+        "kind": "hard",
+        "position_count": -120000,
+        "returned_count": -100000,
+        "pi_reset_kept_fault": true,
+        "init_reset_kept_fault": true,
+        "explicit_clear_recovered": true,
+        "status": "PASS"
+      }
+    ],
+    "irq_calls": 5490,
+    "source": "Exact experiment-generated C normal entry",
+    "soft_direction_threshold_mm_s": 0,
+    "hardware": "HW_BINDING_PENDING",
+    "board": "BOARD_NOT_RUN"
+  },
+  "alignment": {
+    "status": "PASS",
+    "cases": [
+      "normal",
+      "locked",
+      "last_reset",
+      "last_invalid",
+      "last_duplicate"
+    ],
+    "irq_calls": 215025,
+    "safety": {
+      "checks": 215025
+    },
+    "source": "R2 external IRQ, held QEP and terminal interruptions"
+  },
+  "feedback": {
+    "status": "PASS",
+    "cases": [
+      {
+        "name": "forward_uint32_count_wrap",
+        "frames": 61,
+        "initial_sample_id": 0,
+        "initial_sample_tick": 0,
+        "last_sample_id": 30000,
+        "last_sample_tick": 300000,
+        "final_count": 350,
+        "speed_mm_s": 100,
+        "status": "PASS"
+      },
+      {
+        "name": "reverse_uint32_count_wrap",
+        "frames": 61,
+        "initial_sample_id": 0,
+        "initial_sample_tick": 0,
+        "last_sample_id": 30000,
+        "last_sample_tick": 300000,
+        "final_count": -350,
+        "speed_mm_s": -100,
+        "status": "PASS"
+      },
+      {
+        "name": "frame_id_and_uint64_tick_wrap",
+        "frames": 61,
+        "initial_sample_id": 4294967046,
+        "initial_sample_tick": 18446744073709549116,
+        "last_sample_id": 29750,
+        "last_sample_tick": 297500,
+        "final_count": 600,
+        "speed_mm_s": 100,
+        "status": "PASS"
+      }
+    ],
+    "checks": 183,
+    "irq_calls": 183,
+    "source": "Exact experiment-generated C normal external entry"
+  },
+  "initialization": {
+    "status": "PASS",
+    "before_first_irq": true,
+    "reference_commit": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+    ],
+    "drive_outputs": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ],
+    "reference_version": 0,
+    "service_count": 0
+  }
+}
