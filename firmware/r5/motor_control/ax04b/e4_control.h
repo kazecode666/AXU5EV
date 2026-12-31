@@ -44,6 +44,13 @@ static struct {
     double speed, speed_ref;
 } drive;
 
+/* Bit 3 is the PWM output readback, including the 55 -> 63 transition.
+ * e4_adoption validates the receipt and handles takeover before measurement. */
+static double speed_trip_limit(void)
+{
+    return (drive.stage_readback & 8u) && e4.state != E4_ALIGNMENT ? MC_V_TRIP : 0.0;
+}
+
 static bool ptp_active(void)
 {
     return e4.ptp.phase == PTP_MOVING || e4.ptp.phase == PTP_DWELL;
@@ -286,7 +293,7 @@ static void e4_exit_command(Ax04bCommand *c)
 static StopReason e4_adoption(uint32_t status, uint64_t tick)
 {
     if (!drive.expect) return AX04B_STOP_NONE;
-    const uint32_t d = mbdl4_status() & 127u;
+    const uint32_t d = drive.stage_readback;
     const uint32_t stage = drive.sent;
     const bool first_pwm = stage == 7 && drive.adopted != 7;
     const bool last = e4.state == E4_STOPPING && !stage;
@@ -294,7 +301,6 @@ static StopReason e4_adoption(uint32_t status, uint64_t tick)
     if (!(status & AX04B_ACTIVE_VALID) || read_rt(AX04B_APPLIED_TARGET) != drive.id ||
         read_rt(AX04B_APPLIED_VERSION) != drive.version ||
         (d != expected && !(first_pwm && d == 55u))) return AX04B_STOP_STAGE;
-    drive.stage_readback = (uint8_t)d;
     if (first_pwm && drive.sent_mode == AX05A_ALIGNMENT) drive.alignment_start_id = drive.id;
     drive.first_pwm = first_pwm;
     drive.adopted = stage;
@@ -553,7 +559,7 @@ static void e4_record_peak(const Ax04bModelResult *r)
     E4Peak *p = &e4.speed_peaks[index];
     const int32_t speed = um_s(r->speed_mm_s);
     if (speed != INT32_MIN && (!p->valid || abs(speed) > abs(p->speed_um_s)))
-        *p = (E4Peak){speed, drive.id, e4.state, step, 1, 1};
+        *p = (E4Peak){speed, drive.id, e4.state, step, speed_trip_limit() > 0.0, 1};
 }
 
 static uint32_t next_revision(void);
@@ -859,9 +865,15 @@ static bool e4_mode_ready(uint32_t mode)
     }
 }
 
+/* The amplitude exception must not grant a new start at high speed. */
+static bool e4_start_feedback(void)
+{
+    return feedback_safe && fabs(drive.speed) < MC_V_TRIP;
+}
+
 static bool e4_enter_power(void)
 {
-    return MC_TRIP_READY && feedback_safe && e4.state == E4_PRECHARGE &&
+    return MC_TRIP_READY && e4_start_feedback() && e4.state == E4_PRECHARGE &&
         (e4.flags & E4_BUS_VALID) && (e4.flags & E4_CALIBRATED) &&
         travel_allowed(AX05A_ALIGNMENT, last_feedback.raw_count) &&
         !safety.stop_pending && !trip_latch && !safety.armed;
@@ -1226,7 +1238,7 @@ static Ax05aDecision e4_special(Ax05aRequest const *req, uint32_t status, uint32
             req->iq_a || req->position_mm || req->speed_mm_s || req->fine_phase_rad)
             return AX05A_BAD_REQUEST;
         if (!safety.armed || safety.stop_pending || e4.wait || !(e4.flags & E4_CONTACT) ||
-            !(e4.flags & E4_BUS_VALID) || !feedback_safe ||
+            !(e4.flags & E4_BUS_VALID) || !e4_start_feedback() ||
             (!enabled && e4.state != E4_RELAY_ON && e4.state != E4_READY) ||
             (mbdl4_status() & 127u) != (enabled ? 51u : 49u) ||
             !e4_mode_ready(aligned ? req->mode : AX05A_ALIGNMENT)) return AX05A_NOT_READY;
@@ -1311,13 +1323,13 @@ static bool e4_allowed(const Ax05aRequest *req)
         return can_select && e4_mode_ready(selected.online_mode);
     case AX05A_RELAY:
         return e4.state == E4_ARMED && travel_allowed(AX05A_ALIGNMENT, last_feedback.raw_count) &&
-            (e4.flags & E4_BUS_VALID) && feedback_safe;
+            (e4.flags & E4_BUS_VALID) && e4_start_feedback();
     case AX05A_ENABLE:
-        return (e4.flags & E4_CONTACT) && feedback_safe &&
+        return (e4.flags & E4_CONTACT) && e4_start_feedback() &&
             (e4.state == E4_RELAY_ON || e4.state == E4_READY) && e4_mode_ready(selected.online_mode);
     case AX05A_START:
     case AX05A_ALIGN_START:
-        return e4.state == E4_DRIVE_ENABLED && feedback_safe &&
+        return e4.state == E4_DRIVE_ENABLED && e4_start_feedback() &&
             e4_mode_ready(selected.online_mode);
     case AX05A_PTP:
         if (req->mode != AX05A_POSITION) return false;

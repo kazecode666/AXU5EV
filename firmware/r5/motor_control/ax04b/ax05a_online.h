@@ -233,7 +233,7 @@ typedef struct {
 #ifdef E4_CONTROL
     /* Matching P0 adoption of the preceding accepted control packet.
      * The two dq slots are volts only in AX05A_VOLTAGE, amperes otherwise. */
-    bool fixed_angle, voltage_ref;
+    bool fixed_angle, voltage_ref, speed_trip_enabled;
     uint32_t adopted_revision, adopted_mode;
     double adopted_id_a, adopted_iq_a, adopted_angle_rad;
     double adopted_speed_mm_s, adopted_position_mm;

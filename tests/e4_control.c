@@ -587,7 +587,7 @@ static void startup(void)
 {
     enable_alignment();
     ok(AX05A_ALIGN_START);
-    assert(speed_trip_limit() == MC_V_TRIP);
+    assert(!speed_trip_limit());
     advance_frames(3);
     assert(e4.state == E4_ALIGNMENT);
 }
@@ -864,11 +864,30 @@ static void angle_case(int degrees)
     if (!degrees)
         assert(e4.state == E4_READY && !peak_v && !peak_filtered && e4.angle_switched);
     else if (degrees == -90)
-        assert(e4.first_reason == AX04B_STOP_SPEED && e4.first_state == E4_ALIGNMENT &&
-               !e4.angle_switched && e4.first_speed_valid && e4.first_speed_um_s == 100000);
+        assert(e4.state == E4_READY && !e4.first_reason && e4.angle_switched &&
+               fabs(peak_filtered) >= MC_V_TRIP);
     else
         assert(e4.state == E4_READY && !e4.first_reason && (e4.break_mask & 2u) &&
                e4.angle_switched && abs(e4.drop_speed_um_s) > (int)MC_ZERO_UM_S);
+}
+
+/* 1 um/count over 5 ms: check the original signal, not just the latch. */
+static void observe_speed(const char *name, int sign, unsigned index)
+{
+    const unsigned state = e4.state, stage = drive.stage_readback;
+    const bool armed = safety.armed, enabled = pl.io_enable;
+    for (int n = 499; n <= 501; ++n) {
+        pl.feedback.raw_count += sign * (n == 499 ? n : 1);
+        advance_frames(1);
+        const E4Peak p = e4.speed_peaks[index];
+        assert(!speed_trip_limit() && !e4.first_reason && e4.state == state &&
+               safety.armed == armed && pl.io_enable == enabled && drive.stage_readback == stage);
+        assert(drive.speed_valid && um_s(drive.speed) == sign * n * 200 &&
+               p.valid && !p.trip_enabled && p.speed_um_s == sign * n * 200 &&
+               p.sample == pl.feedback.id && p.state == state);
+        printf("%s state=%u readback=%u step=%u peak=%d sample=%u trip=%u armed=%u\n",
+               name, state, stage, p.step, p.speed_um_s, p.sample, p.trip_enabled, safety.armed);
+    }
 }
 
 static void direct_high(const char *name)
@@ -903,28 +922,7 @@ static void direct_high(const char *name)
         assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_STARTUP_FEEDBACK &&
                e4.first_fault == pl.feedback.fault && !e4.reset_epoch && !pl.io_enable);
     } else if (!strncmp(name, "feedback-speed", 14)) {
-        const int direction = name[14] == '+' ? 1 : -1;
-        pl.feedback.raw_count += direction * 499;
-        advance_frames(1);
-        assert(e4.state == E4_FEEDBACK && drive.speed_valid && um_s(drive.speed) == direction * 99800);
-        pl.feedback.raw_count += direction;
-        advance_frames(1);
-        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_SPEED &&
-               e4.first_speed_valid && e4.first_sample == pl.feedback.id && e4.first_fault == 8u &&
-               e4.first_speed_um_s == direction * 100000 && e4.first_v_limit_um_s == 100000);
-        ok(AX05A_STOP);
-        advance_frames(2);
-        assert(!pl.io_enable && e4.first_reason == AX04B_STOP_SPEED && e4.first_speed_um_s == direction * 100000);
-        printf("FEEDBACK trip=%d um/s sample=%u reason=%u\n", e4.first_speed_um_s, e4.first_sample, e4.first_reason);
-        ok(AX05A_ACK_FAULT);
-        assert(e4.state == E4_STOP && !e4.flags && !e4.cal_version && !same_power && !pl.io_enable);
-        advance_frames(110);
-        assert(e4.state == E4_STOP && !pl.io_enable && motor_control_qep_feedback_enable());
-        advance_frames(99);
-        assert(e4.healthy == 99 && !e4.flags && !drive.recovered);
-        advance_frames(1);
-        assert(e4.flags == E4_HEALTHY && !e4.cal_version);
-        ok(AX05A_LAMP);
+        observe_speed(name, name[14] == '+' ? 1 : -1, 0);
     }
     assert(!simulated_e4.reset_writes && !(simulated_drive & 95u) && !safety.armed && !pl.arms && !pl.clears);
     assert(!(e4.flags & (E4_RESET_SPENT | E4_RESET_ACCEPTED | E4_REOPEN | E4_CALIBRATED)));
@@ -1439,6 +1437,21 @@ static void servo_case(const char *name)
     for (unsigned i = 0; i < 100; ++i) { ++pl.feedback.raw_count; advance_frames(1); }
     advance_frames(MC_ALIGN_N - 1 - e4.align_frames);
     assert(pending_done && !aligned && drive.adopted_mode == AX05A_ALIGNMENT);
+    if (strstr(name, "handoff")) {
+        const int sign = name[strlen(name) - 1] == '-' ? -1 : 1;
+        pl.feedback.raw_count += sign * 500;
+        advance_frames(1);
+        assert(aligned && drive.adopted_mode == AX05A_ALIGNMENT && !e4.first_reason);
+        advance_frames(1);
+        assert(aligned && e4.state == E4_ALIGNMENT && !e4.first_reason && drive.sent_mode == mode &&
+               um_s(drive.speed) == sign * 100000 && !speed_trip_limit());
+        advance_frames(1);
+        assert(e4.first_state == E4_RUN && e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable &&
+               e4.first_speed_um_s == sign * 100000 && e4.first_v_limit_um_s == 100000 &&
+               e4.first_sample == pl.feedback.id && e4.speed_peaks[10 + mode].trip_enabled);
+        printf("PASS %s first RUN=%u speed=%d\n", name, e4.first_sample, e4.first_speed_um_s);
+        return;
+    }
     if (strstr(name,"abort")) {
         ok(AX05A_STOP);
         advance_frames(5);
@@ -1729,17 +1742,8 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(name, "speed+") || !strcmp(name, "speed-")) {
-        const int direction = name[5] == '+' ? 1 : -1;
-        /* The 5 ms window reports 0.2 mm/s per count. */
-        pl.feedback.raw_count += direction * 499;
-        advance_frames(1);
-        assert(e4.state == E4_PRECHARGE && um_s(drive.speed) == direction * 99800);
-        pl.feedback.raw_count += direction;
-        advance_frames(1);
-        assert(e4.state == E4_FAULT && e4.first_reason == AX04B_STOP_SPEED &&
-               e4.first_speed_valid && e4.first_sample == pl.feedback.id &&
-               e4.first_speed_um_s == direction * 100000 && e4.first_v_limit_um_s == 100000);
-        printf("PASS %s trip=%d um/s (before ARM)\n", name, e4.first_speed_um_s);
+        observe_speed(name, name[5] == '+' ? 1 : -1, 2);
+        assert(!e4_enter_power());
         return 0;
     }
     if (!strcmp(name, "trace") || !strcmp(name, "trace-gap") || !strcmp(name, "trace-delay")) {
@@ -1766,12 +1770,12 @@ int main(int argc, char **argv)
         enable_alignment();
         ok(AX05A_ALIGN_START);
         advance_frames(1);
-        assert(e4.state == E4_DRIVE_ENABLED && speed_trip_limit() == MC_V_TRIP);
+        assert(e4.state == E4_DRIVE_ENABLED && !speed_trip_limit());
         pl.feedback.raw_count += sign * 500;
         advance_frames(1);
-        assert(e4.first_state == E4_DRIVE_ENABLED && e4.first_stage == 7 &&
-               e4.first_reason == AX04B_STOP_SPEED && e4.first_speed_valid &&
-               e4.first_speed_um_s == sign * 100000 && e4.first_v_limit_um_s == 100000);
+        assert(!e4.first_reason && !speed_trip_limit() && drive.stage_readback == 55 &&
+               drive.speed_valid && um_s(drive.speed) == sign * 100000 && safety.armed);
+        printf("PASS %s pending PWM readback=%u speed=%d\n", name, drive.stage_readback, um_s(drive.speed));
         return 0;
     }
     startup();
@@ -1780,20 +1784,17 @@ int main(int argc, char **argv)
     } else if (!strncmp(name, "hold-edge", 9)) {
         /* Synthetic last 50 intervals only. 018 has no raw high-rate history. */
         const int sign = name[9] == '-' ? -1 : 1;
-        /* The fault IRQ exits before alignment bookkeeping. */
-        advance_frames(10295 + 1 - 50 - e4.align_frames);
+        advance_frames(10295 - 50 - e4.align_frames);
         for (unsigned i = 1; i <= 50; ++i) {
             pl.feedback.raw_count += sign * 10;
             advance_frames(1);
             if (i < 50) assert(!e4.first_reason && um_s(drive.speed) == sign * (int)i * 2000);
         }
         const E4Peak p = e4.speed_peaks[7];
-        assert(!pl.io_enable && e4.state == E4_FAULT && e4.first_state == E4_ALIGNMENT);
-        assert(e4.first_reason == AX04B_STOP_SPEED && e4.first_speed_valid &&
-               e4.first_sample == pl.feedback.id && e4.first_v_limit_um_s == 100000 &&
-               e4.first_speed_um_s == sign * 100000 && p.speed_um_s == e4.first_speed_um_s);
-        assert(e4.align_frames == 10295 && p.valid && p.trip_enabled && p.sample == e4.first_sample && p.step == 2);
-        printf("PASS %s state=%u step=%u align_frames=%u trip=%d um/s sample=%u reason=%u\n",
+        assert(pl.io_enable && e4.state == E4_ALIGNMENT && !e4.first_reason && drive.speed_valid);
+        assert(e4.align_frames == 10295 && p.valid && !p.trip_enabled && p.sample == pl.feedback.id &&
+               p.speed_um_s == sign * 100000 && p.step == 2);
+        printf("PASS %s state=%u step=%u align_frames=%u peak=%d um/s sample=%u reason=%u\n",
                name, p.state, p.step, e4.align_frames, p.speed_um_s, p.sample, e4.first_reason);
     } else if (!strncmp(name, "rise", 4) || !strncmp(name, "hold", 4) ||
                !strncmp(name, "drop", 4) || !strncmp(name, "switch", 6) ||
@@ -1801,30 +1802,39 @@ int main(int argc, char **argv)
         const int sign = name[strlen(name) - 1] == '-' ? -1 : 1;
         const bool exiting = name[0] == 'e';
         const unsigned stage = name[0] == 'r' ? 1 : name[0] == 'h' ? 2 : name[0] == 'd' ? 3 : 4;
-        if (exiting) ok(AX05A_END);
-        else if (stage == 4) advance_frames(MC_ALIGN_N - 1 - e4.align_frames);
-        else {
+        if (!exiting && stage < 4) {
             if (stage > 1) advance_frames(stage == 2 ? 10000 : 40000);
-            pl.feedback.raw_count += sign * 499;
+            observe_speed(name, sign, 5 + stage);
+            assert(latest.alignment_state == stage && drive.stage_readback == 63);
+        } else {
+            if (exiting) ok(AX05A_END);
+            else advance_frames(MC_ALIGN_N - 1 - e4.align_frames);
+            pl.feedback.raw_count += sign * 500;
             advance_frames(1);
-            assert(e4.state == E4_ALIGNMENT && latest.alignment_state == stage &&
-                   !e4.first_reason && drive.speed_valid && um_s(drive.speed) == sign * 99800);
+            const E4Peak p = e4.speed_peaks[exiting ? 15 + E4_UNLOAD : 5 + stage];
+            assert(p.valid && p.trip_enabled == exiting && p.speed_um_s == sign * 100000 &&
+                   p.sample == pl.feedback.id && p.step == (exiting ? E4_UNLOAD : stage));
+            if (exiting)
+                assert(e4.state == E4_FAULT && !pl.io_enable && e4.first_reason == AX04B_STOP_SPEED &&
+                       e4.first_speed_valid && e4.first_sample == p.sample &&
+                       e4.first_v_limit_um_s == 100000 && e4.first_speed_um_s == p.speed_um_s);
+            else assert(!e4.first_reason && p.state == E4_ALIGNMENT);
+            printf("PASS %s state=%u step=%u peak=%d sample=%u trip=%u\n",
+                   name, p.state, p.step, p.speed_um_s, p.sample, p.trip_enabled);
         }
-        const int counts = stage == 2 || stage == 3 ? 501 : 500;
-        pl.feedback.raw_count += sign * (counts - (stage == 4 ? 0 : 499));
+    } else if (!strncmp(name, "pwm-off", 7)) {
+        ok(AX05A_PAUSE);
+        for (unsigned n = 0; n < MC_EXIT_N && drive.sent != 3; ++n) advance_frames(1);
+        assert(drive.sent == 3 && speed_trip_limit() == MC_V_TRIP);
+        pl.feedback.raw_count += name[7] == '-' ? -500 : 500;
         advance_frames(1);
-        const E4Peak p = e4.speed_peaks[exiting ? 15 + E4_UNLOAD : 5 + stage];
-        assert(e4.state == E4_FAULT && !pl.io_enable && e4.first_reason == AX04B_STOP_SPEED &&
-               e4.first_speed_valid && e4.first_sample == pl.feedback.id &&
-               e4.first_v_limit_um_s == 100000 && e4.first_speed_um_s == sign * counts * 200);
-        assert(p.valid && p.trip_enabled && p.speed_um_s == e4.first_speed_um_s &&
-               p.sample == e4.first_sample && p.state == e4.first_state &&
-               p.step == (exiting ? E4_UNLOAD : stage));
-        printf("PASS %s state=%u step=%u trip=%d um/s sample=%u\n", name, p.state, p.step, p.speed_um_s, p.sample);
+        assert(drive.stage_readback == 51 && e4.pwm_off_sample == pl.feedback.id &&
+               !speed_trip_limit() && !e4.first_reason && safety.armed && fabs(drive.speed) == 100);
+        printf("PASS %s off=%u readback=51 speed=%d\n", name, e4.pwm_off_sample, um_s(drive.speed));
     } else if (!strcmp(name, "trip-travel")) {
         pl.feedback.raw_count += MC_X_COUNT;
         advance_frames(1);
-        assert(e4.first_reason == AX04B_STOP_TRAVEL && !pl.io_enable && e4.first_v_limit_um_s == 100000);
+        assert(e4.first_reason == AX04B_STOP_TRAVEL && !pl.io_enable && e4.first_v_limit_um_s == 0);
     } else if (!strcmp(name, "trip-invalid")) {
         assert(measured_trip(0x80000000u, false, 40.0) == AX04B_STOP_MEASUREMENT);
         pl.feedback.quality &= ~AX04B_ENCODER_READY;
@@ -1887,7 +1897,7 @@ int main(int argc, char **argv)
         test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
         advance_frames(1);
         assert(e4.first_reason == AX04B_STOP_PHASE_CURRENT && e4.first_peak_q24 == MC_TRIP_Q24 &&
-               !pl.io_enable && e4.first_v_limit_um_s == 100000);
+               !pl.io_enable && e4.first_v_limit_um_s == 0);
     } else if (!strcmp(name, "stage")) {
         pl.version++;
         advance_frames(1);
@@ -1905,12 +1915,9 @@ int main(int argc, char **argv)
                !motor_control_qep_feedback_enable());
         assert(act(AX05A_REFERENCE, 0, 0).decision != AX05A_ACCEPTED);
         assert(act(AX05A_CAUSE_CLEARED, 0, 0).decision != AX05A_ACCEPTED);
-        if (!strcmp(name, "speed-ready")) {
-            relay_required = false;
-            pl.feedback.raw_count += 500;
-            advance_frames(1);
-            assert(e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable && e4.first_speed_um_s == 100000);
-            puts("PASS speed-ready");
+        if (!strncmp(name, "speed-ready", 11)) {
+            observe_speed(name, name[11] == '-' ? -1 : 1, 10);
+            assert(safety.armed && drive.adopted == 1 && !e4_start_feedback());
             return 0;
         }
         if (!strcmp(name, "ready-end")) {
