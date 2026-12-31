@@ -14,7 +14,7 @@ from .e3_variables import INTERLOCKS, values as interlock_values
 from .selection import E4_EDIT, FIELDS as INPUTS, REF_KEYS, Phase
 from .panels import button, label
 from .style import icon_button
-from .parameters import D5_FIRMWARE, E4_BUILD, CONFIG, config_for, matched, version_matches
+from .parameters import E4_BUILD, CONFIG, config_for, matched, version_matches
 from .telemetry import first_peak_text
 from .e4 import CH5_MODE, RESET_PL, RESET_SPENT, DISPLAY_STATES, STEPS, first_speed_text, name as state_name
 
@@ -44,7 +44,7 @@ E4_FIELDS = {
     "raw": "CH5 有效原码", "adc": "CH5 ADC 端名义", "ch5": "CH5 母线换算",
     "foc": "FOC 电压资格", "charge": "预充确认", "contact": "触点确认",
     "step": "退出步骤", "source": "保护来源",
-    "i_trip": "实测相电流过流阈值", "v_trip": "速度保护", "v_margin": "构建余量",
+    "i_trip": "实测相电流过流阈值", "v_trip": "当拍超速判停", "v_margin": "构建余量",
     "v_limit": "当前运行上限", "v_pos": "当段位置环限速",
     "heartbeat": "心跳剩余", "first": "首故障采样号",
     "first_current": "首故障单相电流峰值", "first_speed": "首故障速度", "record": "保护记录",
@@ -84,16 +84,17 @@ def e4_values(w):
                    "仅离线模拟" if w.identity["protection_source"] == "offline-only" else "已配置",
                    "e4.source": w.identity["protection_source"],
                    "e4.record": w.identity["protection_record"] or "无"})
-    for key in ("i_trip", "v_trip", "v_margin"):
+    for key in ("i_trip", "v_margin"):
         values["e4." + key] = f"{c[key]:g}" if trip else "未配置"
     status = w.fresh_status()
     if not status:
         return values
     e, bits = status["e4"], status["drive_status"]
-    if e["state"] == 7 and w.identity.get("firmware_commit") == D5_FIRMWARE:
-        values["e4.v_trip"] = "对齐期间未启用"
     f = e["flags"]
     current = w.e4.fresh_sample()
+    enabled = current.get("speed_trip_enabled")
+    if enabled is not None:
+        values["e4.v_trip"] = f"{current.get('v_trip', c['v_trip']):g}" if enabled else "本阶段未启用"
     for key in ("v_limit", "v_pos"):
         if current.get(key) is not None and (key != "v_pos" or current.get("mode") == Mode.POSITION):
             values["e4." + key] = f"{current[key]:g}"

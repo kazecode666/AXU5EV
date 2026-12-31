@@ -34,7 +34,7 @@ def fault_snapshot(reply, identity):
                     "fixed_angle", "stage_readback", "control_state", "quality", "fault", "stop_reason",
                     "host_status", "host_receipt_revision", "commit_target", "commit_result", "commit_accepted",
                     "accepted_version", "accepted_target", "reference_permitted", "host_ready", "alignment_done",
-                    "speed_trip_enabled", "p0_valid", "pwm_receipt", "qep_feedback_epoch", "qep_feedback_qualified",
+                    "speed_trip_enabled", "v_trip", "p0_valid", "pwm_receipt", "qep_feedback_epoch", "qep_feedback_qualified",
                     "adopted_revision", "adopted_mode", "adopted_angle_rad", "adopted_speed_mm_s",
                     "adopted_position_mm", "adopted_id_a", "adopted_iq_a", "adopted_ud_v", "adopted_uq_v"):
             row[key] = None

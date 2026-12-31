@@ -14,7 +14,7 @@ APP18 = "86a90d82d4f87398efd71af8f55db0a3c7a995b5"
 APP19 = "d88ea3505d60251519f0230f2ca9dc41d243da0a"
 APP20 = "0aa9b1a9f260bcc5fd472bfcfe270356020a4e67"
 APP21 = "ea188a7eef1a9214c0ab398f3c9712e212ff87b1"
-ALIGNMENT_FIRMWARE = "26c8b016eb09ae2b6bd8dc4fc4d87ab499b5e897"
+ALIGNMENT_FIRMWARE = "2e0d901f1a714dbb1759480cda822db297f71036"
 APP22 = "53cdaa9f03974b63a6258ed91cf9253118076722"
 EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, ALIGNMENT_FIRMWARE)
 
@@ -102,6 +102,8 @@ def describe(confirmed, cfg=CONFIG):
     elif values.get("protection_source") == "bench-v1":
         lines.append("台架保护记录 " + values["protection_record"])
     if values["trip_ready"]:
+        if cfg is E4_CONFIG:
+            lines.append("超速判停适用于 PWM 有输出且已离开或未进入初始对齐的阶段。")
         lines.append(f"构建保护值 · 实测相电流过流阈值 {values['i_trip']:g} A峰值，"
                      f"超速保护 {values['v_trip']:g} mm/s，余量 {values['v_margin']:g} mm/s")
     else:

@@ -85,10 +85,13 @@ def read_page(path, start, limit=400):
             if row.get("e4_r5_frame"):
                 sample["r5_frame"] = int(row["e4_r5_frame"])
                 sample["e4"] = {key: json.loads(row["e4_" + key]) if key in ("speed_peaks", "ptp") else
-                                float(row["e4_" + key]) if key in ("v_limit", "hold_position_mm", "drop_position_mm")
+                                float(row["e4_" + key]) if key in ("v_limit", "v_trip", "hold_position_mm", "drop_position_mm")
                                 else int(row["e4_" + key]) for key in (*E4_FIELDS[1:], "supply_mv", "capacitor_mv")
                                 if row.get("e4_" + key)}
                 e = sample["e4"]
+                for key in ("speed_trip_enabled", "v_trip"):
+                    if key in e:
+                        sample[key] = e[key]
                 e.setdefault("first_peak_raw_q24", e.get("first_peak_q24"))
                 e["first_peak_q24"] = first_peak_q24(e)
             if row.get("e4_events"):

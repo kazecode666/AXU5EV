@@ -98,7 +98,7 @@ E4_FIELDS = ("r5_frame", "state", "step", "target", "drive_status", "flags", "wa
              "first_target", "bus_version", "bus_pending", "bus_sample", "first_peak_raw_q24",
              "first_state", "first_flags", "first_detail", "first_sample_flags", "first_expected_enable",
              "first_cal_version", "first_bus_version", "first_sum_valid", "first_sum_q24", "bus_gain_q24",
-             "speed_trip_enabled", "first_phase", "first_signed_q24",
+             "speed_trip_enabled", "v_trip", "first_phase", "first_signed_q24",
              "v_limit", "v_transition", "exit_mode", "break_mask", "break_sample", "hold_position_mm",
              "drop_position_mm", "alignment_exit_ok", "speed_peaks", "ptp")
 
@@ -326,8 +326,9 @@ def display_value(sample, series):
 
 def e4_csv(sample):
     values = dict(sample.get("e4", {}), r5_frame=sample.get("r5_frame"))
-    if "speed_trip_enabled" in sample:
-        values["speed_trip_enabled"] = sample["speed_trip_enabled"]
+    for key in ("speed_trip_enabled", "v_trip"):
+        if key in sample:
+            values[key] = sample[key]
     values.setdefault("first_peak_raw_q24", values.get("first_peak_q24"))
     values["first_peak_q24"] = first_peak_q24(values)
     values["first_speed_um_s"] = first_speed_um_s(values)
@@ -526,7 +527,7 @@ def flat_adc_values(sample):
 
 ALIGN_FIELDS = ("pl_sequence", "p0_valid", "p0_target", "p0_version", "foc_reference_version",
                 "control_state", "alignment_state", "alignment_done", "stage_readback", "pwm_receipt",
-                "fault", "stop_reason", "speed_trip_enabled")
+                "fault", "stop_reason", "speed_trip_enabled", "v_trip")
 ALIGN_FIELDS += tuple(k for k in ADOPTION_FIELDS if k not in ALIGN_FIELDS)
 ALIGN_DERIVED = ("pwm_en", "duty_u", "duty_v", "duty_w", "dq_limit_observed")
 
