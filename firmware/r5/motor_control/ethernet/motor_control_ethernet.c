@@ -294,6 +294,72 @@ static void write_sample(Response *response, const Ax05aSample *sample)
 }
 
 #if defined(RO_NETWORK) && defined(E4_CONTROL)
+static void write_task(Response *response, const E4Status *e)
+{
+    const E4Ptp *p = &e->ptp;
+    append(response, ",\"ptp\":{\"tick\":%" PRIu64, p->tick);
+    UINT_FIELD(p, phase);
+    UINT_FIELD(p, cycles);
+    UINT_FIELD(p, leg);
+    UINT_FIELD(e, arrival_revision);
+    UINT_FIELD(e, arrival_leg);
+    UINT_FIELD(e, arrival_sample);
+    UINT_FIELD(p, dwell_left_ms);
+    REAL_FIELD(p, target_mm);
+    REAL_FIELD(p, a_mm);
+    REAL_FIELD(&p->plan, b_mm);
+    REAL_FIELD(&p->plan, v_pos);
+    REAL_FIELD(&p->plan, v_traj);
+    REAL_FIELD(&p->plan, a_traj);
+    REAL_FIELD(&p->plan, j_traj);
+    UINT_FIELD(&p->plan, repeat);
+    UINT_FIELD(&p->plan, count);
+    UINT_FIELD(&p->plan, dwell_ms);
+    append(response, "}");
+}
+
+static void write_evidence(Response *response, const E4Status *e)
+{
+    UINT_FIELD(e, first_flags);
+    UINT_FIELD(e, first_detail);
+    UINT_FIELD(e, first_sample_flags);
+    UINT_FIELD(e, first_expected_enable);
+    UINT_FIELD(e, first_cal_version);
+    UINT_FIELD(e, first_bus_version);
+    UINT_FIELD(e, first_sum_valid);
+    append(response, ",\"first_sum_q24\":%" PRId32, e->first_sum_q24);
+    UINT_FIELD(e, first_stage);
+    UINT_FIELD(e, first_target);
+    UINT_FIELD(e, first_current_valid);
+    UINT_FIELD(e, first_peak_q24);
+    UINT_FIELD(e, first_phase);
+    append(response, ",\"first_signed_q24\":%" PRId32, e->first_signed_q24);
+    UINT_FIELD(e, first_i_limit_q24);
+    UINT_FIELD(e, first_v_limit_um_s);
+    UINT_FIELD(e, first_fault);
+    UINT_FIELD(e, first_speed_valid);
+    UINT_FIELD(e, hold_count);
+    UINT_FIELD(e, drop_count);
+    REAL_FIELD(e, hold_position_mm);
+    REAL_FIELD(e, drop_position_mm);
+    append(response, ",\"speed_peaks\":[");
+    const char *sep = "";
+    for (unsigned i = 0; i < sizeof(e->speed_peaks) / sizeof(E4Peak); ++i) {
+        const E4Peak *peak = &e->speed_peaks[i];
+        if (!peak->valid) continue;
+        append(response, "%s{\"speed_um_s\":%" PRId32, sep, peak->speed_um_s);
+        UINT_FIELD(peak, state);
+        UINT_FIELD(peak, step);
+        UINT_FIELD(peak, sample);
+        UINT_FIELD(peak, trip_enabled);
+        append(response, "}");
+        sep = ",";
+    }
+    append(response, "]");
+    append(response, ",\"first_speed_um_s\":%" PRId32 ",\"hold_speed_um_s\":%" PRId32
+        ",\"drop_speed_um_s\":%" PRId32, e->first_speed_um_s, e->hold_speed_um_s, e->drop_speed_um_s);
+}
+
 static void write_link(Response *response, const char *key, const volatile EthLink *link)
 {
     append(response, ",\"%s\":{\"received_id\":%" PRIu32, key, link->received_id);
@@ -1168,79 +1234,31 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     if (!strcmp(verb, "sample") && (view.sample.groups & AX05A_PS))
         BOOL_FIELD(&view.sample.ps, sample_bus_valid);
     UINT_FIELD(e, first_state);
-    UINT_FIELD(e, first_flags);
-    UINT_FIELD(e, first_detail);
-    UINT_FIELD(e, first_sample_flags);
-    UINT_FIELD(e, first_expected_enable);
-    UINT_FIELD(e, first_cal_version);
-    UINT_FIELD(e, first_bus_version);
-    UINT_FIELD(e, first_sum_valid);
-    append(response, ",\"first_sum_q24\":%" PRId32, e->first_sum_q24);
-    UINT_FIELD(e, first_stage);
-    UINT_FIELD(e, first_target);
-    UINT_FIELD(e, first_current_valid);
     UINT_FIELD(e, first_reason);
     UINT_FIELD(e, first_sample);
-    UINT_FIELD(e, first_peak_q24);
-    UINT_FIELD(e, first_phase);
-    append(response, ",\"first_signed_q24\":%" PRId32, e->first_signed_q24);
-    UINT_FIELD(e, first_i_limit_q24);
-    UINT_FIELD(e, first_v_limit_um_s);
-    UINT_FIELD(e, first_fault);
-    UINT_FIELD(e, first_speed_valid);
     UINT_FIELD(e, reset_fault);
     UINT_FIELD(e, reset_epoch);
     UINT_FIELD(e, align_frames);
-    UINT_FIELD(e, hold_count);
-    UINT_FIELD(e, drop_count);
     UINT_FIELD(e, angle_switched);
     UINT_FIELD(e, exit_mode);
     UINT_FIELD(e, break_mask);
     UINT_FIELD(e, break_sample);
     UINT_FIELD(e, alignment_exit_ok);
-    REAL_FIELD(e, hold_position_mm);
-    REAL_FIELD(e, drop_position_mm);
     REAL_FIELD(e, v_limit);
     UINT_FIELD(e, v_transition);
-    const E4Ptp *p = &e->ptp;
-    append(response, ",\"ptp\":{\"tick\":%" PRIu64, p->tick);
-    UINT_FIELD(p, phase);
-    UINT_FIELD(p, cycles);
-    UINT_FIELD(p, leg);
-    UINT_FIELD(e, arrival_revision);
-    UINT_FIELD(e, arrival_leg);
-    UINT_FIELD(e, arrival_sample);
-    UINT_FIELD(p, dwell_left_ms);
-    REAL_FIELD(p, target_mm);
-    REAL_FIELD(p, a_mm);
-    REAL_FIELD(&p->plan, b_mm);
-    REAL_FIELD(&p->plan, v_pos);
-    REAL_FIELD(&p->plan, v_traj);
-    REAL_FIELD(&p->plan, a_traj);
-    REAL_FIELD(&p->plan, j_traj);
-    UINT_FIELD(&p->plan, repeat);
-    UINT_FIELD(&p->plan, count);
-    UINT_FIELD(&p->plan, dwell_ms);
-    append(response, "},\"speed_peaks\":[");
-    const char *sep = "";
-    for (unsigned i = 0; i < sizeof(e->speed_peaks) / sizeof(E4Peak); ++i) {
-        const E4Peak *peak = &e->speed_peaks[i];
-        if (!peak->valid) continue;
-        append(response, "%s{\"speed_um_s\":%" PRId32, sep, peak->speed_um_s);
-        UINT_FIELD(peak, state);
-        UINT_FIELD(peak, step);
-        UINT_FIELD(peak, sample);
-        UINT_FIELD(peak, trip_enabled);
-        append(response, "}");
-        sep = ",";
-    }
-    append(response, "]");
     UINT_FIELD(e, exit_sample);
     UINT_FIELD(e, pwm_off_sample);
     UINT_FIELD(e, en_off_sample);
     UINT_FIELD(e, relay_off_sample);
-    append(response, ",\"first_speed_um_s\":%" PRId32 ",\"hold_speed_um_s\":%" PRId32
-        ",\"drop_speed_um_s\":%" PRId32 "}", e->first_speed_um_s, e->hold_speed_um_s, e->drop_speed_um_s);
+    /* Renewals carry a fresh control snapshot. Keep latched faults complete.
+     * Samples, commands and explicit status still include the full evidence. */
+    const bool brief = !strcmp(verb, "drive-heartbeat") && !e->first_reason;
+    if (brief && !e->ptp.phase)
+        append(response, ",\"ptp\":{\"phase\":0}");
+    else
+        write_task(response, e);
+    if (!brief) write_evidence(response, e);
+    append(response, "}");
 #endif
     if (view.result.pc == pc_id)
         append(response, ",\"ipc_request_id\":%" PRIu32, view.result.serial);
