@@ -528,7 +528,9 @@ class Charts(ScopeTools, QWidget):
         self.timebase = pl
         pl.setCheckable(True)
         pl.toggled.connect(self.set_timebase)
-        stats = menu.addAction("当前视野统计")
+        # Shared with the rebuilt layout and context menus.
+        stats = QAction("当前视野统计", self)
+        menu.addAction(stats)
         self.stats_action = stats
         stats.setCheckable(True)
         stats.setChecked(True)
