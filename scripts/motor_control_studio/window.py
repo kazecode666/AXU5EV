@@ -1015,6 +1015,9 @@ class Studio(QMainWindow):
         self.an706_panel.interrupt_bus("连接中断")
         # The failing request already has its own event and timing.
         self.experiments.log("断开连接 · 输出未知" if failed and not manual else "断开连接 · " + reason)
+        for cap in (self.experiments.pc, self.experiments.trace):
+            if cap and cap.evidence and cap.duration is None:
+                cap.evidence.interrupt_assist()
         if self.experiments.pc and hasattr(self.experiments.pc, "record"):
             self.experiments.pc.record["interrupted"] = True
         if self.experiments.trace and self.experiments.trace.duration is None:
@@ -1786,6 +1789,10 @@ class Studio(QMainWindow):
                 return
         if self.e4.active:
             self.e4.on_packet(topic, data)
+        if topic == "sample" and data.get("loops"):
+            data["loops"]["dq_match"] = int(loop_match(data))
+            for box in self.loop_boxes.values():
+                box.observe(data)
         self.experiments.observe_packet(topic, data)
         self.fault_capture.observe(topic, data)
         if topic == "traffic":
@@ -1814,6 +1821,8 @@ class Studio(QMainWindow):
         elif topic == "connected":
             self.accepted_selection = None
             self.identity = data
+            for box in self.loop_boxes.values():
+                box.bind()
             if self.tabs.currentWidget() is self.position_page and data.get("e4_schema") not in (8, 9):
                 self.tabs.setCurrentWidget(self.live)
             self.show_connection("已连接")
@@ -1905,7 +1914,7 @@ class Studio(QMainWindow):
             if self.is_an706():
                 self.an706_panel.update_status(data)
         elif topic == "loop_cancelled":
-            self.loop_boxes[data].interrupt()
+            self.loop_boxes[data].cancel()
         elif topic == "reply":
             action, reply, mode, revision, sent = data
             apply_selection = (self.e4.debug is not None and action == self.e4.busy == Action.SELECT
@@ -1930,7 +1939,7 @@ class Studio(QMainWindow):
                 box = self.loop_boxes[action]
                 box.reply(reply, decision)
                 box.refresh(self.latest or {})
-                detail = f"参数版本 {reply['accepted_revision']} · 请求 #{reply['firmware_request_id']}"
+                detail = box.origin() + f"参数版本 {reply['accepted_revision']} · 请求 #{reply['firmware_request_id']}"
                 self.experiments.log(f"{self.action_name(action)} · {decision} · {detail}")
             elif action == Action.CAUSE_CLEARED:
                 detail = f"原始码 {sent['position_mm']} · 故障 #{revision}"
@@ -1989,6 +1998,8 @@ class Studio(QMainWindow):
                 if not index:
                     self.notice_timeout.start()
             if action == Action.STOP:
+                for box in self.loop_boxes.values():
+                    box.cancel()
                 self.events.append(f"{datetime.now():%H:%M:%S}  {self.receipt.text()}")
             self.update_status(reply)
             if apply_selection and not index:
@@ -2018,11 +2029,6 @@ class Studio(QMainWindow):
                 self.report("STOP 已接受，等待停机确认。" if self.is_an706() and index == 0 else f"停机命令{decision}。")
         elif topic == "sample":
             self.expire_live_feedback()
-            loops = data.get("loops")
-            if loops:
-                loops["dq_match"] = int(loop_match(data))
-                for box in self.loop_boxes.values():
-                    box.refresh(data)
             self.save_trend_sample(data)
             previous_tick = self.timeline.last_tick
             restarted = self.timeline.append(data)

@@ -1,5 +1,9 @@
-"""Manual E4 parameter drafts. A receipt and a triggered model readback are distinct."""
+"""E4 parameter drafts and cold-start restoration. A receipt and a triggered model readback are distinct."""
+import hashlib
+import json
 from decimal import Decimal, DecimalException
+
+from .parameters import power_ready
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QValidator
@@ -80,9 +84,9 @@ class LoopTuning(QWidget):
             edit.setAccessibleName(title)
             if step:
                 edit.lineEdit().setText(compact(initial))
-                edit.lineEdit().textEdited.connect(self.edited)
+                edit.lineEdit().textEdited.connect(lambda _, k=key: self.dirty.add(k))
             else:
-                edit.clicked.connect(self.edited)
+                edit.clicked.connect(lambda _, k=key: self.dirty.add(k))
             self.inputs[key] = edit
             value = self.actual[key] = QLabel("—")
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -97,29 +101,56 @@ class LoopTuning(QWidget):
         grid.addWidget(self.restore, n+1, 1, 1, 2)
         self.status = label("", "detail")
         grid.addWidget(self.status, n+2, 0, 1, 3)
-        self.note, self.pending, self.dirty, self.loaded = "", None, False, False
-        self.hide()
+        self.bit = 1 if action == SPEED else 2
+        self.defaults = [f[2] for f in self.fields]
+        self.note, self.pending = "", None
+        self.reset_session()
 
-    def edited(self):
-        self.dirty = True
+    def reset_session(self):
+        self.dirty = set()
+        self.seen = self.auto_pair = None
+        self.checked = self.automatic = self.ready = False
+        self.key = None
+        self.hide()
+        for value in self.actual.values():
+            value.setText("—")
+
+    def bind(self):
+        # One local experiment workspace, motor configuration and endpoint.
+        identity = self.w.identity
+        self.note = ""
+        self.populate(self.defaults)
+        if identity.get("e4_schema") != 9 or identity.get("read_only") or not power_ready(identity):
+            return
+        profile = [str(self.w.library.root.resolve()), self.w.host.text().strip().lower(),
+                   self.w.port.value(), identity["application_id"], identity["pl_interface_id"],
+                   identity["params"], identity["firmware_commit"]]
+        digest = hashlib.sha256(json.dumps(profile).encode()).hexdigest()
+        self.key = f"e4/tuning/{digest}/{self.group}"
 
     def populate(self, values):
-        for edit, value in zip(self.inputs.values(), values):
+        for (key, edit), value in zip(self.inputs.items(), values):
+            if key in self.dirty:
+                continue
             if isinstance(edit, GainEdit):
                 edit.lineEdit().setText(compact(value))
             else:
                 edit.setChecked(bool(value))
-        self.dirty = False
 
     def available(self):
-        return (self.w.identity.get("e4_schema") == 9 and not self.w.identity.get("read_only")
-                and not self.w.disconnecting and self.w.worker is not None)
+        return self.key and not self.w.disconnecting and self.w.worker is not None
 
-    def submit(self, checked=False, *, defaults=False):
+    def submit(self, checked=False, *, defaults=False, saved=None):
         if not self.available() or self.pending is not None:
             return
+        if not self.ready:
+            self.note = "待有效反馈 · 草稿尚未发送"
+            self.refresh(self.w.latest or {})
+            return
+        self.automatic = saved is not None
+        self.checked = True
         try:
-            values = [f[2] for f in self.fields] if defaults else [
+            values = saved if self.automatic else self.defaults if defaults else [
                 int(edit.isChecked()) if isinstance(edit, QCheckBox) else float(edit.lineEdit().text())
                 for edit in self.inputs.values()]
             validate_tuning(self.action, values)
@@ -127,52 +158,127 @@ class LoopTuning(QWidget):
             self.note = "拒绝 · " + ("请完整填写数字" if "float" in str(error) else str(error))
             self.refresh(self.w.latest or {})
             return
-        if defaults:
-            self.populate(values)
-        self.pending, self.note = (), "已申请，等待受理"
+        if not self.automatic:
+            # Only edits made after this click survive its confirmed readback.
+            self.dirty.clear()
+            if defaults:
+                self.populate(values)
+        self.pending = ()
+        self.note = self.origin() + "已申请，等待受理"
         self.refresh(self.w.latest or {})
         self.w.send("command", self.action, Mode.IDLE, 0, {"tuning": values})
 
+    def origin(self):
+        return "本机自动恢复 · " if self.automatic else ""
+
+    def cancel(self):
+        if self.pending is not None:
+            self.note = self.origin() + "未确认 · 请求中断，请核对回读"
+            self.pending = None
+            self.status.setText(self.note)
+
     def interrupt(self):
-        self.note = "未确认 · 请核对回读" if self.pending is not None else ""
-        self.pending, self.loaded = None, False
-        self.hide()
-        for value in self.actual.values():
-            value.setText("—")
-        self.status.setText(self.note)
+        self.cancel()
+        self.reset_session()
 
     def reply(self, reply, decision):
+        if self.pending is None:
+            return
         if reply["decision"]:
-            self.pending, self.note = None, "拒绝 · " + decision
+            self.pending = None
+            self.note = self.origin() + "拒绝 · " + decision
         else:
             self.pending = reply["firmware_request_id"], reply["accepted_revision"]
-            self.note = "已受理 #%d · 待采用 v%d" % self.pending
+            self.note = self.origin() + "已受理 #%d · 待采用 v%d" % self.pending
+
+    def restore_once(self, sample, data, actual):
+        self.checked = True
+        # Board mask is cleared by a write, enabling, or a stop after feedback.
+        # A TCP reconnect or a build-default value cannot establish a cold start.
+        if (not data.get("initial", 0) & self.bit or actual != self.defaults
+                or sample.get("stage_readback") is None or sample["stage_readback"] & 6
+                or self.w.control.get("armed") or sample.get("mode") != Mode.IDLE
+                or sample["e4"]["state"] != 1 or data.get("pending", 0) & self.bit):
+            return
+        record = self.w.settings.value(self.key, "")
+        if not record:
+            return
+        try:
+            values = json.loads(record)
+            if not isinstance(values, list):
+                raise ValueError
+            validate_tuning(self.action, values)
+        except (TypeError, ValueError, OverflowError):
+            self.note = "本机配置无效 · 未自动恢复"
+            return
+        if values != actual:
+            self.submit(saved=values)
+
+    def observe(self, sample):
+        """Only an actual sample can confirm a request or start a restore."""
+        if not self.available() or any(sample.get(k) != self.w.identity.get(k) for k in ("boot", "net_boot")):
+            return
+        data = sample["loops"]
+        group = self.group + "_"
+        tick = data[group+"tick"]
+        pair = data[group+"request"], data[group+"version"]
+        actual = [data[k] for k in self.inputs]
+        self.ready = bool(tick and sample.get("qep_feedback_qualified") and sample.get("speed_valid")
+                          and 0 <= sample["tick"] - data["tick"] <= 50000)
+        if self.ready and self.note.startswith("待有效反馈"):
+            self.note = ""
+        if self.pending and self.pending != pair and not data.get("pending", 0) & self.bit:
+            self.cancel()
+        if tick and pair != self.seen and (self.pending is None or self.pending == pair):
+            confirmed = self.pending == pair
+            self.auto_pair = pair if confirmed and self.automatic else None
+            if confirmed:
+                self.note = self.origin() + f"已采用 #{pair[0]}"
+                self.pending = None
+            elif self.note and "未确认" in self.note:
+                self.note = f"已重读控制器 v{pair[1]}"
+            self.seen = pair
+            self.populate(actual)
+            # A nonzero request/version comes from ERT, including after a lost reply.
+            # Never persist the unconfigured boot sample or any draft.
+            if all(pair):
+                self.checked = True
+                try:
+                    validate_tuning(self.action, actual)
+                except (ValueError, TypeError):
+                    self.note = "控制器回读无效 · 未保存"
+                    self.refresh(sample)
+                    return
+                self.w.settings.setValue(self.key, json.dumps(actual))
+                self.w.settings.sync()
+                if self.w.settings.status() != self.w.settings.Status.NoError:
+                    self.note += " · 本机保存失败"
+        if self.ready and not self.checked and self.pending is None and pair == (0, 0):
+            self.restore_once(sample, data, actual)
+        data[group+"auto"] = int(pair == self.auto_pair)
+        self.refresh(sample)
 
     def refresh(self, sample):
         visible = self.available() and (self.action == POSITION or self.w.mode.currentData() == Mode.SPEED)
-        self.setVisible(visible)
+        self.setVisible(bool(visible))
         if not self.available():
             return
         data = sample.get("loops", {})
         prefix = self.group + "_"
         tick = data.get(prefix + "tick")
-        state = "等待控制拍回读"
+        state = "待有效反馈 · 可编辑"
         if tick:
             req, ver = data[prefix + "request"], data[prefix + "version"]
-            if self.pending == (req, ver):
-                self.note, self.pending = f"已采用 #{req}", None
-            state = ("闭环使用" if data[prefix + "active"] else "已装载 · 未闭环") + f" v{ver} · {tick}"
-            if sample.get("tick", 0) - data["tick"] > 50000:
-                state = f"上次采用 v{ver} · 等待控制拍"
+            if self.ready:
+                state = ("闭环使用" if data[prefix+"active"] else "已装载 · 未闭环") + f" v{ver} · {tick}"
+            else:
+                state = f"上次采用 v{ver} · 待反馈"
             self.status.setToolTip(f"控制器请求 #{req} · sample {data[prefix+'sample']} · 采用 tick {tick}")
             for key, item in self.actual.items():
                 text = ("开" if data[key] else "关") if key == "assist" else compact(data[key])
                 item.setText(text)
                 item.setToolTip(text)
-            if not self.loaded and not self.dirty and not any(e.hasFocus() for e in self.inputs.values()):
-                self.populate(data[k] for k in self.inputs)
-                self.loaded = True
         self.status.setText(" · ".join(filter(None, (self.note, state))))
-        set_alert(self.status, self.note.startswith(("拒绝", "未确认")))
+        set_alert(self.status, any(s in self.note for s in ("拒绝", "未确认", "失败", "无效")))
         for button_ in (self.apply, self.restore):
             button_.setEnabled(self.pending is None)

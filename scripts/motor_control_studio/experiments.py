@@ -74,6 +74,8 @@ class Capture:
         self.start = monotonic()
         self.params = snapshot(w)
         self.evidence = Evidence(w.identity, existing=w.an706_panel.applied) if w.e4.active else None
+        if self.evidence:
+            self.evidence.begin_loops(w.latest)
         self.events = []
         self.count = 0
         self.duration = None

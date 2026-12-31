@@ -259,6 +259,10 @@ def readings(stats):
     return f"{stats['n']} 点 · 均值 {stats['mean']:.6g} · {spread}"
 
 
+LOOP_EVENTS = (("速度环", "speed", "speed_version"), ("位置环", "position", "position_version"),
+               ("补偿开始", "start", "starts"), ("补偿结束", "end", "ends"))
+
+
 class Evidence:
     """Each session belongs to one pair of boot IDs. No communication or control authority."""
 
@@ -275,6 +279,7 @@ class Evidence:
                            fault_i_observation=None)
         self.pending = []
         self.loop_events = {}
+        self.loop_start = None
         self.motion = self.anchor = self.last_arrival = self.last_warning = None
         self.report["markers"] = []
         self.previous = self.feedback = self.flags = self.diagnostic = self.window = None
@@ -383,6 +388,29 @@ class Evidence:
         if self.stop:
             self.stop.interrupt(reason)
             self.stop_result(self.stop)
+
+    def begin_loops(self, sample):
+        # Anchor to the last board observation at capture start. A change
+        # after this tick can already appear in the first recorded row.
+        if not sample or not sample.get("loops") or not all(
+                sample.get(k) == v for k, v in self.boots.items()):
+            return
+        loops = sample["loops"]
+        self.loop_start = sample["tick"]
+        self.loop_events = {k: loops[c] for _, k, c in LOOP_EVENTS}
+        self.report["initial_loops"] = dict(tick=self.loop_start, values=dict(loops))
+
+    def interrupt_assist(self):
+        # No post-STOP sample on a broken link. Do not invent a board time
+        # or borrow the next session's end counter.
+        if self.loop_events.get("start") == self.loop_events.get("end"):
+            return
+        label = "补偿中断 · 断线，结束时刻未知"
+        self.event("assist_interrupted", label, tick=None)
+        self.report["markers"].append(dict(label=label, tick=None, sample_id=None, revision=None,
+                                           exact=False, observed=self.previous or self.loop_start,
+                                           loop="end", reason="link_unknown"))
+        self.loop_events["end"] = self.loop_events["start"]
 
     def finish(self):
         self.interrupt_stop("记录结束，缺少完整停机回读")
@@ -518,14 +546,24 @@ class Evidence:
 
         loops = s.get("loops")
         if paired and loops:
-            for name, key, counter in (("速度环", "speed", "speed_version"),
-                                       ("位置环", "position", "position_version"),
-                                       ("补偿开始", "start", "starts"), ("补偿结束", "end", "ends")):
-                value = loops[counter]
-                if value and value != self.loop_events.get(key):
-                    mark(f"{name} #{value}", tick=loops[key + "_tick"], sample=loops.get(key + "_sample"),
-                         loop=key, count=value, request=loops.get(key + "_request"))
+            if self.loop_start is None:
+                self.begin_loops(s)
+            for name, key, counter in LOOP_EVENTS:
+                value, at = loops[counter], loops[key + "_tick"]
+                changed = value != self.loop_events.get(key)
                 self.loop_events[key] = value
+                elapsed = (at - self.loop_start) & TICK_MASK
+                if not changed or not value or (at and not 0 < elapsed < 1 << 63):
+                    continue
+                reason = loops.get("end_reason", 0) if key == "end" else 0
+                kind = {1: "STOP", 2: "故障", 3: "失联"}.get(reason)
+                origin = "本机自动恢复" if loops.get(key + "_auto") else ""
+                label = f"{name} #{value}"
+                if kind or origin:
+                    label += f"（{kind or origin}）"
+                mark(label, tick=at or None, sample=loops.get(key + "_sample"), rev=None,
+                     loop=key, count=value, request=loops.get(key + "_request"),
+                     origin=origin, reason=kind)
 
         ptp = e.get("ptp") or {}
         settled = ptp.get("arrival_revision")

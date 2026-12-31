@@ -279,13 +279,16 @@ def measured(sample, series):
 LOOP_REAL = ("kp_asr ki_asr iq_int_limit assist amplitude r v e p i f reset clear_i kp_pos u q delta dx peak").split()
 LOOP_FIELDS = LOOP_REAL + ("tick speed_tick position_tick start_tick end_tick sample speed_sample position_sample "
                            "speed_version position_version speed_request position_request speed_active position_active "
-                           "revision version target committed p0 saturated hits starts ends dq_match").split()
+                           "revision version target committed p0 saturated hits starts ends dq_match pending initial source end_reason speed_auto position_auto").split()
 
 
 def loop_match(sample):
     """A speed result is held for ten frames. Keep the original PL and dq frame ids."""
     l = sample.get("loops")
-    if not l or not l["p0"] or not sample.get("p0_valid") or sample.get("groups", 0) & 13 != 13:
+    if (not l or not l.get("speed_active") or l.get("reset") or not l.get("committed")
+            or l.get("source") not in (2, 3) or l["source"] != sample.get("adopted_mode")
+            or l["source"] != sample.get("mode") or (sample.get("stage_readback") or 0) & 7 != 7
+            or not l["p0"] or not sample.get("p0_valid") or sample.get("groups", 0) & 13 != 13):
         return False
     age = (sample["tick"] - l["tick"]) & TICK_MASK
     return (0 < age <= 50000 and frame_match(age, (sample["sample_id"] - l["sample"]) & 0xffffffff)
