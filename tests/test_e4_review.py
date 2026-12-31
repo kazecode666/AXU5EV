@@ -157,8 +157,8 @@ class Review(unittest.TestCase):
             box.observe(dict(boot, loops=dict(boot["loops"], **changed)))
             w.send.assert_not_called()
             if "speed_version" in changed:
-                assert json.loads(w.settings.value(key)) == list(DEFAULT)
-                w.settings.setValue(key, json.dumps(D))
+                assert box.actual["kp_asr"].text() == "0.03" and box.actual["ki_asr"].text() == "0.05"
+                assert json.loads(w.settings.value(key)) == list(D)
         for row in (dict(boot, mode=2), dict(boot, stage_readback=7), dict(boot, net_boot=0)):
             bind().observe(row)
             w.send.assert_not_called()
@@ -173,6 +173,35 @@ class Review(unittest.TestCase):
             assert box.pending is None and ("拒绝" if rejected else "未确认") in box.note
             assert json.loads(w.settings.value(key)) == list(D) and w.send.call_count == 1
             w.send.reset_mock()
+        # Submission belongs to A even when its receipt arrives after switching.
+        # A disconnected submission is confirmed only by the corresponding readback.
+        for case in ("switch", "receipt", "wrong_request", "wrong_values", "wrong_version", "other_root"):
+            w.library.root = self.root
+            w.settings.setValue(key, json.dumps(D))
+            box = bind()
+            box.observe(dict(boot, loops=dict(boot["loops"], speed_request=6, speed_version=2)))
+            box.inputs["kp_asr"].lineEdit().setText("0.035")
+            box.submit()
+            if case in ("switch", "receipt", "wrong_request"):
+                box.reply(dict(decision=0, firmware_request_id=7, accepted_revision=3), "")
+            if case != "switch":
+                box.interrupt()
+                box.bind()
+            if case in ("switch", "other_root"):
+                w.library.root = self.root/"elsewhere"
+                box.update_key()
+            group = dict(boot["loops"], speed_request=8 if case == "wrong_request" else 7,
+                         speed_version=4 if case == "wrong_version" else 3, kp_asr=.035)
+            if case == "wrong_values":
+                group["ki_asr"] = .2
+            box.observe(dict(boot, loops=group))
+            assert box.actual["kp_asr"].text() == "0.035"
+            expected = [.035, *DEFAULT[1:]] if case in ("switch", "receipt") else list(D)
+            assert json.loads(w.settings.value(key)) == expected, case
+            assert box.key == key or not w.settings.contains(box.key)
+            assert w.send.call_count == 1 and box.pending is None
+            w.send.reset_mock()
+            print("PASS submission ownership", case)
         print("PASS restore scope, active, pending, rejection and cancellation")
 
     def test_feedback_slot(self):

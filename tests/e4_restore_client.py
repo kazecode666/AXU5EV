@@ -209,6 +209,33 @@ try:
         enter(sp, "iq_int_limit", ".7")
         click(sp.apply)
         assert "拒绝" in sp.note and count() == [34, 35]*(2 if case == "switch" else 1)
+        if case == "switch":
+            keys_b = sp.key, pos.key
+
+            def saved():
+                return [json.loads(settings.value(k)) for k in (*keys_a, *keys_b)]
+
+            expected = [D, [4], [.035, *D[1:]], [5.5]]
+            with patch("scripts.motor_control_studio.library.QFileDialog.getExistingDirectory",
+                       return_value=str(root/"A")):
+                w.library.choose_root()
+            until(lambda: not w.library.jobs.pending)
+            assert (sp.key, pos.key) == keys_a and saved() == expected
+            assert count() == [34, 35, 34, 35]
+            w.disconnect_button.click()
+            until(lambda: w.worker is None)
+            w.connect_button.click()
+            w.worker.event.connect(capture)
+            until(lambda: w.latest and w.control)
+            w.e4.deck.pick(Mode.SPEED)
+            feedback()
+            applied("B read back in A", [.035, *D[1:]], 5.5)
+            shown = [float(sp.actual["kp_asr"].text()), float(pos.actual["kp_pos"].text())]
+            actions = [a for a in count() if a in (34, 35)]
+            results[-1].update(shown=shown, saved_before=expected, saved_after=saved(), actions=actions)
+            print("RECONNECT", json.dumps(results[-1], ensure_ascii=False), flush=True)
+            assert shown == [.035, 5.5] and actions == [34, 35, 34, 35]
+            assert saved() == expected, saved()
     elif case in ("coldA", "coldB"):
         applied(case, D if case == "coldA" else [.035, *D[1:]], 4 if case == "coldA" else 5.5)
         assert count() == [34, 35] and loops()["speed_auto"] and loops()["position_auto"]
