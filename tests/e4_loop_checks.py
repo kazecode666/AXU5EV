@@ -137,6 +137,24 @@ def recorded(test, evidence, trend, rows, traffic, root):
                             for r in exported))
     test.assertTrue(any(r.get("loops", {}).get("kp_pos") == 4 for r in rows))
     test.assertTrue(any("位置环 #1" in r.get("e4_events", "") for r in rows))
+    matched = []
+    for mode in (1, 2, 3):
+        candidates = [r for r in rows if r.get("adopted_mode") == mode and r.get("iq_a") is not None
+                      and r.get("p0_version") == r.get("foc_reference_version") and (
+                          abs((r.get("iq_ref_a") or 0) - .30) < 1e-6 if mode == 1 else r["loops"]["dq_match"])]
+        test.assertTrue(candidates, mode)
+        row = max(candidates, key=lambda r: abs(r["loops"]["q"]))
+        loop = row["loops"]
+        test.assertEqual(loop["dq_match"], int(mode != 1))
+        test.assertEqual(loop["source"], mode if mode != 1 else 0)
+        test.assertEqual(loop["reset"], int(mode == 1))
+        outrow = next(x for x in exported if int(x["pl_tick [50 MHz ticks]"]) == row["tick"])
+        test.assertEqual(int(outrow["loop_dq_match"]), loop["dq_match"])
+        test.assertEqual(float(outrow["iq_a [A]"]), row["iq_a"])
+        matched.append({**{k: row[k] for k in ("tick", "sample_id", "adopted_mode", "iq_ref_a", "iq_a",
+                                               "p0_version", "foc_reference_version")},
+                        **{k: loop[k] for k in ("source", "reset", "speed_active", "q", "dq_match")}})
+    (root / "dq.json").write_text(json.dumps(matched, indent=2))
     heart = [x["received"] for x in traffic if x["verb"] == "drive-heartbeat"]
     (root / "online.json").write_text(json.dumps(dict(
         events=evidence, rows=len(rows), peak_bytes=max(x["rx_bytes"] for x in traffic),

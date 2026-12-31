@@ -11,6 +11,7 @@ vec = c.c_double
 parser = argparse.ArgumentParser()
 parser.add_argument("work", type=Path, help="directory containing replay.csv")
 parser.add_argument("--cc", default="gcc")
+parser.add_argument("--baseline-only", action="store_true", help="stop before writing theory results")
 args = parser.parse_args()
 work = args.work.resolve()
 
@@ -197,6 +198,9 @@ with (work/"terms.csv").open("w", newline="") as f:
     writer.writerow("case sample tick kp ki L enable amp r v e P I_used F hard reset q next_I delta".split())
     writer.writerows(events)
 print("PASS")
+
+if args.baseline_only:
+    raise SystemExit
 
 # Feed back the Qt run's accepted parameter values for the theory groups.
 import json

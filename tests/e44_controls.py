@@ -304,8 +304,14 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(w.refs["id_a"].cleanText(), "0.125")
         capture(w, root / "servo.png", "电流闭环 · 0.125 A 已采用，顶栏分别显示 PWM 请求和回读", stage="PR119")
         update(dict(id_a=0))
-        for value in (.125, -.125, 0):
+        for value in (.125, -.125, .30, 0):
             update(dict(iq_a=value), right=value < 0)
+            if value == .30:
+                samples(3)
+                row = w.latest
+                test.assertAlmostEqual(row["iq_ref_a"], value, places=6)
+                test.assertEqual(row["loops"]["q"], 0)
+                test.assertFalse(row["loops"]["dq_match"])
         with patch.object(w.records, "begin_download", side_effect=lambda path: w.records.finish_download(None)) as failed:
             ready()
             until(lambda: failed.called and w.download_now.isVisible())

@@ -29,10 +29,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument("work", type=Path, help="new folder below .runtime")
 parser.add_argument("d6", type=Path, help="existing hardware folder with package and package23")
 parser.add_argument("--cc", default="gcc")
+parser.add_argument("--current", default="348d7db", help="app23 source revision")
 args = parser.parse_args()
 work = args.work.resolve()
 work.mkdir(parents=True)
-for rev, package in (("d55fa75", "package"), ("348d7db", "package23")):
+for rev, package in (("d55fa75", "package"), (args.current, "package23")):
     folder = work / rev
     folder.mkdir()
     archive = folder / "sources.zip"

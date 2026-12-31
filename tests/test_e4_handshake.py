@@ -161,11 +161,6 @@ class Handshake(unittest.TestCase):
         original = ObservedClient.command
 
         def drop_reply(client, action, *args, **kwargs):
-            # A stopped simulated PL has no qualified motion feedback yet.
-            # Supply the normal QEP input before testing a lost acknowledgement.
-            if action == Action.SPEED_CONFIG:
-                client.request("qep-feedback", "enable")
-                board.advance(120, 0)
             reply = original(client, action, *args, **kwargs)
             if action == Action.SPEED_CONFIG:
                 board.advance(100, 0)
@@ -183,6 +178,10 @@ class Handshake(unittest.TestCase):
                     w.connect_button.click()
                     until(lambda: w.control and w.latest)
                     w.e4.deck.pick(Mode.SPEED)
+                    with patch.object(w.an706_panel, "confirm_for", return_value=True):
+                        w.an706_panel.enable_qep()
+                    board.advance(120, 0)
+                    until(lambda: box.ready)
                     box.inputs["kp_asr"].lineEdit().setText("0.019875")
                     box.apply.click()
                     until(lambda: w.worker is None)
@@ -194,6 +193,7 @@ class Handshake(unittest.TestCase):
                     self.assertEqual(w.latest["loops"]["kp_asr"], .019875)
                     self.assertFalse(w.latest["loops"]["speed_active"])
                     self.assertEqual(len(submitted), 1)
+                    self.assertEqual(json.loads(settings.value(box.key))[0], .019875)
                     self.assertFalse(w.control["armed"])
                     print("PASS dropped accepted receipt, readback after reconnect, no replay")
             finally:

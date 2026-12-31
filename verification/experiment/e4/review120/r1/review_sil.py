@@ -69,6 +69,25 @@ for ver, src in (("1.180", work/gen), ("1.181", ROOT/gen)):
                 assert abs(out[49]-expected) < 1e-12
                 assert abs(out[42]-(expected if n > 1 else 0)) < 1e-12, rows[-1]
                 assert out[42] == out[51]
+        # Saturate on an active speed tick, PAUSE with drive request off,
+        # then restore it immediately at zero error for three speed ticks.
+        start([1, .05, .4, 0, 0, 5])
+        case = f"PAUSE v{2*sign}"
+        frame(sign*10)
+        log(case, "saturated")
+        assert not out[66] and out[42] == -sign*1.2 and abs(out[50]+sign*.8) < 1e-12
+        cmd[7], cmd[8] = 0, 1
+        frame(sign*10)
+        log(case, "pause")
+        assert out[66] and out[42] == out[49] == out[51] == 0
+        assert abs(out[50] - (-sign*.8001 if old else 0)) < 1e-12, rows[-2:]
+        cmd[7], cmd[8] = 1, 0
+        for n in range(1, 4):
+            frame()
+            log(case, n)
+            assert out[62] == out[66] == 0 and out[48] == 1
+            assert abs(out[42] - (sign*.32004 if old and n > 1 else 0)) < 1e-12
+            assert old or out[49] == out[50] == out[51] == 0
         for name, raw in (("moving", 0), ("blocked", sign*110000), ("normal", 0)):
             start([.03, .15, .60, 1, .10, 5], raw)
             cmd[1] = sign*5

@@ -42,7 +42,7 @@ class Records(unittest.TestCase):
         info = dict(self.info, pl_ticks_hz=25_000_000, trigger_tick=1)
         a = dict(self.row, tick=2**64 - 50_000, position_valid=True, speed_valid=True, valid_mask=31)
         b = dict(a, tick=25_000, groups=2)
-        self.assertEqual(window_profile(info, [a, b]), "10 kHz · 完整帧 1/2 · 3 ms")
+        self.assertEqual(window_profile(info, [a, b]), f"10 kHz · 启动 · 完整帧 1/2 · 3 ms · PL tick {a['tick']}–{b['tick']}")
         self.assertEqual(window_span(info, [a]), "0 ms")
         self.assertEqual(window_span(info, []), "跨度未知")
         self.assertFalse(armed_window(info))

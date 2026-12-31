@@ -329,12 +329,12 @@ class Recording(unittest.TestCase):
                                        0, 5, {}))
         row = sample(25)
         Experiments.observe_packet(view, "sample", row)
-        self.assertEqual(row["e4_events"].count("正式吸合受理"), 1)
+        self.assertEqual(row["e4_events"].count("继电器吸合请求已受理"), 1)
         for cap in (pc, trace):
             data = cap.evidence.report
             self.assertEqual(len([e for e in data["events"] if e["kind"] == "receipt"]), 3)
             detail = "\n".join(summary(dict(e42=data)))
-            self.assertIn("正式吸合 · 受理", detail)
+            self.assertIn("请求继电器吸合 · 受理", detail)
             self.assertNotIn("电容侧", detail)
             self.assertIn("触点确认 · 受理", detail)
         trace.duration = 2
