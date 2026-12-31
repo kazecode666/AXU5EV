@@ -517,16 +517,21 @@ class Device(QSplitter):
         zero = result(None if flags is None else flags & 1, "已确认", "未确认")
         limits = config_for(w.identity)["values"]
         travel = f"软限位 ±{limits['x_soft']} mm　故障边界 ±{limits['x_hard']} mm" if matched(w.identity) else "行程参数尚未核对"
-        peaks = control.get("e4", {}).get("speed_peaks")
+        # Heartbeats carry live controls. Historical measurements belong to
+        # the last independently fresh sample, never to a cached status.
+        evidence = control.get("e4", {})
+        if control.get("heartbeat_reply") and "speed_peaks" not in evidence:
+            evidence = sample.get("e4", {})
+        peaks = evidence.get("speed_peaks")
         self.peak_info.setVisible(bool(peaks))
         self.peak_table.setVisible(bool(peaks))
         if peaks != self.last_peaks:
             self.last_peaks = peaks
-            rows(self.peak_table, list(peak_rows(control.get("e4", {}))))
+            rows(self.peak_table, list(peak_rows(evidence)))
             self.peak_table.setMinimumHeight(min(440, 44 + 25 * self.peak_table.rowCount()))
         self.alignment_evidence.setVisible(w.e4.active)
         if w.e4.active:
-            self.alignment_evidence.setText(alignment_text(control.get("e4", {}), sample))
+            self.alignment_evidence.setText(alignment_text(evidence, sample))
         self.travel.setText(f"行程零点  {zero}      初始对齐  {align}\n{travel}")
         self.capabilities.setText("驱动 F_Reset 与软件清锁存独立，见实时控制。微调不可用。" if w.e4.active else
                                   "当前配置不支持驱动复位和手动相位微调。" if drive or readonly else "仅可使用当前工程允许的工具。")

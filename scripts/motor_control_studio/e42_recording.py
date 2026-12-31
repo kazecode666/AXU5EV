@@ -459,6 +459,8 @@ class Evidence:
             self.sample(data, applied)
 
     def counters(self, row):
+        if "a53_link" in row:
+            self.report["last_link"] = pick(row, "id boot net_boot r5_frame a53_link a53_previous_link")
         fields = pick(row, "boot net_boot r5_frame rt_sample_id rt_tick rt_ctrl_enable rt_drive_flags "
                            "rt_fault status stop_reason")
         fields.update(time=stamp(), totals={k: row.get(k) for k in COUNTER_NAMES}, delta=None)

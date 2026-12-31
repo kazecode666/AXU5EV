@@ -59,6 +59,7 @@ class Wire:
 
     def connect(self, address, **kwargs):
         assert address == ("127.0.0.1", 5002)
+        self.session = getattr(self, "session", 0) + 1
         return self
 
     def settimeout(self, timeout):
@@ -69,7 +70,8 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        info = dict(application_id=0x45344109, pl_interface_id=0x45345006, transport_core="A53_0", control_core="R5F_0",
+        info = dict(tcp_session=getattr(self, "session", 0), application_id=0x45344109, pl_interface_id=0x45345006,
+                    transport_core="A53_0", control_core="R5F_0",
                     build_id="mbdl4-e4-unified-4", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
@@ -251,6 +253,8 @@ class Wire:
         elif verb == "qep-feedback":
             reply.update(submitted=True, receipt_tick=self.frame * 5000)
         elif verb == "diagnostics":
+            if hasattr(self, "previous"):
+                reply.update(a53_link=dict(session=self.session), a53_previous_link=self.previous)
             words = [0x41374331, 2, 0x8C0, self.frame * 500, self.frame * 5000] + [0] * 75
             reply.update(words=words, diagnostic_epoch=0x41374301, status=64,
                          rt_fault=(reset_fault or 8) if active else 0, rt_tick=self.frame * 5000,
@@ -939,6 +943,8 @@ class E4Studio(unittest.TestCase):
         self.assertEqual(len(w.last_fault), 20)
         last = w.last_fault[-1]
         self.assertEqual(last["rx_bytes"], 6)
+        self.assertEqual(last["rx_reads"], 1)
+        self.assertEqual(last["last_byte"], last["first_byte"])
         self.assertIsNotNone(last["first_byte"])
         self.assertIsNone(last["received"])
         self.assertIn("TimeoutError", last["error"])
@@ -952,8 +958,19 @@ class E4Studio(unittest.TestCase):
             self.assertEqual(data["last_disconnect"], list(w.last_fault))
             self.assertIn("received", data["link_context"]["last_status"])
             self.assertIn("已收 6 B", overview(data))
+            self.assertIn("TCP 会话 1", overview(data))
+        wire.previous = dict(session=1, tx_id=last["id"], tx_bytes=2726, tx_written=1460,
+                             tx_remaining=1266, tx_acked=0, sndbuf_zero=1)
         w.connect_button.click()
         until(lambda: w.control and w.latest)
+        w.send("request", "diagnostics")
+        until(lambda: w.link_context.get("diagnostics", {}).get("previous") == wire.previous)
+        self.assertEqual(w.link_context["tcp_session"], 2)
+        self.assertEqual(w.previous_disconnect["link_context"], data["link_context"])
+        self.assertEqual(w.previous_disconnect["last_disconnect"][-1], last)
+        w.diagnostics.refresh_advanced()
+        raw = json.loads(w.diagnostics.raw_detail.toPlainText())
+        self.assertEqual(raw["diagnostics"]["a53_previous_link"], wire.previous)
         self.assertFalse(w.last_fault)
         self.assertEqual(w.requests[0]["id"], 1)
         self.assertFalse(any(r["error"] for r in w.requests))
@@ -1310,24 +1327,76 @@ class E4Studio(unittest.TestCase):
         self.assertNotIn(Action.START, wire.actions())
         self.assertEqual(wire.actions()[-1], Action.STOP)
 
+    def test_stop_after_fragment(self):
+        w, wire = self.setup_ui(True)
+        split = []
+
+        def recv(limit):
+            if not split and wire.requests[-1][0] == "diagnostics":
+                split.append(len(wire.requests))
+                wire.reply = wire.reply[:-1].ljust(6021) + b"\n"
+                first, wire.reply = wire.reply[:1460], wire.reply[1460:]
+                return first
+            if split and len(wire.requests) == split[0]:
+                # A normal job is already queued when STOP arrives during the second read.
+                w.worker.submit("request", "diagnostics")
+                w.worker.submit("command", Action.STOP, Mode.IDLE, 0, {})
+            self.assertLessEqual(len(wire.reply), limit)
+            return wire.reply
+
+        with patch.object(wire, "recv", side_effect=recv):
+            w.send("request", "diagnostics")
+            until(lambda: split and len(wire.requests) >= split[0] + 2 and
+                  any(r["action"] == Action.STOP for r in w.requests))
+        n, = split
+        self.assertEqual(wire.requests[n][0], "command")
+        self.assertEqual(wire.actions(), [Action.STOP])
+        row, = [r for r in w.requests if r["verb"] == "diagnostics" and r["rx_bytes"] == 6022]
+        self.assertEqual(row["rx_reads"], 2)
+        self.assertIsNone(row["error"])
+
+    def test_short_heartbeat_evidence(self):
+        w, _ = self.debug_ready()
+        peaks = [dict(state=9, step=2, sample=123500, speed_um_s=-200)]
+        w.latest["e4"] = dict(w.control["e4"], speed_peaks=peaks)
+        beat = dict(w.control, heartbeat_reply=True, e4=dict(w.control["e4"]))
+        beat["e4"].pop("speed_peaks", None)
+        w.status_time = w.monitor.received = monotonic()
+        w.update_status(beat)
+        w.device.refresh()
+        self.assertEqual(w.device.last_peaks, peaks)
+        self.assertNotIn("speed_peaks", w.control["e4"])
+        w.monitor.received = monotonic() - .36
+        w.status_time = monotonic()
+        w.update_status(beat)
+        w.device.refresh()
+        self.assertIsNone(w.device.last_peaks)
+        self.assertFalse(w.e4.fresh_sample())
+        self.assertTrue(w.fresh_status())
+
     def test_exit_warning_and_pwm(self):
         w, wire = self.debug_ready()
         e, strip = w.e4, w.workspace.drive
         s = w.control
         w.latest.update(sample_id=123500, speed_mm_s=1.2, speed_ref_mm_s=-1.4, id_ref_a=.125, iq_ref_a=-.25)
+
+        def publish(status):
+            # Inject a fresh status/sample pair during this synchronous UI sequence.
+            w.status_time = w.sample_time = w.monitor.received = monotonic()
+            w.update_status(status)
+            w.update_shared()
+
         with patch.object(w.experiments, "log") as log:
             for phase, target, bits in ((9, 7, 55), (8, 1, 57)):
                 change = dict(s["e4"], state=phase, target=target, drive_status=bits)
-                w.update_status(dict(s, drive_status=bits, e4=change))
-                w.update_shared()
+                publish(dict(s, drive_status=bits, e4=change))
                 self.assertNotIn("已使能", w.global_state.text())
                 self.assertNotIn("已下使能", w.global_state.text())
                 self.assertFalse(w.mode.isEnabled() or w.actions[Action.SERVO].isEnabled())
             self.assertIn("请求 0 · 回读 输出", strip.pwm.text())
             change.update(drive_status=49, exit_sample=120000, break_sample=123500, break_mask=14)
             for _ in range(3):
-                w.update_status(dict(s, drive_status=49, e4=change))
-                w.update_shared()
+                publish(dict(s, drive_status=49, e4=change))
             self.assertTrue(w.mode.isEnabled())
             self.assertTrue(w.reason.property("alert"))
             for value in ("1.2 mm/s", "-1.4 mm/s", "id_ref 0.125 A", "iq_ref -0.25 A"):
@@ -1351,8 +1420,7 @@ class E4Studio(unittest.TestCase):
             page.error = "位置参数无效"
             for bits in (55, 63, 63):
                 run = dict(change, state=9, target=7, drive_status=bits)
-                w.update_status(dict(s, selected_mode=Mode.POSITION, drive_status=bits, e4=run))
-                w.update_shared()
+                publish(dict(s, selected_mode=Mode.POSITION, drive_status=bits, e4=run))
                 self.assertEqual("退出告警" in w.reason.text(), bits == 55)
             self.assertEqual(page.message.text(), "位置参数无效")
             from scripts.motor_control_studio.e42_recording import Evidence
@@ -1364,13 +1432,11 @@ class E4Studio(unittest.TestCase):
             self.assertEqual(sum("退出告警" in c.args[0] for c in log.call_args_list), 1)
             for phase in (10, 9):
                 halt = dict(run, state=phase, flags=run["flags"] | (1 << 19), exit_sample=123000)
-                w.update_status(dict(s, drive_status=63, e4=halt))
-                w.update_shared()
+                publish(dict(s, drive_status=63, e4=halt))
                 self.assertIn("退出告警", w.reason.text())
                 self.assertIn("退出告警", page.message.text())
             change.update(state=11, first_reason=14, first_sample=123500)
-            w.update_status(dict(s, e4=change))
-            w.update_shared()
+            publish(dict(s, e4=change))
             self.assertNotIn("退出告警", w.reason.text())
             self.assertIn("超限", w.reason.text())
             self.assertIn("超限", page.message.text())

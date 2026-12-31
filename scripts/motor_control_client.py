@@ -118,8 +118,8 @@ class MotorControlClient:
         self._socket.close()
 
     def request(self, verb, *args):
-        self.first_byte = None
-        self.rx_bytes = 0
+        self.first_byte = self.last_byte = None
+        self.rx_bytes = self.rx_reads = 0
         if verb == "command" and args and int(args[0]) == Action.PREPARE:
             from scripts.motor_control_studio.parameters import power_ready
             if not power_ready(getattr(self, "_e4_identity", {})):
@@ -134,7 +134,7 @@ class MotorControlClient:
             self._socket.sendall(line.encode("ascii"))
             self.sent_at = time.monotonic()
             data = bytearray()
-            while len(data) < self._reply_size and b"\n" not in data:
+            while len(data) < self._reply_size:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("motor-control response deadline")
@@ -142,17 +142,21 @@ class MotorControlClient:
                 chunk = self._socket.recv(self._reply_size - len(data))
                 if not chunk:
                     break
+                self.last_byte = time.monotonic()
                 if not data:
-                    self.first_byte = time.monotonic()
+                    self.first_byte = self.last_byte
                 data.extend(chunk)
+                self.rx_reads += 1
                 self.rx_bytes = len(data)
-            self.received_at = time.monotonic()
-            if self.received_at > deadline:
+                if b"\n" in chunk:
+                    break
+            if time.monotonic() > deadline:
                 raise TimeoutError("motor-control response deadline")
             if not data:
                 raise ConnectionError("对端已关闭连接")
             if not data.endswith(b"\n"):
                 raise ConnectionError("incomplete motor-control response")
+            self.received_at = self.last_byte
             response = json.loads(data)
             if response["id"] != self._request_id:
                 raise ConnectionError("reply ID does not match request")

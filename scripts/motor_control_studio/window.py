@@ -157,6 +157,7 @@ class Studio(QMainWindow):
         self.requests = deque(maxlen=240)
         self.events = deque(maxlen=100)
         self.last_fault = ()
+        self.previous_disconnect = None
         self.link_context = {}
         self.output_unknown = False
         self.status_time = self.sample_time = self.diag_time = None
@@ -345,6 +346,7 @@ class Studio(QMainWindow):
             return
         details = dict(identity=self.identity, status=self.control,
                        last_disconnect=self.last_fault, link_context=self.link_context,
+                       previous_disconnect=self.previous_disconnect,
                        recent_requests=list(self.requests)[-40:])
         self.log.setPlainText("\n".join(reversed(self.events)) + "\n\n" +
                               json.dumps(details, indent=2, ensure_ascii=False))
@@ -949,6 +951,8 @@ class Studio(QMainWindow):
             self.report("演示仅连接本地回环。")
             return
         self.requests.clear()
+        if self.last_fault:
+            self.previous_disconnect = dict(last_disconnect=self.last_fault, link_context=self.link_context)
         self.last_fault = ()
         self.link_context = {}
         self.status_time = self.sample_time = self.diag_time = None
@@ -1823,6 +1827,7 @@ class Studio(QMainWindow):
         elif topic == "connected":
             self.accepted_selection = None
             self.identity = data
+            self.link_context.update({k: data[k] for k in ("boot", "net_boot", "tcp_session") if k in data})
             for box in self.loop_boxes.values():
                 box.bind()
             if self.tabs.currentWidget() is self.position_page and data.get("e4_schema") not in (8, 9):
