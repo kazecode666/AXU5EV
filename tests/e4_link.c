@@ -9,14 +9,15 @@ typedef int err_t;
 typedef uint16_t u16_t;
 typedef uint32_t u32_t;
 enum { ERR_OK, ERR_MEM=-1, ERR_ABRT=-2, TCP_WRITE_FLAG_COPY=1 };
-struct tcp_pcb { size_t unsent, unacked; };
+#define TF_NAGLEMEMERR 0x80U
+struct tcp_pcb { size_t unsent, unacked; unsigned flags; };
 struct pbuf { const char *data; u16_t tot_len; };
 static struct tcp_pcb *peer;
 static int net, read_closed, block_write, out_error, outputs, writes, runs, stops;
 static u32_t now;
 static uint8_t packet[8192];
 static size_t sent;
-static char stream[20000];
+static char stream[24000];
 static u16_t room=1460;
 static int hold;
 #ifdef PROGRESS
@@ -48,6 +49,7 @@ static err_t tcp_write(struct tcp_pcb *p,const void *data,u16_t n,int flags){
 static err_t tcp_output(struct tcp_pcb *p){
     ++outputs;
     if(out_error)return out_error;
+    p->flags &= ~TF_NAGLEMEMERR;
     if(hold)return ERR_OK;
     sent+=p->unsent; p->unsent=0; return ERR_OK;
 }
@@ -145,6 +147,21 @@ static void pressure(void)
 #ifdef PROGRESS
     acked(&b,64); assert(eth_link.tx_acked==64 && eth_previous.tx_id==7);
 #endif
+    /* A missing ACK alone must not trigger foreground retries. */
+    calls=outputs;
+    b.unacked=64; b.flags=TF_NAGLEMEMERR;
+    now=UINT32_MAX; NetService();
+    assert(!eth_link.retry_output && outputs==calls);
+    b.unacked=0;
+    hold=1; feed("2 Field\n");
+    assert(b.unsent==2726 && !eth_link.retry_output);
+    b.flags=TF_NAGLEMEMERR; /* stack-internal failure, no observed err_t */
+    for(int i=0;i<100;i++)NetService();
+    assert(eth_link.retry_output && outputs==calls+1 && !eth_link.output_error_id);
+    hold=0; ++now; NetService();
+    assert(!b.unsent && outputs==calls+2 && eth_link.tx_output_retries==1);
+    assert(!eth_link.retry_output && !eth_link.tx_output_mem_errors && runs==8);
+    puts("PASS unacked only, implicit output retry at wrap, no invented error");
     puts("PASS exact stream, sndbuf 0, partial, ERR_MEM, window, STOP, new session");
 }
 #endif

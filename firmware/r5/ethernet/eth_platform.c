@@ -189,6 +189,12 @@ static void NetService(void){
 #if defined(RO_NETWORK) && defined(E4_CONTROL)
  /* COPY already transferred ownership to lwIP, even for the final segment.
   * ACKs or timers may drain it before the next foreground millisecond. */
+ /* ACK processing can call tcp_output without going through push_output.
+  * The flag requests another attempt, but does not identify the error. */
+ if(peer && !eth_link.retry_output && peer->unsent && (peer->flags & TF_NAGLEMEMERR)){
+  output_ms=sys_now();
+  eth_link.retry_output=1;
+ }
  if(peer && eth_link.retry_output){
   if(!peer->unsent)eth_link.retry_output=0;
   else if(sys_now()!=output_ms){
