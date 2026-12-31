@@ -1,0 +1,36 @@
+Vitis build and verification excerpts
+****** Xilinx Vitis Development Environment
+****** Vitis v2026.1 (64-bit)
+****** SW Build 6511674 on 2026-06-16-13:14:45
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=968149401 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.648, 'adc_input_min': 18.547, 'adc_output_max': 1.495, 'adc_output_min': 3.226, 'bus_skew': 9.163}
+Initiating build for the control component.
+[10/10] Linking C executable control.elf
+Build Finished successfully
+Initiating build for the network component.
+[6/6] Linking C executable network.elf
+Build Finished successfully
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity b1341ecd022728707d3b52e715b5356ec6d7b4dd8d30680211df000d62bfc6ba PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761
+AArch64 0x10000000 0e35afd66ce6a494e99fc6a902f105afa8846c41ea823f87fe986ad9487afba3
+control 0x0 0x7d8
+control 0x100000 0x1b8a40
+control loaded commit f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761
+ARM 0x3c 0902c00825e193f53202fa3f1f89ca07df38ee0d0147b379bdb91b3313c1612c
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d6\app23\manifest.json 744a107c79083f1d3d9e51e0b0415c7cd4284123c69a6c26a7b7d701a5c1bacc
+PASS
+
+Offline SHA-256 verification in d6 (manifest and all artifacts)
+app23 26/26 744a107c79083f1d3d9e51e0b0415c7cd4284123c69a6c26a7b7d701a5c1bacc
+app23.2e0d901 26/26 327f3fa361eeef66471d0a7d56616aacfc5bc78f2c181c73e7f1e1e47d486719
+app22 26/26 9732d405ec17e64aaa729ae554ccccaadfb49b0812881fb007d05b7a66f17568
