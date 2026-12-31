@@ -517,11 +517,14 @@ class Device(QSplitter):
         zero = result(None if flags is None else flags & 1, "已确认", "未确认")
         limits = config_for(w.identity)["values"]
         travel = f"软限位 ±{limits['x_soft']} mm　故障边界 ±{limits['x_hard']} mm" if matched(w.identity) else "行程参数尚未核对"
-        # Heartbeats carry live controls. Historical measurements belong to
-        # the last independently fresh sample, never to a cached status.
         evidence = control.get("e4", {})
+        # The session's fresh sample can supply measurements, never control state.
         if control.get("heartbeat_reply") and "speed_peaks" not in evidence:
-            evidence = sample.get("e4", {})
+            measured = sample.get("e4", {})
+            if all(measured.get(k) == evidence.get(k) for k in ("cal_version", "angle_switched")):
+                fields = ("speed_peaks", "hold_count", "drop_count", "hold_position_mm",
+                          "drop_position_mm", "hold_speed_um_s", "drop_speed_um_s")
+                evidence = {k: measured[k] for k in fields if k in measured} | evidence
         peaks = evidence.get("speed_peaks")
         self.peak_info.setVisible(bool(peaks))
         self.peak_table.setVisible(bool(peaks))

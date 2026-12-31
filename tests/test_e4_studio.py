@@ -1374,6 +1374,107 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.e4.fresh_sample())
         self.assertTrue(w.fresh_status())
 
+    def test_alignment_heartbeat_phase(self):
+        w, wire = self.debug_ready()
+        s = w.control
+        e = dict(s["e4"], state=9, flags=s["e4"]["flags"] | 128, align_frames=42000,
+                 angle_switched=1, alignment_exit_ok=1)
+        peaks = [dict(state=7, step=2, sample=123500, speed_um_s=25000)]
+        measured = dict(e, hold_position_mm=2.797, drop_position_mm=2.795, speed_peaks=peaks)
+        w.latest.update(e4=measured, qep_feedback_qualified=True)
+        brief = {k: v for k, v in e.items() if not k.startswith(("hold_", "drop_"))}
+
+        def show(state, *, expired=False, full=False):
+            w.status_time = monotonic()
+            w.monitor.received = w.status_time - (.36 if expired else 0)
+            w.update_status(dict(s, heartbeat_reply=not full, e4=state))
+            w.device.refresh()
+            self.assertEqual(w.control["e4"], state)
+            return w.device.alignment_evidence.text()
+
+        self.assertIn("本轮可用", show(brief))
+        stopping = show(dict(brief, state=10, alignment_exit_ok=0))
+        self.assertIn("当前不可用", stopping)
+        self.assertIn("正常退出 未确认", stopping)
+        self.assertIn("+2.7970", stopping)
+        self.assertEqual(w.device.last_peaks, peaks)
+        self.assertNotIn("本轮可用", show(dict(brief, flags=0)))
+        self.assertNotIn("已完成", show(dict(brief, angle_switched=0, align_frames=100)))
+        self.assertIsNone(w.device.last_peaks)
+        w.latest["e4"] = dict(measured, angle_switched=0, align_frames=41000)
+        self.assertNotIn("+2.7970", show(brief))
+        self.assertIn("正常退出 成功", w.device.alignment_evidence.text())
+        w.latest["e4"] = measured
+        self.assertNotIn("+2.7970", show(brief, expired=True))
+        self.assertIsNone(w.device.last_peaks)
+        self.assertIn("+3.1250", show(dict(measured, hold_position_mm=3.125), full=True))
+        self.assertNotIn("+2.7970", w.device.alignment_evidence.text())
+        session = w.identity["tcp_session"]
+        w.disconnect_button.click()
+        until(lambda: w.worker is None)
+        w.connect_button.click()
+        until(lambda: w.control and w.latest)
+        self.assertNotEqual(session, w.identity["tcp_session"])
+        self.assertNotIn("+2.7970", show(brief))
+        self.assertIsNone(w.device.last_peaks)
+        print("PASS alignment status 9->10, latch edge, expiry, full status and new session")
+
+    def test_short_exit_warning(self):
+        from scripts.motor_control_studio.e42_recording import Evidence
+        w, _ = self.debug_ready()
+        s = w.control
+        w.nav[3].click()
+        e = dict(s["e4"], state=8, target=1, drive_status=49, exit_sample=122500,
+                 break_sample=123500, break_mask=2)
+        peak = dict(state=10, step=1, sample=123500, speed_um_s=1600)
+        measured = dict(e, speed_peaks=[peak])
+        beat = dict(s, heartbeat_reply=True, drive_status=49, e4=e)
+
+        def display(expected, sample, *, expired=False, sid=124000):
+            w.latest.update(e4=sample, sample_id=sid, speed_mm_s=-4.25)
+            w.status_time = monotonic()
+            w.monitor.received = w.status_time - (.36 if expired else 0)
+            w.update_shared()
+            self.assertIn(expected, w.reason.text())
+            self.assertIn(expected, w.position_page.message.text())
+            if sid != 123500:
+                self.assertNotIn("-4.25 mm/s", w.reason.text())
+
+        generic = "绝对值超过 1 mm/s"
+        with patch.object(w.experiments, "log") as log:
+            w.status_time = monotonic()
+            w.update_status(beat)
+            display(generic, e)
+            display(generic, measured, expired=True)
+            display(generic, dict(measured, exit_sample=121000))
+            display(generic, dict(measured, break_sample=123000))
+            display(generic, dict(measured, speed_peaks=[dict(peak, sample=124000)]))
+            display("实测速度 1.6 mm/s", measured)
+            w.update_status(beat)
+            display("实测速度 -4.25 mm/s", measured, sid=123500)
+            self.assertEqual(sum("退出告警" in c.args[0] for c in log.call_args_list), 1)
+            run = dict(e, state=9, target=7, drive_status=63)
+            w.update_status(dict(s, drive_status=63, e4=run))
+            w.update_shared()
+            self.assertNotIn("退出告警", w.reason.text())
+            self.assertNotIn("退出告警", w.position_page.message.text())
+            second = dict(e, exit_sample=222500, break_sample=223500)
+            signed = dict(second, speed_peaks=[dict(peak, sample=223500, speed_um_s=-1800)])
+            w.latest.update(e4=signed, sample_id=224000)
+            w.status_time = w.monitor.received = monotonic()
+            w.update_status(dict(beat, e4=second))
+            display("实测速度 -1.8 mm/s", signed, sid=224000)
+            warnings = [c.args[0] for c in log.call_args_list if "退出告警" in c.args[0]]
+            self.assertEqual(len(warnings), 2)
+            self.assertIn("-1.8 mm/s", warnings[-1])
+        history = Evidence(w.identity)
+        for row in (s["e4"], measured, measured):
+            history.mark_motion(dict(w.latest, sample_id=124000, e4=row))
+        alerts = [m for m in history.report["markers"] if "退出告警" in m["label"]]
+        self.assertEqual([m["sample_id"] for m in alerts], [123500])
+        self.assertIn("1.6 mm/s", alerts[0]["label"])
+        print("PASS signed exit speed, either order, exact frame, no duplicate, live/position/history")
+
     def test_exit_warning_and_pwm(self):
         w, wire = self.debug_ready()
         e, strip = w.e4, w.workspace.drive

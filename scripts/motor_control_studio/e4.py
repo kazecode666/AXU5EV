@@ -1110,9 +1110,10 @@ class E4Panel:
         if s.get("stop_pending") or panel.operation and panel.operation.verb == "stop" or (
                 exit_check and exit_check.result != "passed" and not (ending and phase == 10)):
             state = "停机核对" + (panel.stop_check.text if panel.stop_check else "中")
-        warning = self.warning if phase in (0, 8, 9, 10) and not e.get("first_reason") else ""
+        # observe() logs the event once. A later sample can supply its exact speed.
+        warning = self.warning and phase in (0, 8, 9, 10) and not e.get("first_reason")
         if warning:
-            reason += "\n" + warning
+            reason += "\n" + exit_warning(e, sample)
         if w.global_state.text() != state:
             w.global_state.setText(state)
         if w.reason.text() != reason:
