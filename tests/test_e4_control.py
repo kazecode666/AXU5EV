@@ -60,7 +60,9 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
+        ("formal", [*(f"guard-{cut}-{event}" for cut in range(4)
+                      for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset")),
+                    "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")
                       for n in (499, 500, 501) for sign in ("+", "-")),
                     "servo-handoff+", "servo-handoff-", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",

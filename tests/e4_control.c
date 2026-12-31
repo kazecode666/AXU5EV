@@ -592,6 +592,49 @@ static void startup(void)
     assert(e4.state == E4_ALIGNMENT);
 }
 
+/* Real ERT, supervisor and synthetic PL receipts. Disturb the very next
+ * receipt at entry, final HOLD, DROP and pending DONE respectively. */
+static void alignment_guard(const char *name)
+{
+    const unsigned cuts[] = {10, 39990, 41000, MC_ALIGN_N - 1};
+    const unsigned cut = (unsigned)(name[6] - '0');
+    const char *event = name + 8;
+    assert(cut < 4 && name[7] == '-');
+    startup();
+    advance_frames(cuts[cut] - e4.align_frames);
+    assert(e4.state == E4_ALIGNMENT && safety.armed && !aligned);
+    assert(latest.alignment_state == cut + 1 && pending_done == (cut == 3));
+    StopReason reason = AX04B_STOP_NONE;
+    if (!strcmp(event, "stop")) ok(AX05A_STOP);
+    else if (!strcmp(event, "disconnect")) mbdl4_disconnected();
+    else if (!strcmp(event, "feedback")) {
+        pl.feedback.quality &= ~AX04B_ENCODER_READY;
+        reason = AX04B_STOP_MEASUREMENT;
+    } else if (!strcmp(event, "travel")) {
+        pl.feedback.raw_count += MC_X_COUNT;
+        reason = AX04B_STOP_TRAVEL;
+    } else if (!strcmp(event, "current")) {
+        test_peak = 0x80000000u | (MC_TRIP_Q24 << 4);
+        reason = AX04B_STOP_PHASE_CURRENT;
+    } else if (!strcmp(event, "p0")) {
+        ++pl.version;
+        reason = AX04B_STOP_STAGE;
+    } else {
+        assert(!strcmp(event, "reset"));
+        /* Loss of the PL arm/queue on reset, not a processor reboot. */
+        pl.status = AX04B_INHIBIT_LATCHED;
+        simulated_drive = 0;
+    }
+    advance_frames(1);
+    printf("%s n=%u first=%u armed=%u io=%u aligned=%u\n", name, cuts[cut],
+           e4.first_reason, safety.armed, pl.io_enable, aligned);
+    assert(!safety.armed && !pl.io_enable && !aligned && !selection_confirmed);
+    if (reason) assert(e4.first_reason == reason);
+    advance_frames(5);
+    assert(!aligned && !referenced && !safety.armed && !pl.io_enable);
+    assert(act(AX05A_START, 0, 0).decision != AX05A_ACCEPTED);
+}
+
 static void alignment_trace(const char *name)
 {
     const bool gap = !strcmp(name, "trace-gap");
@@ -1645,6 +1688,7 @@ int main(int argc, char **argv)
     calibrate();
     if (!strcmp(name, "five-modes") || !strncmp(name, "servo-", 6)) test_peak = 0x80000000u | (3355443u << 4);
     if (!strncmp(name, "servo-", 6)) { servo_case(name); return 0; }
+    if (!strncmp(name, "guard-", 6)) { alignment_guard(name); return 0; }
     if (!strcmp(name, "noise")) { rebound_at_commit(true, true); return 0; }
     if (!strcmp(name, "precharge-current")) {
         unarmed_current(name);
