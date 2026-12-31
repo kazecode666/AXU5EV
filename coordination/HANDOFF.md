@@ -1,4 +1,13 @@
-# AXU5EV 当前交接 · E4 心跳与长回复 R1
+# AXU5EV 当前交接 · E4 对齐复核与速度波形
+
+[PR #123](https://github.com/kazecode666/AXU5EV/pull/123) · Draft 待用户复审。t11 分支 `codex/e4-alignment-and-speed-layout`，main 基线 `837187b`，交接 `17987cd`。[复核入口](../verification/experiment/e4/review123/README.md) · [四组比较](../verification/experiment/e4/review123/RESULTS.md) · [窗口证据和版本](../verification/experiment/e4/review123/STUDIO.md)
+
+- 020 原件确认 +5 给定后 −100.2 mm/s 触发码 14。独立对象复现反极误接管，现场磁极仍未知。单角增流不消除盲点，两段 0.5/0.6 A 均未通过。候选仅限离线，未改实机控制链。**原 app23 风险仍在，禁止据此放行运动。**
+- Studio 共享统计动作改由 Charts 持有，三个速度入口采用速度、相对位置、iq。桌面入口不变。原 Studio `85f286e` 另存。保留 d6 / e4_04 / package23 / app23 双核 `ae7901f`。现有 launch.json 与 R1 清单不同，启动文件及两 ELF 哈希相符，未改 IDE。实机 NOT_RUN。
+
+## #122 已合入 main，以下为当时记录
+
+### E4 心跳与长回复 R1
 
 [PR #122](https://github.com/kazecode666/AXU5EV/pull/122) · Draft 待人工 Review。t11 分支 `codex/e4-heartbeat-reply-timeout`，基线 main `abadf0d`。[复盘、分层证据与最短复测卡](../verification/experiment/e4/review122/README.md) · [配套与回退](../docs/WORKSPACE_GUIDE_ZH.md)
 
