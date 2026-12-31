@@ -1,0 +1,93 @@
+[PR script SHA256]
+10395 B 0d5b710b7d866123c618330aa68dd5a90c409cd9c72bc821e7b84abeb0bb63bb
+
+[Local d6 files SHA256]
+lwipopts.h 73ded0b26bbd53d57c20b0482b4fbc8b1095404f82fa7f0a6b07ba3e4d00a568
+xlwipconfig.h 2221f818b3421b24f59ec1576e86c50b74e78949ba9a880145d9c1f974983803
+tcp.c 76d701944a20dae435fb09a37046fea046ba1d996038362e37eae57157ba586f
+tcp_in.c 7a3f67af25eed370d8f9ac7c3bacc99b8cf8fdaf373137f92d4a5dc3221e8655
+tcp_out.c 85237ab2822b3ad0cd3d043b56f6802d078af27b5871f5de080492d956deb83c
+
+[3f50ab9  --check  exit=1]
+current
+bytes=2726  injected=0  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=1  commands=1
+bytes=2726  injected=1  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=490  commands=1
+bytes=6022  injected=0  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=5  done_ms=1  commands=1
+bytes=6022  injected=1  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=490  commands=1
+bytes=6022  injected=1  start=120  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=6  done_ms=130  commands=1
+bytes=6022  injected=15  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=-1  commands=1
+bytes=6022  injected=1000  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=-1  commands=1
+current code missed a recoverable 350 ms deadline
+
+[3f50ab9  --trial  exit=0]
+current
+bytes=2726  injected=0  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=1  commands=1
+bytes=2726  injected=1  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=490  commands=1
+bytes=6022  injected=0  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=5  done_ms=1  commands=1
+bytes=6022  injected=1  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=490  commands=1
+bytes=6022  injected=1  start=120  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=6  done_ms=130  commands=1
+bytes=6022  injected=15  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=-1  commands=1
+bytes=6022  injected=1000  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=-1  commands=1
+trial
+bytes=2726  injected=0  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=1  commands=1
+bytes=2726  injected=1  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=3  done_ms=2  commands=1
+bytes=6022  injected=0  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=5  done_ms=1  commands=1
+bytes=6022  injected=1  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=6  done_ms=2  commands=1
+bytes=6022  injected=1  start=120  by350=6022  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=6  done_ms=2  commands=1
+bytes=6022  injected=15  start=260  by350=6022  unsent=0  app_mem_errors=14  app_retries=15  tx_calls=20  done_ms=16  commands=1
+bytes=6022  injected=1000  start=260  by350=1460  unsent=1  app_mem_errors=349  app_retries=349  tx_calls=351  done_ms=-1  commands=1
+
+[ae7901f  --check  exit=0]
+current
+bytes=2726  injected=0  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=1  commands=1
+bytes=2726  injected=1  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=3  done_ms=2  commands=1
+bytes=6022  injected=0  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=5  done_ms=1  commands=1
+bytes=6022  injected=1  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=6  done_ms=2  commands=1
+bytes=6022  injected=1  start=120  by350=6022  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=6  done_ms=2  commands=1
+bytes=6022  injected=15  start=260  by350=6022  unsent=0  app_mem_errors=14  app_retries=15  tx_calls=20  done_ms=16  commands=1
+bytes=6022  injected=1000  start=260  by350=1460  unsent=1  app_mem_errors=349  app_retries=349  tx_calls=351  done_ms=-1  commands=1
+
+[3f50ab9  d6 headers  exit=1]
+d6
+bytes=2726  injected=0  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=1  commands=1
+bytes=2726  injected=1  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=490  commands=1
+bytes=6022  injected=0  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=5  done_ms=1  commands=1
+bytes=6022  injected=1  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=490  commands=1
+bytes=6022  injected=1  start=120  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=6  done_ms=130  commands=1
+bytes=6022  injected=15  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=-1  commands=1
+bytes=6022  injected=1000  start=260  by350=1460  unsent=1  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=-1  commands=1
+d6 missed a recoverable 350 ms deadline
+
+[ae7901f  d6 headers  exit=0]
+d6
+bytes=2726  injected=0  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=2  done_ms=1  commands=1
+bytes=2726  injected=1  start=260  by350=2726  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=3  done_ms=2  commands=1
+bytes=6022  injected=0  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=0  tx_calls=5  done_ms=1  commands=1
+bytes=6022  injected=1  start=260  by350=6022  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=6  done_ms=2  commands=1
+bytes=6022  injected=1  start=120  by350=6022  unsent=0  app_mem_errors=0  app_retries=1  tx_calls=6  done_ms=2  commands=1
+bytes=6022  injected=15  start=260  by350=6022  unsent=0  app_mem_errors=14  app_retries=15  tx_calls=20  done_ms=16  commands=1
+bytes=6022  injected=1000  start=260  by350=1460  unsent=1  app_mem_errors=349  app_retries=349  tx_calls=351  done_ms=-1  commands=1
+
+[production callbacks and PC fragments]
+no extra output, tail pending until stack service
+PASS output retry, STOP, rollover, drain, peer replacement and disconnect
+2726 B after first poll 2726, writes 1, output calls 1
+no credit: remaining 1266, blocked id 0
+6031 B, held window: first poll output count 5, total 5
+PASS unacked only, implicit output retry at wrap, no invented error
+PASS exact stream, sndbuf 0, partial, ERR_MEM, window, STOP, new session
+test_output (test_e4_link.Link.test_output) ... ok
+test_stream (test_e4_fragments.Fragments.test_stream) ... ok
+2726 2726 2.0 2 OK
+2726 2726 341.0 2 OK
+2726 1460 350.0 1 TimeoutError timed out
+2726 0 350.0 0 TimeoutError timed out
+2726 1460 2.0 1 ConnectionError incomplete motor-control response
+2726 1500 350.0 3 TimeoutError timed out
+840 840 3.0 4 OK
+6022 6022 3.0 4 OK
+12288 12288 3.0 4 OK
+12289 12288 1.0 1 ConnectionError incomplete motor-control response
+----------------------------------------------------------------------
+Ran 2 tests in 1.855s
+OK

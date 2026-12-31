@@ -1,0 +1,43 @@
+[Vitis 2026.1  d6 / app23]
+****** Vitis v2026.1 (64-bit)
+Initiating build for the control component.
+[10/10] Linking C executable control.elf
+Build Finished successfully
+Initiating build for the network component.
+[6/6] Linking C executable network.elf
+Build Finished successfully
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source ae7901f72908a1dfedb86450e78908234f4e22a1
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity b1341ecd022728707d3b52e715b5356ec6d7b4dd8d30680211df000d62bfc6ba PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit ae7901f72908a1dfedb86450e78908234f4e22a1
+AArch64 0x10000000 fcf4127aff64de2859e9f4d52ff4c80c2be6c39ed60c94d807e66c15b72ea5d1
+control 0x0 0x7d8
+control 0x100000 0x1b8a40
+control loaded commit ae7901f72908a1dfedb86450e78908234f4e22a1
+ARM 0x3c 3d2496491c2270f8f9a19b046470d0b43547d9a7d5aa99a5a0691c35a0215f54
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d6\app23\manifest.json 383568dc2340275f8ae06c415d20833cc0756b84b712eb4d803682a3154ec3b9
+PASS
+
+[Re-read and verified]
+app23 26/26 manifest SHA256 383568dc2340275f8ae06c415d20833cc0756b84b712eb4d803682a3154ec3b9
+app23.72feabb 26/26 manifest SHA256 5f2b81b6633c6e6c2bb9b0a67939664534f49a43a2ee5d168487235b597e7746
+app23.f8252c0 26/26 manifest SHA256 744a107c79083f1d3d9e51e0b0415c7cd4284123c69a6c26a7b7d701a5c1bacc
+app22 26/26 manifest SHA256 9732d405ec17e64aaa729ae554ccccaadfb49b0812881fb007d05b7a66f17568
+Only changed vs 72feabb: app23/network/build/network.elf, app23/control/build/control.elf
+Studio snapshot app23-studio-3f50ab9: 162 files identical to 3f50ab9 scripts/
+
+[Offline shortcut import, handshake and STOP]
+WorkingDirectory : D:/Project/AXU5EV/.runtime/e4/app23-studio-3f50ab9
+Arguments        : -m scripts.motor_control_studio
+D:\Project\AXU5EV\.runtime\e4\app23-studio-3f50ab9\scripts\motor_control_studio\window.py 72feabbfedeeb6673bf7cc138ebde0d4a9fd70a3
+PASS 72feabbfedeeb6673bf7cc138ebde0d4a9fd70a3 matched STOP accepted
+PASS ae7901f72908a1dfedb86450e78908234f4e22a1 PREPARE blocked locally STOP accepted
+WorkingDirectory : C:\Users\lww\.codex\worktrees\t11\AXU5EV
+Arguments        : -m scripts.motor_control_studio
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\window.py ae7901f72908a1dfedb86450e78908234f4e22a1
+PASS 72feabbfedeeb6673bf7cc138ebde0d4a9fd70a3 PREPARE blocked locally STOP accepted
+PASS ae7901f72908a1dfedb86450e78908234f4e22a1 matched STOP accepted

@@ -93,11 +93,15 @@ EXIT_EVIDENCE = ("step", "wait", "settled", "exit_mode", "break_mask", "break_sa
 def exit_warning(e, sample):
     """app19 reuses the interruption fields for the union of exit warnings."""
     mask, sid = e.get("break_mask", 0), e.get("break_sample")
-    row = sample if sample.get("sample_id") == sid else {}
+    row = sample if sid is not None and sample.get("sample_id") == sid else {}
     items = []
     speed = row.get("speed_mm_s")
-    if speed is None:
-        speed = next((p["speed_um_s"] / 1000 for p in e.get("speed_peaks", ()) if p["sample"] == sid), None)
+    if speed is None and mask & 2 and sid is not None:
+        peaks = e.get("speed_peaks")
+        measured = sample.get("e4", {})
+        if peaks is None and all(measured.get(k) == e.get(k) for k in ("exit_sample", "break_sample", "cal_version")):
+            peaks = measured.get("speed_peaks")
+        speed = next((p["speed_um_s"] / 1000 for p in peaks or () if p["sample"] == sid), None)
     for bit, label, value in ((2, "实测速度", speed), (4, "速度参考", row.get("speed_ref_mm_s"))):
         if mask & bit:
             items.append(label + (f" {value:g} mm/s" if value is not None and abs(value) > 1 else "绝对值超过 1 mm/s"))

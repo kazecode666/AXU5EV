@@ -2,7 +2,7 @@
 
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause, alignment_text, exit_text
-from .parameters import ALIGNMENT_FIRMWARE, D5_FIRMWARE
+from .parameters import ALIGNMENT_FIRMWARE, APP23_PR121, APP23_PR122, D5_FIRMWARE
 from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
@@ -33,7 +33,7 @@ def parameters(entry):
             name, units = PARAMS.get(field, LIMITS.get(field, (field, unit.rstrip("]"))))
             if field == "v_trip" and device.get("firmware_commit") == D5_FIRMWARE:
                 name = "速度保护（初始对齐除外）"
-            if field == "v_trip" and device.get("firmware_commit") == ALIGNMENT_FIRMWARE:
+            if field == "v_trip" and device.get("firmware_commit") in (APP23_PR121, APP23_PR122, ALIGNMENT_FIRMWARE):
                 name = "速度保护（有 PWM 输出且非初始对齐）"
             if field in LIMITS and local.get("trip_ready", device.get("trip_ready")) is False:
                 value = "未配置"
@@ -108,10 +108,15 @@ def overview(entry, rows=()):
         detail = (detail + "\n触发拍  " + trigger).strip()
     if entry.get("last_disconnect"):
         last = entry["last_disconnect"][-1]
-        history = entry.get("link_context", {}).get("last_status")
+        context = entry.get("link_context", {})
+        history = context.get("last_status")
         detail += f"\n通信中断 · 输出未知 · 末次请求 #{last['id']} {last['verb']} · 已收 {last.get('rx_bytes', '未知')} B"
+        if last.get("rx_reads") is not None:
+            detail += f" · 读取 {last['rx_reads']} 次"
         if last.get("error"):
             detail += " · " + last["error"]
+        if context.get("tcp_session"):
+            detail += f"\n启动号 R5F / A53 {context.get('boot', '未知')} / {context.get('net_boot', '未知')} · TCP 会话 {context['tcp_session']}"
         if history:
             detail += f"\n断线前历史回读 · {history['source']} · {history['observed_at']} · R5F #{history['response'].get('r5_frame', '未知')}"
     return "\n".join((entry["name"], f"{entry['time'][:19]}   ·   {entry['source']}",

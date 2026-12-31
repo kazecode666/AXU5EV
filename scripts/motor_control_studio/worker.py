@@ -104,7 +104,8 @@ class ObservedClient(MotorControlClient):
                 command_args=list(args) if verb == "command" else None,
                 bus_args=list(args) if verb == "an706-bus" else None, bus_ticket=self.bus_ticket,
                 queued=queued if queued is not None else started, started=started,
-                sent=self.sent_at, first_byte=self.first_byte, rx_bytes=self.rx_bytes,
+                sent=self.sent_at, first_byte=self.first_byte, last_byte=self.last_byte,
+                rx_bytes=self.rx_bytes, rx_reads=self.rx_reads,
                 received=self.received_at, finished=monotonic(),
                 tick=self.last_tick, advanced=self.last_advance, error=error))
 

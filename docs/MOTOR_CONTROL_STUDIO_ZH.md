@@ -10,11 +10,21 @@ Windows 桌面上位机通过单条 GEM3 TCP 连接控制器。请先核对设�
 
 “设置 → 界面缩放”默认跟随 Windows。需要更紧凑或更大的界面时可选 90%、110% 或 125%，比例相对于当前系统缩放。下次启动生效。“恢复默认”可取消额外缩放。此偏好随程序保存，与命名工作区分开。
 
+### E4 通信中断与核对
+
+常规心跳回读授权、阶段、输出和故障标识。峰值、对齐详情和调参采用拍由完整回读及有效采样提供。无需补查或改变采集频率。心跳到达不能让旧采样重新有效。
+
+出现“输出未知”时先留存通信明细和实验记录。按 `link_context` 中的 boot、net_boot、tcp_session 及 `last_disconnect` 末次 ID 核对。`sent` 后的 first_byte / last_byte 是应用首次和最后一次读取，rx_reads 为非空读取次数，rx_bytes 为累计字节，收到完整行才记录 received。部分字节不能确认操作结果。旧记录缺字段时按未知处理。
+
+行程与对齐页以最新有效控制回读判断本轮可用性。停机中显示“当前不可用”。保持末、降流末和阶段峰值若暂缺，请看后续有效采样。退出告警先显示已知信息，收到同一退出事件的匹配证据后，实时页和位置页可补出告警拍的有符号速度。同拍数值缺失时仅提示阈值，不用当前速度代替。
+
+手动重连后先保存高级诊断。通信明细中 `previous_disconnect` 保留上次断线，`a53_previous_link` 是控制器上一连接，`a53_link` 是当前连接。对照同一会话和 tx_id 的总长、已写、剩余、确认量，勿把当前诊断自身的 ID 当成上次故障请求。控制器仅保留上一有效连接，避免反复连接覆盖现场。以新回读核对当前状态，不自动恢复运行。[首轮复盘与复测](../verification/experiment/e4/review122/README.md) · [R1 配套与回退](../verification/experiment/e4/review122/r1/README.md)
+
 ### E4 在线整定 · d6/app23
 
 [复测卡](../verification/experiment/e4/review120/CARD.md) · [速度参数](../verification/experiment/e4/review120/gain.png) · [速度环分解](../verification/experiment/e4/review120/terms.png) · [位置参数](../verification/experiment/e4/review120/position_gain.png) · [当前清单和回退](../verification/experiment/e4/review121/r1/README.md)
 
-当前为双核 `f8252c0`、e4_04（1.185）、schema 9。沿用桌面快捷方式。app22 保留原功能并隐藏下列写入区。仅调参无需再次使能或对齐。
+当前为双核 `ae7901f`、e4_04（1.185）、schema 9。沿用桌面快捷方式。app22 保留原功能并隐藏下列写入区。仅调参无需再次使能或对齐。
 
 **断电再上电**　沿用同一台电脑、同一实验目录、连接地址与端口及匹配的 app23 配套。连接后由用户按原流程开反馈。恢复记录按固件提交区分，升级后的新配套不自动套用旧提交的记录。控制器新启动、尚未使能且仍是未调过的初值时，Studio 分组自动恢复上次确认采用的参数。无需开记录、保存文件、导入或再次应用。看「本机自动恢复 · 已采用」、请求号和控制器采用列。[速度截图](../verification/experiment/e4/review120/r1/restore.png) · [位置截图](../verification/experiment/e4/review120/r1/restore-position.png)
 
