@@ -93,6 +93,33 @@ static struct {
     uint32_t active_gain, gain_error;
 } simulated_e4;
 
+/* E4-05 only. Integrate continuous motion under the *adopted* Q24/Q32
+ * packet. Preserve separately injected encoder changes and motion after
+ * current withdrawal. No synthetic done flag or chart state injection. */
+static bool fixture_locked;
+static double fixture_phase;
+static void fixture_probe_motion(void)
+{
+    static double x, v, alpha, beta;
+    if (drive.sent_mode != AX05A_ALIGNMENT || drive.sent != 7 || fixture_locked) return;
+    if (drive.adopted != 7) x = v = alpha = beta = 0;
+    const double phi = fixture_phase + x * (6.283185307179586 / 30.0);
+    const double bias = ax04b_join_words(pl.shadow[4], pl.shadow[5]) * 0x1p-32;
+    const double theta = pl.shadow[6] & AX04B_FIXED_ANGLE ? 0 :
+        bias + (int32_t)(pl.feedback.raw_count - simulated_zero) * (6.283185307179586 / 30000);
+    const double d = (int32_t)pl.shadow[0] * 0x1p-24, q = (int32_t)pl.shadow[1] * 0x1p-24;
+    assert(hypot(d,q) <= .5000001 && !(pl.shadow[6] & E4_TEST_ANGLE));
+    alpha += (d*cos(theta)-q*sin(theta)-alpha)*.3934693402873666;
+    beta += (d*sin(theta)+q*cos(theta)-beta)*.3934693402873666;
+    const double kf = 30.4/sqrt(2.0);
+    const double speed = v + (kf*(beta*cos(phi)-alpha*sin(phi))-.055*v)*.02;
+    const double next = copysign(fmax(0,fabs(speed)-kf*.002),speed);
+    const int before = (int)round(1000*x);
+    x += (next+v)*.00005;
+    v = next;
+    pl.feedback.raw_count += (uint32_t)((int)round(1000*x)-before);
+}
+
 /* The host verifies the actual R5 references. Real pin-level behavior,
  * including the first delayed PWM enable, is verified separately in RTL. */
 static void e4_adopt_reference(void)
@@ -568,6 +595,9 @@ static uint32_t frame(bool new_identity)
         if (pl.status & AX04B_REF_QUEUED) {
             assert(pl.accepted_target == pl.feedback.id);
 #ifdef MBDL4_CONTROL
+#ifdef E4_CONTROL
+            fixture_probe_motion();
+#endif
             capture_packet();
 #ifdef E4_CONTROL
             e4_adopt_reference();

@@ -603,6 +603,11 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
     }
     if (!s || n >= MC_ALIGN_N || !isfinite(s[18]) || s[18] < 0 || s[18] > 9)
         return e4_issue(AX04B_STOP_STAGE, 30);
+    /* Never narrow non-finite/out-of-range diagnostic data, including
+     * on the same frame that reports a bad encoder. */
+    if (!(fabs(s[11]) <= INT32_MAX && fabs(s[12]) <= INT32_MAX &&
+          s[22] >= 0 && s[22] <= INT32_MAX))
+        return e4_issue(AX04B_STOP_STAGE, 30);
     p->low = (int32_t)s[11];
     p->high = (int32_t)s[12];
     p->path = (int32_t)s[22];
@@ -611,6 +616,7 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
         return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
     }
     if (n == 30000u) {
+        if (!isfinite(s[19]) || !isfinite(s[17])) return e4_issue(AX04B_STOP_STAGE, 30);
         p->theta = s[19];
         p->bias = s[17];
     }
@@ -621,11 +627,15 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
     static const uint16_t starts[6] = {501,10501,16501,22501,30051,40051};
     for (unsigned i = 0; i < 6; ++i) {
         if (n == starts[i]) {
-            p->count[i] = (int32_t)s[i < 4 ? 5+i : 9];
+            const double count = s[i < 4 ? 5+i : 9];
+            if (!(fabs(count) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
+            p->count[i] = (int32_t)count;
             p->sample[i] = drive.id;
             p->version[i] = drive.version;
         } else if (n == starts[i] + (i < 4 ? 120u : 180u)) {
-            p->response[i] = (int32_t)s[i < 4 ? i : 4];
+            const double response = s[i < 4 ? i : 4];
+            if (!(fabs(response) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
+            p->response[i] = (int32_t)response;
             p->seen |= 1u << i;
         }
     }
@@ -653,6 +663,11 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         const StopReason failure = e4_probe_sample(r);
         if (failure) return failure;
     }
+    /* DONE request and its P0 are outside the last chart evaluation.
+     * Keep the 2-count settle band until actual takeover. */
+    if (e4.state == E4_ALIGNMENT && r->alignment_done &&
+        (!r->probe || !(fabs(r->position_mm*1000.0 - r->probe[13]) <= 2.000001)))
+        return e4_issue(AX04B_STOP_STAGE, 28);
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
     if (r->speed_pi_reset) drive.speed_reset_pending = false;
     if (e4.state == E4_DRIVE_ENABLED && !e4.wait && (e4.flags & E4_SERVO)) {

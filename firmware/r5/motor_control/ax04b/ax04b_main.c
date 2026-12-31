@@ -1083,8 +1083,8 @@ static void frame_interrupt(void *unused)
                 if (effective.online_mode == AX05A_ALIGNMENT) {
                     const double d = result.value[0], q = result.value[1];
                     encoded = d*d + q*q <= MC_ID_LIMIT*MC_ID_LIMIT &&
-                        (result.value[4] != 0) == (result.alignment_state < 3) &&
-                        !effective.fixed_test_angle;
+                        (result.alignment_state ? (result.value[4] != 0) == (result.alignment_state < 3) :
+                         e4.state == E4_STOPPING && !d && !q) && !effective.fixed_test_angle;
                 }
                 if (result.alignment_state >= 3 && result.value[3] != e4.probe.bias)
                     encoded = false;

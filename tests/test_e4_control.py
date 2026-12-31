@@ -30,7 +30,7 @@ def build(folder, run, cc):
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_SCENARIO",
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
-                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344109u",
+                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x4534410au",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
                     str(ROOT / "tests/e4_control.c"), str(firmware / "ax04b_adapter.c"),
                     *map(str, sorted(generated.glob("*.c"))), "-lm", "-o", str(binary)], check=True)
@@ -62,7 +62,7 @@ if __name__ == "__main__":
     plans = (
         ("formal", [*(f"guard-{cut}-{event}" for cut in range(4)
                       for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset")),
-                    "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
+                    "blocked", "bias-corrupt", "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")
                       for n in (499, 500, 501) for sign in ("+", "-")),
                     "servo-handoff+", "servo-handoff-", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
@@ -87,7 +87,7 @@ if __name__ == "__main__":
                          "switch+", "switch-", "exit-speed", "exit-speed-", "speed-over+", "speed-over-",
                          "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-run+", "speed-ready", "speed-ready-", "pwm-off+", "pwm-off-", "travel",
                          "ptp-stop", "ptp-fault", "ptp-loss",
-                         "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
+                         "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a90", "a180", "a-90"]),
         ("short", ["short-cal", "missing-cal"]))
     unknown = set(options.cases or ()) - {name for _, cases in plans for name in cases}
     if unknown:
