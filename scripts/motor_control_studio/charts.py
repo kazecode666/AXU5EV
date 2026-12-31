@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QFontMetrics, QColor
 from PySide6.QtWidgets import QGridLayout, QCheckBox, QComboBox, QFrame, QSplitter, QPushButton, QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
-from .diagnostic_values import history_text, stop_reason, peak_rows
+from .diagnostic_values import history_text, stop_reason, fault_peak
 from .scope import DEFAULT_COLORS, REFERENCES, ScopeTools, signal_pen
 from .style import AXIS_LINE, AXIS_TEXT, CURSOR, PLOT_BG, icon_button
 from .telemetry import ADC_PANELS, ENCODER_PANELS, E4_PANELS, PANELS, TICK_HZ, display_value, meaning
@@ -302,10 +302,13 @@ class Charts(ScopeTools, QWidget):
                     left = right - self.window
             else:
                 self.follow = False
-            self.synced_x = left, right
-            for i in self.indices:
-                self.plots[i].setXRange(left, right, padding=0)
+            self.sync_x(left, right)
         self.update_stats()
+
+    def sync_x(self, left, right):
+        self.synced_x = left, right
+        for i in self.indices:
+            self.plots[i].setXRange(left, right, padding=0)
 
     def heights(self):
         if self.solo is not None:
@@ -611,10 +614,20 @@ class Charts(ScopeTools, QWidget):
         self.update_titles()
 
     def set_timebase(self, absolute):
+        if not self.follow:
+            # Use exact sample coordinates at inclusive edges, one offset elsewhere.
+            times = {x: row["tick"] / self.frequency if absolute else t
+                     for x, (t, row) in zip(self.x, self.rows) if row}
+            if times:
+                old, new = next(iter(times.items()))
+                self.sync_x(*(times.get(x, new + (x - old)) for x in self.synced_x))
         self.absolute = absolute
         self.update_titles()
+        points = self.positions.copy()
         self.clear_cursor()
         self.show_rows(self.rows, self.window)
+        for i in points:
+            self.place(self.x[i])
 
     def clear_cursor(self):
         self.pinned = False
@@ -661,11 +674,7 @@ class Charts(ScopeTools, QWidget):
         measured = (v for _, r in self.rows if (v := display_value(r, PANELS[3][2][0])) is not None)
         pc = max(measured, key=abs, default=None)
         trend = "未知" if pc is None else f"{pc:+g} mm/s"
-        peaks = latch.get("speed_peaks") or ()
-        step = packet.get("sample", {}).get("alignment_state")
-        stage = next((f"{name} {v} mm/s" for p, (name, v, sample, _) in zip(peaks, peak_rows(latch))
-                      if (sid is not None and sample == sid) or
-                      (step and latch.get("first_state") == p.get("state") == 7 and p.get("step") == step)), "未知")
+        stage = fault_peak(latch, packet.get("sample", {}))
         self.fault_info.set_groups(
             (f"首故障 #{sid if sid is not None else '未知'}", time, f"锁存 {value}", f"阈值 {threshold}"),
             (f"PC 趋势峰值（本段） {trend}", f"控制器阶段峰值 {stage}"))
@@ -814,10 +823,9 @@ class Charts(ScopeTools, QWidget):
             i, row = anchor
             t = self.x[i] + (tick - row["tick"]) / self.frequency
             self.follow = False
-            for n in self.indices:
-                self.plots[n].setXRange(t-5, t+2, padding=0)
-            self.synced_x = tuple(self.plots[self.indices[0]].viewRange()[0])
-            self.update_stats()
+            source = self.indices[0]
+            self.plots[source].setXRange(t-5, t+2, padding=0)
+            self.manual_view(source, (True, False))
 
     def update_hints(self):
         for i in self.indices:
