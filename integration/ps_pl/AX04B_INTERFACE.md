@@ -6,13 +6,13 @@
 
 ### d6/app23 当前配套
 
-协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `8f2c046`。[清单](../../verification/experiment/e4/review120/r1/manifest.json) · [验证](../../verification/experiment/e4/review120/r1/README.md)。沿用下节的 PL、控制动作、保护和诊断。无新增寄存器。原硬件摘要 968149401。
+协议 1、`mbdl4-e4-unified-4`，应用 `0x45344109`，PL `0x45345006`，schema 9，ABI `0x45340009`，双核 `3ed24bd`。[清单](../../verification/experiment/e4/review120/r2/manifest.json) · [验证](../../verification/experiment/e4/review120/r2/README.md)。沿用下节的 PL、控制动作、保护和诊断。无新增寄存器。原硬件摘要 968149401。
 
 - TCP 独立调参动作 `command 34 0 0 kp ki L enable amp`、`command 35 0 0 kp_pos 0 0 0 0`。动作决定 E4Plan 联合体的内容，不带运动请求。模式和 selected_revision 为零。原 56 字节 E4Plan、168 字节 Call、184 字节 Request 不变。Snapshot 从偏移 2624 追加 E4Loops 272 字节。新 Snapshot 2896、Mailbox 3136。见[静态断言](../../firmware/a53_ro/link_ro.h)。两核需同版。
 - 受理返回 firmware_request_id 和该组 accepted_revision。分组暂存，尚未采用时同组新写入被拒绝。实际使用 ERT 在有效速度 / 位置拍报告的值，sample.loops 分列 speed 和 position 的 request、version、sample、tick、active。运动 command_revision 独立不变。取得有效反馈后可在 PWM 关闭时装载，无反馈时返回 NOT_READY。STOP、故障或断线先撤销输出，再取消未采用的组。两核按提交身份配对，不能混用首轮 app23。
 - `pending`、`initial` 的低两位分别对应速度和位置。前者标记尚待控制拍采用，后者标记上电未调过的初值。受理清本组初值位，使能或已有反馈后的撤销清两位。只有匹配 Studio 在首次有效反馈、空闲未使能、初值位仍在且版本和请求号为零时，才可分组恢复本机已确认值。板端无持久化。
 - `source` 为 0、2、3 时分别表示速度 PI 未参与、独立速度、位置内环。`end_reason` 为 0、1、2、3 时分别表示控制拍 F 归零、STOP、故障、失联。中断沿用撤销时可核实的板端采样 tick，0 表示不可用。Studio 在实际采用后标记 `speed_auto` 或 `position_auto`，这两项仅在主机侧。
-- 速度拍快照含同拍分解、复位、总限差、原提交 target / version 和 P0 确认。窗口内 dq 匹配需速度 PI 参与、已提交、无硬复位、使能有效、source 与模式及已采用模式一致，还需有效组、采样号与 tick 一致、运动版本一致、P0 目标为当前帧、FOC 参考版本与当前 P0 相等。相邻基础帧可能重复提交同一速度结果。每个运动版本重新累计相对位移、q 峰值与饱和拍数。补偿计数和最近起止 tick 随 sample 传送。保持原心跳与短窗。无新的高频 PC 请求。
+- 速度拍快照含同拍分解、复位、总限差、原提交 target / version 和 P0 确认。窗口内 dq 匹配需速度 PI 参与、已提交、无硬复位、使能有效、source 与模式及已采用模式一致，还需有效组、采样号与 tick 一致、运动版本一致、P0 目标为当前帧、FOC 参考版本与当前 P0 相等。P0 实际采用的运动版本还须非零且与速度拍及命令一致。调参反馈单独核对 tick 与采样号，正常窗口为 0～10 个基础拍，诊断样本仅允许落后环路快照 5000 tick 且采样号同时落后 500，沿用计数器回绕语义。该例外不适用于 dq 匹配。相邻基础帧可能重复提交同一速度结果。每个运动版本重新累计相对位移、q 峰值与饱和拍数。补偿计数和最近起止 tick 随 sample 传送。保持原心跳与短窗。无新的高频 PC 请求。
 
 ### d6/app22 回退配套
 

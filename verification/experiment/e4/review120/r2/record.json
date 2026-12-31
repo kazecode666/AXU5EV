@@ -1,0 +1,427 @@
+{
+  "steps": [
+    {
+      "case": "during",
+      "initial_tick": 18210000,
+      "initial_version": 1,
+      "first_tick": 19310000,
+      "labels": [
+        "",
+        "",
+        ""
+      ],
+      "markers": []
+    },
+    {
+      "case": "after",
+      "initial_tick": 28660000,
+      "initial_version": 1,
+      "first_tick": 30310000,
+      "labels": [
+        "速度环 #2",
+        "",
+        ""
+      ],
+      "markers": [
+        {
+          "label": "速度环 #2",
+          "tick": 29765000,
+          "sample_id": 2976500,
+          "revision": null,
+          "exact": true,
+          "observed": 30310000,
+          "observed_sample_id": 3031000,
+          "loop": "speed",
+          "count": 2,
+          "request": 2,
+          "origin": "",
+          "reason": null
+        }
+      ]
+    }
+  ],
+  "traffic": [
+    [
+      "qep-feedback",
+      null
+    ],
+    [
+      "command",
+      [
+        34,
+        0,
+        0,
+        0.03,
+        0.15,
+        0.6,
+        1,
+        0.1
+      ]
+    ],
+    [
+      "command",
+      [
+        34,
+        0,
+        0,
+        0.03,
+        0.1,
+        0.4,
+        0,
+        0.0
+      ]
+    ]
+  ],
+  "before": {
+    "case": "during",
+    "initial_tick": 10510000,
+    "initial_version": 0,
+    "first_tick": 18210000,
+    "labels": [
+      "速度环 #1",
+      "",
+      ""
+    ],
+    "markers": [
+      {
+        "label": "速度环 #1",
+        "tick": 15465000,
+        "sample_id": 1546500,
+        "revision": null,
+        "exact": true,
+        "observed": 18210000,
+        "observed_sample_id": 1821000,
+        "loop": "speed",
+        "count": 1,
+        "request": 1,
+        "origin": "",
+        "reason": null
+      }
+    ]
+  },
+  "D_then_A_and_interrupts": [
+    {
+      "case": "D",
+      "initial": {
+        "tick": 246010000,
+        "values": {
+          "tick": 245965000,
+          "kp_asr": 0.03,
+          "ki_asr": 0.05,
+          "iq_int_limit": 0.2,
+          "assist": 0,
+          "amplitude": 0,
+          "r": 0,
+          "v": 0,
+          "e": 0,
+          "p": 0,
+          "i": 0,
+          "f": 0,
+          "reset": 1,
+          "clear_i": 1,
+          "kp_pos": 5,
+          "u": 0,
+          "q": 0,
+          "delta": 0,
+          "dx": 0,
+          "peak": 0,
+          "speed_tick": 515000,
+          "position_tick": 715000,
+          "start_tick": 0,
+          "end_tick": 0,
+          "sample": 24596500,
+          "speed_sample": 51500,
+          "position_sample": 71500,
+          "speed_version": 0,
+          "position_version": 0,
+          "speed_request": 0,
+          "position_request": 0,
+          "speed_active": 0,
+          "position_active": 0,
+          "revision": 0,
+          "version": 47611,
+          "target": 24597000,
+          "committed": 1,
+          "p0": 1,
+          "saturated": 0,
+          "hits": 0,
+          "starts": 0,
+          "ends": 0,
+          "pending": 0,
+          "initial": 0,
+          "source": 0,
+          "end_reason": 0
+        }
+      },
+      "labels": [
+        "速度环 #1 · READY",
+        "补偿开始 #1 · 速度启动已采用 #9",
+        "速度环 #2 · 补偿结束 #1"
+      ],
+      "markers": [
+        {
+          "label": "速度环 #1",
+          "tick": 246015000,
+          "sample_id": 24601500,
+          "revision": null,
+          "exact": true,
+          "observed": 246510000,
+          "observed_sample_id": 24651000,
+          "loop": "speed",
+          "count": 1,
+          "request": 26,
+          "origin": "",
+          "reason": null
+        },
+        {
+          "label": "补偿开始 #1",
+          "tick": 247815000,
+          "sample_id": 24781500,
+          "revision": null,
+          "exact": true,
+          "observed": 249315000,
+          "observed_sample_id": 24931500,
+          "loop": "start",
+          "count": 1,
+          "request": null,
+          "origin": "",
+          "reason": null
+        },
+        {
+          "label": "速度环 #2",
+          "tick": 249365000,
+          "sample_id": 24936500,
+          "revision": null,
+          "exact": true,
+          "observed": 249565000,
+          "observed_sample_id": 24956500,
+          "loop": "speed",
+          "count": 2,
+          "request": 32,
+          "origin": "",
+          "reason": null
+        },
+        {
+          "label": "补偿结束 #1",
+          "tick": 249365000,
+          "sample_id": 24936500,
+          "revision": null,
+          "exact": true,
+          "observed": 249565000,
+          "observed_sample_id": 24956500,
+          "loop": "end",
+          "count": 1,
+          "request": null,
+          "origin": "",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "case": "A",
+      "initial": {
+        "tick": 249565000,
+        "values": {
+          "tick": 249565000,
+          "kp_asr": 0.03,
+          "ki_asr": 0.15,
+          "iq_int_limit": 0.6,
+          "assist": 0,
+          "amplitude": 0.1,
+          "r": 4.009999999999959,
+          "v": 0,
+          "e": 4.009999999999959,
+          "p": 0.12029999999999877,
+          "i": 0.011759999999999942,
+          "f": 0,
+          "reset": 0,
+          "clear_i": 0,
+          "kp_pos": 5,
+          "u": 0.1320599999999987,
+          "q": 0.1320599999999987,
+          "delta": 0,
+          "dx": 0,
+          "peak": 0.21427749999999907,
+          "speed_tick": 249365000,
+          "position_tick": 715000,
+          "start_tick": 247815000,
+          "end_tick": 249365000,
+          "sample": 24956500,
+          "speed_sample": 24936500,
+          "position_sample": 71500,
+          "speed_version": 2,
+          "position_version": 0,
+          "speed_request": 32,
+          "position_request": 0,
+          "speed_active": 1,
+          "position_active": 0,
+          "revision": 9,
+          "version": 48331,
+          "target": 24957000,
+          "committed": 1,
+          "p0": 0,
+          "saturated": 0,
+          "hits": 0,
+          "starts": 1,
+          "ends": 1,
+          "pending": 0,
+          "initial": 0,
+          "source": 2,
+          "end_reason": 0
+        }
+      },
+      "labels": [
+        "速度启动已采用 #9",
+        "速度环 #3",
+        ""
+      ],
+      "markers": [
+        {
+          "label": "速度环 #3",
+          "tick": 249715000,
+          "sample_id": 24971500,
+          "revision": null,
+          "exact": true,
+          "observed": 249815000,
+          "observed_sample_id": 24981500,
+          "loop": "speed",
+          "count": 3,
+          "request": 33,
+          "origin": "",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "case": "first",
+      "initial": {
+        "tick": 249665000,
+        "values": {
+          "tick": 249665000,
+          "kp_asr": 0.03,
+          "ki_asr": 0.15,
+          "iq_int_limit": 0.6,
+          "assist": 0,
+          "amplitude": 0.1,
+          "r": 4.209999999999955,
+          "v": 0,
+          "e": 4.209999999999955,
+          "p": 0.12629999999999864,
+          "i": 0.01297799999999993,
+          "f": 0,
+          "reset": 0,
+          "clear_i": 0,
+          "kp_pos": 5,
+          "u": 0.13927799999999857,
+          "q": 0.13927799999999857,
+          "delta": 0,
+          "dx": 0,
+          "peak": 0.21427749999999907,
+          "speed_tick": 249365000,
+          "position_tick": 715000,
+          "start_tick": 247815000,
+          "end_tick": 249365000,
+          "sample": 24966500,
+          "speed_sample": 24936500,
+          "position_sample": 71500,
+          "speed_version": 2,
+          "position_version": 0,
+          "speed_request": 32,
+          "position_request": 0,
+          "speed_active": 1,
+          "position_active": 0,
+          "revision": 9,
+          "version": 48351,
+          "target": 24967000,
+          "committed": 1,
+          "p0": 0,
+          "saturated": 0,
+          "hits": 0,
+          "starts": 1,
+          "ends": 1,
+          "pending": 0,
+          "initial": 0,
+          "source": 2,
+          "end_reason": 0
+        }
+      },
+      "labels": [
+        "速度环 #3 · 速度启动已采用 #9",
+        ""
+      ],
+      "markers": [
+        {
+          "label": "速度环 #3",
+          "tick": 249715000,
+          "sample_id": 24971500,
+          "revision": null,
+          "exact": true,
+          "observed": 249815000,
+          "observed_sample_id": 24981500,
+          "loop": "speed",
+          "count": 3,
+          "request": 33,
+          "origin": "",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "case": "STOP",
+      "active_tick": 249315000,
+      "start_tick": 247815000,
+      "F": 0.1,
+      "end_tick": 249315000,
+      "end_reason": 1,
+      "observed": 249315000,
+      "starts": 1,
+      "ends": 1
+    },
+    {
+      "case": "link_without_sample",
+      "marker": {
+        "label": "补偿中断 · 断线，结束时刻未知",
+        "tick": null,
+        "sample_id": null,
+        "revision": null,
+        "exact": false,
+        "observed": 249315000,
+        "loop": "end",
+        "reason": "link_unknown"
+      }
+    },
+    {
+      "case": "link",
+      "active_tick": 249315000,
+      "start_tick": 247815000,
+      "F": 0.1,
+      "end_tick": 249315000,
+      "end_reason": 3,
+      "observed": 249415000,
+      "starts": 1,
+      "ends": 1
+    },
+    {
+      "case": "fault",
+      "active_tick": 249315000,
+      "start_tick": 247815000,
+      "F": 0.1,
+      "end_tick": 249320000,
+      "end_reason": 2,
+      "observed": 249320000,
+      "starts": 1,
+      "ends": 1
+    },
+    {
+      "case": "ramp",
+      "active_tick": 249315000,
+      "start_tick": 247815000,
+      "F": 0.1,
+      "end_tick": 307765000,
+      "end_reason": 0,
+      "observed": 311815000,
+      "starts": 1,
+      "ends": 1
+    }
+  ]
+}

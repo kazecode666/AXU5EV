@@ -1,11 +1,11 @@
 # AXU5EV 当前交接 · E4 在线整定
 
-**[PR #120](https://github.com/kazecode666/AXU5EV/pull/120) · Draft 待人工 Review**　t11 分支 `codex/e4-speed-tuning-position-kp` 同步 main `d55fa75`。第 8 节七项已离线复核，待复审。第四阶段待用户决定，硬件 NOT_RUN。
+**[PR #120](https://github.com/kazecode666/AXU5EV/pull/120) · Draft 待人工 Review**　t11 分支 `codex/e4-speed-tuning-position-kp` 同步 main `d55fa75`。第 9 节四项已离线复核，待复审。第四阶段待用户决定，硬件 NOT_RUN。
 
-[任务索引](tasks/e4_speed_tuning_position_kp.md) · [参数选择](../verification/experiment/e4/review120/design.md) · [双核、截图、验证与回退](../verification/experiment/e4/review120/r1/README.md) · [复测卡](../verification/experiment/e4/review120/CARD.md)
+[任务索引](tasks/e4_speed_tuning_position_kp.md) · [参数选择](../verification/experiment/e4/review120/design.md) · [双核、截图、验证与回退](../verification/experiment/e4/review120/r2/README.md) · [复测卡](../verification/experiment/e4/review120/CARD.md)
 
-- d6 沿用，实机源 1.181 / e4_04 / package23 / app23，双核 `8f2c046`，schema 9。原桌面入口匹配。原 package / e4_03 / app22、旧 Studio 快照与单独入口保留。
-- 速度 Kp、Ki、L、单次起步、位置 Kp 可手动应用，构建默认不变。整机重启后由同机同配套 Studio 在用户开反馈后分组恢复已采用值，普通重连只读板核对。整机断电对照和独立上电均待现场验收。首选 A，备选 B。总随动质量、同段阻力、电角、ARM 耗时与 #119 现场通信仍待核实。保留 #118 启停、对齐和 CH5。没有实机下发或合并。
+- d6 沿用，实机源 1.183 / e4_04 / package23 / app23，双核 `3ed24bd`，schema 9。原桌面入口匹配。原 package / e4_03 / app22、旧 Studio 快照与单独入口保留。
+- 速度 Kp、Ki、L、单次起步、位置 Kp 可手动应用，构建默认不变。整机重启后由同机同配套 Studio 在用户开反馈后分组恢复已采用值，普通重连只读板核对。整机断电对照和独立上电均待现场验收。在线更换实验目录后，后续确认值归新目录，切换本身不调参。首选 A，备选 B。总随动质量、同段阻力、电角、ARM 耗时与 #119 现场通信仍待核实。保留 #118 启停、对齐和 CH5。没有实机下发或合并。
 
 ## #119 已合入 main，以下是原交接
 

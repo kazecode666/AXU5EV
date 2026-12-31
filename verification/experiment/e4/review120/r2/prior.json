@@ -1,0 +1,99 @@
+[
+  {
+    "case": "auto",
+    "tick": 1410000,
+    "loop_tick": 1415000,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "case": "auto",
+    "tick": 1415000,
+    "loop_tick": 1415000,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "case": "manual",
+    "tick": 1410000,
+    "loop_tick": 1415000,
+    "ready": [
+      false,
+      false
+    ],
+    "actions": []
+  },
+  {
+    "case": "manual",
+    "tick": 1415000,
+    "loop_tick": 1415000,
+    "ready": [
+      true,
+      true
+    ],
+    "actions": [
+      34,
+      35
+    ]
+  },
+  {
+    "case": "switch",
+    "adoptedA": [
+      0.03,
+      0.15,
+      0.6,
+      1,
+      0.1,
+      4
+    ],
+    "initial": [
+      [
+        0.03,
+        0.15,
+        0.6,
+        1,
+        0.1
+      ],
+      [
+        4
+      ]
+    ],
+    "key_still_A": [
+      true,
+      true
+    ],
+    "adoptedB": [
+      0.035,
+      0.15,
+      0.6,
+      1,
+      0.1,
+      5.5
+    ],
+    "stored_A": [
+      [
+        0.035,
+        0.15,
+        0.6,
+        1,
+        0.1
+      ],
+      [
+        5.5
+      ]
+    ],
+    "stored_B": [
+      null,
+      null
+    ]
+  }
+]

@@ -1,0 +1,241 @@
+{
+  "switch": {
+    "steps": [
+      {
+        "case": "D",
+        "speed": [
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #1",
+        "position_status": "已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 13815000,
+        "position_tick": 18465000,
+        "speed_auto": 0,
+        "position_auto": 0
+      },
+      {
+        "case": "B speed",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "已采用 #3",
+        "position_status": "已采用 #2",
+        "speed_version": 2,
+        "position_version": 1,
+        "speed_request": 3,
+        "position_request": 2,
+        "speed_tick": 22065000,
+        "position_tick": 18465000,
+        "speed_auto": 0,
+        "position_auto": 0
+      },
+      {
+        "case": "B both",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 5.5,
+        "speed_status": "已采用 #3",
+        "position_status": "已采用 #4",
+        "speed_version": 2,
+        "position_version": 2,
+        "speed_request": 3,
+        "position_request": 4,
+        "speed_tick": 22065000,
+        "position_tick": 23965000,
+        "speed_auto": 0,
+        "position_auto": 0
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4.0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          5.5,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
+  "coldA": {
+    "steps": [
+      {
+        "case": "coldA",
+        "speed": [
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 4,
+        "speed_status": "本机自动恢复 · 已采用 #1",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 7215000,
+        "position_tick": 8065000,
+        "speed_auto": 1,
+        "position_auto": 1
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.03,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  },
+  "coldB": {
+    "steps": [
+      {
+        "case": "coldB",
+        "speed": [
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ],
+        "position": 5.5,
+        "speed_status": "本机自动恢复 · 已采用 #1",
+        "position_status": "本机自动恢复 · 已采用 #2",
+        "speed_version": 1,
+        "position_version": 1,
+        "speed_request": 1,
+        "position_request": 2,
+        "speed_tick": 8315000,
+        "position_tick": 9165000,
+        "speed_auto": 1,
+        "position_auto": 1
+      }
+    ],
+    "traffic": [
+      [
+        "qep-feedback",
+        null
+      ],
+      [
+        "command",
+        [
+          34,
+          0,
+          0,
+          0.035,
+          0.15,
+          0.6,
+          1,
+          0.1
+        ]
+      ],
+      [
+        "command",
+        [
+          35,
+          0,
+          0,
+          5.5,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    ]
+  }
+}
