@@ -613,7 +613,9 @@ class Evidence:
         if phase != previous and phase in (0, 8, 11):
             mark({0: "已停止", 8: "READY", 11: "首故障"}[phase], sample=e.get("first_sample") if phase == 11 else None)
         self.motion = phase, adopted, arrived, exit_id
-        if e.get("angle_switched") or e.get("speed_peaks"):
+        # Heartbeats omit the probe. Never overwrite a full snapshot
+        # with a compact reply lacking the six P0 observations.
+        if e.get("probe") or e.get("speed_peaks") or (e.get("angle_switched") and not self.report.get("motion")):
             self.report["motion"] = {k: e[k] for k in EXIT_EVIDENCE if k in e}
 
     def phase(self, sample, applied):

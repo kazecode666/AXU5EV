@@ -37,6 +37,10 @@ FAULT_DETAILS = {
     1: "配置回读超时", 2: "配置请求被拒", 3: "零偏采集超时", 4: "零偏采集失败或被拒",
     5: "采样点数异常", 6: "三相版本不符", 7: "CH5 版本不符", 8: "通道掩码不符",
     9: "采样有效标志异常", 10: "相电流峰值无效", 11: "零偏验收时 |i_sum| 超过 100 mA",
+    21: "辨相 QEP 跳变", 22: "辨相运动余量不足", 23: "辨相速度过高",
+    24: "激励前未停稳", 25: "微动响应不足", 26: "正反响应不一致",
+    27: "独立推力方向或幅值校验失败", 28: "接管前未停稳",
+    29: "跨位置校验不一致或位移不足", 30: "辨相采用或取样异常",
     12: "CH5 生效增益与请求不符", 13: "驱动使能后启动条件失效", 14: "切角后目标闭环未就绪",
 }
 
@@ -82,12 +86,13 @@ def first_cause(e):
 
 
 EXIT_STEPS = ("待机", "减速", "卸流", "关 PWM", "撤使能", "释放继电器")
+PROBE_STEPS = ("未开始", "辨识中 · 首窗", "辨识中 · 配对", "候选角校验", "接管确认")
 ALIGN_STEPS = ("未开始", "升流", "保持", "降流", "切角")
 MODES = ("停止", "电流", "速度", "位置", "对齐", "电压")
 EXIT_EVIDENCE = ("step", "wait", "settled", "exit_mode", "break_mask", "break_sample", "align_frames",
                  "angle_switched", "alignment_exit_ok", "exit_sample", "pwm_off_sample", "en_off_sample",
                  "relay_off_sample", "hold_count", "drop_count", "hold_position_mm", "drop_position_mm",
-                 "hold_speed_um_s", "drop_speed_um_s", "speed_peaks", "v_limit")
+                 "hold_speed_um_s", "drop_speed_um_s", "speed_peaks", "v_limit", "probe")
 
 
 def exit_warning(e, sample):
@@ -140,7 +145,43 @@ def alignment_text(e, sample, *, history=False):
     available = not history and e.get("flags", 0) & 128 and e.get("state") in (6, 8, 9) and sample.get("qep_feedback_qualified")
     state = "历史记录" if history else "本轮可用" if available else "当前不可用"
     lines = [f"QEP 原始电角 {qep}    FOC 采用角 {foc}    {state}"]
-    if complete:
+    if "probe" in e:
+        p = e.get("probe") or {}
+        error = p.get("error")
+        if error:
+            status = "失败 · " + FAULT_DETAILS.get(20 + error, "未知")
+        elif e.get("first_reason") and e.get("first_state") == 7:
+            status = "失败 · " + first_cause(e)
+        elif complete:
+            status = "本次已验证" if history or available else "已完成校验 · 当前不可用"
+        elif e.get("state") == 7:
+            status = "辨识中"
+        else:
+            status = "校验结果未知"
+        if complete:
+            ok = e.get("alignment_exit_ok")
+            taken = (e.get("flags", 0) | e.get("first_flags", 0)) & (1 << 20)
+            status += " · 闭环接管成功" if taken else " · 正常退出 " + ("成功" if ok else "未确认")
+        lines.append("四方向微动 · " + status)
+        seen, windows = p.get("seen", 0), p.get("windows") or []
+        for i, label in enumerate(("+α", "−α", "+β", "−β", "校验 1", "校验 2")):
+            row = windows[i] if i < len(windows) else None
+            if not seen & (1 << i) or not row or len(row) != 4:
+                lines.append(f"{label}  未知")
+                continue
+            count, response, sid, version = row
+            lines.append(f"{label}  x {count} µm  R {response} µm  #{sid}  P0 v{version}")
+        candidate = (e.get("align_frames") or 0) >= 30000 and error not in (5, 6)
+        if candidate and e.get("hold_position_mm") is not None:
+            lines.append(f"候选锁存 x_rel {e['hold_position_mm']:+.4f} mm")
+        if complete and e.get("drop_position_mm") is not None:
+            lines.append(f"校验结束 x_rel {e['drop_position_mm']:+.4f} mm")
+        def angle(key):
+            return f"{math.degrees(p[key])%360:.3f}°" if candidate and p.get(key) is not None else "未知"
+        lines.append(f"候选电角 {angle('theta')}  偏置 {angle('bias')}  ·  QEP + 偏置，整周折返")
+        lines.append(f"相对位置 {p.get('low', '未知')} … {p.get('high', '未知')} µm"
+                     f"  累计路程 {p.get('path', '未知')} µm")
+    elif complete:
         ok = e.get("alignment_exit_ok")
         result = "成功" if ok else "失败" if e.get("first_state") == 10 and e.get("exit_mode", 4) == 4 else "未确认"
         outcome = "闭环接管成功" if (e.get("flags", 0) | e.get("first_flags", 0)) & (1 << 20) else f"正常退出 {result}"
@@ -193,14 +234,14 @@ def fault_peak(latch, sample):
                if p.get("state") == state and p.get("step", 0) == step]
     if len(matches) != 1 or matches[0].get("speed_um_s") is None:
         return "未知"
-    name, speed, _, _ = next(peak_rows({"speed_peaks": matches}))
+    name, speed, _, _ = next(peak_rows(dict(latch, speed_peaks=matches)))
     return f"{name} {speed} mm/s"
 
 
 def peak_rows(e):
     for peak in e.get("speed_peaks") or ():
         phase, step = peak.get("state"), peak.get("step")
-        group = {7: ALIGN_STEPS, 9: MODES, 10: EXIT_STEPS}.get(phase, ())
+        group = {7: PROBE_STEPS if "probe" in e else ALIGN_STEPS, 9: MODES, 10: EXIT_STEPS}.get(phase, ())
         name = DISPLAY_STATES[phase] if phase in range(len(DISPLAY_STATES)) else "未知"
         if step in range(len(group)):
             name += " · " + group[step]

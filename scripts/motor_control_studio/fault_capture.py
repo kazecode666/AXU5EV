@@ -74,7 +74,7 @@ class FaultCapture(QPushButton):
         w = self.w
         if topic == "connected":
             self.reset()
-        if w.identity.get("e4_schema") not in (8, 9) or w.identity.get("read_only"):
+        if w.identity.get("e4_schema") not in (8, 9, 10) or w.identity.get("read_only"):
             return
         if topic in ("status", "sample"):
             e = data.get("e4", {})

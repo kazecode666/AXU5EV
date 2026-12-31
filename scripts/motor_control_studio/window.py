@@ -479,7 +479,7 @@ class Studio(QMainWindow):
         return self.control
 
     def update_shared(self):
-        self.nav[3].setVisible(not self.identity or self.identity.get("e4_schema") in (8, 9))
+        self.nav[3].setVisible(not self.identity or self.identity.get("e4_schema") in (8, 9, 10))
         if self.e3.enabled:
             self.position_page.refresh()
             self.e3.refresh()
@@ -1830,7 +1830,7 @@ class Studio(QMainWindow):
             self.link_context.update({k: data[k] for k in ("boot", "net_boot", "tcp_session") if k in data})
             for box in self.loop_boxes.values():
                 box.bind()
-            if self.tabs.currentWidget() is self.position_page and data.get("e4_schema") not in (8, 9):
+            if self.tabs.currentWidget() is self.position_page and data.get("e4_schema") not in (8, 9, 10):
                 self.tabs.setCurrentWidget(self.live)
             self.show_connection("已连接")
             self.charts.update_hints()
@@ -1900,7 +1900,7 @@ class Studio(QMainWindow):
                 self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif self.e4.active:
-                app = {8: "app22", 9: "app23"}.get(data.get("e4_schema"), "E4")
+                app = {8: "app22", 9: "app23", 10: "app24"}.get(data.get("e4_schema"), "E4")
                 self.profile_badge.setText(f"{app} · 保护已配置" if version_matches(data) else "E4 · 配套待核对")
                 self.identity_line.setText("10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
@@ -1911,7 +1911,7 @@ class Studio(QMainWindow):
             else:
                 self.identity_line.setText("R5F_0 · " + self.identity_line.text())
             self.records.set_connected(not data.get("read_only"))
-            if data.get("e4_schema") in (8, 9) and not data.get("read_only"):
+            if data.get("e4_schema") in (8, 9, 10) and not data.get("read_only"):
                 self.send("request", "trace-status")
             self.refresh_controls()
         elif topic == "status":
@@ -2247,7 +2247,7 @@ class Studio(QMainWindow):
             self.update_shared()
         relay = self.e4.active and status["e4"]["flags"] & CH5_MODE and status["e4"]["target"] == 1
         self.records.drive_armed = bool(self.identity.get("mbdl4_control") and (status["armed"] or relay)
-                                        and not (self.identity.get("e4_schema") in (8, 9) and ready_download(status)))
+                                        and not (self.identity.get("e4_schema") in (8, 9, 10) and ready_download(status)))
         self.records.update_buttons()
         mode = MODES.get(status["selected_mode"], "未知")
         ready = "已确认" if status["selection_confirmed"] else "待确认"

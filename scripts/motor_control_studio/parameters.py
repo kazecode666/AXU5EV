@@ -6,7 +6,8 @@ from pathlib import Path
 from scripts.motor_control_client import E4_BUILD, E4_PREVIOUS, e4_firmware_matches
 
 APP22_ID = 0x45344108
-E4_APP = 0x45344109
+APP23_ID = 0x45344109
+E4_APP = 0x4534410a
 E4_PL = 0x45345006
 D5_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
 APP17 = "090ed6fa8052e39fbe80bfa543312b73a9924d12"
@@ -15,10 +16,11 @@ APP19 = "d88ea3505d60251519f0230f2ca9dc41d243da0a"
 APP20 = "0aa9b1a9f260bcc5fd472bfcfe270356020a4e67"
 APP21 = "ea188a7eef1a9214c0ab398f3c9712e212ff87b1"
 APP23_PR122 = "72feabbfedeeb6673bf7cc138ebde0d4a9fd70a3"
-ALIGNMENT_FIRMWARE = "ae7901f72908a1dfedb86450e78908234f4e22a1"
+ALIGNMENT_FIRMWARE = "709bf5f0c4a33bf40860f6ad9aa734266adbcf12"
+APP23 = "ae7901f72908a1dfedb86450e78908234f4e22a1"
 APP22 = "53cdaa9f03974b63a6258ed91cf9253118076722"
 APP23_PR121 = "f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761"
-EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, APP23_PR121, APP23_PR122, ALIGNMENT_FIRMWARE)
+EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, APP23_PR121, APP23_PR122, APP23, ALIGNMENT_FIRMWARE)
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -34,6 +36,7 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+APP23_CONFIG = load_config(Path(__file__).with_name("e4_motor_app23.json"))
 APP22_CONFIG = load_config(Path(__file__).with_name("e4_motor_app22.json"))
 D5_CONFIG = load_config(Path(__file__).with_name("e4_motor_d5.json"))
 D4_CONFIG = load_config(Path(__file__).with_name("e4_motor_d4.json"))
@@ -47,6 +50,8 @@ def config_for(info):
         return CONFIG
     if info.get("e4_schema") == 8:
         return APP22_CONFIG
+    if info.get("e4_schema") == 9:
+        return APP23_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG
@@ -67,7 +72,7 @@ def matched(info):
 
 
 def power_ready(info):
-    pair = {8: (APP22_ID, APP22), 9: (E4_APP, ALIGNMENT_FIRMWARE)}
+    pair = {8: (APP22_ID, APP22), 10: (E4_APP, ALIGNMENT_FIRMWARE)}
     return (info.get("build_id") == E4_BUILD
             and (info.get("application_id"), info.get("firmware_commit")) == pair.get(info.get("e4_schema"))
             and info.get("pl_interface_id") == E4_PL and info.get("trip_ready") is True

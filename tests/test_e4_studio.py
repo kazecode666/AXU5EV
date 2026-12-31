@@ -18,7 +18,7 @@ from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
 
-E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23"))
+E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package24"))
 
 
 class Wire:
@@ -70,12 +70,12 @@ class Wire:
 
     def version(self):
         c = self.cfg["values"]
-        info = dict(tcp_session=getattr(self, "session", 0), application_id=0x45344109, pl_interface_id=0x45345006,
+        info = dict(tcp_session=getattr(self, "session", 0), application_id=0x4534410a, pl_interface_id=0x45345006,
                     transport_core="A53_0", control_core="R5F_0",
                     build_id="mbdl4-e4-unified-4", protocol=1, schema=1, hardware_profile=3, link_mbps=1000, adc_schema=2,
                     dq_extension_id=0x41583501, read_only=False, data_valid=True, external_outputs=True, mbdl4_control=True,
                     an706_nominal=True, qep_feedback=True, params=self.cfg["fingerprint"], pl_hash=self.cfg["pl_hash"],
-                    e4_schema=9, e4_abi=0x45340009, u_q24=c["u_q24"],
+                    e4_schema=10, e4_abi=0x4534000a, u_q24=c["u_q24"],
                     firmware_commit=self.commit, a53_commit=self.commit, r5_commit=self.commit,
                     i_trip=c["i_trip"], v_trip=c["v_trip"], v_margin=c["v_margin"], v_max=c["v_max"], trip_ready=c["trip_ready"], trip_q24=c["trip_q24"],
                     protection_source=c.get("protection_source", "disabled"), protection_record=c.get("protection_record", ""))
@@ -375,7 +375,7 @@ class E4Studio(unittest.TestCase):
                 w.connect_button.click()
                 until(lambda: w.control and w.latest or not w.worker)
                 self.assertEqual(w.identity.get("build_id"), "mbdl4-e4-unified-4", w.notice.text())
-                self.assertEqual(w.identity["e4_schema"], 9)
+                self.assertEqual(w.identity["e4_schema"], 10)
                 self.assertTrue(w.identity["trip_ready"])
                 for report in (w.control, w.latest):
                     for key in ("first_speed_valid", "reset_fault", "reset_epoch"):
@@ -1374,13 +1374,34 @@ class E4Studio(unittest.TestCase):
         self.assertFalse(w.e4.fresh_sample())
         self.assertTrue(w.fresh_status())
 
+    def test_probe_history_and_failure(self):
+        from scripts.motor_control_studio.diagnostic_values import alignment_text, first_cause, peak_rows
+        from scripts.motor_control_studio.e4 import hint
+        e = dict(state=7, flags=0, wait=0, align_frames=30050,
+                 speed_peaks=[dict(state=7, step=3, speed_um_s=6500)])
+        self.assertIn("保持", hint(dict(e4=e), {}, True, schema=9))
+        self.assertIn("候选角校验", hint(dict(e4=e), {}, True, schema=10))
+        self.assertIn("降流", next(peak_rows(e))[0])
+        e.update(probe=None, angle_switched=1, align_frames=42000, hold_position_mm=3)
+        self.assertIn("校验", next(peak_rows(e))[0])
+        text = alignment_text(e, {}, history=True)
+        self.assertIn("偏置 未知", text)
+        self.assertNotIn("x_align", text)
+        e.update(first_state=7, first_reason=18, first_detail=25, probe={"error": 5}, angle_switched=0)
+        self.assertIn("微动响应不足", first_cause(e))
+        self.assertIn("微动响应不足", alignment_text(e, {}, history=True))
+        e.pop("probe")
+        e.update(angle_switched=1)
+        self.assertIn("x_align +3.0000", alignment_text(e, {}, history=True))
+
     def test_alignment_heartbeat_phase(self):
         w, wire = self.debug_ready()
         s = w.control
         e = dict(s["e4"], state=9, flags=s["e4"]["flags"] | 128, align_frames=42000,
                  angle_switched=1, alignment_exit_ok=1)
         peaks = [dict(state=7, step=2, sample=123500, speed_um_s=25000)]
-        measured = dict(e, hold_position_mm=2.797, drop_position_mm=2.795, speed_peaks=peaks)
+        measured = dict(e, hold_position_mm=2.797, drop_position_mm=2.795, speed_peaks=peaks,
+                        probe=dict(seen=1, windows=[[12, -88, 123500, 7]], theta=1, bias=2, error=0))
         w.latest.update(e4=measured, qep_feedback_qualified=True)
         brief = {k: v for k, v in e.items() if not k.startswith(("hold_", "drop_"))}
 
@@ -1393,6 +1414,10 @@ class E4Studio(unittest.TestCase):
             return w.device.alignment_evidence.text()
 
         self.assertIn("本轮可用", show(brief))
+        self.assertIn("本次已验证", w.device.alignment_evidence.text())
+        self.assertIn("P0 v7", w.device.alignment_evidence.text())
+        self.assertIn("−α  未知", w.device.alignment_evidence.text())
+        self.assertNotIn("x_align", w.device.alignment_evidence.text())
         stopping = show(dict(brief, state=10, alignment_exit_ok=0))
         self.assertIn("当前不可用", stopping)
         self.assertIn("正常退出 未确认", stopping)
@@ -1406,6 +1431,7 @@ class E4Studio(unittest.TestCase):
         self.assertIn("正常退出 成功", w.device.alignment_evidence.text())
         w.latest["e4"] = measured
         self.assertNotIn("+2.7970", show(brief, expired=True))
+        self.assertNotIn("P0 v7", w.device.alignment_evidence.text())
         self.assertIsNone(w.device.last_peaks)
         self.assertIn("+3.1250", show(dict(measured, hold_position_mm=3.125), full=True))
         self.assertNotIn("+2.7970", w.device.alignment_evidence.text())

@@ -988,7 +988,7 @@ class Experiments(QSplitter):
             return False
         if self.trace and hasattr(self.trace, "record") and self.trace.capture_id == r.info.get("capture_id"):
             return self.trace.record.get("state") != "已保存"
-        return self.w.identity.get("e4_schema") in (8, 9) and not self.saved_capture(r.info)
+        return self.w.identity.get("e4_schema") in (8, 9, 10) and not self.saved_capture(r.info)
 
     def saved_capture(self, info):
         identity = self.w.identity
@@ -1033,7 +1033,7 @@ class Experiments(QSplitter):
         data = r.info
         saved = bool(self.trace and getattr(self.trace, "record", {}).get("state") == "已保存")
         prior = None
-        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") in (8, 9):
+        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") in (8, 9, 10):
             prior = self.saved_capture(data)
             saved = bool(prior)
         waiting = self.awaiting_download()

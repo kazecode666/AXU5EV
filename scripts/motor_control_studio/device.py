@@ -522,9 +522,11 @@ class Device(QSplitter):
         if control.get("heartbeat_reply") and "speed_peaks" not in evidence:
             measured = sample.get("e4", {})
             if all(measured.get(k) == evidence.get(k) for k in ("cal_version", "angle_switched")):
-                fields = ("speed_peaks", "hold_count", "drop_count", "hold_position_mm",
+                fields = ("probe", "speed_peaks", "hold_count", "drop_count", "hold_position_mm",
                           "drop_position_mm", "hold_speed_um_s", "drop_speed_um_s")
                 evidence = {k: measured[k] for k in fields if k in measured} | evidence
+        if w.identity.get("e4_schema") == 10:
+            evidence = {"probe": None, **evidence}
         peaks = evidence.get("speed_peaks")
         self.peak_info.setVisible(bool(peaks))
         self.peak_table.setVisible(bool(peaks))

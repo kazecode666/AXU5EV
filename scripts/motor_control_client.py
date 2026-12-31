@@ -38,7 +38,7 @@ def validate_tuning(action, values):
 def e4_firmware_matches(info, *, legacy=False):
     commit = info.get("a53_commit")
     schema = info.get("e4_schema")
-    return ((schema in (6, 7) if legacy else schema in (8, 9)) and info.get("e4_abi") == 0x45340000 + schema
+    return ((schema in (6, 7) if legacy else schema in (8, 9, 10)) and info.get("e4_abi") == 0x45340000 + schema
             and isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit))
             and commit == info.get("r5_commit") == info.get("firmware_commit"))
 
@@ -214,7 +214,7 @@ class MotorControlClient:
             if mode or revision or any((position_mm, speed_mm_s, id_a, iq_a, fine_phase_rad, b_mm,
                                         v_pos, v_traj, a_traj, j_traj, repeat, cycles, dwell_ms)):
                 raise ValueError("调参不可携带运动字段")
-            if getattr(self, "_e4_identity", {}).get("e4_schema") != 9:
+            if getattr(self, "_e4_identity", {}).get("e4_schema") != 10:
                 raise RequestError("当前固件不支持环路调参")
             validate_tuning(action, tuning)
             return self.request("command", int(action), 0, 0, *tuning, *([0] * (5 - len(tuning))))

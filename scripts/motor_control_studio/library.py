@@ -371,7 +371,7 @@ class Library(QWidget):
                 w.trace_state.setText("等待高速采样回执")
                 info = w.records.info
                 saved = ()
-                if identity.get("e4_schema") in (8, 9) and info.get("count"):
+                if identity.get("e4_schema") in (8, 9, 10) and info.get("count"):
                     if not self.verified_trace(info):
                         self.pending_trace = None
                         self.checkpoint(cap, "未开始 · 上一窗未保存")
@@ -401,7 +401,7 @@ class Library(QWidget):
     def download(self):
         cap = self.e.trace
         r = self.w.records
-        recover = self.w.identity.get("e4_schema") in (8, 9) and r.info.get("count")
+        recover = self.w.identity.get("e4_schema") in (8, 9, 10) and r.info.get("count")
         if recover and (prior := self.verified_trace(r.info)):
             self.w.report(f"已下载 · {prior}")
             return
