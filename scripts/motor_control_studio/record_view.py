@@ -2,7 +2,7 @@
 
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause, alignment_text, exit_text
-from .parameters import ALIGNMENT_FIRMWARE, APP23_PR121, D5_FIRMWARE
+from .parameters import ALIGNMENT_FIRMWARE, APP23_PR121, APP23_PR122, D5_FIRMWARE
 from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
@@ -33,7 +33,7 @@ def parameters(entry):
             name, units = PARAMS.get(field, LIMITS.get(field, (field, unit.rstrip("]"))))
             if field == "v_trip" and device.get("firmware_commit") == D5_FIRMWARE:
                 name = "速度保护（初始对齐除外）"
-            if field == "v_trip" and device.get("firmware_commit") in (APP23_PR121, ALIGNMENT_FIRMWARE):
+            if field == "v_trip" and device.get("firmware_commit") in (APP23_PR121, APP23_PR122, ALIGNMENT_FIRMWARE):
                 name = "速度保护（有 PWM 输出且非初始对齐）"
             if field in LIMITS and local.get("trip_ready", device.get("trip_ready")) is False:
                 value = "未配置"
