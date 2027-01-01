@@ -25,7 +25,7 @@ from run_r5_runtime_test import BSP, local_main
 def fixture_commit():
     # Mirror the firmware build identity independently of Qt/documentation commits.
     inputs = ["firmware/a53_ro", "firmware/r5/motor_control", "firmware/r5/ethernet",
-              "generated/experiment/e4_10", "scripts/a53_ro.py", "scripts/e4_pair.py",
+              "generated/experiment/e4_11", "scripts/a53_ro.py", "scripts/e4_pair.py",
               "scripts/e4_params.py", "scripts/motor_control_build.py", "simulation/MotorControl/params.py"]
     commit = subprocess.check_output(["git", "log", "-1", "--format=%H", "--", *inputs],
                                      cwd=ROOT, text=True).strip()

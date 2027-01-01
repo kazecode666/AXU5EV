@@ -41,12 +41,12 @@ def short_exit(source, target):
     # Exercise the same published ERT and policy export with only the exit
     # budget shortened. Keep this derivative restricted to host tests.
     sys.path.insert(0, str(ROOT / "scripts"))
-    from e4_params import design, configure, export, validate_timing
+    from e4_params import design, configure, export, validate_timing, probe_timing
     configure(source, verify=True, host=True)
     policy = dict(design()[1], exit_n=1000)
     validate_timing(policy)
     shutil.copytree(source, target)
-    export(target, e4=policy)
+    export(target, e4=policy, probe=probe_timing())
     return target
 
 
@@ -60,7 +60,7 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", [*(f"guard-{cut}-{event}" for cut in range(10)
+        ("formal", ["receipts", *(f"guard-{cut}-{event}" for cut in range(10)
                       for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset", "overrun")),
                     *(f"expire-{cut}" for cut in range(5)),
                     *(f"servo-speed-r4-{i}" for i in range(90001,90004)),
@@ -102,7 +102,16 @@ if __name__ == "__main__":
     unknown = set(options.cases or ()) - {name for _, cases in plans for name in cases}
     if unknown:
         parser.error(f"Unknown E4 cases: {sorted(unknown)}")
+    # Historical plant verdicts have no matching R6 physical data. Never
+    # evaluate or report them against the scripted counter fixture.
+    historical = {case for case in plans[0][1] if case.startswith(
+        ("servo-speed-r4-", "servo-speed-r5-", "offset-")) or (case.startswith("a") and case[1:].lstrip("-").isdigit())}
+    if historical.intersection(options.cases or ()):
+        parser.error("Physical cases require the original frozen package and fixture")
+    if not options.cases:
+        print("NOT_RUN historical plant cases", sorted(historical))
     for profile, scenarios in plans:
+        scenarios = [case for case in scenarios if case not in historical]
         if options.cases:
             scenarios = [name for name in scenarios if name in options.cases]
             if not scenarios:

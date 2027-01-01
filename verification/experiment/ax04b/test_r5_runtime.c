@@ -94,13 +94,29 @@ static struct {
     uint32_t active_gain, gain_error;
 } simulated_e4;
 
-/* E4-05 only. Integrate continuous motion under the *adopted* Q24/Q32
- * packet. Preserve separately injected encoder changes and motion after
- * current withdrawal. No synthetic done flag or chart state injection. */
 static bool fixture_locked;
 static double fixture_phase;
 static int fixture_case;
 static double fixture_x;
+#ifdef MC_PROBE_PERIOD
+/* Match ax04_probe_counts.m. Only the counter input is scripted.
+ * No plant, candidate injection or synthetic receipts. */
+static void fixture_probe_motion(void)
+{
+    static const int steps[] = {0, 0, -92, 92, 100, 100};
+    if (drive.sent_mode != AX05A_ALIGNMENT || drive.sent != 7 || fixture_locked) return;
+    const unsigned n = (unsigned)AXU5EV_Motor_Control_System_DW.k0;
+    const unsigned slot = n / MC_PROBE_PERIOD, t = n % MC_PROBE_PERIOD;
+    if (slot < 6 && t > MC_PROBE_P0 && t <= MC_PROBE_P0 + (unsigned)abs(steps[slot]))
+        pl.feedback.raw_count += steps[slot] < 0 ? -1 : 1;
+    assert(hypot((int32_t)pl.shadow[0], (int32_t)pl.shadow[1]) <= .5000001 * 0x1p24);
+    assert(!(pl.shadow[6] & E4_TEST_ANGLE));
+    (void)fixture_phase;
+    (void)fixture_x;
+    (void)fixture_case;
+}
+#else
+/* Historical package only. */
 static void fixture_probe_motion(void)
 {
     static double x, v, alpha, beta, target_a, target_b;
@@ -139,6 +155,8 @@ static void fixture_probe_motion(void)
     target_a = d*cos(theta)-q*sin(theta);
     target_b = (fixture_case == 90002 || fixture_case == 95002 ? -1 : 1)*(d*sin(theta)+q*cos(theta));
 }
+
+#endif
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
  * including the first delayed PWM enable, is verified separately in RTL. */

@@ -18,8 +18,10 @@ assert abs(float(row["physical_revoke_mm"])+110.067841)<1e-10
 assert (float(row["qep_min_mm"]), float(row["qep_max_mm"])) == (-109.785, -109.132)
 assert row["physical_min_mm"] == "nan"
 for side in (-1, 1):
-    data = dict(x0=109*side,low=-10,high=10,lo=-.5,hi=.5,ok=0,candidate=0,stop=3,bound=4)
-    assert export(data)["travel"]=="PASS" and export(data)["bound"]==4
+    data = dict(x0=109*side,low=-10,high=10,lo=-.5,hi=.5,ok=0,candidate=0,stop=.3,bound=.4,brake_N=1)
+    assert export(data)["travel"]=="PASS" and export(data)["bound"]==.4
+    assert "coast" in process(dict(data, bound=.2))
+    assert export(dict(data, stop=side))["travel"]=="FAIL"
     assert export(dict(data,lo=None))["travel"]=="UNKNOWN"
     assert export(dict(data,lo=-1,hi=1))["travel"]=="FAIL"
     assert "travel" in process(dict(data,lo=-1,hi=1,ok=1,candidate=1))

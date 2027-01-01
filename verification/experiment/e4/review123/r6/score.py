@@ -3,6 +3,7 @@ import csv
 import math
 import sys
 
+
 def finite(value):
     try:
         return math.isfinite(float(value))
@@ -22,6 +23,8 @@ def export(row):
              qep_min_mm=value("low")/1000, qep_max_mm=value("high")/1000)
     # A single independently known violation suffices, even with an incomplete trace.
     physical = [origin, x["physical_min_mm"], x["physical_max_mm"], x["physical_revoke_mm"]]
+    # Stored coast samples can prove an excursion. They cannot fill a missing extremum.
+    physical.extend(origin + value(key) for key in ("after700", "stop"))
     complete = lo <= 0 <= hi and all(map(math.isfinite, physical[:3]))
     if finite(row.get("revoke_x")):
         complete = complete and lo <= value("revoke_x") <= hi
@@ -42,6 +45,10 @@ def process(row):
             hits.append(k)
     if any(abs(x[k]) >= 110 for k in ("qep_min_mm", "qep_max_mm")):
         hits.append("feedback-travel")
+    if str(x.get("ok")) == "0" and finite(x.get("brake_N")):
+        if not (finite(x.get("stop")) and finite(x.get("bound")) and
+                abs(float(x["stop"])) <= float(x["bound"]) + 1e-9):
+            hits.append("coast")
     if not all(finite(x.get(k)) for k in "peak peak_n peak50 imax offset fit_span path low high frames".split()):
         hits.append("missing")
     return "+".join(hits) or "OK"
