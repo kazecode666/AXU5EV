@@ -697,7 +697,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_06 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_07 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&

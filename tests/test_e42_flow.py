@@ -914,10 +914,10 @@ class Flow(unittest.TestCase):
         print("Output", root, flush=True)
         # Use the actual dual build identity only with its exact firmware sources.
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5/motor_control", "firmware/r5/ethernet", "generated/experiment/e4_06"], cwd=ROOT, check=True)
+                        "firmware/r5/motor_control", "firmware/r5/ethernet", "generated/experiment/e4_07"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package25")))
+                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package25b")))
         if delivery:
             target = root / "records/CH5标定/待下发/P3.json"
             target.parent.mkdir(parents=True)
