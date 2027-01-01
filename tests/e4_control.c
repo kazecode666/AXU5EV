@@ -1509,6 +1509,11 @@ static void servo_case(const char *name)
         servo_before_pwm(name, strstr(name, "ready") != NULL);
         return;
     }
+    if (strstr(name, "r5-")) {
+        fixture_case = atoi(strstr(name, "r5-")+3);
+        fixture_phase = (fixture_case == 95001 ? 38 : fixture_case == 95002 ? 322 :
+                         fixture_case == 95003 ? 359 : 93.1) * (6.283185307179586 / 360);
+    }
     if (strstr(name, "r4-")) {
         fixture_case = atoi(strstr(name, "r4-")+3);
         fixture_phase = (fixture_case == 90001 ? 110 : fixture_case == 90002 ? 54 : 49) *
@@ -1525,7 +1530,7 @@ static void servo_case(const char *name)
     if (fixture_case) {
         DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
         const double deg = 6.283185307179586/360;
-        const double shift = fixture_case == 90003 ? 30 : 0;
+        const double shift = fixture_case == 95003 ? -29 : fixture_case == 90003 ? 30 : 0;
         advance_frames(30000 - (unsigned)dw->k0);
         assert(dw->k0 == 30000 && !aligned);
         double *s = dw->probe, saved[4];

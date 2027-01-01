@@ -115,25 +115,29 @@ static void fixture_probe_motion(void)
     alpha += (target_a-alpha)*.3934693402873666;
     beta += (target_b-beta)*.3934693402873666;
     const double kf = 30.4/sqrt(2.0);
-    const double mass = fixture_case == 90001 || fixture_case == 90003 ? 8 : 5;
-    const double drag = fixture_case == 90001 ? .15 : fixture_case == 90002 ? .19 :
+    const double mass = fixture_case == 95004 ? 2.1 : fixture_case == 95003 ? 6 :
+                        fixture_case == 90001 || fixture_case == 90003 ? 8 : 5;
+    const double drag = fixture_case == 95004 ? .12 : fixture_case == 95003 ? .08 :
+                        fixture_case >= 95001 ? .16 : fixture_case == 90001 ? .15 : fixture_case == 90002 ? .19 :
                         fixture_case == 90003 ? .06 : .10;
-    const double load = fixture_case == 90001 ? -1 : fixture_case == 90002 ? 1 : fixture_case == 90003 ? .5 : 0;
+    const double load = fixture_case == 95004 ? 1 : fixture_case == 95003 ? .75 :
+                        fixture_case == 90001 ? -1 : fixture_case == 90002 ? 1 : fixture_case == 90003 ? .5 : 0;
     const double visc = fixture_case == 90001 || fixture_case == 90002 ? 70 : 55;
-    const double speed = v + (kf*(beta*cos(phi)-alpha*sin(phi))+load-visc*v*.001)*.1/mass;
+    const double cog = fixture_case == 95004 ? .5 : fixture_case == 95003 ? 1 : 0;
+    const double speed = v + (kf*(beta*cos(phi)-alpha*sin(phi))+load+cog*sin(x*6.283185307179586/5)-visc*v*.001)*.1/mass;
     const double next = copysign(fmax(0,fabs(speed)-kf*drag*.1/mass),speed);
     const int before = (int)round(1000*x);
     x += (next+v)*.00005;
     v = next;
     fixture_x = x;
     const int dx = (int)round(1000*x)-before;
-    pl.feedback.raw_count += (uint32_t)(fixture_case == 90001 ? -dx : dx);
+    pl.feedback.raw_count += (uint32_t)(fixture_case == 90001 || fixture_case == 95001 ? -dx : dx);
     const int count = (int32_t)(pl.feedback.raw_count - simulated_zero);
     const int phase = ((count % 30000) + 30000) % 30000;
     const int64_t encoder = ((int64_t)phase * 943231700270LL + 524288) >> 20;
     const double theta = pl.shadow[6] & AX04B_FIXED_ANGLE ? 0 : bias + encoder*0x1p-32;
     target_a = d*cos(theta)-q*sin(theta);
-    target_b = (fixture_case == 90002 ? -1 : 1)*(d*sin(theta)+q*cos(theta));
+    target_b = (fixture_case == 90002 || fixture_case == 95002 ? -1 : 1)*(d*sin(theta)+q*cos(theta));
 }
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
