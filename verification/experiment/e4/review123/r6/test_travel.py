@@ -1,0 +1,26 @@
+"""Line-level test of the reported endpoint. No reconstruction of missing extrema."""
+import csv
+from io import StringIO
+from pathlib import Path
+import subprocess
+import sys
+from score import export, process
+
+source = """id,x0,low,high,revoke_x,ok,candidate
+99552,-109.6,-109785,-109132,-0.467841,0,0
+"""
+result = subprocess.run([sys.executable, Path(__file__).with_name("score.py")],
+                        input=source, text=True, capture_output=True)
+print(result.stdout, "exit", result.returncode)
+row, = csv.DictReader(StringIO(result.stdout))
+assert result.returncode == 1 and row["travel"] == "FAIL" and "travel" in row["process"]
+assert abs(float(row["physical_revoke_mm"])+110.067841)<1e-10
+assert (float(row["qep_min_mm"]), float(row["qep_max_mm"])) == (-109.785, -109.132)
+assert row["physical_min_mm"] == "nan"
+for side in (-1, 1):
+    data = dict(x0=109*side,low=-10,high=10,lo=-.5,hi=.5,ok=0,candidate=0,stop=3,bound=4)
+    assert export(data)["travel"]=="PASS" and export(data)["bound"]==4
+    assert export(dict(data,lo=None))["travel"]=="UNKNOWN"
+    assert export(dict(data,lo=-1,hi=1))["travel"]=="FAIL"
+    assert "travel" in process(dict(data,lo=-1,hi=1,ok=1,candidate=1))
+print("PASS absolute travel, both signs, missing extrema, NC, accepted and coast fields")
