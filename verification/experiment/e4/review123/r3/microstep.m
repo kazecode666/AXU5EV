@@ -72,7 +72,7 @@ elseif t==1+width
             % Scale by both the driven response and the independent
             % four-axis amplitude. A weak first window alone is ambiguous.
             amp=0.5*hypot(s(1)-s(2),s(3)-s(4));
-            if s(10)-s(24)<100 || q6<2*s(21)+3.5*amp || q6>9*s(21)
+            if s(10)-s(24)<100 || q6<max(4*s(21),6*amp) || q6>9*s(21)
                 s(19)=9;
             end
         end

@@ -14,10 +14,11 @@ args.add_argument("--prototype",type=Path)
 args.add_argument("--trace",type=int)
 args.add_argument("--one",type=int)
 args.add_argument("--r2",action="store_true")
+args.add_argument("--intermediate",action="store_true",help="reproduce app25 #4648 before the final bound")
 opts=args.parse_args()
 out=opts.out.resolve()
 out.mkdir(exist_ok=True,parents=True)
-gen=opts.prototype or Path("generated/experiment", "e4_05" if opts.r2 else "e4_06","r5")
+gen=opts.prototype or Path("generated/experiment", "e4_05" if opts.r2 else "e4_06" if opts.intermediate else "e4_07","r5")
 exe=out/"plant.exe"
 sources=[] if opts.prototype else ["-DSIL","-DONLINE",here/"../../review120/entry.c"]
 subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-O2","-fno-fast-math","-ffp-contract=off",
@@ -52,6 +53,13 @@ for seed,init in zip((1,19,34,39,59),(0,90,165,180,270)):
                           for offset in (-.1,-.01,0,.01,.1))]
     for shift in shifts:
         cases.append((len(cases)+1,*c[1:-2],shift,"shift"+str(seed)))
+# Hold out the extra 40-degree counterexample, then test both sides
+# outside the allowed cone for every normal initial angle and load.
+cases.append((4648,*cases[8][1:-2],33,"extra9"))
+for c,ref in zip(cases[:228],baseline[:228],strict=True):
+    bias=math.degrees(float(ref["bias"]))+12*c[8]-c[1]
+    for target in (-30.01,30.01):
+        cases.append((len(cases)+1,*c[1:-2],round(math.remainder(target-bias,360),7),"outer"))
 if opts.one: cases=[cases[opts.one-1]]
 payload="".join(" ".join(map(str,c[:-1]))+"\n" for c in cases)
 with (out/"trace.csv").open("w") as trace:
@@ -77,6 +85,8 @@ if opts.trace is not None:
             for last in block: pass
             writer.writerow([first[0],last[0],*data])
 if opts.one:
+    if opts.intermediate and opts.one==4648:
+        assert rows[0]["ok"]=="1" and float(rows[0]["err"])>30
     print(rows[0]); raise SystemExit()
 from collections import Counter
 
@@ -90,7 +100,7 @@ def classify(x):
         return "unknown"
     return ("FP","TP")[int(x["truth"])] if accepted else ("TN","FN")[int(x["truth"])]
 
-assert len(rows)==4647
+assert len(rows)==5104
 groups=[("normal",rows[:228]),("stress",rows[228:836])]+[
     ("fault"+str(i),[x for x in rows[836:2672] if int(x["fault"])==i]) for i in range(18)]+[
     (key,list(g)) for key,g in groupby(rows[2672:],lambda x:x["profile"])]
@@ -114,8 +124,9 @@ if opts.r2:
     print("RED: R2 accepts both reverse projections")
     raise SystemExit()
 assert all(classify(x)=="TP" and x["trip"]=="0" for x in rows if x["ok"]=="1")
-assert all(rows[i-1]["ok"]=="0" for i in (3553,3558,861))
-assert all(x["ok"]=="0" for x in rows[228:836])
+assert all(rows[i-1]["ok"]=="0" for i in (3553,3558,861,4648))
+assert all(x["ok"]=="0" for x in rows[228:836]+rows[4647:])
+assert all(abs(abs(float(x["latch_error"]))-30.01)<1e-5 for x in rows[4648:])
 assert all(x["ok"]=="1" and x["frames"]=="42000" for x in rows[:228])
 assert all(x["ok"]=="0" for x in rows if x["fault"] in {"1","2","3","4","5","6","7","14","15"})
 assert all(float(x["offset"])==float(x["span"])==0 for x in rows if x["profile"] in ("edge+","edge-"))
