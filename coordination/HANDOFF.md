@@ -1,5 +1,13 @@
 # AXU5EV 当前交接 · E4 四方向微动辨相
 
+[PR #123 R4](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等待复审。仍用 t11 和原桌面入口。分支 codex/e4-alignment-and-speed-layout，基线 d510e0f。[R4 报告](../verification/experiment/e4/review123/r4/README.md) · [测试证据](../verification/experiment/e4/review123/r4/checks.txt) · [提交索引](../verification/experiment/e4/review123/r4/commits.txt)。
+
+- 当前实机模型 1.189 → e4_08 → d6/package26 → app26，A53 与 R5F e355b94，Studio 7cf50f2。app25b、package25b 与 app25b-studio-d510e0f 独立入口整套保留。两版清单各 26/26。app23 原有 launch.json 差异仍在。
+- 手动 Start，四个定子方向、两个固定留出窗、42000 拍。缩短四向通流，利用撤流后位移。等 q 差分与四方向幅值核对横向和纵向分量。首个 RUN 测量通过才置成功位，历史按轮次隔离。原 5104 无误放，三组加密各 3600/3600，新增 132 保留组合无误放。正常最窄单端计数裕量约 0.534，不能推断抗噪性。正常最坏停止位置估算 4.289 mm，低摩擦压力例 5.964 mm。
+- MIL、ERT-SIL、主机 IRQ、模拟 AXI、XSim 和双核构建已核验。Qt 原 77 项及补充后 80 项本次均无失败。历史两项超时与独立伺服首轮拖选异常原因未查明。现场初相、装配、网络、制动、噪声、实际最坏拍均未验证。未接板、下载、上电、运动、合并，需用户复审并另行授权。
+
+## R3 历史
+
 [PR #123 R3](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 待复审。继续使用 t11 的 `codex/e4-alignment-and-speed-layout` 和原桌面入口。[复现、验收、配套与回退](../verification/experiment/e4/review123/r3/README.md)。
 
 - 当前配套为实机源 1.188 → e4_07 → d6/package25b → d6/app25b，双核 ed4d41f，Studio 166c09c。app25 因补充错角反例淘汰。旧 app24b 及配套 c182844 快照、app23 和历史实验保留。

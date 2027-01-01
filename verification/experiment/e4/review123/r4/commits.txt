@@ -1,0 +1,9 @@
+6c0da4ad2090f58ffa10cdbf9984fae427f3eb85 test(e4): reproduce R4 faults on app25b and separate physical thrust from geometry
+be7c0e03bf2b4c17adf2d4274dd562e1a020dbd8 fix(r5): verify the first adopted RUN sample before publishing takeover
+741323cd796cfaabcfc85355d52066c27921944e fix(e4): decouple pulse energy from observation and verify longitudinal and transverse response
+e355b940b737e134613129c94f97719f321dc3e8 build(e4): seal 1.189 Cortex-R export and pair package26 with d6
+9288b4c88dd8ea9e3971a778e28d9a7e532385e3 feat(studio): identify app26 and retain read-only app25b pairing
+7cf50f2a3005c087ba664b8d1fdd68095f5c4678 fix(studio): separate faulted alignment rounds before merging archived telemetry
+ab6f2aa353a5394dad438243a667ceea7e47a054 test(e4): trace failed probe receipts and time full Qt regressions
+6240c524fd994f154d49bdab6a401f76fa8d476d test(r5): cover DONE, interlock gap and RUN receipt interruptions in each mode
+e1149a5a6e2c628cf341d311529ececb066b6c89 test(e4): compare three exports, report holdouts, pulse overlap and QEP margins
