@@ -63,7 +63,7 @@ if __name__ == "__main__":
         ("formal", [*(f"guard-{cut}-{event}" for cut in range(7)
                       for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset", "overrun")),
                     *(f"expire-{cut}" for cut in range(5)),
-                    "tail-+", "tail--",
+                    "a165", "offset-90", "offset-95", "tail-+", "tail--",
                     *(f"done-{at}{sign}{speed}" for at in (0,1) for sign in "+-" for speed in "56x"),
                     "blocked", "bias-corrupt", "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")

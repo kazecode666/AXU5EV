@@ -1708,6 +1708,36 @@ int main(int argc, char **argv)
         printf("PASS %s 5000 frames reason=%u\n", name, e4.first_reason);
         return 0;
     }
+    if (!strncmp(name, "offset-", 7)) {
+        startup();
+        const double deg = 6.283185307179586 / 360;
+        fixture_phase = 165 * deg;
+        const int shift = atoi(name+7);
+        DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
+        advance_frames(30000 - (unsigned)dw->k0);
+        assert(dw->k0 == 30000 && !aligned);
+        /* Preserve the physical plant, common modes and measured strength.
+         * Only the direction of the atan2 input is disturbed for one IRQ. */
+        double *s = dw->probe, original[4];
+        memcpy(original, s, sizeof original);
+        const double ra=(s[0]-s[1])*.5, rb=(s[2]-s[3])*.5;
+        const double da=ra*(cos(shift*deg)-1)-rb*sin(shift*deg);
+        const double db=rb*(cos(shift*deg)-1)+ra*sin(shift*deg);
+        s[0]+=da; s[1]-=da; s[2]+=db; s[3]-=db;
+        advance_frames(1);
+        memcpy(s, original, sizeof original);
+        assert(fabs(e4.probe.bias/deg-178.107813422-shift)<1e-5);
+        const unsigned stop = shift == 95 ? 30231 : 40231;
+        advance_frames(stop - 30000);
+        assert(e4.first_sample == pl.feedback.id && !aligned && !pl.io_enable && !safety.armed);
+        assert(e4.first_reason == AX04B_STOP_STAGE && e4.first_detail == (shift==95 ? 27 : 29));
+        assert(e4.probe.seen == (shift==95 ? 31 : 63));
+        printf("PASS %s bias=%.8f n=%u R=%d/%d seen=%u error=%d\n",name,e4.probe.bias,
+               stop,e4.probe.response[4],e4.probe.response[5],e4.probe.seen,e4.probe.error);
+        advance_frames(5000);
+        assert(!safety.armed && !aligned && !selection_confirmed);
+        return 0;
+    }
     if (!strncmp(name, "done-", 5)) {
         startup();
         const bool receipt = name[5] == '1';

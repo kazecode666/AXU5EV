@@ -18,6 +18,17 @@ static uint32_t active_enable, active_bias[AN706_LANES], active_version[AN706_LA
 /* Simulated MMIO inputs only. Activation, calibration transactions and
  * heartbeat decisions are always taken by the production firmware. */
 static FILE *irq_log;
+static const uint32_t *probe_qep;
+static unsigned probe_length;
+
+/* Test-only, replaces the host plant with a frozen raw encoder stream. */
+EXPORT void fixture_e4_replay(const uint32_t *counts, unsigned length)
+{
+    fixture_locked = true;
+    probe_qep = counts;
+    probe_length = length;
+}
+
 EXPORT void fixture_e4_log(const char *name)
 {
     if (name) {
@@ -588,6 +599,10 @@ EXPORT void fixture_advance(unsigned frames, uint32_t now_ms)
 #endif
 #ifdef E4_CONTROL
         adc_step();
+        if (probe_qep && drive.sent_mode == AX05A_ALIGNMENT && drive.sent == 7) {
+            unsigned n = (unsigned)AXU5EV_Motor_Control_System_DW.k0;
+            pl.feedback.raw_count = simulated_zero + probe_qep[n < probe_length ? n : probe_length - 1];
+        }
         uint32_t p0[AX04B_REF_WORDS];
         memcpy(p0, pl.shadow, sizeof(p0));  /* the IRQ writes the next packet */
 #endif
