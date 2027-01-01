@@ -28,8 +28,14 @@ starts=(9301,10501,11701,12901,30051,40051)
 counts=[frozen[0]]*42006
 for start,old_start in zip(starts,(501,10501,16501,22501,30051,40051)):
     old,new = (120,205) if start<30000 else (180,210)
+    end=new if start<30000 else new-10
     for i in range(new+1):
-        counts[start+i]=frozen[old_start+round(i*old/new)]
+        counts[start+i]=frozen[old_start+min(old,round(i*old/end))]
+    if start>=30000:
+        # The same endpoint is the specified measurement throughout
+        # the 21 samples. Raw input is independently replayed above.
+        counts[start+new+1:start+new+11]=[frozen[old_start+old]]*10
+        new+=10
     if start!=40051:
         for i in range(1,601):
             counts[start+new+i]=frozen[old_start+old+i]
@@ -82,7 +88,7 @@ def replay(name, raw, expected, seen, responses):
         if expected==5:
             assert e["first_sample"] == windows[0][2] + (30000-starts[0])*500
         else:
-            assert e["first_sample"] == windows[len(responses)+3][2] + 210*500
+            assert e["first_sample"] == windows[len(responses)+3][2] + 220*500
         packet = fault_snapshot(d.request("fault-sample"), identity)
         assert packet["latch"]["probe"] == probe
         evidence.report["fault_sample"] = packet
@@ -111,7 +117,7 @@ for gap, drift in ((99,1),(100,-1),(101,1),(-100,-1)):
     a[-1] = ctypes.c_int32(a[-1]).value
     p = a[-1]+drift
     for n in range(30001,42005):
-        target = p if n<=30051 else p+100+drift if n<=30261 else p+gap if n<=40051 else p+gap+100
+        target = p if n<=30051 else p+100+drift if n<=30271 else p+gap if n<=40051 else p+gap+100
         a.append(a[-1]+max(-1,min(1,target-a[-1])))
     replay("gap"+str(gap),a,9 if gap<100 else 0,63,[100,100])
 replay("first7",counts[:30052],7,31,[0])

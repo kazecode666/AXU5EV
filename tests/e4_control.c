@@ -1852,7 +1852,7 @@ int main(int argc, char **argv)
         /* Negative d removes forward thrust for all four positive
          * shifts. Exercise both complete windows with -45 and -60. */
         const bool weak = shift > 0;
-        const unsigned stop = weak ? 30261 : 40261;
+        const unsigned stop = weak ? 30271 : 40271;
         advance_frames(stop - 30000);
         assert(e4.first_sample == pl.feedback.id && !aligned && !pl.io_enable && !safety.armed);
         assert(e4.first_reason == AX04B_STOP_STAGE && e4.first_detail == (weak ? 27 : 29));

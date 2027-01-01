@@ -19,13 +19,14 @@ APP23_PR122 = "72feabbfedeeb6673bf7cc138ebde0d4a9fd70a3"
 APP24 = "a1f048262163b389c04797ef97283f09e3eb2ac8"
 APP24B = "709bf5f0c4a33bf40860f6ad9aa734266adbcf12"
 APP25 = "ff7b20d84c876bdec1fab5e03aa20cbfe7162e38"
-ALIGNMENT_FIRMWARE = "5fe7d089fce08040ecf506d8cbb459a439322618"
+ALIGNMENT_FIRMWARE = "bac1925077324e89b62eb72f7aa95d12ac3bff52"
+APP27 = "5fe7d089fce08040ecf506d8cbb459a439322618"
 APP26 = "e355b940b737e134613129c94f97719f321dc3e8"
 APP25B = "ed4d41f20b35207669e7789373edcdacd4e124a8"
 APP23 = "ae7901f72908a1dfedb86450e78908234f4e22a1"
 APP22 = "53cdaa9f03974b63a6258ed91cf9253118076722"
 APP23_PR121 = "f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761"
-EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, APP23_PR121, APP23_PR122, APP23, APP24, APP24B, APP25, APP25B, APP26, ALIGNMENT_FIRMWARE)
+EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, APP23_PR121, APP23_PR122, APP23, APP24, APP24B, APP25, APP25B, APP26, APP27, ALIGNMENT_FIRMWARE)
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -41,6 +42,7 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+APP27_CONFIG = load_config(Path(__file__).with_name("e4_motor_app27.json"))
 APP26_CONFIG = load_config(Path(__file__).with_name("e4_motor_app26.json"))
 APP25B_CONFIG = load_config(Path(__file__).with_name("e4_motor_app25b.json"))
 APP25_CONFIG = load_config(Path(__file__).with_name("e4_motor_app25.json"))
@@ -69,6 +71,8 @@ def config_for(info):
         return APP25B_CONFIG
     if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP26:
         return APP26_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP27:
+        return APP27_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG
@@ -93,7 +97,8 @@ def build_label(info):
     names = {(8, APP22_ID, APP22): "app22", (9, APP23_ID, APP23): "app23",
              (10, E4_APP, APP24): "app24（中间版）", (10, E4_APP, APP24B): "app24b",
              (10, E4_APP, APP25): "app25（中间版）", (10, E4_APP, APP25B): "app25b",
-             (10, E4_APP, APP26): "app26", (10, E4_APP, ALIGNMENT_FIRMWARE): "app27"}
+             (10, E4_APP, APP26): "app26", (10, E4_APP, APP27): "app27（中间版）",
+             (10, E4_APP, ALIGNMENT_FIRMWARE): "app27b"}
     key = (info.get("e4_schema"), info.get("application_id"), info.get("firmware_commit"))
     if info.get("build_id") == E4_BUILD and info.get("pl_interface_id") == E4_PL and matched(info):
         return names.get(key, "E4 未知版本")
