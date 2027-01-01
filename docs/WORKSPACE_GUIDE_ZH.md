@@ -2,14 +2,15 @@
 
 ## 当前工作区与配套包
 
-[#123 R5 验收与限制](../verification/experiment/e4/review123/r5/README.md) · [#122 R1 配套与回退](../verification/experiment/e4/review122/r1/README.md) · [#122 通信交付与复测](../verification/experiment/e4/review122/README.md) · [#121 交付与复测](../verification/experiment/e4/review121/r1/README.md) · [#120 交付索引](../coordination/tasks/e4_speed_tuning_position_kp.md) · [现场复测卡](../verification/experiment/e4/review120/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app22、app23 优先带出同链、同量程、同配套的最新合格回读记录，无匹配时再核验待下发 P3，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
+[#123 R6 阻断与验收](../verification/experiment/e4/review123/r6/README.md) · [#123 R5 历史](../verification/experiment/e4/review123/r5/README.md) · [#122 R1 配套与回退](../verification/experiment/e4/review122/r1/README.md) · [#122 通信交付与复测](../verification/experiment/e4/review122/README.md) · [#121 交付与复测](../verification/experiment/e4/review121/r1/README.md) · [#120 交付索引](../coordination/tasks/e4_speed_tuning_position_kp.md) · [现场复测卡](../verification/experiment/e4/review120/CARD.md)。保留[原 CH5 三点](../verification/studio/ch5_recovery.md)与已审核的待下发提案。app22、app23 优先带出同链、同量程、同配套的最新合格回读记录，无匹配时再核验待下发 P3，人工确认后应用，不要求开记录。新版本上板与真实回读 `NOT_RUN`。
 
 | 位置 | 使用方式 |
 |---|---|
 | 桌面入口原工作树 t11 | PR #123 分支 `codex/e4-alignment-and-speed-layout`，Studio 起始目录不变。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、原 `package/` 和 `e4_motor.json` 按[app22 清单](../verification/experiment/e4/review119/manifest.json)配套。 |
-| `d6/app27b` | [#123 R5 当前离线候选](../verification/experiment/e4/review123/r5/manifest.json)。模型 1.191、e4_10、d6/package27b，双核 `bac1925077324e89b62eb72f7aa95d12ac3bff52`，Studio `2ab4f156c8887783964508dcf0c0cf75da3fa2eb`。参数指纹 `f2b2644e4f78980b6538e381a839a04fae63543fa559cd82463b52495f88600e`。Auto / Manual 启动配置已生成，现场未验证。 |
+| `d6/app28` | [#123 R6 离线候选](../verification/experiment/e4/review123/r6/manifest.json) · [阻断与验证记录](../verification/experiment/e4/review123/r6/README.md)。1.192、e4_11、package28、schema 10，双核 `ae70aeceda58f8514a8bcae6d40e9547e5ceaae5`，Studio `6f62f20825032e4ac5be59c762de345183a9313b`。指纹 `65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e`。原桌面入口，未获准上板。 |
+| `d6/app27b` | 回退专用，入口 `D:/Project/AXU5EV/.runtime/e4/app27b-studio-2a0bb97/Studio app27b.lnk`。旧判据有误放。[#123 R5 历史](../verification/experiment/e4/review123/r5/manifest.json)。模型 1.191、e4_10、d6/package27b，双核 `bac1925077324e89b62eb72f7aa95d12ac3bff52`，Studio `2ab4f156c8887783964508dcf0c0cf75da3fa2eb`。参数指纹 `f2b2644e4f78980b6538e381a839a04fae63543fa559cd82463b52495f88600e`。Auto / Manual 启动配置已生成，现场未验证。 |
 | `d6/app27` | 双核 5fe7d08、1.190、e4_09、package27。单计数扰动失败，只读历史。 |
 | `d6/app26` | [#123 R4 历史配套](../verification/experiment/e4/review123/r4/README.md)。双核 e355b94、1.189、e4_08、package26、Studio 7cf50f2。使用 e4 根下 `app26-studio-6f6ab1d/Studio app26.lnk`。 |
 | `d6/app25b` | [#123 R3 历史配套](../verification/experiment/e4/review123/r3/README.md)，双核 ed4d41f、e4_07 1.188、d6/package25b、Studio 166c09c。配 e4 根下 `app25b-studio-d510e0f` 中的独立快捷方式。复用 d6，保留 Auto / Manual 启动文件。app25 是中间构建，未通过补充错角试验。未启动、未实测。 |
@@ -47,7 +48,7 @@
 | 纯仿真 | [START_SIMULATION.m](../simulation/START_SIMULATION.m)打开[混合闭环模型](../simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)，使用[纯仿真参数](../simulation/closed_loop/parameters/init_AXU5EV.m)。[START_HERE.m](../simulation/START_HERE.m)是兼容入口。 |
 | 正式 R5F + PL 代码生成 | 按 [MotorControl](../simulation/MotorControl/README.md) 调用 [generate_motor.m](../simulation/MotorControl/generate_motor.m)，使用 [R5F 主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx) 和 [Motor_PL](../simulation/MotorControl/Motor_PL.slx)。默认禁止功率启动。 |
 | 实验分区查看 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m)打开[实机主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx)，使用[实机参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)和模型内的 Model Workspace 快照。 |
-| E4 打包与双核构建 | [参数与生成校验](../scripts/e4_params.py)组合 T06 FOC 和 [E4 ERT](../generated/experiment/e4_10/r5)。[应用构建](../verification/experiment/e4/firmware.ps1)按 XSA 与手写源码生成两核 ELF 及新启动项。进入独立运行目录，保留旧包。 |
+| E4 打包与双核构建 | [参数与生成校验](../scripts/e4_params.py)组合 T06 FOC 和 [E4 ERT](../generated/experiment/e4_11/r5)。[应用构建](../verification/experiment/e4/firmware.ps1)按 XSA 与手写源码生成两核 ELF 及新启动项。进入独立运行目录，保留旧包。 |
 | 直接使用已配套工程 | 核对同套清单和启动项，用桌面 Studio。无需运行模型生成器。实验记录和原始仪器文件单独保存。 |
 | 模型打开、检查和生成说明 | [Simulink 双入口](../simulation/README_运行说明.md) |
 | 当前交付、验收进度和下一步 | [HANDOFF](../coordination/HANDOFF.md) |

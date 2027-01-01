@@ -1,0 +1,209 @@
+65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e {"period": 1200, "ramp": 20, "width": 95, "observe": 205, "half": 10, "quiet": 120, "p0": 236, "finish": 451, "latch": 4800, "done": 7200}
+receipts 0 window 5 start=100 R=100 id=3750500 version=6248
+P0 packets=7203 origin=0
+window 0 start=0 R=0 id=750500 version=248
+window 1 start=0 R=0 id=1350500 version=1448
+window 2 start=0 R=-92 id=1950500 version=2648
+window 3 start=-92 R=92 id=2550500 version=3848
+window 4 start=0 R=100 id=3150500 version=5048
+window 5 start=100 R=100 id=3750500 version=6248
+blocked 0 PASS blocked reason=18 detail=25
+bias-corrupt 0 PASS bias-corrupt reason=9 detail=0
+tail-+ 0 PASS tail-+ first=18 detail=28
+tail-- 0 PASS tail-- first=18 detail=28
+servo-pause 0 alignment interrupted state=8 stage=1 reason=0 step=0 mask=2 aligned=0 done=0
+servo-abort 0 MBDL4 armed, waiting for PL stage readback
+servo-invalid 0 MBDL4 armed, waiting for PL stage readback
+servo-reentry 0 PASS position reentry, x=0.340 v_ref=-0.100
+cancel-align 0 PASS cancel-align
+cancel-start 0 PASS cancel-start
+unload 0 PASS unload
+unload-invalid 0 PASS unload-invalid
+unload-stop 0 PASS unload-stop
+unload-trip 0 PASS unload-trip
+unload-post 0 PASS unload-post
+unload-timeout 0 PASS unload-timeout
+done-0+5 0 PASS done-0+5 first=0 detail=0
+done-0+6 0 PASS done-0+6 first=18 detail=28
+done-0+x 0 PASS done-0+x first=15 detail=0
+done-0-5 0 PASS done-0-5 first=0 detail=0
+done-0-6 0 PASS done-0-6 first=18 detail=28
+done-0-x 0 PASS done-0-x first=15 detail=0
+done-1+5 0 PASS done-1+5 first=0 detail=0
+done-1+6 0 PASS done-1+6 first=18 detail=28
+done-1+x 0 PASS done-1+x first=15 detail=0
+done-1-5 0 PASS done-1-5 first=0 detail=0
+done-1-6 0 PASS done-1-6 first=18 detail=28
+done-1-x 0 PASS done-1-x first=15 detail=0
+servo-speed 0 PASS servo-speed 7->3->7->0
+handoff 0 n=7201 frame=7200 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 n=7202 frame=7200 state=7 stage=15 adopted=4 sent=2 flags=3a ref=0/0
+handoff 2 n=7203 frame=7200 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+handoff 3 n=7204 frame=7200 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+handoff 4 n=7205 frame=7200 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+servo-speed-handoff-done6+ 0 servo-speed-handoff-done6+ sample=4282500 state=11 speed=1200 first=18/28
+servo-speed-handoff-gap6+ 0 servo-speed-handoff-gap6+ sample=4283000 state=11 speed=1200 first=18/28
+servo-speed-handoff-residual+ 0 servo-speed-handoff-residual+ sample=4283500 state=11 mode=2 speed=1200 aligned=0 taken=0 armed=0 reason=18 detail=28
+servo-speed-handoff-check-2+ 0 servo-speed-handoff-check-2+ sample=4283500 state=9 flags=10326b speed=400 first=0/0
+servo-speed-handoff-check-3+ 0 servo-speed-handoff-check-3+ sample=4283500 state=11 flags=1600 speed=600 first=18/28
+servo-speed-handoff-check-5+ 0 servo-speed-handoff-check-5+ sample=4283500 state=9 flags=10326b speed=1000 first=0/0
+servo-speed-handoff-check-6+ 0 servo-speed-handoff-check-6+ sample=4283500 state=11 flags=1600 speed=1200 first=18/28
+servo-speed-handoff-check-x+ 0 servo-speed-handoff-check-x+ sample=4283500 state=11 flags=1600 speed=1000 first=15/0
+servo-speed-handoff-trip+ 0 PASS servo-speed-handoff-trip+ first RUN=4283500 speed=100000
+servo-speed-handoff-done6- 0 servo-speed-handoff-done6- sample=4282500 state=11 speed=-1200 first=18/28
+servo-speed-handoff-gap6- 0 servo-speed-handoff-gap6- sample=4283000 state=11 speed=-1200 first=18/28
+servo-speed-handoff-residual- 0 servo-speed-handoff-residual- sample=4283500 state=11 mode=2 speed=-1200 aligned=0 taken=0 armed=0 reason=18 detail=28
+servo-speed-handoff-check-2- 0 servo-speed-handoff-check-2- sample=4283500 state=9 flags=10326b speed=-400 first=0/0
+servo-speed-handoff-check-3- 0 servo-speed-handoff-check-3- sample=4283500 state=11 flags=1600 speed=-600 first=18/28
+servo-speed-handoff-check-5- 0 servo-speed-handoff-check-5- sample=4283500 state=9 flags=10326b speed=-1000 first=0/0
+servo-speed-handoff-check-6- 0 servo-speed-handoff-check-6- sample=4283500 state=11 flags=1600 speed=-1200 first=18/28
+servo-speed-handoff-check-x- 0 servo-speed-handoff-check-x- sample=4283500 state=11 flags=1600 speed=-1000 first=15/0
+servo-speed-handoff-trip- 0 PASS servo-speed-handoff-trip- first RUN=4283500 speed=-100000
+servo-speed-handoff-cut-version 0 servo-speed-handoff-cut-version sample=4283500 state=11 first=18/0 armed=0 aligned=0
+servo-speed-handoff-cut-stop 0 servo-speed-handoff-cut-stop sample=4283500 state=0 first=0/0 armed=0 aligned=0
+servo-speed-handoff-cut-feedback 0 servo-speed-handoff-cut-feedback sample=4283500 state=11 first=15/0 armed=0 aligned=0
+servo-speed-handoff-cut-lost 0 servo-speed-handoff-cut-lost sample=4283500 state=0 first=0/0 armed=0 aligned=0
+servo-position 0 PASS servo-position 7->3->7->0
+servo-position-handoff-done6+ 0 servo-position-handoff-done6+ sample=4282500 state=11 speed=1200 first=18/28
+servo-position-handoff-gap6+ 0 servo-position-handoff-gap6+ sample=4283000 state=11 speed=1200 first=18/28
+servo-position-handoff-residual+ 0 servo-position-handoff-residual+ sample=4283500 state=11 mode=3 speed=1200 aligned=0 taken=0 armed=0 reason=18 detail=28
+servo-position-handoff-check-2+ 0 servo-position-handoff-check-2+ sample=4283500 state=9 flags=10326b speed=400 first=0/0
+servo-position-handoff-check-3+ 0 servo-position-handoff-check-3+ sample=4283500 state=11 flags=1600 speed=600 first=18/28
+servo-position-handoff-check-5+ 0 servo-position-handoff-check-5+ sample=4283500 state=9 flags=10326b speed=1000 first=0/0
+servo-position-handoff-check-6+ 0 servo-position-handoff-check-6+ sample=4283500 state=11 flags=1600 speed=1200 first=18/28
+servo-position-handoff-check-x+ 0 servo-position-handoff-check-x+ sample=4283500 state=11 flags=1600 speed=1000 first=15/0
+servo-position-handoff-trip+ 0 PASS servo-position-handoff-trip+ first RUN=4283500 speed=100000
+servo-position-handoff-done6- 0 servo-position-handoff-done6- sample=4282500 state=11 speed=-1200 first=18/28
+servo-position-handoff-gap6- 0 servo-position-handoff-gap6- sample=4283000 state=11 speed=-1200 first=18/28
+servo-position-handoff-residual- 0 servo-position-handoff-residual- sample=4283500 state=11 mode=3 speed=-1200 aligned=0 taken=0 armed=0 reason=18 detail=28
+servo-position-handoff-check-2- 0 servo-position-handoff-check-2- sample=4283500 state=9 flags=10326b speed=-400 first=0/0
+servo-position-handoff-check-3- 0 servo-position-handoff-check-3- sample=4283500 state=11 flags=1600 speed=-600 first=18/28
+servo-position-handoff-check-5- 0 servo-position-handoff-check-5- sample=4283500 state=9 flags=10326b speed=-1000 first=0/0
+servo-position-handoff-check-6- 0 servo-position-handoff-check-6- sample=4283500 state=11 flags=1600 speed=-1200 first=18/28
+servo-position-handoff-check-x- 0 servo-position-handoff-check-x- sample=4283500 state=11 flags=1600 speed=-1000 first=15/0
+servo-position-handoff-trip- 0 PASS servo-position-handoff-trip- first RUN=4283500 speed=-100000
+servo-position-handoff-cut-version 0 servo-position-handoff-cut-version sample=4283500 state=11 first=18/0 armed=0 aligned=0
+servo-position-handoff-cut-stop 0 servo-position-handoff-cut-stop sample=4283500 state=0 first=0/0 armed=0 aligned=0
+servo-position-handoff-cut-feedback 0 servo-position-handoff-cut-feedback sample=4283500 state=11 first=15/0 armed=0 aligned=0
+servo-position-handoff-cut-lost 0 servo-position-handoff-cut-lost sample=4283500 state=0 first=0/0 armed=0 aligned=0
+servo-current 0 PASS servo-current 7->3->7->0
+servo-current-handoff-done6+ 0 servo-current-handoff-done6+ sample=4282500 state=11 speed=1200 first=18/28
+servo-current-handoff-gap6+ 0 servo-current-handoff-gap6+ sample=4283000 state=11 speed=1200 first=18/28
+servo-current-handoff-residual+ 0 servo-current-handoff-residual+ sample=4283500 state=11 mode=1 speed=1200 aligned=0 taken=0 armed=0 reason=18 detail=28
+servo-current-handoff-check-2+ 0 servo-current-handoff-check-2+ sample=4283500 state=9 flags=10326b speed=400 first=0/0
+servo-current-handoff-check-3+ 0 servo-current-handoff-check-3+ sample=4283500 state=11 flags=1600 speed=600 first=18/28
+servo-current-handoff-check-5+ 0 servo-current-handoff-check-5+ sample=4283500 state=9 flags=10326b speed=1000 first=0/0
+servo-current-handoff-check-6+ 0 servo-current-handoff-check-6+ sample=4283500 state=11 flags=1600 speed=1200 first=18/28
+servo-current-handoff-check-x+ 0 servo-current-handoff-check-x+ sample=4283500 state=11 flags=1600 speed=1000 first=15/0
+servo-current-handoff-trip+ 0 PASS servo-current-handoff-trip+ first RUN=4283500 speed=100000
+servo-current-handoff-done6- 0 servo-current-handoff-done6- sample=4282500 state=11 speed=-1200 first=18/28
+servo-current-handoff-gap6- 0 servo-current-handoff-gap6- sample=4283000 state=11 speed=-1200 first=18/28
+servo-current-handoff-residual- 0 servo-current-handoff-residual- sample=4283500 state=11 mode=1 speed=-1200 aligned=0 taken=0 armed=0 reason=18 detail=28
+servo-current-handoff-check-2- 0 servo-current-handoff-check-2- sample=4283500 state=9 flags=10326b speed=-400 first=0/0
+servo-current-handoff-check-3- 0 servo-current-handoff-check-3- sample=4283500 state=11 flags=1600 speed=-600 first=18/28
+servo-current-handoff-check-5- 0 servo-current-handoff-check-5- sample=4283500 state=9 flags=10326b speed=-1000 first=0/0
+servo-current-handoff-check-6- 0 servo-current-handoff-check-6- sample=4283500 state=11 flags=1600 speed=-1200 first=18/28
+servo-current-handoff-check-x- 0 servo-current-handoff-check-x- sample=4283500 state=11 flags=1600 speed=-1000 first=15/0
+servo-current-handoff-trip- 0 PASS servo-current-handoff-trip- first RUN=4283500 speed=-100000
+servo-current-handoff-cut-version 0 servo-current-handoff-cut-version sample=4283500 state=11 first=18/0 armed=0 aligned=0
+servo-current-handoff-cut-stop 0 servo-current-handoff-cut-stop sample=4283500 state=0 first=0/0 armed=0 aligned=0
+servo-current-handoff-cut-feedback 0 servo-current-handoff-cut-feedback sample=4283500 state=11 first=15/0 armed=0 aligned=0
+servo-current-handoff-cut-lost 0 servo-current-handoff-cut-lost sample=4283500 state=0 first=0/0 armed=0 aligned=0
+guard-0-stop 0 guard-0-stop n=118 first=0 armed=0 io=0 aligned=0
+guard-0-disconnect 0 guard-0-disconnect n=118 first=0 armed=0 io=0 aligned=0
+guard-0-feedback 0 guard-0-feedback n=118 first=15 armed=0 io=0 aligned=0
+guard-0-travel 0 guard-0-travel n=118 first=12 armed=0 io=0 aligned=0
+guard-0-current 0 guard-0-current n=118 first=13 armed=0 io=0 aligned=0
+guard-0-p0 0 guard-0-p0 n=118 first=18 armed=0 io=0 aligned=0
+guard-0-reset 0 guard-0-reset n=118 first=6 armed=0 io=0 aligned=0
+guard-0-overrun 0 guard-0-overrun n=118 first=4 armed=0 io=0 aligned=0
+guard-1-stop 0 guard-1-stop n=1483 first=0 armed=0 io=0 aligned=0
+guard-1-disconnect 0 guard-1-disconnect n=1483 first=0 armed=0 io=0 aligned=0
+guard-1-feedback 0 guard-1-feedback n=1483 first=15 armed=0 io=0 aligned=0
+guard-1-travel 0 guard-1-travel n=1483 first=12 armed=0 io=0 aligned=0
+guard-1-current 0 guard-1-current n=1483 first=13 armed=0 io=0 aligned=0
+guard-1-p0 0 guard-1-p0 n=1483 first=18 armed=0 io=0 aligned=0
+guard-1-reset 0 guard-1-reset n=1483 first=6 armed=0 io=0 aligned=0
+guard-1-overrun 0 guard-1-overrun n=1483 first=4 armed=0 io=0 aligned=0
+guard-2-stop 0 guard-2-stop n=2400 first=0 armed=0 io=0 aligned=0
+guard-2-disconnect 0 guard-2-disconnect n=2400 first=0 armed=0 io=0 aligned=0
+guard-2-feedback 0 guard-2-feedback n=2400 first=15 armed=0 io=0 aligned=0
+guard-2-travel 0 guard-2-travel n=2400 first=12 armed=0 io=0 aligned=0
+guard-2-current 0 guard-2-current n=2400 first=13 armed=0 io=0 aligned=0
+guard-2-p0 0 guard-2-p0 n=2400 first=18 armed=0 io=0 aligned=0
+guard-2-reset 0 guard-2-reset n=2400 first=6 armed=0 io=0 aligned=0
+guard-2-overrun 0 guard-2-overrun n=2400 first=4 armed=0 io=0 aligned=0
+guard-3-stop 0 guard-3-stop n=3600 first=0 armed=0 io=0 aligned=0
+guard-3-disconnect 0 guard-3-disconnect n=3600 first=0 armed=0 io=0 aligned=0
+guard-3-feedback 0 guard-3-feedback n=3600 first=15 armed=0 io=0 aligned=0
+guard-3-travel 0 guard-3-travel n=3600 first=12 armed=0 io=0 aligned=0
+guard-3-current 0 guard-3-current n=3600 first=13 armed=0 io=0 aligned=0
+guard-3-p0 0 guard-3-p0 n=3600 first=18 armed=0 io=0 aligned=0
+guard-3-reset 0 guard-3-reset n=3600 first=6 armed=0 io=0 aligned=0
+guard-3-overrun 0 guard-3-overrun n=3600 first=4 armed=0 io=0 aligned=0
+guard-4-stop 0 guard-4-stop n=5083 first=0 armed=0 io=0 aligned=0
+guard-4-disconnect 0 guard-4-disconnect n=5083 first=0 armed=0 io=0 aligned=0
+guard-4-feedback 0 guard-4-feedback n=5083 first=15 armed=0 io=0 aligned=0
+guard-4-travel 0 guard-4-travel n=5083 first=12 armed=0 io=0 aligned=0
+guard-4-current 0 guard-4-current n=5083 first=13 armed=0 io=0 aligned=0
+guard-4-p0 0 guard-4-p0 n=5083 first=18 armed=0 io=0 aligned=0
+guard-4-reset 0 guard-4-reset n=5083 first=6 armed=0 io=0 aligned=0
+guard-4-overrun 0 guard-4-overrun n=5083 first=4 armed=0 io=0 aligned=0
+guard-5-stop 0 guard-5-stop n=6283 first=0 armed=0 io=0 aligned=0
+guard-5-disconnect 0 guard-5-disconnect n=6283 first=0 armed=0 io=0 aligned=0
+guard-5-feedback 0 guard-5-feedback n=6283 first=15 armed=0 io=0 aligned=0
+guard-5-travel 0 guard-5-travel n=6283 first=12 armed=0 io=0 aligned=0
+guard-5-current 0 guard-5-current n=6283 first=13 armed=0 io=0 aligned=0
+guard-5-p0 0 guard-5-p0 n=6283 first=18 armed=0 io=0 aligned=0
+guard-5-reset 0 guard-5-reset n=6283 first=6 armed=0 io=0 aligned=0
+guard-5-overrun 0 guard-5-overrun n=6283 first=4 armed=0 io=0 aligned=0
+guard-6-stop 0 guard-6-stop n=7199 first=0 armed=0 io=0 aligned=0
+guard-6-disconnect 0 guard-6-disconnect n=7199 first=0 armed=0 io=0 aligned=0
+guard-6-feedback 0 guard-6-feedback n=7199 first=15 armed=0 io=0 aligned=0
+guard-6-travel 0 guard-6-travel n=7199 first=12 armed=0 io=0 aligned=0
+guard-6-current 0 guard-6-current n=7199 first=13 armed=0 io=0 aligned=0
+guard-6-p0 0 guard-6-p0 n=7199 first=18 armed=0 io=0 aligned=0
+guard-6-reset 0 guard-6-reset n=7199 first=6 armed=0 io=0 aligned=0
+guard-6-overrun 0 guard-6-overrun n=7199 first=4 armed=0 io=0 aligned=0
+guard-7-stop 0 guard-7-stop n=283 first=0 armed=0 io=0 aligned=0
+guard-7-disconnect 0 guard-7-disconnect n=283 first=0 armed=0 io=0 aligned=0
+guard-7-feedback 0 guard-7-feedback n=283 first=15 armed=0 io=0 aligned=0
+guard-7-travel 0 guard-7-travel n=283 first=12 armed=0 io=0 aligned=0
+guard-7-current 0 guard-7-current n=283 first=13 armed=0 io=0 aligned=0
+guard-7-p0 0 guard-7-p0 n=283 first=18 armed=0 io=0 aligned=0
+guard-7-reset 0 guard-7-reset n=283 first=6 armed=0 io=0 aligned=0
+guard-7-overrun 0 guard-7-overrun n=283 first=4 armed=0 io=0 aligned=0
+guard-8-stop 0 guard-8-stop n=2683 first=0 armed=0 io=0 aligned=0
+guard-8-disconnect 0 guard-8-disconnect n=2683 first=0 armed=0 io=0 aligned=0
+guard-8-feedback 0 guard-8-feedback n=2683 first=15 armed=0 io=0 aligned=0
+guard-8-travel 0 guard-8-travel n=2683 first=12 armed=0 io=0 aligned=0
+guard-8-current 0 guard-8-current n=2683 first=13 armed=0 io=0 aligned=0
+guard-8-p0 0 guard-8-p0 n=2683 first=18 armed=0 io=0 aligned=0
+guard-8-reset 0 guard-8-reset n=2683 first=6 armed=0 io=0 aligned=0
+guard-8-overrun 0 guard-8-overrun n=2683 first=4 armed=0 io=0 aligned=0
+guard-9-stop 0 guard-9-stop n=3883 first=0 armed=0 io=0 aligned=0
+guard-9-disconnect 0 guard-9-disconnect n=3883 first=0 armed=0 io=0 aligned=0
+guard-9-feedback 0 guard-9-feedback n=3883 first=15 armed=0 io=0 aligned=0
+guard-9-travel 0 guard-9-travel n=3883 first=12 armed=0 io=0 aligned=0
+guard-9-current 0 guard-9-current n=3883 first=13 armed=0 io=0 aligned=0
+guard-9-p0 0 guard-9-p0 n=3883 first=18 armed=0 io=0 aligned=0
+guard-9-reset 0 guard-9-reset n=3883 first=6 armed=0 io=0 aligned=0
+guard-9-overrun 0 guard-9-overrun n=3883 first=4 armed=0 io=0 aligned=0
+rise+ 0 PASS rise+ state=11 reason=18 frame=1268
+rise- 0 PASS rise- state=11 reason=18 frame=1268
+hold+ 0 PASS hold+ state=11 reason=18 frame=2468
+hold- 0 PASS hold- state=11 reason=18 frame=2468
+hold-edge+ 0 PASS hold-edge+ state=11 reason=18 frame=2703
+hold-edge- 0 PASS hold-edge- state=11 reason=18 frame=2703
+drop+ 0 PASS drop+ state=11 reason=18 frame=6068
+drop- 0 PASS drop- state=11 reason=18 frame=6068
+switch+ 0 PASS switch+ state=11 reason=18 frame=8466
+switch- 0 PASS switch- state=11 reason=18 frame=8466
+exit-speed+ 0 PASS exit-speed+ state=11 reason=14 frame=1268
+exit-speed- 0 PASS exit-speed- state=11 reason=14 frame=1268
+expire-0 0 PASS expire-0 5000 frames reason=11
+expire-1 0 PASS expire-1 5000 frames reason=11
+expire-2 0 PASS expire-2 5000 frames reason=11
+expire-3 0 PASS expire-3 5000 frames reason=11
+expire-4 0 PASS expire-4 5000 frames reason=11
+total 195 failures []

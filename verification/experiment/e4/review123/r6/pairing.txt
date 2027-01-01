@@ -1,0 +1,19 @@
+D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe
+C:\Users\lww\.codex\worktrees\t11\AXU5EV
+-m scripts.motor_control_studio
+C:\Users\lww\.codex\worktrees\t11\AXU5EV\scripts\motor_control_studio\parameters.py ae70aeceda58f8514a8bcae6d40e9547e5ceaae5 65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e 7200
+D:\Project\AXU5EV\.runtime\studio\venv\Scripts\python.exe
+D:\Project\AXU5EV\.runtime\e4\app27b-studio-2a0bb97
+-m scripts.motor_control_studio
+D:\Project\AXU5EV\.runtime\e4\app27b-studio-2a0bb97\scripts\motor_control_studio\parameters.py bac1925077324e89b62eb72f7aa95d12ac3bff52 f2b2644e4f78980b6538e381a839a04fae63543fa559cd82463b52495f88600e 42000
+   text	   data	    bss	    dec	    hex	filename
+  97528	   6060	 661816	 765404	  baddc	D:/Project/AXU5EV/.runtime/e4/d6/app27b/control/build/control.elf
+  97312	   6060	 661808	 765180	  bacfc	D:/Project/AXU5EV/.runtime/e4/d6/app28/control/build/control.elf
+0010b568 00000738 t AXU5EV_Motor_Control__microstep.constprop.0
+65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e
+app25b 1.188 ed4d41f20b35207669e7789373edcdacd4e124a8 26 checks PASS
+app26 1.189 e355b940b737e134613129c94f97719f321dc3e8 26 checks PASS
+app27 1.190 5fe7d089fce08040ecf506d8cbb459a439322618 26 checks PASS
+app27b 1.191 bac1925077324e89b62eb72f7aa95d12ac3bff52 26 checks PASS
+app28 1.192 ae70aeceda58f8514a8bcae6d40e9547e5ceaae5 26 checks PASS
+app27b and app28 Studio motor.json exact

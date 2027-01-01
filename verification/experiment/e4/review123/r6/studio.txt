@@ -1,0 +1,49 @@
+ae70aec first/latch/done 1200 4800 7200
+bac1925 first/latch/done 10000 30000 42000
+test_current_and_history (test_timing.Timing.test_current_and_history) ... ok
+first receipt 7 seen 0 taken False prior 1
+first receipt 8 seen 0 taken False prior 1
+test_failed_first_receipt (test_records.Rounds.test_failed_first_receipt) ... ok
+handoff 1 prior 0 {'id': 21633000, 'sample': {'sample_id': 21633000, 'groups': 0}, 'latch': {}}
+test_switched_fault (test_records.Rounds.test_switched_fault) ... ok
+test_badges (test_e4_r3.History.test_badges) ... ok
+test_failure_is_not_completion (test_e4_r3.History.test_failure_is_not_completion) ... ok
+test_fault_latch_after_disconnect (test_e4_r3.History.test_fault_latch_after_disconnect) ... ok
+test_pause_reuse_new_round_and_stop (test_e4_r3.History.test_pause_reuse_new_round_and_stop) ... ok
+test_lean (test_e4_r4.Rounds.test_lean) ... ok
+test_missed_start (test_e4_r4.Rounds.test_missed_start) ... ok
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\d97a659bc7134465918b8a29074552c2
+test_offscreen_reopen (test_e4_r4.Rounds.test_offscreen_reopen) ... ok
+test_pending (test_e4_r5.Rounds.test_pending) ... ok
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\c5b6d1ffd43a4b05912609d43ebe45b0
+test_reopen (test_e4_r5.Rounds.test_reopen) ... ok
+test_same_fault (test_e4_r5.Rounds.test_same_fault) ... ok
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\4d93236f696644a6b52cae43a546fd2d
+test_archive (test_e4_layout.Layout.test_archive) ... ok
+test_local_layout (test_e4_layout.Layout.test_local_layout) ... ok
+stats parent Charts
+4 -> 3 -> 2 (3, 2, 12, 1)
+reopen 10, toggles 20
+test_menus (test_e4_layout.Layout.test_menus) ... ok
+test_replay_signals (test_e4_layout.Layout.test_replay_signals) ... ok
+test_restore (test_e4_layout.Layout.test_restore) ... ok
+mode (3, 2, 12) iq restored
+button (3, 2, 12) iq restored
+menu (3, 2, 12) iq restored
+test_speed (test_e4_layout.Layout.test_speed) ... ok
+Isolated Studio results C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\86770efa8bcd4e76890a916648248b93
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+C loopback 65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e frame 302 drive 0 控制器已停止 · 反馈请求已撤销 · 物理状态待测
+C export C:\Users\lww\.codex\worktrees\t11\AXU5EV\.runtime\e4\gui\86770efa8bcd4e76890a916648248b93\c\01_编码器反馈\20270101_214256_E4 默认包 C 回环_001\trend.csv 8 samples
+test_default_c_studio (test_e4_studio.E4Studio.test_default_c_studio) ... ok
+PASS alignment status 9->10, latch edge, expiry, full status and new session
+test_alignment_heartbeat_phase (test_e4_studio.E4Studio.test_alignment_heartbeat_phase) ... ok
+test_probe_history_and_failure (test_e4_studio.E4Studio.test_probe_history_and_failure) ... ok
+Operator STOP 0
+test_old_pair_status_and_stop (test_e4_studio.E4Studio.test_old_pair_status_and_stop) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 61.343s
+
+OK

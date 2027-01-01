@@ -1,0 +1,7 @@
+47703559e5973e4b6f91859575d77a9bc0be3384 fix(studio): separate failed first PWM receipt and retain the stamped handoff fault
+226e9b2023160b1124363a62ffebae5d7d5e6820 fix(e4): score absolute physical travel independently of encoder extrema
+10055dc53bd02b932772ed1ce913bcf84d0741d1 feat(e4): share six-slot timing, balance probe estimates and separate validation axes at source
+ae70aeceda58f8514a8bcae6d40e9547e5ceaae5 build(e4): seal e4_11 and bind R5F probe receipts to exported timing on d6
+edf015572ffb138337b9a0d83ba66675cbfcd90a test(e4): verify probe arithmetic, absolute travel, adopted frames and handoff without a mechanical model
+6f62f20825032e4ac5be59c762de345183a9313b feat(studio): match app28 timing and preserve app27b record decoding and rollback
+8db0379eee2175368ec1d2e1612435e895d5a032 test(e4): retain independent takeover truth and score archived absolute endpoints

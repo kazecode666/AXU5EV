@@ -1,5 +1,13 @@
 # AXU5EV 当前交接 · E4 四方向微动辨相
 
+[kazecode666/AXU5EV PR #123 R6](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft，待复审。分支 `codex/e4-alignment-and-speed-layout`，基线 2a0bb97。[时序、验收与风险](../verification/experiment/e4/review123/r6/README.md) · [提交](../verification/experiment/e4/review123/r6/commits.txt) · [配套](../docs/WORKSPACE_GUIDE_ZH.md)。
+
+- **阻断 P1-1，禁止据此放行实机。** 96001/96002 在旧激励下同观测，旧判据误放。新窗口不再共用近似平行的方向。不同起点的两次局部响应仍不足以独立证明接线方向、全初相和 ±30°。020 的 +5 → −100.2 mm/s 已知，根因未证实。
+- 实机源 1.192 → e4_11 → d6/package28 → app28，双核 ae70aec，Studio 6f62f20。原桌面 t11 入口。app27b 回退套件独立保留。不要混配。手动 Start、四向加两次校验，每窗 1200 拍，锁角 4800，DONE 7200，主机零给定首 RUN 7203。时序唯一源为 axu5ev_probe_timing.m。Studio 保留旧版解码、首故障、六窗分轮及自定义布局。
+- 模型与 ERT、195 项计数输入 IRQ、双核构建、模拟回执和 23 项 Studio 回归通过。99552 撤权已越界，评分正确失败。未改 Hybrid，未跑对象、扫相或噪声扫描。新时序的停稳、真实瞬时峰速、可用电流、正负方向、起步、回零、换向和 ARM 最坏拍均 NOT_RUN。未接板、下载、上电、运动或合并。等待复审与另行授权。
+
+## R5 历史
+
 [PR #123 R5](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等待复审。基线 6f6ab1d，原 t11 工作树和桌面入口。[结果与复跑](../verification/experiment/e4/review123/r5/README.md) · [配套](../docs/WORKSPACE_GUIDE_ZH.md) · [提交索引](../verification/experiment/e4/review123/r5/commits.txt)。
 
 - 模型 1.191 → e4_10 → d6/package27b → app27b，双核 bac1925，Studio 2ab4f15。app27 在单计数扰动中误放，保留为失败证据。app26、app25b 各用独立回退入口。app23 的 launch.json 原有差异仍在。
