@@ -9,7 +9,8 @@
 | 桌面入口原工作树 t11 | PR #123 分支 `codex/e4-alignment-and-speed-layout`，Studio 起始目录不变。 |
 | `D:/Project/AXU5EV` | 另一工作树，保留三份本地 SLX、`实验记录/`、厂商资料、工具环境及旧部署。该目录的分支不能代表当前交付，见[工作树核对](../coordination/reports/e4_2_history.md)。 |
 | `.runtime/e4/d6`（另一工作树） | 当前硬件及平台根。`hardware/` 内 BIT/XSA/LTX、`platform/dual/`、FSBL、原 `package/` 和 `e4_motor.json` 按[app22 清单](../verification/experiment/e4/review119/manifest.json)配套。 |
-| `d6/app24b` | [#123 R2 离线候选](../verification/experiment/e4/review123/r2/README.md)，双核 709bf5f、e4_05 1.186、d6/package24、Studio b51aaa6。沿用 d6 PL。app24 是中间构建，不能混用。未启动、未实测。 |
+| `d6/app25b` | [#123 R3 离线候选](../verification/experiment/e4/review123/r3/README.md)，双核 ed4d41f、e4_07 1.188、d6/package25b、Studio 166c09c。复用 d6，保留 Auto / Manual 启动文件。app25 是中间构建，未通过补充错角试验。未启动、未实测。 |
+| `d6/app24b` | [#123 R2 历史配套](../verification/experiment/e4/review123/r2/README.md)，双核 709bf5f、e4_05 1.186、d6/package24、匹配快照在 e4 根下 `app24b-studio-c182844`，使用其中独立入口。沿用 d6 PL。app24 是中间构建，不能混用。未启动、未实测。 |
 | `d6/app23` | 回退用 Vitis 2026.1 工作区，配 e4 根下 app23-studio-a6b81cf 的独立快捷方式，e4_04、`d6/package23/`，双核 `ae7901f`。FLOW → network → Debug → `MBDL4_E4_Unified_Auto`，备用 `MBDL4_E4_Unified_Manual` 不配置 PL。[清单](../verification/experiment/e4/review122/r1/manifest.json) · [入口核实与回退](../verification/experiment/e4/review122/r1/README.md)。 |
 | `d6/app23.72feabb` | [#122 首轮双核与启动配置](../verification/experiment/e4/review122/manifest.json)配 e4 根下 `app23-studio-3f50ab9/Motor Control Studio app23 72feabb.lnk`。整套恢复到 app23 前先保留当前工作区。 |
 | `d6/app23.f8252c0` | [#121 R1 旧双核与启动配置](../verification/experiment/e4/review121/r1/manifest.json)，配 e4 根下 `app23-studio-a35f4e4/Motor Control Studio app23 f8252c0.lnk`。切换时保留当前工作区，整套恢复到 app23。`app23.f8252c0.ide` 单独保留原 IDE 启动文件差异。 |
@@ -43,7 +44,7 @@
 | 纯仿真 | [START_SIMULATION.m](../simulation/START_SIMULATION.m)打开[混合闭环模型](../simulation/closed_loop/AXU5EV_Hybrid_ClosedLoop.slx)，使用[纯仿真参数](../simulation/closed_loop/parameters/init_AXU5EV.m)。[START_HERE.m](../simulation/START_HERE.m)是兼容入口。 |
 | 正式 R5F + PL 代码生成 | 按 [MotorControl](../simulation/MotorControl/README.md) 调用 [generate_motor.m](../simulation/MotorControl/generate_motor.m)，使用 [R5F 主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx) 和 [Motor_PL](../simulation/MotorControl/Motor_PL.slx)。默认禁止功率启动。 |
 | 实验分区查看 | [START_EXPERIMENT.m](../simulation/START_EXPERIMENT.m)打开[实机主模型](../simulation/experiment/AXU5EV_Motor_Control_System.slx)，使用[实机参数映射](../simulation/experiment/parameters/axu5ev_experiment_parameters.m)和模型内的 Model Workspace 快照。 |
-| E4 打包与双核构建 | [参数与生成校验](../scripts/e4_params.py)组合 T06 FOC 和 [E4 ERT](../generated/experiment/e4_03/r5)。[应用构建](../verification/experiment/e4/firmware.ps1)按 XSA 与手写源码生成两核 ELF 及新启动项。进入独立运行目录，保留旧包。 |
+| E4 打包与双核构建 | [参数与生成校验](../scripts/e4_params.py)组合 T06 FOC 和 [E4 ERT](../generated/experiment/e4_07/r5)。[应用构建](../verification/experiment/e4/firmware.ps1)按 XSA 与手写源码生成两核 ELF 及新启动项。进入独立运行目录，保留旧包。 |
 | 直接使用已配套工程 | 核对同套清单和启动项，用桌面 Studio。无需运行模型生成器。实验记录和原始仪器文件单独保存。 |
 | 模型打开、检查和生成说明 | [Simulink 双入口](../simulation/README_运行说明.md) |
 | 当前交付、验收进度和下一步 | [HANDOFF](../coordination/HANDOFF.md) |

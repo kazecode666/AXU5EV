@@ -1,0 +1,189 @@
+R3 / d6 / app25b / off-board
+
+Generated control and current MATLAB source
+1.188   local probe [26 1]   function position [165 860 390 60]
+MIL vs ERT via compare_r2, 8 reference_commit columns
+locked 0 frames 43010 references 8 max_abs 0 done 1
+locked 1 frames 43010 references 8 max_abs 0 done 0
+runtime_y default initial 0 warning retained
+
+XSim
+PASS d6 P0 encoder+selector rows=43001 latency=33
+
+Host IRQ logs: 238
+guard-0-stop n=550 first=0 armed=0 io=0 aligned=0
+guard-0-disconnect n=550 first=0 armed=0 io=0 aligned=0
+guard-0-feedback n=550 first=15 armed=0 io=0 aligned=0
+guard-0-travel n=550 first=12 armed=0 io=0 aligned=0
+guard-0-current n=550 first=13 armed=0 io=0 aligned=0
+guard-0-p0 n=550 first=18 armed=0 io=0 aligned=0
+guard-0-reset n=550 first=6 armed=0 io=0 aligned=0
+guard-0-overrun n=550 first=4 armed=0 io=0 aligned=0
+guard-1-stop n=10550 first=0 armed=0 io=0 aligned=0
+guard-1-disconnect n=10550 first=0 armed=0 io=0 aligned=0
+guard-1-feedback n=10550 first=15 armed=0 io=0 aligned=0
+guard-1-travel n=10550 first=12 armed=0 io=0 aligned=0
+guard-1-current n=10550 first=13 armed=0 io=0 aligned=0
+guard-1-p0 n=10550 first=18 armed=0 io=0 aligned=0
+guard-1-reset n=10550 first=6 armed=0 io=0 aligned=0
+guard-1-overrun n=10550 first=4 armed=0 io=0 aligned=0
+guard-2-stop n=16550 first=0 armed=0 io=0 aligned=0
+guard-2-disconnect n=16550 first=0 armed=0 io=0 aligned=0
+guard-2-feedback n=16550 first=15 armed=0 io=0 aligned=0
+guard-2-travel n=16550 first=12 armed=0 io=0 aligned=0
+guard-2-current n=16550 first=13 armed=0 io=0 aligned=0
+guard-2-p0 n=16550 first=18 armed=0 io=0 aligned=0
+guard-2-reset n=16550 first=6 armed=0 io=0 aligned=0
+guard-2-overrun n=16550 first=4 armed=0 io=0 aligned=0
+guard-3-stop n=22550 first=0 armed=0 io=0 aligned=0
+guard-3-disconnect n=22550 first=0 armed=0 io=0 aligned=0
+guard-3-feedback n=22550 first=15 armed=0 io=0 aligned=0
+guard-3-travel n=22550 first=12 armed=0 io=0 aligned=0
+guard-3-current n=22550 first=13 armed=0 io=0 aligned=0
+guard-3-p0 n=22550 first=18 armed=0 io=0 aligned=0
+guard-3-reset n=22550 first=6 armed=0 io=0 aligned=0
+guard-3-overrun n=22550 first=4 armed=0 io=0 aligned=0
+guard-4-stop n=30100 first=0 armed=0 io=0 aligned=0
+guard-4-disconnect n=30100 first=0 armed=0 io=0 aligned=0
+guard-4-feedback n=30100 first=15 armed=0 io=0 aligned=0
+guard-4-travel n=30100 first=12 armed=0 io=0 aligned=0
+guard-4-current n=30100 first=13 armed=0 io=0 aligned=0
+guard-4-p0 n=30100 first=18 armed=0 io=0 aligned=0
+guard-4-reset n=30100 first=6 armed=0 io=0 aligned=0
+guard-4-overrun n=30100 first=4 armed=0 io=0 aligned=0
+guard-5-stop n=40100 first=0 armed=0 io=0 aligned=0
+guard-5-disconnect n=40100 first=0 armed=0 io=0 aligned=0
+guard-5-feedback n=40100 first=15 armed=0 io=0 aligned=0
+guard-5-travel n=40100 first=12 armed=0 io=0 aligned=0
+guard-5-current n=40100 first=13 armed=0 io=0 aligned=0
+guard-5-p0 n=40100 first=18 armed=0 io=0 aligned=0
+guard-5-reset n=40100 first=6 armed=0 io=0 aligned=0
+guard-5-overrun n=40100 first=4 armed=0 io=0 aligned=0
+guard-6-stop n=41999 first=0 armed=0 io=0 aligned=0
+guard-6-disconnect n=41999 first=0 armed=0 io=0 aligned=0
+guard-6-feedback n=41999 first=15 armed=0 io=0 aligned=0
+guard-6-travel n=41999 first=12 armed=0 io=0 aligned=0
+guard-6-current n=41999 first=13 armed=0 io=0 aligned=0
+guard-6-p0 n=41999 first=18 armed=0 io=0 aligned=0
+guard-6-reset n=41999 first=6 armed=0 io=0 aligned=0
+guard-6-overrun n=41999 first=4 armed=0 io=0 aligned=0
+PASS expire-0 5000 frames reason=11
+PASS expire-1 5000 frames reason=11
+PASS expire-2 5000 frames reason=11
+PASS expire-3 5000 frames reason=11
+PASS expire-4 5000 frames reason=11
+PASS offset-90 bias=4.67936409 n=40231 R=57/89 seen=63 error=9
+PASS offset-95 bias=4.76663056 n=30231 R=38/0 seen=31 error=7
+PASS tail-+ first=18 detail=28
+PASS tail-- first=18 detail=28
+PASS done-0+5 first=0 detail=0
+PASS done-0+6 first=18 detail=28
+PASS done-0+x first=15 detail=0
+PASS done-0-5 first=0 detail=0
+PASS done-0-6 first=18 detail=28
+PASS done-0-x first=15 detail=0
+PASS done-1+5 first=0 detail=0
+PASS done-1+6 first=18 detail=28
+PASS done-1+x first=15 detail=0
+PASS done-1-5 first=0 detail=0
+PASS done-1-6 first=18 detail=28
+PASS done-1-x first=15 detail=0
+PASS blocked reason=18 detail=25
+PASS bias-corrupt reason=9 detail=0
+PASS servo-handoff+ first RUN=21633500 speed=100000
+PASS servo-handoff- first RUN=21633500 speed=-100000
+
+Normal 165 degrees, real IRQ packets
+ANGLE 165 bias=3.108568 error=0.228775 path=1499 mask=63
+P0 packets=42003 origin=0
+window 0 start=0 R=-6 id=883000 version=513
+window 1 start=-6 R=5 id=5883000 version=10513
+window 2 start=0 R=-88 id=8883000 version=16513
+window 3 start=-291 R=85 id=11883000 version=22513
+window 4 start=-9 R=161 id=15658000 version=30063
+window 5 start=432 R=169 id=20658000 version=40063
+PASS a165 state=8 reason=0 frame=43767
+
+R5F -> A53 -> JSON -> history/export
+RESULT frozen861 11 18 29 {'seen': 63, 'error': 9, 'low': -314, 'high': 556, 'path': 1184, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [-1, 145, 18377000, 35171], [383, 173, 23377000, 45171]]}
+PASS frozen861
+RESULT gap99 11 18 29 {'seen': 63, 'error': 9, 'low': -314, 'high': 199, 'path': 831, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [0, 100, 18377000, 35171], [99, 100, 23377000, 45171]]}
+PASS gap99
+RESULT gap100 8 0 0 {'seen': 63, 'error': 0, 'low': -314, 'high': 198, 'path': 828, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [-2, 100, 18377000, 35171], [98, 100, 23377000, 45171]]}
+PASS gap100
+RESULT gap101 8 0 0 {'seen': 63, 'error': 0, 'low': -314, 'high': 201, 'path': 829, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [0, 100, 18377000, 35171], [101, 100, 23377000, 45171]]}
+PASS gap101
+RESULT gap-100 11 18 29 {'seen': 63, 'error': 9, 'low': -314, 'high': 97, 'path': 1026, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [-2, 100, 18377000, 35171], [-102, 100, 23377000, 45171]]}
+PASS gap-100
+RESULT first7 11 18 27 {'seen': 31, 'error': 7, 'low': -314, 'high': 0, 'path': 627, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [-1, 0, 18377000, 35171], [0, 0, 0, 0]]}
+PASS first7
+RESULT second7 11 18 27 {'seen': 63, 'error': 7, 'low': -314, 'high': 383, 'path': 1011, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [-1, 145, 18377000, 35171], [383, 0, 23377000, 45171]]}
+PASS second7
+RESULT interrupted 0 0 0 {'seen': 31, 'error': 0, 'low': -314, 'high': 481, 'path': 1109, 'theta': 3.174265217187127, 'bias': 3.1744746566973663, 'windows': [[0, 0, 3602000, 5621], [0, 0, 8602000, 15621], [0, -92, 11602000, 21621], [-314, 92, 14602000, 27621], [-1, 145, 18377000, 35171], [383, 0, 23377000, 45171]]}
+PASS interrupted
+
+Mixed link / 120s accelerated time
+{"seconds": 120, "wall": 1.954092099999798, "max_host_gap_ms": 2.8647999997701845, "max_irq_gap_ms": 83.0, "max_sample_gap_ms": 103.0, "drive-heartbeat": {"count": 1500, "bytes": [838, 843], "ms": [0.2116999994541402, 0.28981500026930007, 1.0791000004246598]}, "sample": {"count": 1200, "bytes": [5876, 5899], "ms": [0.33584999982849695, 0.43924000005972624, 1.330699999925855]}, "diagnostics": {"count": 120, "bytes": [4140, 4164], "ms": [0.28329999986453913, 0.4081449998466269, 0.632400000540656]}}
+PASS 709bf5f0c4a33bf40860f6ad9aa734266adbcf12 PREPARE blocked locally STOP accepted
+PASS ed4d41f20b35207669e7789373edcdacd4e124a8 matched STOP accepted
+PASS only explicit owner heartbeat renewed 5000
+PASS queued STOP preempted CONTACT during TX
+PASS END followed by a late heartbeat: NOT_ARMED, same connection reads STOP
+PASS disconnect and replacement: no relay, no heartbeat owner, no replay
+PASS A53 reboot revoked relay
+PASS R5_COMMIT_MISMATCH STOP effective, mixed reboot blocked, correct reconnect af5316c40f6b2350a8e8ab10e1142a2c7f12f421f573a02b61dd7bc99688dae9 1161035786
+PASS R5_COMMIT_MISSING STOP effective, mixed reboot blocked, correct reconnect af5316c40f6b2350a8e8ab10e1142a2c7f12f421f573a02b61dd7bc99688dae9 1161035786
+PASS mismatched R5 rejected
+
+Current shortcut imports t11/scripts/motor_control_studio/window.py
+PySide6 servo and archive
+PASS app25b · 保护已配置 servo mask=23 version=3 G24=57638 B16=16013616 PREPARE ready
+WIRE current drive-heartbeat [50, 819, 820, 820] roundtrip [50, 1.384, 6.123, 13.94] queue [50, 1.302, 6.272, 10.659] gap [49, 81.189, 86.261, 94.069]
+WIRE speed drive-heartbeat [51, 844, 844, 844] roundtrip [51, 1.363, 8.861, 15.773] queue [51, 1.589, 9.098, 46.646] gap [50, 81.551, 88.561, 94.843]
+PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END
+Ran 1 test in 72.857s
+OK
+
+Vitis 2026.1
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source ed4d41f20b35207669e7789373edcdacd4e124a8
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity af5316c40f6b2350a8e8ab10e1142a2c7f12f421f573a02b61dd7bc99688dae9 PL 968149401 trip_ready True
+network loaded commit ed4d41f20b35207669e7789373edcdacd4e124a8
+AArch64 0x10000000 466a1747cf2fecc22198669b416c66537cf76aa6f293b337ef74ce928066848a
+control loaded commit ed4d41f20b35207669e7789373edcdacd4e124a8
+ARM 0x3c 1384156029382e29e5766775b2fa746bc043f35e80c8b9a3f626bffafe254c59
+PASS
+app23 25/26 commit ae7901f72908a1dfedb86450e78908234f4e22a1 differences: ['app23/network/_ide/launch.json']
+app24 26/26 commit a1f048262163b389c04797ef97283f09e3eb2ac8 differences: []
+app24b 26/26 commit 709bf5f0c4a33bf40860f6ad9aa734266adbcf12 differences: []
+app25 26/26 commit ff7b20d84c876bdec1fab5e03aa20cbfe7162e38 differences: []
+app25b 26/26 commit ed4d41f20b35207669e7789373edcdacd4e124a8 differences: []
+
+Qt combined, retain first failure (75 passed)
+ERROR: test_app22_rollback (test_e4_handshake.Handshake.test_app22_rollback)
+AssertionError: False is not true : 通信或请求失败：连接超时 · timed out
+ConnectionResetError: [WinError 10054] 远程主机强迫关闭了一个现有的连接。
+FAIL: test_precharge_end (test_e4_studio.E4Studio.test_precharge_end)
+    self.lamp_and_config(True)
+    until(lambda: apply.isEnabled() and w.an706_panel.apply.isEnabled() and w.e4.fresh_sample()
+AssertionError: Studio event did not arrive before timeout
+Ran 77 tests in 617.963s
+FAILED (failures=1, errors=1)
+
+Directed END from precharge/READY/RUN
+test_precharge_end (test_e4_studio.E4Studio.test_precharge_end) ... ok
+test_precharge_end (test_e4_studio.E4Studio.test_precharge_end) ... ok
+test_ready_end (test_e4_studio.E4Studio.test_ready_end) ... ok
+test_run_end (test_e4_studio.E4Studio.test_run_end) ... ok
+test_precharge_end (test_e4_studio.E4Studio.test_precharge_end) ... ok
+Ran 5 tests in 63.669s
+OK
+
+Both original cases, isolated process and unchanged timeouts
+test_app22_rollback (test_e4_handshake.Handshake.test_app22_rollback) ... ok
+PASS app22 paired and STOP 53cdaa9f03974b63a6258ed91cf9253118076722
+test_precharge_end (test_e4_studio.E4Studio.test_precharge_end) ... ok
+Ran 2 tests in 44.536s
+OK

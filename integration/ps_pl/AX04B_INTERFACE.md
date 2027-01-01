@@ -4,6 +4,10 @@
 
 ## E4 · AN706 调度与采用
 
+### d6/app25b · #123 R3 离线配套
+
+沿用下面的 d6 接口。双核 ed4d41f 和 [package25b 指纹](../../verification/experiment/e4/review123/r3/manifest.json) 共同确认版本。校验窗以实际 P0 为起点，分别为 30051、40051，持续 180 拍。峰值 (d,q) 分别为 (0.290,0.335)、(0.350,0.335) A。seen 代表完整采集，错误 7、9 先保留本窗再同拍撤权。DONE 提交及实际采用还核对有效 5 ms 测速。接管结果取本轮 flags 或 first_flags 的 bit 20。心跳内容不变。
+
 ### d6/app24b · #123 R2 离线配套
 
 协议 1，应用 0x4534410a，schema 10，双核 ABI 0x4534000a。PL 仍为 0x45345006，参考宽度、定点格式和提交时限不变。[生成、构建及 P0 证据](../../verification/experiment/e4/review123/r2/README.md)。

@@ -1,5 +1,13 @@
 # AXU5EV 当前交接 · E4 四方向微动辨相
 
+[PR #123 R3](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 待复审。继续使用 t11 的 `codex/e4-alignment-and-speed-layout` 和原桌面入口。[复现、验收、配套与回退](../verification/experiment/e4/review123/r3/README.md)。
+
+- 当前配套为实机源 1.188 → e4_07 → d6/package25b → d6/app25b，双核 ed4d41f，Studio 166c09c。app25 因补充错角反例淘汰。旧 app24b 及配套 c182844 快照、app23 和历史实验保留。
+- 两个非共线留出窗核对 q 投影。保留触发失败的完整窗口，按实际起点计算间隔。末窗看极差，DONE 核实测速。历史实验按本轮接管位显示。独立对象 5104 例，正常 228/228，放行 480，误放 0。压力 584 无候选、24 未知。最坏滑行估算 4.1143 mm，不能把 3 mm 过程监视当作机械停距保证。
+- 本轮没有连接或操作板卡。真实初相、装配、负载、制动、ARM 最坏拍及实际心跳均未验证。等待用户复审和后续单独授权。
+
+## R2 历史
+
 [PR #123 R2](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等用户复审。当前使用 t11 的 `codex/e4-alignment-and-speed-layout`，R1 起点 a6b81cf。见[离线报告与复跑命令](../verification/experiment/e4/review123/r2/README.md)及[配套清单](../verification/experiment/e4/review123/r2/manifest.json)。
 
 - 实机源 1.186 → e4_05 → d6/package24 → d6/app24b，双核 709bf5f，Studio b51aaa6，桌面入口未变。app24 是中间构建，暂停与接管边界已在 app24b 修正。旧 app23、配套 Studio 快照和所有历史工作区保留。
