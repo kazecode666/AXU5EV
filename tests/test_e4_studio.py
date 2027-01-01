@@ -18,7 +18,7 @@ from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
 
-E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package25b"))
+E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package26"))
 
 
 class Wire:
