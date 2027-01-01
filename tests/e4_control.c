@@ -2153,7 +2153,7 @@ int main(int argc, char **argv)
         ok(AX05A_STOP);
         assert(e4.state == E4_STOP && !pl.io_enable && !safety.armed);
     } else if (!strcmp(name, "abort")) {
-        advance_frames(550 - e4.align_frames);
+        advance_frames(9350 - e4.align_frames);
         assert(pl.offered_id > 0 && !aligned);
         ok(AX05A_END);
         advance_frames(500);

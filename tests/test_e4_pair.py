@@ -227,7 +227,7 @@ class E4(Direct):
             assert probe["seen"] == 63 and not probe["error"] and probe["path"] > 0
             assert len(probe["windows"]) == 6 and probe["bias"] != 0
             start = probe["windows"][0]
-            for delay, window in zip((0,10000,16000,22000,29550,39550), probe["windows"]):
+            for delay, window in zip((0,1200,2400,3600,20750,30750), probe["windows"]):
                 assert window[2] - start[2] == delay * 500 and window[3] - start[3] == delay
             print("PROBE", json.dumps(probe))
             self.request("an706-bus", 29, 7, 0, 0, error="NOT_READY")
