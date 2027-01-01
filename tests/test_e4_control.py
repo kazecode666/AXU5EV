@@ -64,7 +64,8 @@ if __name__ == "__main__":
                       for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset", "overrun")),
                     *(f"expire-{cut}" for cut in range(5)),
                     *(f"servo-speed-r4-{i}" for i in range(90001,90004)),
-                    "a165", "offset-30", "offset-80", "offset-90", "offset-95", "tail-+", "tail--",
+                    *(f"servo-speed-r5-{i}" for i in range(95001,95005)),
+                    "a165", "offset-30", "offset-80", "offset-90", "offset-95", "offset--45", "offset--60", "tail-+", "tail--",
                     *(f"done-{at}{sign}{speed}" for at in (0,1) for sign in "+-" for speed in "56x"),
                     "blocked", "bias-corrupt", "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")

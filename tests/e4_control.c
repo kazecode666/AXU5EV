@@ -888,8 +888,8 @@ static void angle_case(int degrees)
     assert(fabs(error) < 0.523599 && p->seen == 63 && !p->error);
     /* Independently check every adopted word including all zero slots.
      * First PWM receipt carries chart n=0. DONE follows its 42000 slots. */
-    const unsigned start[] = {500,10500,16500,22500,30050,40050};
-    const double ud[] = {1,-1,0,0,.48,.60}, uq[] = {0,0,1,-1,.70,.70};
+    const unsigned start[] = {9300,10500,11700,12900,30050,40050};
+    const double ud[] = {1,-1,0,0,-.52,-.62}, uq[] = {0,0,1,-1,.76,.76};
     const unsigned zero = p->version[0] - packets[0][10] - start[0];
     printf("P0 packets=%u origin=%u\n", packet_count, zero);
     assert(zero == 0 && packet_count > MC_ALIGN_N);
@@ -897,7 +897,7 @@ static void angle_case(int degrees)
         const uint32_t *a = packets[n+zero];
         double d=0, q=0;
         for (unsigned j=0; j<6; ++j) {
-            const unsigned t = n-start[j], width = j<4 ? 110 : 180;
+            const unsigned t = n-start[j], width = j<4 ? 95 : 160;
             if (t >= width) continue;
             const double current = .025*fmin(20,fmin(t,width-t));
             d=current*ud[j]; q=current*uq[j];
@@ -1559,8 +1559,14 @@ static void servo_case(const char *name)
 #ifndef R4_RED
         assert(!aligned && !safety.armed && !pl.io_enable && !(e4.flags&E4_TAKEN_OVER));
         assert(e4.first_reason==AX04B_STOP_STAGE && e4.first_sample==pl.feedback.id);
-        assert(fixture_case==90003 ? p->seen==63 && p->error==9 && p->response[4]==257 && p->response[5]==279 :
-               p->seen==15 && p->error==6);
+        if (fixture_case==90001 || fixture_case==90002 || fixture_case==95004) {
+            assert(p->seen==15 && p->error==6);
+        } else {
+            assert(p->seen==63 && p->error==9);
+            const int first=fixture_case==90003 ? 64 : fixture_case==95003 ? 259 : 169;
+            const int second=fixture_case==90003 ? 53 : fixture_case==95003 ? 275 : 159;
+            assert(p->response[4]==first && p->response[5]==second);
+        }
         advance_frames(5000);
         assert(!safety.armed && !aligned && !selection_confirmed);
 #else
@@ -1842,11 +1848,11 @@ int main(int argc, char **argv)
         s[0]+=da; s[1]-=da; s[2]+=db; s[3]-=db;
         advance_frames(1);
         memcpy(s, original, sizeof original);
-        assert(fabs(e4.probe.bias/deg-179.8851932955-shift)<1e-5);
-        /* At +90 and +95 the first window is already below 40.
-         * Exercise both complete windows independently at +30 and +80. */
-        const bool weak = shift >= 90;
-        const unsigned stop = weak ? 30311 : 40311;
+        assert(fabs(e4.probe.bias/deg-179.8044211679-shift)<1e-5);
+        /* Negative d removes forward thrust for all four positive
+         * shifts. Exercise both complete windows with -45 and -60. */
+        const bool weak = shift > 0;
+        const unsigned stop = weak ? 30261 : 40261;
         advance_frames(stop - 30000);
         assert(e4.first_sample == pl.feedback.id && !aligned && !pl.io_enable && !safety.armed);
         assert(e4.first_reason == AX04B_STOP_STAGE && e4.first_detail == (weak ? 27 : 29));
