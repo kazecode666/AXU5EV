@@ -84,11 +84,12 @@ p.V_meas_max=c.v_meas_max;
 % Preserve the Runtime five-state alignment and explicit manual start.
 p.theta_align_const=c.theta_align;
 p.Theta_Offset_Fine=c.trim;
-p.Ramp_Ticks=c.rise_n;
-p.Hold_Ticks=c.hold_n;
-p.Id_Release_Ramp_Ticks=c.fall_n;
+[timing,p.ProbeTicks]=axu5ev_probe_timing();
+p.Ramp_Ticks=timing.period;
+p.Hold_Ticks=timing.latch-timing.period;
+p.Id_Release_Ramp_Ticks=timing.done-timing.latch;
 p.Id_Init_Target=c.id_align;
-p.Id_Init_Step=p.Id_Init_Target/p.Ramp_Ticks;
+p.Id_Init_Step=p.Id_Init_Target/timing.ramp;
 
 p.Host_Start_s=0.05;
 p.Host_Load_N=0;
