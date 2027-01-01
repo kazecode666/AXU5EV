@@ -60,7 +60,7 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", [*(f"guard-{cut}-{event}" for cut in range(7)
+        ("formal", [*(f"guard-{cut}-{event}" for cut in range(10)
                       for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset", "overrun")),
                     *(f"expire-{cut}" for cut in range(5)),
                     *(f"servo-speed-r4-{i}" for i in range(90001,90004)),

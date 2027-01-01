@@ -598,15 +598,18 @@ static void startup(void)
  * receipt at entry, final HOLD, DROP and pending DONE respectively. */
 static void alignment_guard(const char *name)
 {
-    const unsigned cuts[] = {550, 10550, 16550, 22550, 30100, 40100, MC_ALIGN_N - 1};
-    const unsigned stage[] = {1, 2, 2, 2, 3, 3, 4};
+    const unsigned cuts[] = {550, 10550, 16550, 22550, 30100, 40100, MC_ALIGN_N - 1,
+                             9350, 11750, 12950};
+    const unsigned stage[] = {1, 2, 2, 2, 3, 3, 4, 1, 2, 2};
     const unsigned cut = (unsigned)(name[6] - '0');
     const char *event = name + 8;
-    assert(cut < 7 && name[7] == '-');
+    assert(cut < 10 && name[7] == '-');
     startup();
     advance_frames(cuts[cut] - e4.align_frames);
     assert(e4.state == E4_ALIGNMENT && safety.armed && !aligned);
     assert(latest.alignment_state == stage[cut] && pending_done == (cut == 6));
+    if (cut>=7) assert(pl.offered_id || pl.offered_iq);
+    const uint32_t ack_before = pl.acknowledgments;
     StopReason reason = AX04B_STOP_NONE;
     if (!strcmp(event, "stop")) ok(AX05A_STOP);
     else if (!strcmp(event, "disconnect")) mbdl4_disconnected();
@@ -632,6 +635,7 @@ static void alignment_guard(const char *name)
         simulated_drive = 0;
     }
     advance_frames(1);
+    assert(pl.acknowledgments == ack_before + 1);
     printf("%s n=%u first=%u armed=%u io=%u aligned=%u\n", name, cuts[cut],
            e4.first_reason, safety.armed, pl.io_enable, aligned);
     assert(!safety.armed && !pl.io_enable && !aligned && !selection_confirmed);
