@@ -638,16 +638,22 @@ class Evidence:
         prev = prior.get("probe") or {}
         old, new = first_p0(prev), first_p0(probe)
         active = e.get("state") == 7
-        # A short alignment may fail between two PC polls. Its fault
-        # carries the originating state even when P0 was never sampled.
-        failed = e.get("state") == 11 and e.get("first_state") == 7 and e.get("first_reason")
-        new_fault = failed and prior.get("first_sample") != e.get("first_sample")
-        restarted = (active or failed) and (
-            prior.get("angle_switched") or (active and prior.get("first_reason")) or
-            (prior.get("first_reason") and new_fault) or
-            ("align_frames" in e and frames < prior.get("align_frames", 0)) or
-            ("cal_version" in e and "cal_version" in prior and e["cal_version"] != prior["cal_version"]))
-        if restarted or (old and new and old != new):
+        # The same latched failure can be read many times (including
+        # lean heartbeats). A new frame alone never starts a new probe.
+        fault = self.report["first_fault"] or {}
+        changed = (old and new and old != new) or (
+            "cal_version" in e and "cal_version" in prior and e["cal_version"] != prior["cal_version"])
+        latched = e.get("state") == 11 and e.get("first_reason")
+        same = latched and fault and not changed and all(
+            e[k] == fault[k] for k in ("first_sample", "first_reason", "first_detail")
+            if k in e and k in fault)
+        # The PWM receipt can fail before ALIGNMENT is visible to the PC.
+        failed = latched and (e.get("first_state") == 7 or (
+            e.get("first_state") == 6 and e.get("first_target") == e.get("first_stage") == 7))
+        started = (active or failed) and (
+            changed or fault or prior.get("angle_switched") or
+            ("align_frames" in e and frames < prior.get("align_frames", 0)))
+        if prior and not same and (started or (old and new and old != new)):
             # Keep previous observations (including the captured sample)
             # with their own transaction, never in the new motion summary.
             self.report.setdefault("prior_rounds", []).append(dict(
