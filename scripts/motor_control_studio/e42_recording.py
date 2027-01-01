@@ -11,7 +11,7 @@ from time import monotonic
 from .ch5 import CH5_MODE
 from .parameters import EXIT_WARNING_FIRMWARE, build_label
 from .e42_stop import RESULTS, observe_stop
-from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, TAKEN_OVER, alignment_text, exit_text, exit_warning, MODES
+from .diagnostic_values import archived_motion, COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, TAKEN_OVER, alignment_text, exit_text, exit_warning, MODES
 from .telemetry import (SERIES, TICK_MASK, TICK_HZ, TREND_GAP, frame_match, adc_value, bus_valid,
                         first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text,
                         foc_bus_valid, measured)
@@ -168,7 +168,7 @@ def summary(data):
         out.append(("A53" if core == "a53" else "R5F") + " 固件提交 · " + (report.get(core + "_commit") or "未知"))
     if report.get("build_label"):
         out.append("配套版本 · " + report["build_label"])
-    if motion := report.get("motion"):
+    if motion := archived_motion(data):
         out.append(alignment_text(motion, {}, history=True))
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
@@ -282,6 +282,7 @@ class Evidence:
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
         if identity.get("e4_schema"):
+            self.report["e4_schema"] = identity["e4_schema"]
             self.report["build_label"] = build_label(identity)
         self.pending = []
         self.loop_events = {}
@@ -360,6 +361,7 @@ class Evidence:
         self.frame = frame
         if not zero_feedback(e):
             self.window = None
+        self.capture_motion(e)
         if e.get("first_reason") and not self.report["first_fault"] and not self.prior_latch(e):
             fault = {k: v for k, v in e.items() if k.startswith("first_") or k in EXIT_EVIDENCE}
             fault["first_sum_q24"] = first_sum_q24(e)
@@ -370,7 +372,6 @@ class Evidence:
             self.report["first_fault"] = fault
             self.event("first_fault", f"{first_cause(e)} · 三相代数和 {first_sum_text(e)} · 单相电流峰值 {first_peak_text(e)} A", r5_frame=frame, **fault)
         self.flags = flags
-        self.capture_motion(e)
 
     def receipt(self, operation, row, **request):
         fields = pick(row, "id ipc_request_id firmware_request_id decision receipt_tick error r5_frame "
@@ -637,15 +638,27 @@ class Evidence:
         prev = prior.get("probe") or {}
         old, new = first_p0(prev), first_p0(probe)
         active = e.get("state") == 7
-        restarted = active and (prior.get("angle_switched") or
-                                e.get("align_frames", 42000) < prior.get("align_frames", 0) or
-                                e.get("cal_version", prior.get("cal_version")) != prior.get("cal_version"))
+        # A short alignment may fail between two PC polls. Its fault
+        # carries the originating state even when P0 was never sampled.
+        failed = e.get("state") == 11 and e.get("first_state") == 7 and e.get("first_reason")
+        new_fault = failed and prior.get("first_sample") != e.get("first_sample")
+        restarted = (active or failed) and (
+            prior.get("angle_switched") or (active and prior.get("first_reason")) or
+            (prior.get("first_reason") and new_fault) or
+            ("align_frames" in e and frames < prior.get("align_frames", 0)) or
+            ("cal_version" in e and "cal_version" in prior and e["cal_version"] != prior["cal_version"]))
         if restarted or (old and new and old != new):
+            # Keep previous observations (including the captured sample)
+            # with their own transaction, never in the new motion summary.
+            self.report.setdefault("prior_rounds", []).append(dict(
+                motion=prior, first_fault=self.report["first_fault"],
+                fault_sample=self.report.pop("fault_sample", None)))
+            self.report["first_fault"] = None
             prior = {}
             prev = {}
-        if not (active or frames or probe.get("seen") or e.get("angle_switched") or e.get("speed_peaks")):
+        if not (active or failed or frames or probe.get("seen") or e.get("angle_switched") or e.get("speed_peaks")):
             return
-        if prior and not active and not frames and not new:
+        if prior and not active and not failed and not frames and not new:
             return  # A cleared STOP/unlock snapshot proves no new outcome.
         row = {k: e[k] for k in (*EXIT_EVIDENCE, "cal_version") if e.get(k) is not None}
         if not probe or probe.get("seen", 0) < prev.get("seen", 0):

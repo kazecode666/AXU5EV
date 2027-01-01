@@ -133,6 +133,23 @@ def exit_text(e, *, warnings=False):
             f" · 当时 PL {e.get('first_stage', '—')} / 请求 {e.get('first_target', '—')}")
 
 
+def snapshot_groups(entry):
+    snapshot = entry.get("snapshot") or {}
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    for prefix in ("设备回读", "本机构建", "开始时已确认"):
+        yield next((v for k, v in snapshot.items() if k.startswith(prefix) and isinstance(v, dict)), {})
+
+
+def archived_motion(entry, fault=None):
+    """Both the overview and export use only the stored schema."""
+    report = entry.get("e42") or {}
+    motion = report.get("motion") or fault or report.get("first_fault") or {}
+    schema = (next(snapshot_groups(entry)).get("e4_schema") or
+              (entry.get("device") or {}).get("e4_schema") or report.get("e4_schema"))
+    return {"probe": None, **motion} if schema == 10 and motion else motion
+
+
 def alignment_text(e, sample, *, history=False):
     """Travel zero and the latched electrical origin are independent."""
     import math
