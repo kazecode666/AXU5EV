@@ -2,7 +2,7 @@
 
 from .e42_stop import RESULTS
 from .diagnostic_values import first_cause, alignment_text, exit_text
-from .parameters import APP23, ALIGNMENT_FIRMWARE, APP23_PR121, APP23_PR122, D5_FIRMWARE
+from .parameters import APP23, APP24, APP24B, APP25, ALIGNMENT_FIRMWARE, APP23_PR121, APP23_PR122, D5_FIRMWARE
 from .selection import MODES, FIELDS, adopted
 from .tuning import PARAMS
 
@@ -21,6 +21,8 @@ def snapshot_groups(entry):
 
 def parameters(entry):
     device, local, choice = snapshot_groups(entry)
+    if device.get("build_label"):
+        yield "回读 · 版本", device["build_label"], ""
     for name, value in choice.get("给定", {}).items():
         yield "启动前确认 · " + name, value, ""
     for key, value in device.items():
@@ -33,7 +35,7 @@ def parameters(entry):
             name, units = PARAMS.get(field, LIMITS.get(field, (field, unit.rstrip("]"))))
             if field == "v_trip" and device.get("firmware_commit") == D5_FIRMWARE:
                 name = "速度保护（初始对齐除外）"
-            if field == "v_trip" and device.get("firmware_commit") in (APP23_PR121, APP23_PR122, APP23, ALIGNMENT_FIRMWARE):
+            if field == "v_trip" and device.get("firmware_commit") in (APP23_PR121, APP23_PR122, APP23, APP24, APP24B, APP25, ALIGNMENT_FIRMWARE):
                 name = "速度保护（有 PWM 输出且非初始对齐）"
             if field in LIMITS and local.get("trip_ready", device.get("trip_ready")) is False:
                 value = "未配置"
@@ -99,7 +101,7 @@ def overview(entry, rows=()):
         trip = "未知" if limit is None else f"±{limit/1000:g} mm/s" if limit else "未启用"
         cause += f"\n{exit_text(fault)}\n故障拍速度 {speed} · 超速保护 {trip}"
     if device.get("e4_schema") == 10:
-        motion = {"probe": fault.get("probe"), **motion}
+        motion = {"probe": None, **motion}
     if motion.get("angle_switched") or motion.get("speed_peaks") or motion.get("probe"):
         cause += "\n" + alignment_text(motion, position, history=True)
     trigger = entry.get("trigger_reference")

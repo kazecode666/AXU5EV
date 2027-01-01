@@ -232,6 +232,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         state(9)
         check({})
         test.assertTrue(w.control["e4"]["flags"] & (1 << 20))
+        test.assertIn("app25b", w.profile_badge.text())
+        w.device.refresh()
+        test.assertIn("app25b", w.device.system[0].text())
+        test.assertIn("闭环接管成功", w.device.alignment_evidence.text())
         test.assertIn("已使能", w.global_state.text())
         test.assertIn("请求 1 · 回读 输出", strip.pwm.text())
         test.assertEqual([x["action"] for x in traffic[before:] if x["verb"] == "command"], [Action.SERVO])
@@ -401,6 +405,14 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             page, more = read_page(trend, more)
             rows.extend(row for _, row in page if row)
         recorded(test, loop_results, trend, rows, traffic, root)
+        from scripts.motor_control_studio import e42_recording, record_view
+        entry = json.loads((trend.parent / "experiment.json").read_bytes())
+        motion = entry["e42"]["motion"]
+        test.assertTrue(motion["flags"] & (1 << 20))
+        test.assertEqual(motion["probe"]["seen"], 63)
+        test.assertEqual(next(record_view.snapshot_groups(entry))["build_label"], "app25b")
+        test.assertIn("闭环接管成功", record_view.overview(entry))
+        test.assertIn("闭环接管成功", "\n".join(e42_recording.summary(entry)))
         test.assertTrue(any(row.get("id_ref_a") == .125 for row in rows))
         test.assertTrue(any(row.get("adopted_speed_mm_s") == 10 for row in rows))
         test.assertTrue(all(x["rx_bytes"] and x["first_byte"] <= x["received"]

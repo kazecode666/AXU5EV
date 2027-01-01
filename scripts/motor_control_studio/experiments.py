@@ -19,7 +19,7 @@ from .diagnostic_values import first_cause, history_text
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, armed_window, button, label, window_profile, window_span
-from .parameters import EXIT_WARNING_FIRMWARE, config_for, version_matches
+from .parameters import EXIT_WARNING_FIRMWARE, build_label, config_for, version_matches
 from .selection import Selection
 from .style import PLOT_BG, AXIS_TEXT
 from .scope import LegendLine, PALETTE, signal_pen
@@ -53,7 +53,8 @@ def snapshot(w):
         device.update({k: w.identity[k] for k in ("params", "pl_hash", "trip_ready", "trip_q24",
                                                  "protection_source", "protection_record")})
         device.update({k: w.identity.get(k) for k in ("e4_schema", "e4_abi", "a53_commit", "r5_commit",
-                                                        "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin")})
+                                                        "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin", "v_max")})
+        device["build_label"] = build_label(w.identity)
         device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
         if sample.get("p0_valid") and sample.get("adopted_revision"):

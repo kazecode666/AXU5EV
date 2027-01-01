@@ -89,7 +89,9 @@ EXIT_STEPS = ("待机", "减速", "卸流", "关 PWM", "撤使能", "释放继�
 PROBE_STEPS = ("未开始", "辨识中 · 首窗", "辨识中 · 配对", "候选角校验", "接管确认")
 ALIGN_STEPS = ("未开始", "升流", "保持", "降流", "切角")
 MODES = ("停止", "电流", "速度", "位置", "对齐", "电压")
-EXIT_EVIDENCE = ("step", "wait", "settled", "exit_mode", "break_mask", "break_sample", "align_frames",
+TAKEN_OVER = 1 << 20
+EXIT_EVIDENCE = ("state", "flags", "first_flags", "first_state", "first_reason", "first_detail", "first_sample",
+                 "step", "wait", "settled", "exit_mode", "break_mask", "break_sample", "align_frames",
                  "angle_switched", "alignment_exit_ok", "exit_sample", "pwm_off_sample", "en_off_sample",
                  "relay_off_sample", "hold_count", "drop_count", "hold_position_mm", "drop_position_mm",
                  "hold_speed_um_s", "drop_speed_um_s", "speed_peaks", "v_limit", "probe")
@@ -160,7 +162,7 @@ def alignment_text(e, sample, *, history=False):
             status = "校验结果未知"
         if complete:
             ok = e.get("alignment_exit_ok")
-            taken = (e.get("flags", 0) | e.get("first_flags", 0)) & (1 << 20)
+            taken = ((e.get("flags") or 0) | (e.get("first_flags") or 0)) & TAKEN_OVER
             status += " · 闭环接管成功" if taken else " · 正常退出 " + ("成功" if ok else "未确认")
         lines.append("四方向微动 · " + status)
         seen, windows = p.get("seen", 0), p.get("windows") or []
@@ -184,7 +186,7 @@ def alignment_text(e, sample, *, history=False):
     elif complete:
         ok = e.get("alignment_exit_ok")
         result = "成功" if ok else "失败" if e.get("first_state") == 10 and e.get("exit_mode", 4) == 4 else "未确认"
-        outcome = "闭环接管成功" if (e.get("flags", 0) | e.get("first_flags", 0)) & (1 << 20) else f"正常退出 {result}"
+        outcome = "闭环接管成功" if ((e.get("flags") or 0) | (e.get("first_flags") or 0)) & TAKEN_OVER else f"正常退出 {result}"
         lines.append(f"控制器已完成 42000 拍并切角 · {outcome} · 磁极与偏置重复性待实机复核")
         positions = {}
         for key, label in (("hold", "保持末"), ("drop", "降流末")):

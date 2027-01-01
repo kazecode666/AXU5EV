@@ -5,7 +5,7 @@ from datetime import datetime
 from time import monotonic
 from .fault_capture import FaultCapture
 from .telemetry import loop_match
-from .parameters import APP22_ID, E4_APP, E4_BUILD, config_for, version_matches, describe
+from .parameters import APP22_ID, E4_APP, E4_BUILD, build_label, config_for, version_matches, describe
 from .ch5 import CH5_MODE
 from .e4 import E4Panel, ACTIONS as E4_ACTIONS, CHECKS as E4_CHECKS
 from PySide6.QtWidgets import QPlainTextEdit
@@ -1900,8 +1900,8 @@ class Studio(QMainWindow):
                 self.identity_line.setText("A53_0 通信 · R5F_0 控制 · 只读")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif self.e4.active:
-                app = {8: "app22", 9: "app23", 10: "app24"}.get(data.get("e4_schema"), "E4")
-                self.profile_badge.setText(f"{app} · 保护已配置" if version_matches(data) else "E4 · 配套待核对")
+                app = build_label(data)
+                self.profile_badge.setText(f"{app} · 保护已配置" if version_matches(data) else f"{app} · 配套待核对")
                 self.identity_line.setText("10 kHz 控制 · 约 1 kHz 发布 · PC 约 10 Hz")
                 self.identity_line.setToolTip(data["build_id"] + "\n" + self.identity_line.toolTip())
             elif data.get("transport_core") == "A53_0":
