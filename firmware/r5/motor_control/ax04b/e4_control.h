@@ -618,24 +618,24 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
         p->error = (uint16_t)s[18];
         return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
     }
-    if (n == 30000u) {
+    if (n == MC_PROBE_LATCH) {
         if (!isfinite(s[19]) || !isfinite(s[17])) return e4_issue(AX04B_STOP_STAGE, 30);
         p->theta = s[19];
         p->bias = s[17];
     }
-    if (n && (drive.adopted != 7 || drive.adopted_fixed != (n <= 30000u)))
+    if (n && (drive.adopted != 7 || drive.adopted_fixed != (n <= MC_PROBE_LATCH)))
         return e4_issue(AX04B_STOP_STAGE, 30);
     /* One window endpoint per IRQ. Store the actual P0 of the first
      * sample, not the version of the request queued on that sample. */
-    static const uint16_t starts[6] = {9301,10501,11701,12901,30051,40051};
     for (unsigned i = 0; i < 6; ++i) {
-        if (n == starts[i]) {
+        const unsigned offset = i * MC_PROBE_PERIOD;
+        if (n == offset + MC_PROBE_P0) {
             const double count = s[i < 4 ? 5+i : 9];
             if (!(fabs(count) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
             p->count[i] = (int32_t)count;
             p->sample[i] = drive.id;
             p->version[i] = drive.version;
-        } else if (n == starts[i] + (i < 4 ? 205u : 220u)) {
+        } else if (n == offset + MC_PROBE_FINISH) {
             const double response = s[i < 4 ? i : 4];
             if (!(fabs(response) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
             /* Publish integer micrometres. The model checks the unrounded mean. */
@@ -700,7 +700,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_10 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_11 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&

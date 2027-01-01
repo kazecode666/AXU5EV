@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "simulation/MotorControl"))
-from params import export, sources
+from params import export, sources, probe_values
 
 SPEC_SOURCE = ROOT / "simulation/MotorControl"
 SPEC = SPEC_SOURCE / "e4.json"
@@ -79,9 +79,10 @@ def design():
     return c, validate_timing(p)
 
 
-ERT = ROOT / "generated/experiment/e4_10/r5"
+ERT = ROOT / "generated/experiment/e4_11/r5"
 MODEL = ROOT / "simulation/experiment/AXU5EV_Motor_Control_System.slx"
-INPUTS = (MODEL, *sorted((ROOT / "verification/experiment").glob("ax04_control_*.[ch]")), SPEC_SOURCE / "init_params.m", SPEC_SOURCE / "motor_config.m", SPEC,
+TIMING = ERT.parent / "probe_timing.json"
+INPUTS = (MODEL, TIMING, MODEL.parent / "parameters/axu5ev_probe_timing.m", *sorted((ROOT / "verification/experiment").glob("ax04_control_*.[ch]")), SPEC_SOURCE / "init_params.m", SPEC_SOURCE / "motor_config.m", SPEC,
           MODEL.parent / "parameters/axu5ev_experiment_parameters.m",
           MODEL.parent / "scripts/axu5ev_experiment_initialize_model.m",
           MODEL.parent / "scripts/axu5ev_experiment_generate_control.m")
@@ -103,7 +104,9 @@ def import_ert(run):
             Path(report["generated_directory"]).samefile(run / "r5") and
             sorted(report["exported_files"]) == sorted(f.name for f in (run / "r5").glob("*.[ch]"))):
         raise ValueError("Expected the new E4 Cortex-R generation and host MEX")
+    timing = report["probe_timing"]
     ERT.parent.mkdir(parents=True)
+    TIMING.write_bytes((json.dumps(timing, indent=2) + "\n").encode())
     shutil.copytree(run / "r5", ERT)
     (ERT.parent / "generation.json").write_bytes(json.dumps(ert_seal(ERT.parent), indent=2).encode())
 
@@ -114,6 +117,16 @@ def check_ert(run):
         raise ValueError("Changed E4 model, parameters or ERT")
 
 
+def probe_timing():
+    return json.loads(TIMING.read_bytes())
+
+
+def check_d6(cfg, old):
+    expected = dict(old["values"], **probe_values(probe_timing()))
+    if cfg["values"] != expected or any(cfg[k] != old[k] for k in ("pl_hash", "pl_sha256")):
+        raise ValueError("d6 PL or frozen parameters changed")
+
+
 def configure(run, *, verify, host=False):
     check_ert(run)
     c = json.loads((run / "params.json").read_bytes())
@@ -122,7 +135,7 @@ def configure(run, *, verify, host=False):
     daily = json.loads(STUDIO.with_name("motor.json").read_bytes())["values"]
     if c != dict(daily, **guard):
         raise ValueError("Not the unified daily generation")
-    export(run, release=True, verify=verify, e4=policy)
+    export(run, release=True, verify=verify, e4=policy, probe=probe_timing())
     return json.loads((run / "motor.json").read_bytes())
 
 
@@ -136,8 +149,7 @@ def restage(frozen, run):
     shutil.copyfile(frozen / "params.json", run / "params.json")
     (run / "generation.json").write_bytes(json.dumps(sources(run), indent=2).encode())
     cfg = configure(run, verify=False)
-    if any(cfg[k] != old[k] for k in ("values", "pl_hash", "pl_sha256")):
-        raise ValueError("d6 PL or frozen parameters changed")
+    check_d6(cfg, old)
     print("E4", cfg["fingerprint"], cfg["pl_hash"], cfg["r5_sha256"])
 
 

@@ -14,7 +14,12 @@ def sources(run):
     return {p.relative_to(run).as_posix(): sha256(p.read_bytes()).hexdigest() for p in files}
 
 
-def export(run, *, release=False, verify=False, e4=None):
+def probe_values(t):
+    return dict(probe_timing=t, rise_n=t["period"], hold_n=t["latch"]-t["period"],
+                fall_n=t["done"]-t["latch"], align_n=t["done"])
+
+
+def export(run, *, release=False, verify=False, e4=None, probe=None):
     if sources(run) != json.loads((run / "generation.json").read_text()):
         raise ValueError("Mixed generation: regenerate ERT, HDL and parameters together")
     data = (run / "params.json").read_bytes()
@@ -42,6 +47,10 @@ def export(run, *, release=False, verify=False, e4=None):
         c["e4"] = e4
         pl.update(b"AXU5EV-E4-D6:" + json.dumps(c, sort_keys=True, allow_nan=False).encode())
     sig = int(pl.hexdigest()[:8], 16) & 0x7fffffff
+    # d6 was sealed with the legacy timing. Only software consumes the
+    # new schedule, bound to the ERT and the Studio fingerprint below.
+    if probe is not None:
+        c.update(probe_values(probe))
     ert = sha256(json.dumps({name: digest for name, digest in sources(run).items()
                              if name.startswith("r5/")}, sort_keys=True).encode())
     fingerprint = sha256(json.dumps(c, sort_keys=True).encode() + pl.digest() + ert.digest()).hexdigest()
@@ -65,6 +74,8 @@ def export(run, *, release=False, verify=False, e4=None):
         if c.get("protection_source") == "offline-only":
             header += ["#if defined(__arm__) || defined(__aarch64__) || !defined(E4_HOST_TEST)",
                        "#error Offline E4 parameters are for host tests only", "#endif"]
+    if probe is not None:
+        header.extend(f"#define MC_PROBE_{key.upper()} {value}u" for key, value in probe.items())
     config = dict(values=c, fingerprint=fingerprint, pl_hash=sig,
                   pl_sha256=pl.hexdigest(), r5_sha256=ert.hexdigest())
     outputs = {"motor_params.h": "\n".join(header), "motor.json": json.dumps(config, indent=2)}

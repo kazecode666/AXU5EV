@@ -1140,7 +1140,7 @@ static void frame_interrupt(void *unused)
                                 if (result.alignment_state <= 4u)
                                     alignment_stages |= 1u << result.alignment_state;
                                 // DONE is produced one IRQ before its reference takes effect.
-                                // Count the adopted DONE frame in the 10000+30000+2000 sequence.
+                                // Count the adopted DONE frame in the MC_ALIGN_N sequence.
                                 if (pending_done) {
                                     if (running_frames == MC_ALIGN_N && result.alignment_done &&
                                         result.alignment_state == 4u &&

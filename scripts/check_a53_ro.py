@@ -140,7 +140,7 @@ if e2:
         assert sha256(fsbl.read_bytes()).hexdigest() == 'd691478b5852c6ff559ff7e6dc65ef267e6ad997d3f11dc1f13e1be60d15d64b'
         assert b'mbdl4-e2-1' in (run/'network/build/network.elf').read_bytes()
     if e4:
-        params = (base/'package27b/motor_params.h').read_bytes()
+        params = (base/'package28/motor_params.h').read_bytes()
     else:
         params = (root/'generated/experiment/MotorControl/r5/motor_params.h').read_bytes()
         assert b'#define MC_TRIP_READY 0' in params
