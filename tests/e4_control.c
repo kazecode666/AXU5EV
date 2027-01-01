@@ -1537,6 +1537,9 @@ static void servo_case(const char *name)
         advance_frames(1);
         memcpy(s,saved,sizeof saved);
         E4Probe *p = &e4.probe;
+        printf("%s n=30000 sample=%u version=%u fit=%d/%d/%d/%d seen=%u state=%u aligned=%u taken=%u armed=%u reason=%u detail=%u\n",
+               name,pl.feedback.id,drive.version,p->response[0],p->response[1],p->response[2],p->response[3],
+               p->seen,e4.state,aligned,!!(e4.flags&E4_TAKEN_OVER),safety.armed,e4.first_reason,e4.first_detail);
         for (unsigned i=30001; i<42010 && !e4.first_reason && e4.state!=E4_RUN; ++i) {
             const unsigned seen=p->seen;
             advance_frames(1);
