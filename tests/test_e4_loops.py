@@ -57,7 +57,7 @@ class LoopTest(unittest.TestCase):
         print("IRQ log", folder, flush=True)
         folder.mkdir(parents=True)
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5", "generated/experiment/e4_10"], cwd=ROOT, check=True)
+                        "firmware/r5", "generated/experiment/e4_11"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             c = build_fixture(native_compiler(), folder, 3, unified=True, mbdl4=True, e2=True, e4=True, run=run)
         d = E4(c)

@@ -65,7 +65,10 @@ class History(unittest.TestCase):
     def test_badges(self):
         current = p.config_for(dict(build_id=p.E4_BUILD, e4_schema=10))
         for commit, cfg, name, allowed in (
-            (p.ALIGNMENT_FIRMWARE, current, "app27b", True),
+            (p.ALIGNMENT_FIRMWARE, current, "app28", True),
+            (p.APP27B, p.APP27B_CONFIG, "app27b", False),
+            (p.APP27B, current, "E4 配套未核实", False),
+            (p.ALIGNMENT_FIRMWARE, p.APP27B_CONFIG, "E4 配套未核实", False),
             (p.APP27, p.APP27_CONFIG, "app27（中间版）", False),
             (p.APP27, current, "E4 配套未核实", False),
             (p.ALIGNMENT_FIRMWARE, p.APP27_CONFIG, "E4 配套未核实", False),

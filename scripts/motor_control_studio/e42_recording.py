@@ -11,7 +11,7 @@ from time import monotonic
 from .ch5 import CH5_MODE
 from .parameters import EXIT_WARNING_FIRMWARE, build_label
 from .e42_stop import RESULTS, observe_stop
-from .diagnostic_values import archived_motion, COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, TAKEN_OVER, alignment_text, exit_text, exit_warning, MODES
+from .diagnostic_values import alignment_complete, archived_motion, COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, TAKEN_OVER, alignment_text, exit_text, exit_warning, MODES
 from .telemetry import (SERIES, TICK_MASK, TICK_HZ, TREND_GAP, frame_match, adc_value, bus_valid,
                         first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text,
                         foc_bus_valid, measured)
@@ -679,7 +679,7 @@ class Evidence:
         for k in ("flags", "first_flags"):
             if prior.get(k, 0) & TAKEN_OVER:
                 row[k] = row.get(k, 0) | TAKEN_OVER
-        if prior.get("angle_switched") and prior.get("align_frames") == 42000:
+        if prior.get("angle_switched") and alignment_complete(prior, self.report["firmware_commit"]):
             row.update(angle_switched=True, align_frames=prior["align_frames"])
         if prior.get("alignment_exit_ok"):
             row["alignment_exit_ok"] = True

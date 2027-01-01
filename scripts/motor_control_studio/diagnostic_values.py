@@ -1,6 +1,7 @@
 """Decode the existing AX-04B / AX-05A readbacks for presentation."""
 
 from .telemetry import ADC_VOLTS_PER_COUNT, TICK_HZ
+from .parameters import alignment_timing, ALIGNMENT_FIRMWARE
 
 DQ_IDENT = 0x41583501
 PWM_HZ = 100_000_000  # Nominal pwm_parameters::CLOCK_HZ
@@ -45,6 +46,14 @@ FAULT_DETAILS = {
 }
 
 
+def alignment_complete(e, commit=None):
+    frames = e.get("align_frames")
+    if commit is None:
+        # Lean status and fault snapshots can omit the build identity.
+        return frames in (alignment_timing(None)["done"], alignment_timing(ALIGNMENT_FIRMWARE)["done"])
+    return frames == alignment_timing(commit)["done"]
+
+
 def first_cause(e):
     code, detail = e.get("first_reason"), e.get("first_detail")
     if not code:
@@ -54,7 +63,7 @@ def first_cause(e):
     if (e.get("first_flags") or 0) & 32768:
         stage = "CH5 独立标定"
     if (code == 17 and state == 10 and e.get("step") == 2 and e.get("angle_switched")
-            and e.get("align_frames") == 42000 and e.get("exit_mode", 4) == 4
+            and alignment_complete(e) and e.get("exit_mode", 4) == 4
             and not e.get("pwm_off_sample")):
         return "初始对齐已完成，退出时卸流等待超时 · 码 17"
     if code == 17 and state == 10:
@@ -147,7 +156,8 @@ def archived_motion(entry, fault=None):
     motion = report.get("motion") or fault or report.get("first_fault") or {}
     schema = (next(snapshot_groups(entry)).get("e4_schema") or
               (entry.get("device") or {}).get("e4_schema") or report.get("e4_schema"))
-    return {"probe": None, **motion} if schema == 10 and motion else motion
+    commit = report.get("firmware_commit") or (entry.get("device") or {}).get("firmware_commit")
+    return {"probe": None, **motion, "firmware_commit": commit} if schema == 10 and motion else motion
 
 
 def alignment_text(e, sample, *, history=False):
@@ -160,7 +170,7 @@ def alignment_text(e, sample, *, history=False):
 
     qep = degrees("encoder_angle_rad", sample.get("encoder_angle_valid") and sample.get("qep_feedback_qualified"))
     foc = degrees("electrical_angle_rad", sample.get("groups", 0) & 4 and sample.get("pwm_receipt"))
-    complete = e.get("angle_switched") and e.get("align_frames") == 42000
+    complete = e.get("angle_switched") and alignment_complete(e, e.get("firmware_commit"))
     available = not history and e.get("flags", 0) & 128 and e.get("state") in (6, 8, 9) and sample.get("qep_feedback_qualified")
     state = "历史记录" if history else "本轮可用" if available else "当前不可用"
     lines = [f"QEP 原始电角 {qep}    FOC 采用角 {foc}    {state}"]
@@ -191,7 +201,7 @@ def alignment_text(e, sample, *, history=False):
                 continue
             count, response, sid, version = row
             lines.append(f"{label}  x {count} µm  R {response} µm  #{sid}  P0 v{version}")
-        candidate = (e.get("align_frames") or 0) >= 30000 and error not in (5, 6)
+        candidate = (e.get("align_frames") or 0) >= alignment_timing(e.get("firmware_commit"))["latch"] and error not in (5, 6)
         if candidate and e.get("hold_position_mm") is not None:
             lines.append(f"候选锁存 x_rel {e['hold_position_mm']:+.4f} mm")
         if complete and e.get("drop_position_mm") is not None:
@@ -205,7 +215,7 @@ def alignment_text(e, sample, *, history=False):
         ok = e.get("alignment_exit_ok")
         result = "成功" if ok else "失败" if e.get("first_state") == 10 and e.get("exit_mode", 4) == 4 else "未确认"
         outcome = "闭环接管成功" if ((e.get("flags") or 0) | (e.get("first_flags") or 0)) & TAKEN_OVER else f"正常退出 {result}"
-        lines.append(f"控制器已完成 42000 拍并切角 · {outcome} · 磁极与偏置重复性待实机复核")
+        lines.append(f"控制器已完成 {e['align_frames']} 拍并切角 · {outcome} · 磁极与偏置重复性待实机复核")
         positions = {}
         for key, label in (("hold", "保持末"), ("drop", "降流末")):
             count = e.get(key + "_count")

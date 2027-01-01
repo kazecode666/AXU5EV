@@ -541,7 +541,8 @@ class Device(QSplitter):
             self.peak_table.setMinimumHeight(min(440, 44 + 25 * self.peak_table.rowCount()))
         self.alignment_evidence.setVisible(w.e4.active)
         if w.e4.active:
-            self.alignment_evidence.setText(alignment_text(evidence, sample))
+            self.alignment_evidence.setText(alignment_text(
+                dict(evidence, firmware_commit=w.identity.get("firmware_commit")), sample))
         self.travel.setText(f"行程零点  {zero}      初始对齐  {align}\n{travel}")
         self.capabilities.setText("驱动 F_Reset 与软件清锁存独立，见实时控制。微调不可用。" if w.e4.active else
                                   "当前配置不支持驱动复位和手动相位微调。" if drive or readonly else "仅可使用当前工程允许的工具。")

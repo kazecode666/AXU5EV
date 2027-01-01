@@ -14,7 +14,7 @@ from .diagnostic_values import DISPLAY_STATES, first_cause, exit_text, exit_warn
 from .e4_setpoints import Setpoints
 from .selection import MODES
 from .panels import button, label
-from .parameters import EXIT_WARNING_FIRMWARE, E4_BUILD, E4_PREVIOUS, config_for, power_ready
+from .parameters import EXIT_WARNING_FIRMWARE, E4_BUILD, E4_PREVIOUS, config_for, power_ready, alignment_timing
 from .style import set_alert
 from .telemetry import first_peak_text, first_speed_um_s, first_sum_text, bus_valid
 
@@ -209,7 +209,7 @@ def permissions(s, sample, mode, same_selection, trip):
     return allowed
 
 
-def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None, schema=None):
+def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None, schema=None, firmware=None):
     e = s.get("e4")
     if not e:
         return "等待读取控制状态 · 输出未知"
@@ -299,9 +299,10 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None, schema=No
         return "已人工确认吸合 · 等待使能" if flags & 64 else "继电器触点待现场确认"
     if phase == 7:
         n = e["align_frames"]
+        t = alignment_timing(firmware)
         if schema == 10 or "probe" in e:
-            stage = ("辨识中 · 首窗" if n < 10000 else "辨识中 · 配对" if n < 30000 else
-                     "候选角校验" if n < 42000 else "接管确认")
+            stage = ("辨识中 · 首窗" if n < t["period"] else "辨识中 · 配对" if n < t["latch"] else
+                     "候选角校验" if n < t["done"] else "接管确认")
         else:
             stage = "升流" if n < 10000 else "保持" if n < 40000 else "降流" if n < 42000 else "切角"
         enabled = sample.get("speed_trip_enabled")
@@ -309,7 +310,7 @@ def hint(s, sample, trip, lamp_checked=False, gate=None, applied=None, schema=No
                  "超速保护 ±100 mm/s" if enabled else "超速保护状态未知")
         if not sample.get("speed_valid"):
             speed += " · 测速无效" if "speed_valid" in sample else " · 测速未知"
-        return f"初始对齐 · {stage} · {n} / 42000 拍 · {speed}"
+        return f"初始对齐 · {stage} · {n} / {t['done']} 拍 · {speed}"
     if phase == 9:
         if s["selected_mode"] == Mode.POSITION and not position_ready(s, sample):
             if sample.get("host_receipt_revision") and sample.get("host_status") == 2:
@@ -1016,7 +1017,8 @@ class E4Panel:
         alignment = f"行程与对齐        {align}    ›"
         if w.conditions[3].text() != alignment:
             w.conditions[3].setText(alignment)
-        reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied, w.identity.get("e4_schema"))
+        reason = hint(s, sample, trip, self.lamp_checked, self.gate, panel.applied,
+                      w.identity.get("e4_schema"), w.identity.get("firmware_commit"))
         if phase == 11:
             cause = first_fault(e) if e["first_reason"] in (13, 14) else first_cause(e)
             wait = e.get("wait", 0) / 10000

@@ -18,7 +18,7 @@ from scripts.motor_control_studio.e4 import healthy_feedback
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 from scripts.motor_control_studio.worker import candidate, RequestError
 
-E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package27b"))
+E4_PACKAGE = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package28"))
 
 
 class Wire:
@@ -205,7 +205,7 @@ class Wire:
                  first_speed_valid=int(bool(self.fault) and self.first_speed is not None),
                  first_speed_um_s=(self.first_speed or 0) if self.fault else 0, first_v_limit_um_s=30000 if self.fault else 0,
                  exit_sample=self.frame if phase == 10 else 0, pwm_off_sample=0, en_off_sample=0, relay_off_sample=0,
-                 align_frames=42000 if self.aligned else 0, hold_count=2**32-2 if self.aligned else 0,
+                 align_frames=parameters.alignment_timing(self.commit)["done"] if self.aligned else 0, hold_count=2**32-2 if self.aligned else 0,
                  drop_count=3 if self.aligned else 0, hold_speed_um_s=0, drop_speed_um_s=0,
                  angle_switched=int(self.aligned))
         if phase == 1:
@@ -1397,7 +1397,7 @@ class E4Studio(unittest.TestCase):
     def test_alignment_heartbeat_phase(self):
         w, wire = self.debug_ready()
         s = w.control
-        e = dict(s["e4"], state=9, flags=s["e4"]["flags"] | 128, align_frames=42000,
+        e = dict(s["e4"], state=9, flags=s["e4"]["flags"] | 128, align_frames=parameters.alignment_timing(w.identity["firmware_commit"])["done"],
                  angle_switched=1, alignment_exit_ok=1)
         peaks = [dict(state=7, step=2, sample=123500, speed_um_s=25000)]
         measured = dict(e, hold_position_mm=2.797, drop_position_mm=2.795, speed_peaks=peaks,
@@ -1426,7 +1426,7 @@ class E4Studio(unittest.TestCase):
         self.assertNotIn("本轮可用", show(dict(brief, flags=0)))
         self.assertNotIn("已完成", show(dict(brief, angle_switched=0, align_frames=100)))
         self.assertIsNone(w.device.last_peaks)
-        w.latest["e4"] = dict(measured, angle_switched=0, align_frames=41000)
+        w.latest["e4"] = dict(measured, angle_switched=0, align_frames=e["align_frames"]-1000)
         self.assertNotIn("+2.7970", show(brief))
         self.assertIn("正常退出 成功", w.device.alignment_evidence.text())
         w.latest["e4"] = measured
