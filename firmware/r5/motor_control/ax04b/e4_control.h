@@ -635,10 +635,11 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
             p->count[i] = (int32_t)count;
             p->sample[i] = drive.id;
             p->version[i] = drive.version;
-        } else if (n == starts[i] + (i < 4 ? 205u : 210u)) {
+        } else if (n == starts[i] + (i < 4 ? 205u : 220u)) {
             const double response = s[i < 4 ? i : 4];
             if (!(fabs(response) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
-            p->response[i] = (int32_t)response;
+            /* Publish integer micrometres. The model checks the unrounded mean. */
+            p->response[i] = (int32_t)round(response);
             p->seen |= 1u << i;
         }
     }
@@ -699,7 +700,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_09 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_10 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&

@@ -23,7 +23,7 @@ if e4:
     # Documentation and Qt commits must not change the identity compiled
     # into either ELF. Check the complete firmware/build inputs at that SHA.
     inputs = ['firmware/a53_ro', 'firmware/r5/motor_control', 'firmware/r5/ethernet',
-              'generated/experiment/e4_09', 'scripts/a53_ro.py', 'scripts/e4_pair.py',
+              'generated/experiment/e4_10', 'scripts/a53_ro.py', 'scripts/e4_pair.py',
               'scripts/e4_params.py', 'scripts/motor_control_build.py', 'simulation/MotorControl/params.py']
     source_id = subprocess.check_output(['git', 'log', '-1', '--format=%H', '--', *inputs],
                                         cwd=root, text=True).strip()
@@ -83,7 +83,7 @@ try:
     os.environ['MOTOR_CONTROL_CONFIG'] = str(src/'build_config.mbdl4.json')
     os.environ['MOTOR_CONTROL_AN706_CANDIDATE'] = str(base)
     from motor_control_build import ax04b_sources, GENERATED_R5
-    package = candidate/'package27' if e4 else None
+    package = candidate/'package27b' if e4 else None
     sources = ax04b_sources(package)
     if e4:
         from e4_params import ERT as GENERATED_R5
