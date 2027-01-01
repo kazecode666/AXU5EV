@@ -627,7 +627,7 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
         return e4_issue(AX04B_STOP_STAGE, 30);
     /* One window endpoint per IRQ. Store the actual P0 of the first
      * sample, not the version of the request queued on that sample. */
-    static const uint16_t starts[6] = {501,10501,16501,22501,30051,40051};
+    static const uint16_t starts[6] = {9301,10501,11701,12901,30051,40051};
     for (unsigned i = 0; i < 6; ++i) {
         if (n == starts[i]) {
             const double count = s[i < 4 ? 5+i : 9];
@@ -635,7 +635,7 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
             p->count[i] = (int32_t)count;
             p->sample[i] = drive.id;
             p->version[i] = drive.version;
-        } else if (n == starts[i] + (i < 4 ? 220u : 260u)) {
+        } else if (n == starts[i] + (i < 4 ? 205u : 210u)) {
             const double response = s[i < 4 ? i : 4];
             if (!(fabs(response) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
             p->response[i] = (int32_t)response;
@@ -699,7 +699,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_08 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_09 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&
