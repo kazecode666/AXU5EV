@@ -1,7 +1,7 @@
 function result=ax04_validate_micro_motion(output_dir)
-% Replay the R4 common-offset regression seed without injection. Only raw QEP enters the DUT.
+% Replay the R5 common-offset regression seed without injection. Only raw QEP enters the DUT.
 root=fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
-file=fullfile(root,'verification','experiment','e4','review123','r4','angle34.csv');
+file=fullfile(root,'verification','experiment','e4','review123','r5','angle34.csv');
 r=readmatrix(file,'NumHeaderLines',1);
 assert(r(1,1)==0 && all(r(2:end,1)==r(1:end-1,2)+1) && r(end,2)==42005)
 slots=repelem(r(:,[3 6 7 8]),r(:,2)-r(:,1)+1,1);
@@ -40,7 +40,7 @@ for test=tests
     end
 end
 result=struct('status','PASS','cases',tests,'irq_calls',calls, ...
-    'safety',struct('checks',calls),'source','R4 external IRQ, held QEP and terminal interruptions');
+    'safety',struct('checks',calls),'source','R5 external IRQ, held QEP and terminal interruptions');
 f=fopen(fullfile(output_dir,'alignment_control_result.json'),'w');
 assert(f>=0)
 cleanup=onCleanup(@()fclose(f)); %#ok<NASGU>

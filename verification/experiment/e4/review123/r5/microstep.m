@@ -73,7 +73,10 @@ elseif t==1+observe
             % response with one squared residual (counts squared).
             transverse=4*(s(5)-s(21));
             amp=0.5*hypot(s(1)-s(2),s(3)-s(4));
-            residual=s(21)-transverse-(4/3)*amp;
+            % Opposite probes cancel a shared translation in the fit.
+            % Remove its measured mean from the forward validation too.
+            common=(s(1)+s(2)+s(3)+s(4))*0.25;
+            residual=s(21)-common-transverse-(4/3)*amp;
             if s(10)-s(24)<100 || 6*(residual*residual+transverse*transverse)>amp*amp
                 s(19)=9;
             end
