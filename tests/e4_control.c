@@ -1509,6 +1509,11 @@ static void servo_case(const char *name)
         servo_before_pwm(name, strstr(name, "ready") != NULL);
         return;
     }
+    if (strstr(name, "r4-")) {
+        fixture_case = atoi(strstr(name, "r4-")+3);
+        fixture_phase = (fixture_case == 90001 ? 110 : fixture_case == 90002 ? 54 : 49) *
+            (6.283185307179586 / 360);
+    }
     mode = strstr(name,"current") ? AX05A_CURRENT : strstr(name,"speed") ? AX05A_SPEED : AX05A_POSITION;
     assert(act(AX05A_SERVO, 1, 0).decision != AX05A_ACCEPTED);
     Ax05aReply servo = act(AX05A_SERVO, 0, 0);
@@ -1517,6 +1522,42 @@ static void servo_case(const char *name)
     assert(act(AX05A_SERVO, 0, 0).decision != AX05A_ACCEPTED);
     advance_frames(10);
     assert(e4.state == E4_ALIGNMENT);
+    if (fixture_case) {
+        DW_AXU5EV_Motor_Control_Syste_T *dw = &AXU5EV_Motor_Control_System_DW;
+        const double deg = 6.283185307179586/360;
+        const double shift = fixture_case == 90003 ? 30 : 0;
+        advance_frames(30000 - (unsigned)dw->k0);
+        assert(dw->k0 == 30000 && !aligned);
+        double *s = dw->probe, saved[4];
+        memcpy(saved,s,sizeof saved);
+        const double ra=(s[0]-s[1])*.5, rb=(s[2]-s[3])*.5;
+        const double da=ra*(cos(shift*deg)-1)-rb*sin(shift*deg);
+        const double db=rb*(cos(shift*deg)-1)+ra*sin(shift*deg);
+        s[0]+=da; s[1]-=da; s[2]+=db; s[3]-=db;
+        advance_frames(1);
+        memcpy(s,saved,sizeof saved);
+        E4Probe *p = &e4.probe;
+        for (unsigned i=30001; i<42010 && !e4.first_reason && e4.state!=E4_RUN; ++i) {
+            const unsigned seen=p->seen;
+            advance_frames(1);
+            if (i==30051 || i==40051 || seen!=p->seen || i>=41999 || e4.first_reason)
+                printf("%s n=%u sample=%u version=%u count=%d dq=%d/%d bias=%llu seen=%u R=%d/%d state=%u mode=%u aligned=%u taken=%u armed=%u reason=%u detail=%u x=%.9f err=%.8f\n",
+                    name,i,pl.feedback.id,drive.version,(int32_t)(pl.feedback.raw_count-simulated_zero),
+                    (int32_t)pl.shadow[0],(int32_t)pl.shadow[1],(unsigned long long)ax04b_join_words(pl.shadow[4],pl.shadow[5]),
+                    p->seen,p->response[4],p->response[5],e4.state,drive.adopted_mode,aligned,
+                    !!(e4.flags&E4_TAKEN_OVER),safety.armed,e4.first_reason,e4.first_detail,fixture_x,
+                    remainder((p->bias-fixture_phase)/deg,360));
+        }
+#ifndef R4_RED
+        assert(!aligned && !safety.armed && !pl.io_enable && !(e4.flags&E4_TAKEN_OVER));
+        assert(e4.first_reason && e4.first_sample==pl.feedback.id);
+        advance_frames(5000);
+        assert(!safety.armed && !aligned && !selection_confirmed);
+#else
+        assert(aligned && safety.armed && (e4.flags&E4_TAKEN_OVER));
+#endif
+        return;
+    }
     if (strstr(name,"pause")) {
         ok(AX05A_PAUSE);
         advance_frames(500);
@@ -1535,8 +1576,21 @@ static void servo_case(const char *name)
         advance_frames(1);
         assert(aligned && e4.state == E4_ALIGNMENT && !e4.first_reason && drive.sent_mode == mode &&
                !drive.speed && !speed_trip_limit());
-        pl.feedback.raw_count += sign * 500;
+        const bool small = strstr(name,"residual") != NULL;
+        pl.feedback.raw_count += sign * (small ? 6 : 500);
         advance_frames(1);
+        if (small) {
+            printf("%s sample=%u state=%u mode=%u speed=%d aligned=%u taken=%u armed=%u reason=%u detail=%u\n",
+                name,pl.feedback.id,e4.state,mode,um_s(drive.speed),aligned,!!(e4.flags&E4_TAKEN_OVER),
+                safety.armed,e4.first_reason,e4.first_detail);
+#ifdef R4_RED
+            assert(aligned && safety.armed && (e4.flags&E4_TAKEN_OVER));
+#else
+            assert(!aligned && !safety.armed && !(e4.first_flags&E4_TAKEN_OVER));
+            assert(e4.first_detail==28 && e4.first_sample==pl.feedback.id && e4.first_state==E4_RUN);
+#endif
+            return;
+        }
         assert(e4.first_state == E4_RUN && e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable &&
                e4.first_speed_um_s == sign * 100000 && e4.first_v_limit_um_s == 100000 &&
                e4.first_sample == pl.feedback.id && e4.speed_peaks[10 + mode].trip_enabled);
