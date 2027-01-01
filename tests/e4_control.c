@@ -1576,11 +1576,39 @@ static void servo_case(const char *name)
     assert(pending_done && !aligned && drive.adopted_mode == AX05A_ALIGNMENT);
     if (strstr(name, "handoff")) {
         const int sign = name[strlen(name) - 1] == '-' ? -1 : 1;
-        advance_frames(1);
-        assert(aligned && drive.adopted_mode == AX05A_ALIGNMENT && !e4.first_reason);
+        const bool done = strstr(name,"done6") != NULL;
+        const bool gap = strstr(name,"gap6") != NULL;
+        if (!done) {
+            advance_frames(1);
+            assert(aligned && drive.adopted_mode == AX05A_ALIGNMENT && !e4.first_reason);
+        }
+        if (done || gap) {
+            pl.feedback.raw_count += sign*6;
+            advance_frames(1);
+            printf("%s sample=%u state=%u speed=%d first=%u/%u\n",name,pl.feedback.id,
+                   e4.state,um_s(drive.speed),e4.first_reason,e4.first_detail);
+            assert(e4.first_detail==28 && e4.first_sample==pl.feedback.id && e4.first_state==E4_ALIGNMENT);
+            assert(!aligned && !safety.armed && !pl.io_enable && !(e4.first_flags&E4_TAKEN_OVER));
+            return;
+        }
         advance_frames(1);
         assert(aligned && e4.state == E4_ALIGNMENT && !e4.first_reason && drive.sent_mode == mode &&
                !drive.speed && !speed_trip_limit());
+        if (strstr(name,"cut-")) {
+            if (strstr(name,"version")) ++pl.version;
+            else if (strstr(name,"stop")) ok(AX05A_STOP);
+            else if (strstr(name,"feedback")) pl.feedback.quality &= ~AX04B_ENCODER_READY;
+            else if (strstr(name,"lost")) mbdl4_disconnected();
+            else abort();
+            advance_frames(1);
+            printf("%s sample=%u state=%u first=%u/%u armed=%u aligned=%u\n",
+                   name,pl.feedback.id,e4.state,e4.first_reason,e4.first_detail,safety.armed,aligned);
+            assert(!aligned && !safety.armed && !pl.io_enable && !selection_confirmed &&
+                   !((e4.first_flags|e4.flags)&E4_TAKEN_OVER));
+            if (strstr(name,"version")) assert(e4.first_reason==AX04B_STOP_STAGE);
+            if (strstr(name,"feedback")) assert(e4.first_reason==AX04B_STOP_MEASUREMENT);
+            return;
+        }
         if (strstr(name, "check-")) {
             /* Independent final speed with zero position error, or raw
              * position step with the native 5 ms speed inside the band. */

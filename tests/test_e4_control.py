@@ -70,8 +70,10 @@ if __name__ == "__main__":
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")
                       for n in (499, 500, 501) for sign in ("+", "-")),
                     *(f"servo-{mode}-handoff-{kind}{sign}" for mode in ("speed","position","current")
-                      for kind in ("residual","check-2","check-3","check-5","check-6","check-x","trip")
+                      for kind in ("done6","gap6","residual","check-2","check-3","check-5","check-6","check-x","trip")
                       for sign in "+-"),
+                    *(f"servo-{mode}-handoff-cut-{cut}" for mode in ("speed","position","current")
+                      for cut in ("version","stop","feedback","lost")),
                     "servo-handoff+", "servo-handoff-", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
                     "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
