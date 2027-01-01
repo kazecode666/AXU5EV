@@ -13,6 +13,7 @@ args.add_argument("out",type=Path)
 args.add_argument("--prototype",type=Path)
 args.add_argument("--trace",type=int)
 args.add_argument("--one",type=int)
+args.add_argument("--screen",action="store_true",help="write pre-holdout inputs and stop")
 args.add_argument("--baseline",action="store_true")
 args.add_argument("--jobs",type=int,default=10)
 opts=args.parse_args()
@@ -68,6 +69,9 @@ appendix=(here/"r4_cases.py").read_text().split('"""')[1].splitlines()[3:9]
 for line in appendix:
     tokens=line.split()
     cases.append((int(tokens[0]),*map(float,tokens[1:9]),*map(int,tokens[9:12]),float(tokens[12]),"appendix"))
+if opts.screen:
+    (out/"training").write_text("".join(" ".join(map(str,c[:-1]))+"\n" for c in cases))
+    raise SystemExit()
 seeds=cases[-6:-3]
 for j,seed in enumerate(seeds):
     for m in (-.25,0,.25):
