@@ -889,7 +889,7 @@ static void angle_case(int degrees)
     /* Independently check every adopted word including all zero slots.
      * First PWM receipt carries chart n=0. DONE follows its 42000 slots. */
     const unsigned start[] = {500,10500,16500,22500,30050,40050};
-    const double ud[] = {1,-1,0,0,.58,.7}, uq[] = {0,0,1,-1,.67,.67};
+    const double ud[] = {1,-1,0,0,.48,.60}, uq[] = {0,0,1,-1,.70,.70};
     const unsigned zero = p->version[0] - packets[0][10] - start[0];
     printf("P0 packets=%u origin=%u\n", packet_count, zero);
     assert(zero == 0 && packet_count > MC_ALIGN_N);
@@ -897,7 +897,7 @@ static void angle_case(int degrees)
         const uint32_t *a = packets[n+zero];
         double d=0, q=0;
         for (unsigned j=0; j<6; ++j) {
-            const unsigned t = n-start[j], width = j<4 ? 120 : 180;
+            const unsigned t = n-start[j], width = j<4 ? 110 : 180;
             if (t >= width) continue;
             const double current = .025*fmin(20,fmin(t,width-t));
             d=current*ud[j]; q=current*uq[j];
@@ -1541,7 +1541,7 @@ static void servo_case(const char *name)
             const unsigned seen=p->seen;
             advance_frames(1);
             if (i==30051 || i==40051 || seen!=p->seen || i>=41999 || e4.first_reason)
-                printf("%s n=%u sample=%u version=%u count=%d dq=%d/%d bias=%llu seen=%u R=%d/%d state=%u mode=%u aligned=%u taken=%u armed=%u reason=%u detail=%u x=%.9f err=%.8f\n",
+                printf("%s n=%u sample=%u version=%u count=%d dq=%d/%d bias=%llu seen=%u R=%d/%d state=%u mode=%u aligned=%u taken=%u armed=%u reason=%u detail=%u x=%.9f latch=%.8f\n",
                     name,i,pl.feedback.id,drive.version,(int32_t)(pl.feedback.raw_count-simulated_zero),
                     (int32_t)pl.shadow[0],(int32_t)pl.shadow[1],(unsigned long long)ax04b_join_words(pl.shadow[4],pl.shadow[5]),
                     p->seen,p->response[4],p->response[5],e4.state,drive.adopted_mode,aligned,
@@ -1550,7 +1550,9 @@ static void servo_case(const char *name)
         }
 #ifndef R4_RED
         assert(!aligned && !safety.armed && !pl.io_enable && !(e4.flags&E4_TAKEN_OVER));
-        assert(e4.first_reason && e4.first_sample==pl.feedback.id);
+        assert(e4.first_reason==AX04B_STOP_STAGE && e4.first_sample==pl.feedback.id);
+        assert(fixture_case==90003 ? p->seen==63 && p->error==9 && p->response[4]==257 && p->response[5]==279 :
+               p->seen==15 && p->error==6);
         advance_frames(5000);
         assert(!safety.armed && !aligned && !selection_confirmed);
 #else
@@ -1804,12 +1806,15 @@ int main(int argc, char **argv)
         s[0]+=da; s[1]-=da; s[2]+=db; s[3]-=db;
         advance_frames(1);
         memcpy(s, original, sizeof original);
-        assert(fabs(e4.probe.bias/deg-178.107813422-shift)<1e-5);
-        const unsigned stop = shift == 95 ? 30231 : 40231;
+        assert(fabs(e4.probe.bias/deg-179.8851932955-shift)<1e-5);
+        /* At +90 and +95 the first window is already below 40.
+         * Exercise both complete windows independently at +30 and +80. */
+        const bool weak = shift >= 90;
+        const unsigned stop = weak ? 30311 : 40311;
         advance_frames(stop - 30000);
         assert(e4.first_sample == pl.feedback.id && !aligned && !pl.io_enable && !safety.armed);
-        assert(e4.first_reason == AX04B_STOP_STAGE && e4.first_detail == (shift==95 ? 27 : 29));
-        assert(e4.probe.seen == (shift==95 ? 31 : 63));
+        assert(e4.first_reason == AX04B_STOP_STAGE && e4.first_detail == (weak ? 27 : 29));
+        assert(e4.probe.seen == (weak ? 31 : 63));
         printf("PASS %s bias=%.8f n=%u R=%d/%d seen=%u error=%d\n",name,e4.probe.bias,
                stop,e4.probe.response[4],e4.probe.response[5],e4.probe.seen,e4.probe.error);
         advance_frames(5000);
