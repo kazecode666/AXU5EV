@@ -45,7 +45,7 @@ static struct {
 } drive;
 
 /* Bit 3 is the PWM output readback, including the 55 -> 63 transition.
- * e4_adoption validates the receipt and handles takeover before measurement. */
+ * e4_adoption sets RUN before measurement so its speed trip applies at P0. */
 static double speed_trip_limit(void)
 {
     return (drive.stage_readback & 8u) && e4.state != E4_ALIGNMENT ? MC_V_TRIP : 0.0;
@@ -334,7 +334,7 @@ static StopReason e4_adoption(uint32_t status, uint64_t tick)
     if (e4.state == E4_ALIGNMENT && aligned && drive.adopted_mode != AX05A_ALIGNMENT) {
         if (drive.adopted_mode != selected.online_mode || stage != 7) return AX04B_STOP_STAGE;
         e4.state = E4_RUN;
-        e4.flags = (e4.flags & ~E4_SERVO) | E4_TAKEN_OVER;
+        /* Keep SERVO pending until this same IRQ verifies the sample. */
     }
     return AX04B_STOP_NONE;
 }
@@ -672,10 +672,12 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     }
     /* DONE request and its P0 are outside the last chart evaluation.
      * Keep the 2-count settle band until actual takeover. */
-    if (e4.state == E4_ALIGNMENT && r->alignment_done &&
-        (!r->probe || fabs(drive.speed)*1000.0 > MC_ZERO_UM_S ||
+    const bool takeover = e4.state == E4_RUN && (e4.flags & E4_SERVO);
+    if ((takeover || (e4.state == E4_ALIGNMENT && r->alignment_done)) &&
+        (!r->alignment_done || !drive.speed_valid || !r->probe || fabs(drive.speed)*1000.0 > MC_ZERO_UM_S ||
          !(fabs(r->position_mm*1000.0 - r->probe[13]) <= 2.000001)))
         return e4_issue(AX04B_STOP_STAGE, 28);
+    if (takeover) e4.flags = (e4.flags & ~E4_SERVO) | E4_TAKEN_OVER;
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
     if (r->speed_pi_reset) drive.speed_reset_pending = false;
     if (e4.state == E4_DRIVE_ENABLED && !e4.wait && (e4.flags & E4_SERVO)) {

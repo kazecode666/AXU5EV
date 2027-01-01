@@ -1576,6 +1576,29 @@ static void servo_case(const char *name)
         advance_frames(1);
         assert(aligned && e4.state == E4_ALIGNMENT && !e4.first_reason && drive.sent_mode == mode &&
                !drive.speed && !speed_trip_limit());
+        if (strstr(name, "check-")) {
+            /* Independent final speed with zero position error, or raw
+             * position step with the native 5 ms speed inside the band. */
+            char kind = name[strlen(name)-2];
+            if (kind=='2' || kind=='3') pl.feedback.raw_count += sign*(kind-'0');
+            else injected = 32 | (sign<0 ? 64 : 0) | (kind=='6' ? 128 : 0) | (kind=='x' ? 256 : 0);
+            advance_frames(1);
+            injected = 0;
+            printf("%s sample=%u state=%u flags=%x speed=%d first=%u/%u\n", name,pl.feedback.id,
+                   e4.state,e4.flags,um_s(drive.speed),e4.first_reason,e4.first_detail);
+            if (kind=='2' || kind=='5') {
+                assert(e4.state==E4_RUN && (e4.flags&E4_TAKEN_OVER) && safety.armed && aligned);
+                assert(!pl.offered_id && !pl.offered_iq);
+                pl.feedback.raw_count += sign*6;
+                advance_frames(1);
+                assert(e4.state==E4_RUN && safety.armed && !e4.first_reason);
+            } else {
+                assert(!aligned && !safety.armed && !pl.io_enable && !(e4.first_flags&E4_TAKEN_OVER));
+                assert(e4.first_sample==pl.feedback.id && e4.first_state==E4_RUN);
+                assert(kind=='x' ? e4.first_reason==AX04B_STOP_MEASUREMENT : e4.first_detail==28);
+            }
+            return;
+        }
         const bool small = strstr(name,"residual") != NULL;
         pl.feedback.raw_count += sign * (small ? 6 : 500);
         advance_frames(1);
@@ -1591,7 +1614,8 @@ static void servo_case(const char *name)
 #endif
             return;
         }
-        assert(e4.first_state == E4_RUN && e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable &&
+        assert(!(e4.first_flags & E4_TAKEN_OVER) && !aligned && !safety.armed &&
+               e4.first_state == E4_RUN && e4.first_reason == AX04B_STOP_SPEED && !pl.io_enable &&
                e4.first_speed_um_s == sign * 100000 && e4.first_v_limit_um_s == 100000 &&
                e4.first_sample == pl.feedback.id && e4.speed_peaks[10 + mode].trip_enabled);
         printf("PASS %s first RUN=%u speed=%d\n", name, e4.first_sample, e4.first_speed_um_s);

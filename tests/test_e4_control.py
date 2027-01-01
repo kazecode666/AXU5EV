@@ -68,6 +68,9 @@ if __name__ == "__main__":
                     "blocked", "bias-corrupt", "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")
                       for n in (499, 500, 501) for sign in ("+", "-")),
+                    *(f"servo-{mode}-handoff-{kind}{sign}" for mode in ("speed","position","current")
+                      for kind in ("residual","check-2","check-3","check-5","check-6","check-x","trip")
+                      for sign in "+-"),
                     "servo-handoff+", "servo-handoff-", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
                     "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
