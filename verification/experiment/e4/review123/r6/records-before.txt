@@ -1,0 +1,31 @@
+test_badges (test_e4_r3.History.test_badges) ... ok
+test_failure_is_not_completion (test_e4_r3.History.test_failure_is_not_completion) ... ok
+test_fault_latch_after_disconnect (test_e4_r3.History.test_fault_latch_after_disconnect) ... ok
+test_pause_reuse_new_round_and_stop (test_e4_r3.History.test_pause_reuse_new_round_and_stop) ... ok
+first receipt 7 seen 63 taken True prior 0
+test_failed_first_receipt (__main__.Rounds.test_failed_first_receipt) ... FAIL
+handoff 1 prior 1 None
+test_switched_fault (__main__.Rounds.test_switched_fault) ... FAIL
+
+======================================================================
+FAIL: test_failed_first_receipt (__main__.Rounds.test_failed_first_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\verification\experiment\e4\review123\r6\test_records.py", line 28, in test_failed_first_receipt
+    self.assertFalse(now["flags"] & TAKEN_OVER or now.get("angle_switched") or now.get("alignment_exit_ok"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1048576 is not false
+
+======================================================================
+FAIL: test_switched_fault (__main__.Rounds.test_switched_fault)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\verification\experiment\e4\review123\r6\test_records.py", line 52, in test_switched_fault
+    self.assertFalse(d.get("prior_rounds"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [{'motion': {'state': 7, 'flags': 0, 'align_frames': 42000, 'angle_switched': 1, 'probe': {'seen': 63, 'windows': [[0, 95, 5282500, 9312], [0, 95, 5282500, 9312], [0, 95, 5282500, 9312], [0, 95, 5282500, 9312], [0, 95, 5282500, 9312], [0, 95, 5282500, 9312]]}, 'cal_version': 25}, 'first_fault': None, 'fault_sample': {'id': 21633000}}] is not false
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.016s
+
+FAILED (failures=2)

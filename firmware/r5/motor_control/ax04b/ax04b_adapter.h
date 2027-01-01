@@ -81,6 +81,8 @@ typedef struct {
     bool host_ready;
 #ifdef E4_CONTROL
     bool speed_pi_reset, speed_ran, position_ran, position_enabled;
+    const double *probe; /* generated chart, borrowed for this IRQ */
+    uint32_t probe_frame;
     const double *loop_observation; /* borrowed until the next IRQ */
     double loop_q, loop_delta;
     double target_accepted_mm, v_plan_mm_s, v_pos_mm_s;

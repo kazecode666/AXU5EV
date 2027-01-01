@@ -9,7 +9,7 @@
 #error Invalid E4 application
 #endif
 #define AX04B_INTERFACE_ID UINT32_C(0x45345006)
-#define E4_APP_ID UINT32_C(0x45344109)
+#define E4_APP_ID UINT32_C(0x4534410a)
 enum {
     E4_TRIP_Q24 = 0x6c, E4_TRIP_REASON = 0x70, E4_TRIP_ID = 0x74, E4_TRIP_PEAK = 0x78,
     E4_TRIP_PHASE = 0xdc, E4_TRIP_SIGNED = 0xe0,

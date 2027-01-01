@@ -1076,6 +1076,19 @@ static void frame_interrupt(void *unused)
             result.value[3] = auto_phase_rad;
 #endif
 #ifdef E4_CONTROL
+            /* Never commit a different phase on verification, DONE or
+             * normal closed-loop takeover. Explicit open-loop test angles
+             * are bound separately and cannot be used for identification. */
+            if (encoded && safety.armed && (reference.word[6] & AX04B_PWM_ENABLE)) {
+                if (effective.online_mode == AX05A_ALIGNMENT) {
+                    const double d = result.value[0], q = result.value[1];
+                    encoded = d*d + q*q <= MC_ID_LIMIT*MC_ID_LIMIT &&
+                        (result.alignment_state ? (result.value[4] != 0) == (result.alignment_state < 3) :
+                         e4.state == E4_STOPPING && !d && !q) && !effective.fixed_test_angle;
+                }
+                if (result.alignment_state >= 3 && result.value[3] != e4.probe.bias)
+                    encoded = false;
+            }
             if (encoded) encoded = ax04b_bind_test_reference(&effective, &reference);
             if (encoded) e4_bind_position(&effective, &result, &reference);
             if (e4.state == E4_STOPPING && e4.step >= E4_PWM_OFF)
@@ -1127,7 +1140,7 @@ static void frame_interrupt(void *unused)
                                 if (result.alignment_state <= 4u)
                                     alignment_stages |= 1u << result.alignment_state;
                                 // DONE is produced one IRQ before its reference takes effect.
-                                // Count the adopted DONE frame in the 10000+30000+2000 sequence.
+                                // Count the adopted DONE frame in the MC_ALIGN_N sequence.
                                 if (pending_done) {
                                     if (running_frames == MC_ALIGN_N && result.alignment_done &&
                                         result.alignment_state == 4u &&

@@ -49,9 +49,9 @@
     "ready_n": 5,
     "ramp_s": 0.2,
     "id_align": 0.5,
-    "rise_n": 10000,
-    "hold_n": 30000,
-    "fall_n": 2000,
+    "rise_n": 1200,
+    "hold_n": 3600,
+    "fall_n": 2400,
     "theta_align": 0,
     "trim": 0,
     "x_soft": 110,
@@ -71,7 +71,7 @@
     "psi": 0.06842404002794004,
     "ki_ts_acr": 0.7250000000000001,
     "ki_ts_asr": 5e-05,
-    "align_n": 42000,
+    "align_n": 7200,
     "x_count": 110000,
     "iq_q24": 20132659.0,
     "id_q24": 8388608.0,
@@ -97,10 +97,22 @@
       "heartbeat_n": 5000,
       "sum_ma": 100,
       "vdc_diff_mv": 1000
+    },
+    "probe_timing": {
+      "period": 1200,
+      "ramp": 20,
+      "width": 95,
+      "observe": 205,
+      "half": 10,
+      "quiet": 120,
+      "p0": 236,
+      "finish": 451,
+      "latch": 4800,
+      "done": 7200
     }
   },
-  "fingerprint": "b1341ecd022728707d3b52e715b5356ec6d7b4dd8d30680211df000d62bfc6ba",
+  "fingerprint": "65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e",
   "pl_hash": 968149401,
   "pl_sha256": "39b4c999052f1275f0e433eb51b194a6813299b717a9a46ec19f75ec469eaca4",
-  "r5_sha256": "c97410e1ab9ba07741214bc4510cdeaa93eb601f937bd99ed5a6062647695d98"
+  "r5_sha256": "fceb8c7a4489c3707c48159b268dbbc9c5cb111e0917a6c292f1e39db9c08eef"
 }

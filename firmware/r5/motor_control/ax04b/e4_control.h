@@ -45,7 +45,7 @@ static struct {
 } drive;
 
 /* Bit 3 is the PWM output readback, including the 55 -> 63 transition.
- * e4_adoption validates the receipt and handles takeover before measurement. */
+ * e4_adoption sets RUN before measurement so its speed trip applies at P0. */
 static double speed_trip_limit(void)
 {
     return (drive.stage_readback & 8u) && e4.state != E4_ALIGNMENT ? MC_V_TRIP : 0.0;
@@ -334,7 +334,7 @@ static StopReason e4_adoption(uint32_t status, uint64_t tick)
     if (e4.state == E4_ALIGNMENT && aligned && drive.adopted_mode != AX05A_ALIGNMENT) {
         if (drive.adopted_mode != selected.online_mode || stage != 7) return AX04B_STOP_STAGE;
         e4.state = E4_RUN;
-        e4.flags = (e4.flags & ~E4_SERVO) | E4_TAKEN_OVER;
+        /* Keep SERVO pending until this same IRQ verifies the sample. */
     }
     return AX04B_STOP_NONE;
 }
@@ -589,6 +589,67 @@ static void e4_zero_start(uint32_t mode)
     publish_command(&c);
 }
 
+/* The chart alone decides whether motion identifies a pole. Here bind
+ * each window to the receipt already checked by e4_adoption on this IRQ.
+ * No I/O, retries, or floating point fitting inside the supervisor. */
+static StopReason e4_probe_sample(const Ax04bModelResult *r)
+{
+    E4Probe *p = &e4.probe;
+    const double *s = r->probe;
+    const uint32_t n = r->probe_frame - 1u;
+    if (n == 0) {
+        *p = (E4Probe){0};
+        e4.angle_switched = e4.alignment_exit_ok = 0;
+    }
+    if (!s || n >= MC_ALIGN_N || !isfinite(s[18]) || s[18] < 0 || s[18] > 9)
+        return e4_issue(AX04B_STOP_STAGE, 30);
+    /* Never narrow non-finite/out-of-range diagnostic data, including
+     * on the same frame that reports a bad encoder. */
+    if (!(fabs(s[11]) <= INT32_MAX && fabs(s[12]) <= INT32_MAX &&
+          s[22] >= 0 && s[22] <= INT32_MAX))
+        return e4_issue(AX04B_STOP_STAGE, 30);
+    p->low = (int32_t)s[11];
+    p->high = (int32_t)s[12];
+    p->path = (int32_t)s[22];
+    /* 7 and 9 are verdicts on a complete window. Preserve that
+     * observation before reporting the fault on this same IRQ. */
+    const bool rejected = s[18] == 7 || s[18] == 9;
+    if (s[18] != 0 && !rejected) {
+        p->error = (uint16_t)s[18];
+        return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
+    }
+    if (n == MC_PROBE_LATCH) {
+        if (!isfinite(s[19]) || !isfinite(s[17])) return e4_issue(AX04B_STOP_STAGE, 30);
+        p->theta = s[19];
+        p->bias = s[17];
+    }
+    if (n && (drive.adopted != 7 || drive.adopted_fixed != (n <= MC_PROBE_LATCH)))
+        return e4_issue(AX04B_STOP_STAGE, 30);
+    /* One window endpoint per IRQ. Store the actual P0 of the first
+     * sample, not the version of the request queued on that sample. */
+    for (unsigned i = 0; i < 6; ++i) {
+        const unsigned offset = i * MC_PROBE_PERIOD;
+        if (n == offset + MC_PROBE_P0) {
+            const double count = s[i < 4 ? 5+i : 9];
+            if (!(fabs(count) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
+            p->count[i] = (int32_t)count;
+            p->sample[i] = drive.id;
+            p->version[i] = drive.version;
+        } else if (n == offset + MC_PROBE_FINISH) {
+            const double response = s[i < 4 ? i : 4];
+            if (!(fabs(response) <= INT32_MAX)) return e4_issue(AX04B_STOP_STAGE, 30);
+            /* Publish integer micrometres. The model checks the unrounded mean. */
+            p->response[i] = (int32_t)round(response);
+            p->seen |= 1u << i;
+        }
+    }
+    if (rejected) {
+        p->error = (uint16_t)s[18];
+        return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
+    }
+    return AX04B_STOP_NONE;
+}
+
 static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
 {
     drive.speed = r->speed_mm_s;
@@ -605,6 +666,19 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     if (trip != AX04B_STOP_NONE) return trip;
     if (!r->value[7] || r->model_sample != drive.id || r->drives[4])
         return AX04B_STOP_LIVE;
+    if ((e4.state == E4_DRIVE_ENABLED || e4.state == E4_ALIGNMENT) &&
+        r->alignment_state >= 1 && r->alignment_state <= 3) {
+        const StopReason failure = e4_probe_sample(r);
+        if (failure) return failure;
+    }
+    /* DONE request and its P0 are outside the last chart evaluation.
+     * Keep the 2-count settle band until actual takeover. */
+    const bool takeover = e4.state == E4_RUN && (e4.flags & E4_SERVO);
+    if ((takeover || (e4.state == E4_ALIGNMENT && r->alignment_done)) &&
+        (!r->alignment_done || !drive.speed_valid || !r->probe || fabs(drive.speed)*1000.0 > MC_ZERO_UM_S ||
+         !(fabs(r->position_mm*1000.0 - r->probe[13]) <= 2.000001)))
+        return e4_issue(AX04B_STOP_STAGE, 28);
+    if (takeover) e4.flags = (e4.flags & ~E4_SERVO) | E4_TAKEN_OVER;
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
     if (r->speed_pi_reset) drive.speed_reset_pending = false;
     if (e4.state == E4_DRIVE_ENABLED && !e4.wait && (e4.flags & E4_SERVO)) {
@@ -626,7 +700,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_04 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_11 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&
@@ -706,7 +780,7 @@ static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
     drive.previous_state = r->alignment_state;
     if (pending_done) {
         if (running_frames != MC_ALIGN_N || !r->alignment_done || r->alignment_state != 4 ||
-            drive.adopted != 7 || drive.version != done_version || e4.state != E4_ALIGNMENT)
+            drive.adopted != 7 || drive.adopted_fixed || drive.version != done_version || e4.state != E4_ALIGNMENT)
             revoke_permission(AX04B_STOP_STAGE, status, command);
         else {
             aligned = true;
@@ -723,7 +797,7 @@ static void e4_alignment(const Ax04bModelResult *r, const FrameRecord *rec,
             }
         }
     } else if (!was_done && r->alignment_done) {
-        if (alignment_stages != 30u || running_frames != MC_ALIGN_N - 1 ||
+        if (e4.probe.seen != 63u || alignment_stages != 30u || running_frames != MC_ALIGN_N - 1 ||
             !(rec->flags & AX04B_PWM_ENABLE) || (rec->flags & AX04B_FIXED_ANGLE))
             revoke_permission(AX04B_STOP_STAGE, status, command);
         else {

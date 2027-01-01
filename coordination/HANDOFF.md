@@ -1,4 +1,53 @@
-# AXU5EV 当前交接 · E4 心跳与长回复 R1
+# AXU5EV 当前交接 · E4 四方向微动辨相
+
+[kazecode666/AXU5EV PR #123 R6](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft，待复审。分支 `codex/e4-alignment-and-speed-layout`，基线 2a0bb97。[时序、验收与风险](../verification/experiment/e4/review123/r6/README.md) · [提交](../verification/experiment/e4/review123/r6/commits.txt) · [配套](../docs/WORKSPACE_GUIDE_ZH.md)。
+
+- **阻断 P1-1，禁止据此放行实机。** 96001/96002 在旧激励下同观测，旧判据误放。新窗口不再共用近似平行的方向。不同起点的两次局部响应仍不足以独立证明接线方向、全初相和 ±30°。020 的 +5 → −100.2 mm/s 已知，根因未证实。
+- 实机源 1.192 → e4_11 → d6/package28 → app28，双核 ae70aec，Studio 6f62f20。原桌面 t11 入口。app27b 回退套件独立保留。不要混配。手动 Start、四向加两次校验，每窗 1200 拍，锁角 4800，DONE 7200，主机零给定首 RUN 7203。时序唯一源为 axu5ev_probe_timing.m。Studio 保留旧版解码、首故障、六窗分轮及自定义布局。
+- 模型与 ERT、195 项计数输入 IRQ、双核构建、模拟回执和 23 项 Studio 回归通过。99552 撤权已越界，评分正确失败。未改 Hybrid，未跑对象、扫相或噪声扫描。新时序的停稳、真实瞬时峰速、可用电流、正负方向、起步、回零、换向和 ARM 最坏拍均 NOT_RUN。未接板、下载、上电、运动或合并。等待复审与另行授权。
+
+## R5 历史
+
+[PR #123 R5](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等待复审。基线 6f6ab1d，原 t11 工作树和桌面入口。[结果与复跑](../verification/experiment/e4/review123/r5/README.md) · [配套](../docs/WORKSPACE_GUIDE_ZH.md) · [提交索引](../verification/experiment/e4/review123/r5/commits.txt)。
+
+- 模型 1.191 → e4_10 → d6/package27b → app27b，双核 bac1925，Studio 2ab4f15。app27 在单计数扰动中误放，保留为失败证据。app26、app25b 各用独立回退入口。app23 的 launch.json 原有差异仍在。
+- 仅离线。原四方向、固定两校验窗、手动 Start 和 4.2 秒保留。校验位移用撤流段 21 拍均值和四向共模修正。首个 RUN 停稳与全部保护保留。22252 行无误放，另 312 次单计数定向回放通过。2.1 kg 全部安全提前退出。低摩擦撤权后可能超过 3 mm。实机负载、重复性、#821366204 根因、真实网络及 ARM 最坏拍未知。
+- Studio 新轮首拍故障不继承旧成功，重复锁存只记一次。隔离伺服拖选首次得到 0.12，预期 12，插桩及原断言复跑通过，原因待查。未接板、下载、上电、运动或合并。需另行授权。
+
+## R4 历史
+
+[PR #123 R4](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等待复审。仍用 t11 和原桌面入口。分支 codex/e4-alignment-and-speed-layout，基线 d510e0f。[R4 报告](../verification/experiment/e4/review123/r4/README.md) · [测试证据](../verification/experiment/e4/review123/r4/checks.txt) · [提交索引](../verification/experiment/e4/review123/r4/commits.txt)。
+
+- R4 实机模型 1.189 → e4_08 → d6/package26 → app26，A53 与 R5F e355b94，Studio 7cf50f2。app25b、package25b 与 app25b-studio-d510e0f 独立入口整套保留。两版清单各 26/26。app23 原有 launch.json 差异仍在。
+- 手动 Start，四个定子方向、两个固定留出窗、42000 拍。缩短四向通流，利用撤流后位移。等 q 差分与四方向幅值核对横向和纵向分量。首个 RUN 测量通过才置成功位，历史按轮次隔离。原 5104 无误放，三组加密各 3600/3600，新增 132 保留组合无误放。正常最窄单端计数裕量约 0.534，不能推断抗噪性。正常最坏停止位置估算 4.289 mm，低摩擦压力例 5.964 mm。
+- MIL、ERT-SIL、主机 IRQ、模拟 AXI、XSim 和双核构建已核验。Qt 原 77 项及补充后 80 项本次均无失败。历史两项超时与独立伺服首轮拖选异常原因未查明。现场初相、装配、网络、制动、噪声、实际最坏拍均未验证。未接板、下载、上电、运动、合并，需用户复审并另行授权。
+
+## R3 历史
+
+[PR #123 R3](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 待复审。继续使用 t11 的 `codex/e4-alignment-and-speed-layout` 和原桌面入口。[复现、验收、配套与回退](../verification/experiment/e4/review123/r3/README.md)。
+
+- 当前配套为实机源 1.188 → e4_07 → d6/package25b → d6/app25b，双核 ed4d41f，Studio 166c09c。app25 因补充错角反例淘汰。旧 app24b 及配套 c182844 快照、app23 和历史实验保留。
+- 两个非共线留出窗核对 q 投影。保留触发失败的完整窗口，按实际起点计算间隔。末窗看极差，DONE 核实测速。历史实验按本轮接管位显示。独立对象 5104 例，正常 228/228，放行 480，误放 0。压力 584 无候选、24 未知。最坏滑行估算 4.1143 mm，不能把 3 mm 过程监视当作机械停距保证。
+- 本轮没有连接或操作板卡。真实初相、装配、负载、制动、ARM 最坏拍及实际心跳均未验证。等待用户复审和后续单独授权。
+
+## R2 历史
+
+[PR #123 R2](https://github.com/kazecode666/AXU5EV/pull/123) · 2027-01-01 · Draft 等用户复审。当前使用 t11 的 `codex/e4-alignment-and-speed-layout`，R1 起点 a6b81cf。见[离线报告与复跑命令](../verification/experiment/e4/review123/r2/README.md)及[配套清单](../verification/experiment/e4/review123/r2/manifest.json)。
+
+- 实机源 1.186 → e4_05 → d6/package24 → d6/app24b，双核 709bf5f，Studio b51aaa6，桌面入口未变。app24 是中间构建，暂停与接管边界已在 app24b 修正。旧 app23、配套 Studio 快照和所有历史工作区保留。
+- 228 个正常工况全部正确接管。608 个压力工况全部拒绝，含 8 个误拒。固定双窗校验无重试，拒绝后无自动启动。沿用 R1 速度三图和菜单修复。
+- 现场磁极、两端余量、滑行、物理方向、相电流和实板 IRQ 最坏拍待核实。未连接、未下载、未上电、未实机运动、未合并。请先审查离线证据，不能据此放行现场运动。
+
+## R1 历史 · E4 对齐复核与速度波形
+
+[PR #123](https://github.com/kazecode666/AXU5EV/pull/123) · Draft 待用户复审。t11 分支 `codex/e4-alignment-and-speed-layout`，main 基线 `837187b`，交接 `17987cd`。[复核入口](../verification/experiment/e4/review123/README.md) · [四组比较](../verification/experiment/e4/review123/RESULTS.md) · [窗口证据和版本](../verification/experiment/e4/review123/STUDIO.md)
+
+- 020 原件确认 +5 给定后 −100.2 mm/s 触发码 14。独立对象复现反极误接管，现场磁极仍未知。单角增流不消除盲点，两段 0.5/0.6 A 均未通过。候选仅限离线，未改实机控制链。**原 app23 风险仍在，禁止据此放行运动。**
+- Studio 共享统计动作改由 Charts 持有，三个速度入口采用速度、相对位置、iq。桌面入口不变。原 Studio `85f286e` 另存。保留 d6 / e4_04 / package23 / app23 双核 `ae7901f`。现有 launch.json 与 R1 清单不同，启动文件及两 ELF 哈希相符，未改 IDE。实机 NOT_RUN。
+
+## #122 已合入 main，以下为当时记录
+
+### E4 心跳与长回复 R1
 
 [PR #122](https://github.com/kazecode666/AXU5EV/pull/122) · Draft 待人工 Review。t11 分支 `codex/e4-heartbeat-reply-timeout`，基线 main `abadf0d`。[复盘、分层证据与最短复测卡](../verification/experiment/e4/review122/README.md) · [配套与回退](../docs/WORKSPACE_GUIDE_ZH.md)
 

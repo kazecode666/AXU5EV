@@ -30,7 +30,7 @@ def build(folder, run, cc):
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-O2", "-fno-fast-math", "-ffp-contract=off", "-DE4_SCENARIO",
                     "-DMBDL4_CONTROL", "-DMOTOR_CONTROL_AN706_UNIFIED", "-DE4_CONTROL", "-DAX05A_ONLINE",
-                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x45344109u",
+                    "-DAX04B_BUILD_MODE=3", "-DAX04B_APPLICATION_ID=0x4534410au",
                     *[f"-I{p}" for p in (folder, firmware, run, generated)],
                     str(ROOT / "tests/e4_control.c"), str(firmware / "ax04b_adapter.c"),
                     *map(str, sorted(generated.glob("*.c"))), "-lm", "-o", str(binary)], check=True)
@@ -41,12 +41,12 @@ def short_exit(source, target):
     # Exercise the same published ERT and policy export with only the exit
     # budget shortened. Keep this derivative restricted to host tests.
     sys.path.insert(0, str(ROOT / "scripts"))
-    from e4_params import design, configure, export, validate_timing
+    from e4_params import design, configure, export, validate_timing, probe_timing
     configure(source, verify=True, host=True)
     policy = dict(design()[1], exit_n=1000)
     validate_timing(policy)
     shutil.copytree(source, target)
-    export(target, e4=policy)
+    export(target, e4=policy, probe=probe_timing())
     return target
 
 
@@ -60,9 +60,21 @@ if __name__ == "__main__":
     if Path(options.cc).is_absolute():
         os.environ["PATH"] = str(Path(options.cc).parent) + os.pathsep + os.environ["PATH"]
     plans = (
-        ("formal", ["warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
+        ("formal", ["receipts", *(f"guard-{cut}-{event}" for cut in range(10)
+                      for event in ("stop", "disconnect", "feedback", "travel", "current", "p0", "reset", "overrun")),
+                    *(f"expire-{cut}" for cut in range(5)),
+                    *(f"servo-speed-r4-{i}" for i in range(90001,90004)),
+                    *(f"servo-speed-r5-{i}" for i in range(95001,95005)),
+                    "a165", "offset-30", "offset-80", "offset-90", "offset-95", "offset--45", "offset--60", "tail-+", "tail--",
+                    *(f"done-{at}{sign}{speed}" for at in (0,1) for sign in "+-" for speed in "56x"),
+                    "blocked", "bias-corrupt", "warnings", "warning-trip", "hard+", "hard-", "servo-current", "servo-speed", "servo-position",
                     *(f"servo-{phase}{sign}{n}" for phase in ("cold", "ready")
                       for n in (499, 500, 501) for sign in ("+", "-")),
+                    *(f"servo-{mode}-handoff-{kind}{sign}" for mode in ("speed","position","current")
+                      for kind in ("done6","gap6","residual","check-2","check-3","check-5","check-6","check-x","trip")
+                      for sign in "+-"),
+                    *(f"servo-{mode}-handoff-cut-{cut}" for mode in ("speed","position","current")
+                      for cut in ("version","stop","feedback","lost")),
                     "servo-handoff+", "servo-handoff-", "servo-reentry", "servo-pause", "servo-abort", "servo-invalid",
                     "five-modes", "voltage-travel", "current-travel", "voltage-speed", "current-speed",
                     "voltage-stop", "current-stop", "current-negative", "voltage-reject",
@@ -85,12 +97,21 @@ if __name__ == "__main__":
                          "switch+", "switch-", "exit-speed", "exit-speed-", "speed-over+", "speed-over-",
                          "trip-travel", "trip-invalid", "trip-stop", "speed+", "speed-", "speed-run", "speed-run+", "speed-ready", "speed-ready-", "pwm-off+", "pwm-off-", "travel",
                          "ptp-stop", "ptp-fault", "ptp-loss",
-                         "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a-90"]),
+                         "current", "r5-current", "ready-end", "a0", "a5", "a15", "a45", "a90", "a180", "a-90"]),
         ("short", ["short-cal", "missing-cal"]))
     unknown = set(options.cases or ()) - {name for _, cases in plans for name in cases}
     if unknown:
         parser.error(f"Unknown E4 cases: {sorted(unknown)}")
+    # Historical plant verdicts have no matching R6 physical data. Never
+    # evaluate or report them against the scripted counter fixture.
+    historical = {case for case in plans[0][1] if case.startswith(
+        ("servo-speed-r4-", "servo-speed-r5-", "offset-")) or (case.startswith("a") and case[1:].lstrip("-").isdigit())}
+    if historical.intersection(options.cases or ()):
+        parser.error("Physical cases require the original frozen package and fixture")
+    if not options.cases:
+        print("NOT_RUN historical plant cases", sorted(historical))
     for profile, scenarios in plans:
+        scenarios = [case for case in scenarios if case not in historical]
         if options.cases:
             scenarios = [name for name in scenarios if name in options.cases]
             if not scenarios:

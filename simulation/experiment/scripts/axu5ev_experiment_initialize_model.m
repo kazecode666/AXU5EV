@@ -18,7 +18,7 @@ if strcmp(model,'AXU5EV_Motor_Control_System')
     e4=jsondecode(fileread(fullfile(source,'MotorControl','e4.json')));
     assignin(workspace,'E4_Speed_Max_mmps',e4.v_max);
     signals={'Init_Done','Init_State_Num','id_init_ref','Angle_Init_EN', ...
-        'Theta_Offset_auto','x_align_mm_latch'};
+        'Theta_Offset_auto','x_align_mm_latch','iq_init_ref'};
     for index=1:numel(signals)
         signal=Simulink.Signal;
         signal.DataType='double';

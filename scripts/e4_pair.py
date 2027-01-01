@@ -6,7 +6,7 @@ from hashlib import sha256
 from xml.etree import ElementTree
 from zipfile import ZipFile
 from e3_pair import binaries, hashes
-from e4_params import ROOT, STUDIO, configure
+from e4_params import ROOT, STUDIO, configure, check_d6
 
 
 def io_check(reports):
@@ -31,7 +31,7 @@ def check_pl_sources(candidate, cfg):
     hw = candidate / "hardware"
     inputs = (hw / "reports/synthesis_sources.txt").read_text(encoding="utf8").splitlines()
     paths = [Path(x.strip()) for x in inputs if "AXU5EV_Experiment_FOC/" in x]
-    sealed = candidate / "package23/hdl/AXU5EV_Experiment_FOC"
+    sealed = candidate / "package28/hdl/AXU5EV_Experiment_FOC"
     # Only the top-level wiring is replaced. The original generated DUT
     # stays sealed in the package and is the XSim comparison oracle.
     generated = {f.name for f in sealed.glob("*.sv")}
@@ -44,7 +44,7 @@ def check_pl_sources(candidate, cfg):
     roots = {p.parents[2] for p in paths}
     assert len(roots) == 1
     source = json.loads((roots.pop() / "motor.json").read_bytes())
-    assert all(source[k] == cfg[k] for k in ("values", "pl_hash", "pl_sha256"))
+    check_d6(cfg, source)
     c = cfg["values"]
     expected = {"E4_CONTROL", "E4_U_Q24=" + str(int(c["u_q24"])), "MC_ID=" + str(int(c["id_q24"])), "MC_IQ=" + str(int(c["iq_q24"])),
                 "MC_HASH=" + str(cfg["pl_hash"]), "E4_I_TRIP_Q24=" + str(int(c["trip_q24"]))}
@@ -82,9 +82,9 @@ def interface_timing(reports):
 
 
 def hardware(candidate):
-    cfg = configure(candidate / "package23", verify=True)
+    cfg = configure(candidate / "package28", verify=True)
     old = json.loads((candidate / "e4_motor.json").read_bytes())
-    assert all(cfg[k] == old[k] for k in ("values", "pl_hash", "pl_sha256"))
+    check_d6(cfg, old)
     assert (candidate / "e4_motor.json").read_bytes() == (candidate / "package/motor.json").read_bytes()
     check_pl_sources(candidate, cfg)
     c = cfg["values"]
@@ -119,7 +119,7 @@ def hardware(candidate):
     print("E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)")
     ports = io_check(reports)
     print("E4 ADC and bus skew slack (ns)", interface_timing(reports))
-    assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "package23/motor.json").read_bytes()
+    assert c["trip_ready"] and STUDIO.read_bytes() == (candidate / "package28/motor.json").read_bytes()
     assert STUDIO.with_name("e4_motor_app22.json").read_bytes() == (candidate / "e4_motor.json").read_bytes()
     drivers = (reports / "mbdl4_drivers.txt").read_text().splitlines()
     assert len(drivers) == 11
@@ -134,7 +134,7 @@ def hardware(candidate):
 def make_bsp(source, apps, profile):
     target = apps / "headers" / source.name
     target.parent.mkdir()
-    target.write_text(source.read_text().replace("0x4158520dU", "0x45344109U"))
+    target.write_text(source.read_text().replace("0x4158520dU", "0x4534410aU"))
     return target
 
 
@@ -160,7 +160,7 @@ def check_apps(base, run, profile, launch):
     assert (run / "network/_ide/bitstream/ax04b_an706.bit").read_bytes() == (
         base / "hardware/ax04b_an706.bit").read_bytes()
     assert b"mbdl4-e4-unified-4" in (run / "network/build/network.elf").read_bytes()
-    assert "AX04B_APPLICATION_ID 0x45344109U" in (run / "control/ax04b_bsp.h").read_text()
+    assert "AX04B_APPLICATION_ID 0x4534410aU" in (run / "control/ax04b_bsp.h").read_text()
     for app in ("network", "control"):
         folder = run / app
         flags = json.loads((folder / "compile_commands.json").read_text())
@@ -179,8 +179,8 @@ def manifest(base, run, profile):
     reports = base / "hardware/reports"
     files = [base / "hardware" / ("ax04b_an706." + ext) for ext in ("bit", "xsa", "ltx")]
     files += [base / "platform/dual/export/dual/sw/boot/fsbl.elf", run / "network/build/network.elf",
-              run / "control/build/control.elf", run / "network/_ide/launch.json", base / "package23/motor.json",
-              base / "package23/motor_params.h", base / "package23/params.json", base / "package23/generation.json"]
+              run / "control/build/control.elf", run / "network/_ide/launch.json", base / "package28/motor.json",
+              base / "package28/motor_params.h", base / "package28/params.json", base / "package28/generation.json"]
     files += [reports / name for name in ("synthesis_sources.txt", "io.rpt", "route_status.rpt",
                                           "timing_summary.rpt", "check_timing.rpt", "cdc.rpt", "drc.rpt",
                                           "methodology.rpt", "bus_skew.rpt", "j16_pin_audit.txt",
@@ -190,9 +190,9 @@ def manifest(base, run, profile):
                                           else "e4_outputs.txt")]
     source = source_commit(run)
     value = dict(launch="MBDL4_E4_Unified_Auto", fallback="MBDL4_E4_Unified_Manual",
-                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x45344109", interface="0x45345006",
+                 ch5_precharge="manual request, R5 0xd8 permit + 0xd0 control", app="0x4534410a", interface="0x45345006",
                  build="mbdl4-e4-unified-4", firmware_commit=source, a53_commit=source, r5_commit=source,
-                 u_q24=profile["values"]["u_q24"], schema=9, abi="0x45340009", model="1.185", hardware_test="NOT_RUN",
+                 u_q24=profile["values"]["u_q24"], schema=10, abi="0x4534000a", model="1.192", hardware_test="NOT_RUN",
                  timing_ns=timing(reports), io_timing_ns=interface_timing(reports), pins={"J15": 25, "J16": 16},
                  protection=profile["values"].get("protection_source", "disabled"),
                  thresholds={k: profile["values"][k] for k in ("i_trip", "v_trip", "v_margin", "v_limit", "v_max")},

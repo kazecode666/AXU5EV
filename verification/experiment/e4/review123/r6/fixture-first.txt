@@ -1,0 +1,17 @@
+guard-3-travel 3221226505 Assertion failed: e4.first_reason == reason, file C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\e4_control.c, line 644
+guard-8-travel 3221226505 Assertion failed: e4.first_reason == reason, file C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\e4_control.c, line 644
+guard-9-travel 3221226505 Assertion failed: e4.first_reason == reason, file C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\e4_control.c, line 644
+total 183 failures ['guard-3-travel', 'guard-8-travel', 'guard-9-travel']
+guard-3-travel n=3600 first=18 armed=0 io=0 aligned=0
+guard-8-travel n=2683 first=18 armed=0 io=0 aligned=0
+guard-9-travel n=3883 first=18 armed=0 io=0 aligned=0
+    ~~~~^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_reopen.py", line 103, in main
+    record = exercise(board, args.profile, phase)
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_reopen.py", line 79, in exercise
+    board.request("an706-config", 33, 7, "nominal", *(0, 58182)*3, 0, 0, 0, 0)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\lww\.codex\worktrees\t11\AXU5EV\tests\test_e4_pair.py", line 26, in request
+    assert row["id"] == self.n and row.get("error") == error, row
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'id': 41, 'error': 'AN706_CONFIG_DENIED'}

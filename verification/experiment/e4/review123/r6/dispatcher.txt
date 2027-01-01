@@ -1,0 +1,31 @@
+STAGE 6 adopted 179 angle 0
+STAGE 8 adopted 177 angle 7200
+PROBE {"seen": 63, "error": 0, "low": -92, "high": 200, "path": 384, "theta": 3.151226871060802, "bias": 3.151226871060802, "windows": [[0, 0, 3474500, 5366], [0, 0, 4074500, 6566], [0, -92, 4674500, 7766], [-92, 92, 5274500, 8966], [0, 100, 5874500, 10166], [100, 100, 6474500, 11366]]}
+STAGE 6 adopted 179 angle 7200
+STAGE 9 adopted 191 angle 7200
+STAGE 8 adopted 177 angle 7200
+STAGE 6 adopted 179 angle 7200
+STAGE 9 adopted 191 angle 7200
+PASS only explicit owner heartbeat renewed 5000
+PASS queued STOP preempted CONTACT during TX
+PASS END followed by a late heartbeat: NOT_ARMED, same connection reads STOP
+PASS disconnect and replacement: no relay, no heartbeat owner, no replay
+PASS A53 reboot revoked relay
+PASS R5_COMMIT_MISMATCH STOP effective, mixed reboot blocked, correct reconnect 65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e 1161035786
+PASS R5_COMMIT_MISSING STOP effective, mixed reboot blocked, correct reconnect 65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e 1161035786
+PASS CH5 refused missing/stale/duplicate requests, manual REL only, cal_version 25
+PASS CH5 owner lost: relay released, no request or permission restored
+PASS CH5 7864 B16 0 G24 51202 version 26 V 23.999960899353027 paired True live True sample 25657500 tick 256575000 IRQ 51315
+PASS CH5 11796 B16 0 G24 51202 version 26 V 35.99994134902954 paired True live True sample 25664000 tick 256640000 IRQ 51328
+PASS CH5 15729 B16 0 G24 51202 version 26 V 48.002973675727844 paired True live True sample 25670500 tick 256705000 IRQ 51341
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None paired False live False sample 25682000 tick 256820000 IRQ 51364
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None paired False live True sample 25682000 tick 256820000 IRQ 51365
+PASS CH5 101 B16 6586368 G24 51199 version 27 V 0.00152587890625 paired True live True sample 25682500 tick 256825000 IRQ 51365
+PASS CH5 101 B16 6586368 G24 51199 version 27 V 0.00152587890625 paired True live False sample 25682500 tick 256825000 IRQ 51366
+PASS CH5 100 B16 6586368 G24 51199 version 27 V None paired False live False sample 25683000 tick 256830000 IRQ 51366
+PASS CH5 32767 B16 6586368 G24 51199 version 27 V None paired False live False sample 25689500 tick 256895000 IRQ 51379
+PASS CH5 wrong gain readback blocked {'drive_status': 32, 'state': 11, 'step': 0, 'target': 0, 'wait': 0, 'flags': 5632, 'healthy': 0, 'stable': 0, 'settled': 0, 'heartbeat': 0, 'cal_version': 25, 'bus_version': 28, 'bus_gain_q24': 51200, 'bus_pending': 0, 'bus_sample': 0, 'first_state': 1, 'first_reason': 24, 'first_sample': 25695000, 'reset_fault': 0, 'reset_epoch': 0, 'align_frames': 0, 'angle_switched': 0, 'exit_mode': 0, 'break_mask': 0, 'break_sample': 0, 'alignment_exit_ok': 0, 'v_limit': 20, 'v_transition': 0, 'exit_sample': 0, 'pwm_off_sample': 0, 'en_off_sample': 0, 'relay_off_sample': 0, 'ptp': {'tick': 0, 'phase': 0, 'cycles': 0, 'leg': 0, 'arrival_revision': 0, 'arrival_leg': 0, 'arrival_sample': 0, 'dwell_left_ms': 0, 'target_mm': 0, 'a_mm': 0, 'b_mm': 0, 'v_pos': 0, 'v_traj': 0, 'a_traj': 0, 'j_traj': 0, 'repeat': 0, 'count': 0, 'dwell_ms': 0}, 'first_flags': 12803, 'first_detail': 12, 'first_sample_flags': 67132655, 'first_expected_enable': 23, 'first_cal_version': 25, 'first_bus_version': 28, 'first_sum_valid': 1, 'first_sum_q24': 0, 'first_stage': 0, 'first_target': 0, 'first_current_valid': 1, 'first_peak_q24': 0, 'first_phase': 0, 'first_signed_q24': 0, 'first_i_limit_q24': 25165824, 'first_v_limit_um_s': 0, 'first_fault': 8, 'first_speed_valid': 0, 'hold_count': 0, 'drop_count': 0, 'hold_position_mm': 0, 'drop_position_mm': 0, 'speed_peaks': [{'speed_um_s': 0, 'state': 1, 'step': 0, 'sample': 24962000, 'trip_enabled': 0}, {'speed_um_s': 0, 'state': 2, 'step': 0, 'sample': 25096500, 'trip_enabled': 0}], 'first_speed_um_s': 0, 'hold_speed_um_s': 0, 'drop_speed_um_s': 0}
+PASS mismatched R5 rejected
+PASS 3 END=1 STOP=0 resets=1/0 healthy=99->100 lamp=1 config=33
+PASS 8 END=1 STOP=0 resets=1/0 healthy=99->100 lamp=1 config=33
+PASS 9 END=1 STOP=0 resets=1/0 healthy=99->100 lamp=1 config=33

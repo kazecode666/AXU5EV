@@ -25,7 +25,7 @@ enum {
 };
 _Static_assert(MC_TRIP_READY == 0, "Use the unchanged E2 release parameters");
 #elif defined(E4_CONTROL)
-#define RO_ABI 0x45340009U
+#define RO_ABI 0x4534000aU
 #define RO_BUILD "mbdl4-e4-unified-4"
 #define E4_STRINGIFY_INNER(x) #x
 #define E4_STRINGIFY(x) E4_STRINGIFY_INNER(x)
@@ -119,9 +119,9 @@ _Static_assert(offsetof(Call, position) == 72 && offsetof(Mailbox, rx) == 192 &&
 _Static_assert(sizeof(E4Plan) == 56 && sizeof(Call) == 168 && sizeof(Request) == 184 &&
     offsetof(Ax05aPsFrame, sample_bus_valid) == 76 && offsetof(Ax05aPsFrame, position_mm) == 80 &&
     offsetof(Snapshot, diag) == 752 && offsetof(Snapshot, result) == 1200 &&
-    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1984 && sizeof(E4Status) == 592 &&
-    offsetof(Snapshot, r5_commit) == 2576 && offsetof(Snapshot, loops) == 2624 &&
-    offsetof(E4Loops, pending) == 264 && sizeof(E4Loops) == 272 && sizeof(Snapshot) == 2896 && sizeof(Mailbox) == 3136, "E4 ABI mismatch");
+    offsetof(Result, record) == 160 && offsetof(Snapshot, e4) == 1984 && sizeof(E4Probe) == 128 && sizeof(E4Status) == 720 &&
+    offsetof(Snapshot, r5_commit) == 2704 && offsetof(Snapshot, loops) == 2752 &&
+    offsetof(E4Loops, pending) == 264 && sizeof(E4Loops) == 272 && sizeof(Snapshot) == 3024 && sizeof(Mailbox) == 3264, "E4 ABI mismatch");
 #else
 _Static_assert(sizeof(Call) == 112 && sizeof(Request) == 128 &&
     offsetof(Snapshot, diag) == 640 && offsetof(Snapshot, result) == 1088 &&

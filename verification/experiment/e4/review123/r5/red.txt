@@ -1,0 +1,137 @@
+6f6ab1d appendix C exit 1
+id ok reason truth err direction R1 R2 gap peak50 vmax tick
+95001 1 0 0 174.083727731 -0.994673583442 111 116 113.0 39 8.4323796 40221
+95002 1 0 0 5.91627226872 0.994673583442 111 116 113.0 39 8.4323796 40221
+95003 1 0 0 -32.0185920912 0.84787609631 134 122 928.0 67 13.7272015 16610
+95004 1 0 0 -3.3087358649 0.998333028245 569 591 893.0 175 36.5130168 40224
+95005 0 6 -1 nan nan 0 0 nan 166 35.3336863 16607
+95006 0 9 -1 nan nan 244 286 425.0 84 17.4947184 40228
+95007 0 9 -1 nan nan 244 286 425.0 84 17.4947184 40228
+grid over/accepted 517 47
+mirror ids ['110076', '110256', '110465', '110645']
+bad ['95001', '95002', '95003', '95004', '100931', '100932', '100933', '100934', '100935', '100936', '100937', '100938', '100939', '100940', '100941', '100942', '100943', '100944', '100945', '100946', '100947', '100948', '100949', '100950', '100951', '100952', '100953', '100954', '100955', '100956', '101831', '101832', '101833', '101834', '101835', '101836', '101837', '101838', '101839', '101840', '101841', '101842', '101843', '101844', '101845', '101846', '101847', '101848', '101849', '101850', '101851', '110076', '110256', '110465', '110645'] coast 1.0310350 1.8314131
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r5-95001 n=30000 sample=15632000 version=30012 fit=40/-39/-81/79 seen=15 state=7 aligned=0 taken=0 armed=1 reason=0 detail=0
+servo-speed-r5-95001 n=30051 sample=15657500 version=30063 count=-1 dq=201327/293601 bias=15480851261 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.001198912 latch=168.51785669
+servo-speed-r5-95001 n=30311 sample=15787500 version=30323 count=110 dq=0/0 bias=15480851261 seen=31 R=111/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.109606784 latch=168.51785669
+servo-speed-r5-95001 n=40051 sample=20657500 version=40063 count=112 dq=251658/293601 bias=15480851261 seen=31 R=111/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.112124131 latch=168.51785669
+servo-speed-r5-95001 n=40311 sample=20787500 version=40323 count=228 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.228414792 latch=168.51785669
+servo-speed-r5-95001 n=41999 sample=21631500 version=42011 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.231822587 latch=168.51785669
+servo-speed-r5-95001 n=42000 sample=21632000 version=42012 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.231822587 latch=168.51785669
+servo-speed-r5-95001 n=42001 sample=21632500 version=42013 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=-0.231822587 latch=168.51785669
+servo-speed-r5-95001 n=42002 sample=21633000 version=42014 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=-0.231822587 latch=168.51785669
+servo-speed-r5-95001 n=42003 sample=21633500 version=42015 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=-0.231822587 latch=168.51785669
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r5-95002 n=30000 sample=15632000 version=30012 fit=40/-39/-81/79 seen=15 state=7 aligned=0 taken=0 armed=1 reason=0 detail=0
+servo-speed-r5-95002 n=30051 sample=15657500 version=30063 count=-1 dq=201327/293601 bias=15480851261 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.001198912 latch=-115.48214331
+servo-speed-r5-95002 n=30311 sample=15787500 version=30323 count=110 dq=0/0 bias=15480851261 seen=31 R=111/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.109606784 latch=-115.48214331
+servo-speed-r5-95002 n=40051 sample=20657500 version=40063 count=112 dq=251658/293601 bias=15480851261 seen=31 R=111/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.112124131 latch=-115.48214331
+servo-speed-r5-95002 n=40311 sample=20787500 version=40323 count=228 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.228414792 latch=-115.48214331
+servo-speed-r5-95002 n=41999 sample=21631500 version=42011 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.231822587 latch=-115.48214331
+servo-speed-r5-95002 n=42000 sample=21632000 version=42012 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.231822587 latch=-115.48214331
+servo-speed-r5-95002 n=42001 sample=21632500 version=42013 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=0.231822587 latch=-115.48214331
+servo-speed-r5-95002 n=42002 sample=21633000 version=42014 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=0.231822587 latch=-115.48214331
+servo-speed-r5-95002 n=42003 sample=21633500 version=42015 count=232 dq=0/0 bias=15480851261 seen=63 R=111/116 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=0.231822587 latch=-115.48214331
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r5-95003 n=30000 sample=15632000 version=30012 fit=0/0/210/-126 seen=15 state=7 aligned=0 taken=0 armed=1 reason=0 detail=0
+servo-speed-r5-95003 n=30051 sample=15657500 version=30063 count=531 dq=201327/293601 bias=24511302371 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.531156148 latch=-32.01400000
+servo-speed-r5-95003 n=30311 sample=15787500 version=30323 count=665 dq=0/0 bias=24511302371 seen=31 R=134/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.664882912 latch=-32.01400000
+servo-speed-r5-95003 n=40051 sample=20657500 version=40063 count=1459 dq=251658/293601 bias=24511302371 seen=31 R=134/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.459298306 latch=-32.01400000
+servo-speed-r5-95003 n=40311 sample=20787500 version=40323 count=1581 dq=0/0 bias=24511302371 seen=63 R=134/122 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.580905091 latch=-32.01400000
+servo-speed-r5-95003 n=41999 sample=21631500 version=42011 count=1912 dq=0/0 bias=24511302371 seen=63 R=134/122 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.912382673 latch=-32.01400000
+servo-speed-r5-95003 n=42000 sample=21632000 version=42012 count=1912 dq=0/0 bias=24511302371 seen=63 R=134/122 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.912382673 latch=-32.01400000
+servo-speed-r5-95003 n=42001 sample=21632500 version=42013 count=1912 dq=0/0 bias=24511302371 seen=63 R=134/122 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=1.912382673 latch=-32.01400000
+servo-speed-r5-95003 n=42002 sample=21633000 version=42014 count=1912 dq=0/0 bias=24511302371 seen=63 R=134/122 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=1.912382673 latch=-32.01400000
+servo-speed-r5-95003 n=42003 sample=21633500 version=42015 count=1912 dq=0/0 bias=24511302371 seen=63 R=134/122 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=1.912382673 latch=-32.01400000
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r5-95004 n=30000 sample=15632000 version=30012 fit=-284/451/0/0 seen=15 state=7 aligned=0 taken=0 armed=1 reason=0 detail=0
+servo-speed-r5-95004 n=30051 sample=15657500 version=30063 count=321 dq=201327/293601 bias=6730776975 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.320583856 latch=-3.31000000
+servo-speed-r5-95004 n=30311 sample=15787500 version=30323 count=890 dq=0/0 bias=6730776975 seen=31 R=569/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.890246944 latch=-3.31000000
+servo-speed-r5-95004 n=40051 sample=20657500 version=40063 count=1214 dq=251658/293601 bias=6730776975 seen=31 R=569/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.214464978 latch=-3.31000000
+servo-speed-r5-95004 n=40311 sample=20787500 version=40323 count=1805 dq=0/0 bias=6730776975 seen=63 R=569/591 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.805133600 latch=-3.31000000
+servo-speed-r5-95004 n=41999 sample=21631500 version=42011 count=2119 dq=0/0 bias=6730776975 seen=63 R=569/591 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=2.118894656 latch=-3.31000000
+servo-speed-r5-95004 n=42000 sample=21632000 version=42012 count=2119 dq=0/0 bias=6730776975 seen=63 R=569/591 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=2.118894656 latch=-3.31000000
+servo-speed-r5-95004 n=42001 sample=21632500 version=42013 count=2119 dq=0/0 bias=6730776975 seen=63 R=569/591 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=2.118894656 latch=-3.31000000
+servo-speed-r5-95004 n=42002 sample=21633000 version=42014 count=2119 dq=0/0 bias=6730776975 seen=63 R=569/591 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=2.118894656 latch=-3.31000000
+servo-speed-r5-95004 n=42003 sample=21633500 version=42015 count=2119 dq=0/0 bias=6730776975 seen=63 R=569/591 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=2.118894656 latch=-3.31000000
+pending {'state': 9, 'flags': 1048576, 'align_frames': 42000, 'angle_switched': 1, 'alignment_exit_ok': 1, 'probe': {'seen': 63, 'error': 0, 'windows': [[0, 95, 777, 5], [0, 95, 777, 5], [0, 95, 777, 5], [0, 95, 777, 5], [0, 95, 777, 5], [0, 95, 777, 5]]}, 'cal_version': 7} {'state': 11, 'flags': 0, 'first_state': 6, 'first_target': 7, 'first_stage': 7, 'first_reason': 18, 'first_detail': 21, 'first_sample': 633000, 'align_frames': 0, 'angle_switched': 0, 'probe': {'seen': 0, 'error': 1}, 'first_sum_q24': None, 'cal_version': 8, 'bus_version': None, 'first_peak_raw_q24': None, 'first_peak_q24': None, 'first_speed_um_s': None} 0
+offline
+   ·   test
+采样信息未知
+电机  未知    ·    模式  未知
+
+零偏  未知
+首故障  阶段 驱动使能 · 码 18 · PL 阶段不一致 · 辨相 QEP 跳变
+
+故障拍速度 未知 · 超速保护 未知
+QEP 原始电角 —    FOC 采用角 —    历史记录
+四方向微动 · 本次已验证 · 闭环接管成功
++α  x 0 µm  R 95 µm  #777  P0 v5
+−α  x 0 µm  R 95 µm  #777  P0 v5
++β  x 0 µm  R 95 µm  #777  P0 v5
+−β  x 0 µm  R 95 µm  #777  P0 v5
+校验 1  x 0 µm  R 95 µm  #777  P0 v5
+校验 2  x 0 µm  R 95 µm  #777  P0 v5
+候选电角 未知  偏置 未知  ·  QEP + 偏置，整周折返
+相对位置 未知 … 未知 µm  累计路程 未知 µm
+STOP 逻辑核对  未知
+备注  —
+gap6+ 1 1 0 {'id': 21633000}
+gap6+ 2 2 1 None
+gap6+ 3 3 2 None

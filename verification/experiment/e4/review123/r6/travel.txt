@@ -1,0 +1,4 @@
+id,x0,low,high,physical_revoke_mm,ok,candidate,physical_min_mm,physical_max_mm,qep_min_mm,qep_max_mm,travel,process,takeover
+99552,-109.6,-109785,-109132,-110.067841,0,0,nan,nan,-109.785,-109.132,FAIL,travel+missing,NOT_RUN
+ exit 1
+PASS absolute travel, both signs, missing extrema, NC, accepted and coast fields

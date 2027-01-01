@@ -19,7 +19,7 @@ from .diagnostic_values import first_cause, history_text
 from .e42_recording import Evidence, summary
 from .monitor import LIVE
 from .panels import FILE_IO, armed_window, button, label, window_profile, window_span
-from .parameters import EXIT_WARNING_FIRMWARE, config_for, version_matches
+from .parameters import EXIT_WARNING_FIRMWARE, build_label, config_for, version_matches
 from .selection import Selection
 from .style import PLOT_BG, AXIS_TEXT
 from .scope import LegendLine, PALETTE, signal_pen
@@ -53,7 +53,8 @@ def snapshot(w):
         device.update({k: w.identity[k] for k in ("params", "pl_hash", "trip_ready", "trip_q24",
                                                  "protection_source", "protection_record")})
         device.update({k: w.identity.get(k) for k in ("e4_schema", "e4_abi", "a53_commit", "r5_commit",
-                                                        "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin")})
+                                                        "u_q24", "firmware_commit", "i_trip", "v_trip", "v_margin", "v_max")})
+        device["build_label"] = build_label(w.identity)
         device.update({k: sample.get(k) for k in ("active_enable", "valid_mask", "cal_samples")})
         device["e4"] = status.get("e4")
         if sample.get("p0_valid") and sample.get("adopted_revision"):
@@ -988,7 +989,7 @@ class Experiments(QSplitter):
             return False
         if self.trace and hasattr(self.trace, "record") and self.trace.capture_id == r.info.get("capture_id"):
             return self.trace.record.get("state") != "已保存"
-        return self.w.identity.get("e4_schema") in (8, 9) and not self.saved_capture(r.info)
+        return self.w.identity.get("e4_schema") in (8, 9, 10) and not self.saved_capture(r.info)
 
     def saved_capture(self, info):
         identity = self.w.identity
@@ -1033,7 +1034,7 @@ class Experiments(QSplitter):
         data = r.info
         saved = bool(self.trace and getattr(self.trace, "record", {}).get("state") == "已保存")
         prior = None
-        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") in (8, 9):
+        if not self.trace and data.get("count") and self.w.identity.get("e4_schema") in (8, 9, 10):
             prior = self.saved_capture(data)
             saved = bool(prior)
         waiting = self.awaiting_download()

@@ -31,17 +31,15 @@ def sample_bound(p):
     real.add("v_trip")
 
     def expand(obj):
-        for k, x in obj.items():
-            if isinstance(x, dict):
+        # probe.windows carries six arrays of four 32-bit integers.
+        for k, x in (obj.items() if isinstance(obj, dict) else enumerate(obj)):
+            if isinstance(x, (dict, list)):
                 expand(x)
-            elif isinstance(x, list):
-                for row in x:
-                    expand(row)
             elif isinstance(x, bool):
                 obj[k] = False
             elif not isinstance(x, str):
                 assert not isinstance(x, float) or k in real, k
-                obj[k] = 10**(23 if k in real else 19 if k.endswith("tick") else 10)
+                obj[k] = 10**(23 if k in real else 19 if isinstance(k, str) and k.endswith("tick") else 10)
     expand(msg)
     return len(json.dumps(msg, separators=(",", ":")))+1
 
@@ -59,7 +57,7 @@ class LoopTest(unittest.TestCase):
         print("IRQ log", folder, flush=True)
         folder.mkdir(parents=True)
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5", "generated/experiment/e4_04"], cwd=ROOT, check=True)
+                        "firmware/r5", "generated/experiment/e4_11"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             c = build_fixture(native_compiler(), folder, 3, unified=True, mbdl4=True, e2=True, e4=True, run=run)
         d = E4(c)

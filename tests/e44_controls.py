@@ -232,6 +232,10 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         state(9)
         check({})
         test.assertTrue(w.control["e4"]["flags"] & (1 << 20))
+        test.assertIn("app28", w.profile_badge.text())
+        w.device.refresh()
+        test.assertIn("app28", w.device.system[0].text())
+        test.assertIn("闭环接管成功", w.device.alignment_evidence.text())
         test.assertIn("已使能", w.global_state.text())
         test.assertIn("请求 1 · 回读 输出", strip.pwm.text())
         test.assertEqual([x["action"] for x in traffic[before:] if x["verb"] == "command"], [Action.SERVO])
@@ -355,8 +359,12 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
         test.assertEqual(w.latest["v_limit"], 20)
         test.assertEqual([x["action"] for x in traffic[mark:] if x["verb"] == "command"],
                          [Action.LIMIT, Action.SETPOINT])
-        for key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s", "iq_a", "iq_ref_a", "id_a", "id_ref_a"):
+        test.assertEqual(w.charts.indices, (3, 2, 12))
+        for key in ("speed_mm_s", "speed_ref_mm_s", "adopted_speed_mm_s", "position_mm", "iq_a", "iq_ref_a"):
             test.assertTrue(w.charts.curves[key].isVisible(), key)
+        for key in ("id_a", "id_ref_a", "position_ref_mm", "adopted_position_mm",
+                    "v_plan_mm_s", "position_loop_speed_ref_mm_s"):
+            test.assertFalse(w.charts.curves[key].isVisible(), key)
         capture(w, root / "speed.png", "上限 20 · 目标 10 mm/s · 模拟编码器静止，参考与反馈分列", stage="PR119")
         from e4_loop_checks import speed_checks, position_checks, recorded
         loop_results = speed_checks(test, w, traffic, touch, samples, capture, root)
@@ -397,6 +405,14 @@ def commission(test, w, board, traffic, replies, samples, capture, *, fault=Fals
             page, more = read_page(trend, more)
             rows.extend(row for _, row in page if row)
         recorded(test, loop_results, trend, rows, traffic, root)
+        from scripts.motor_control_studio import e42_recording, record_view
+        entry = json.loads((trend.parent / "experiment.json").read_bytes())
+        motion = entry["e42"]["motion"]
+        test.assertTrue(motion["flags"] & (1 << 20))
+        test.assertEqual(motion["probe"]["seen"], 63)
+        test.assertEqual(next(record_view.snapshot_groups(entry))["build_label"], "app28")
+        test.assertIn("闭环接管成功", record_view.overview(entry))
+        test.assertIn("闭环接管成功", "\n".join(e42_recording.summary(entry)))
         test.assertTrue(any(row.get("id_ref_a") == .125 for row in rows))
         test.assertTrue(any(row.get("adopted_speed_mm_s") == 10 for row in rows))
         test.assertTrue(all(x["rx_bytes"] and x["first_byte"] <= x["received"]
@@ -692,12 +708,14 @@ def motion(test, w, board, traffic, samples, capture, start, ready, state, touch
     test.assertEqual(w.live_adc.text().count("/"), 6)
     screenshot("adc", "连续录制 · 查看 ADC 原码和端电压")
     start(Mode.ALIGNMENT, {}, mask=47)
-    until(lambda: w.latest["e4"]["align_frames"] >= 13000)
+    from scripts.motor_control_studio.parameters import alignment_timing
+    timing = alignment_timing(w.identity["firmware_commit"])
+    until(lambda: w.latest["e4"]["align_frames"] >= timing["period"])
     test.assertEqual((w.latest["speed_trip_enabled"], w.latest["v_trip"]), (0, 0))
     screenshot("alignment", "初始对齐 · 等待进入卸流触发")
     state(8)
     first = w.control["e4"]
-    test.assertEqual((first["alignment_exit_ok"], first["angle_switched"], first["align_frames"]), (1, 1, 42000))
+    test.assertEqual((first["alignment_exit_ok"], first["angle_switched"], first["align_frames"]), (1, 1, timing["done"]))
     test.assertTrue(download(47)["unload_trigger"])
     w.nav[1].click()
     w.device.select(4)

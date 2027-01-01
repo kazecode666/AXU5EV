@@ -56,7 +56,7 @@ class MotionLimit(QWidget):
 
     def submit(self):
         w = self.w
-        if w.identity.get("e4_schema") not in (8, 9) or not w.actions[Action.LIMIT].isEnabled():
+        if w.identity.get("e4_schema") not in (8, 9, 10) or not w.actions[Action.LIMIT].isEnabled():
             return
         try:
             value = number(self.request, 1, 30)
@@ -70,7 +70,7 @@ class MotionLimit(QWidget):
 
     def refresh(self, status, sample):
         master = self.source
-        active = self.w.identity.get("e4_schema") in (8, 9)
+        active = self.w.identity.get("e4_schema") in (8, 9, 10)
         if master is not self:
             self.apply.setEnabled(active and master.apply.isEnabled())
         e = status.get("e4", {})

@@ -1,0 +1,16 @@
+1b4ec5b783e22943682a1f5714a6a8c32d938dcb test(e4): reproduce PR123 R5 Appendix C on app26 and lock the R4 input ledger
+c8a7e678fdf77dbe46b4850549d477670617c70a test(e4): score motion through withdrawal independently and bound coast with effective cogging
+635875fa9320379e34ee1966ab254333b35143b3 fix(studio): keep PWM startup failures separate and merge repeated latch readbacks
+eb890afea68de46cf58898df38d8b1fb643d410e test(e4): retain failed prototype and freeze independent non-grid confirmation
+8df80562a1e7c74300622a648f3cd0f569eed4e2 fix(e4): couple signed holdout excitation to common-mode corrected response energy
+5fe7d089fce08040ecf506d8cbb459a439322618 build(e4): pair model 1.190 Cortex-R sources and window receipts with d6 package27
+59cba4710166eb88de6a83864e93f0a4391d7e69 feat(studio): identify app27, retain app26 history and exercise actual six-window IRQs
+989c488b165798bfc728a3b8d6e16d02ec25c3dc test(e4): verify abort on the active pulse and retime raw and mapped AXI receipts
+ac6564e019163bff5d94a5c3bf988636b4f4bdd6 test(e4): preserve five app27 mirror takeovers under one-count coast errors
+644beb2f897075a1ef8f5b286f811cfda17afdec fix(e4): average the existing unpowered coast symmetrically before validation
+bac1925077324e89b62eb72f7aa95d12ac3bff52 build(e4): export Cortex-R 1.191 and record rounded mean at the last sample
+2ab4f156c8887783964508dcf0c0cf75da3fa2eb feat(studio): pair app27b and keep rejected app27 read-only
+6835e83fd59c5beee6c76fc9ac6ee8e9619a4cc5 test(e4): compare 22252 formal trajectories, braking and count sensitivity across packages
+579785a6399355fc11f93a947d184a7150abdefe test(e4): assert one ACK per guard IRQ at all original and shifted pulse cuts
+367604ce4cc3db9dc8b7de282e0eb93e6ffcf49d test(e4): include all six probe arrays in the full-width sample bound
+f6d8c09c8236f614ffb8fff0deadb6f954dd5ba7 docs(e4): record PR123 R5 counterexamples, acceptance, pairing and residual risks

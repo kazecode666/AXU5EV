@@ -42,9 +42,9 @@ class E4(Direct):
         expected = getattr(self, "build_commit", None) or fixture_commit()
         assert v["firmware_commit"] == v["a53_commit"] == v["r5_commit"] == expected
         print("HOST A53", v["a53_commit"], "R5F", v["r5_commit"])
-        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x45340009
+        assert v["u_q24"] == 51200 and v["e4_abi"] == 0x4534000a
         assert v["pl_interface_id"] == 0x45345006
-        assert v["e4_schema"] == 9 and v["application_id"] == 0x45344109
+        assert v["e4_schema"] == 10 and v["application_id"] == 0x4534410a
         assert v["build_id"] == "mbdl4-e4-unified-4" and v["trip_ready"] is cfg["values"]["trip_ready"]
         c = self.c
         c.fixture_e4_bus(0)
@@ -219,7 +219,19 @@ class E4(Direct):
             self.cmd(14)
             advance(10, 6)
             self.cmd(6)
-            advance(42500, 8)
+            timing = json.loads((run / "motor.json").read_bytes())["values"]["probe_timing"]
+            advance(timing["done"] + 500, 8)
+            assert "probe" not in self.request("drive-heartbeat")["e4"]
+            full = self.request("status")["e4"]
+            probe = full["probe"]
+            assert full["flags"] & 128 and full["angle_switched"] and full["alignment_exit_ok"]
+            assert probe["seen"] == 63 and not probe["error"] and probe["path"] > 0
+            assert len(probe["windows"]) == 6 and probe["bias"] != 0
+            start = probe["windows"][0]
+            for i, window in enumerate(probe["windows"]):
+                delay = i * timing["period"]
+                assert window[2] - start[2] == delay * 500 and window[3] - start[3] == delay
+            print("PROBE", json.dumps(probe))
             self.request("an706-bus", 29, 7, 0, 0, error="NOT_READY")
             run_mode(2, 8)
             self.cmd(17)

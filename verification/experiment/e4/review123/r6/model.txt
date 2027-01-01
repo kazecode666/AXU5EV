@@ -1,0 +1,19 @@
+Model version 1.192. Source match = 1.
+        1200         236          20          95         205          10         120        4800        7200
+
+separation 4.826858781 -> 68.760689448 deg
+old/new q A*tick 53.200 28.500, peaks 0.460434577 0.490407993 -> 0.460434577
+old and new measurements are NOT interchangeable
+96001 word 0 R1 95.714300000 95.714300000 normalized scores 0.968137074 5.003024485 pass 1 0
+96002 word 0 R1 95.714300000 95.714300000 normalized scores 0.968137074 5.003024485 pass 1 0
+2045 word 0 R1 131.095238100 131.095238100 normalized scores 1.221428628 2.935871617 pass 0 0
+2045 word 1 R1 132.095238100 131.142857148 normalized scores 1.621970394 2.938421940 pass 0 0
+2045 word 2 R1 129.095238100 131.000000005 normalized scores 0.591000662 2.930779512 pass 1 0
+2045 word 3 R1 131.142857148 131.142857148 normalized scores 1.239212132 2.938421940 pass 0 0
+contract word 0 delta 0.000000000000 rawP0 0 gap 100 verdict 0
+contract word 1 delta 0.047619047619 rawP0 0 gap 100 verdict 0
+contract word 2 delta -0.095238095238 rawP0 1 gap 99 verdict 9
+contract word 3 delta 0.047619047619 rawP0 0 gap 100 verdict 0
+PASS formula, coefficients, raw boundary and decision checks
+locked 0 frames 8210 references 8 max_abs 0 done 1
+locked 1 frames 8210 references 8 max_abs 0 done 0

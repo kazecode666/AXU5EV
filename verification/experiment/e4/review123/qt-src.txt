@@ -1,0 +1,9 @@
+PySide2 5.15.16, Qt 5.15.15, offscreen
+source: charts.py:531-534, workspace.py:358
+FAIL old-owner / reopen round=2 RuntimeError: Internal C++ object (PySide2.QtWidgets.QAction) already deleted. items=['最大化波形 / 还原', '恢复当前片段', '导出当前视野…']
+FAIL old-owner / 4->3->2 round=2 RuntimeError: Internal C++ object (PySide2.QtWidgets.QAction) already deleted. items=['最大化波形 / 还原', '恢复当前片段', '导出当前视野…']
+FAIL source / reopen round=2 RuntimeError: Internal C++ object (PySide2.QtWidgets.QAction) already deleted. items=['最大化波形 / 还原', '恢复当前片段', '导出当前视野…']
+FAIL source / 4->3->2 round=2 RuntimeError: Internal C++ object (PySide2.QtWidgets.QAction) already deleted. items=['最大化波形 / 还原', '恢复当前片段', '导出当前视野…']
+PASS stable-owner / reopen rounds=10 order=(3, 12, 1, 2)
+PASS stable-owner / 4->3->2 rounds=10 order=(3, 2, 12, 1)
+exit=1

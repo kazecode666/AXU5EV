@@ -282,6 +282,9 @@ void ax04b_model_run(const Ax04bFeedback *feedback, const Ax04bCommand *command,
     result->position_ran = position && result->speed_ran && dw->pos_cnt_z_DSTATE == 0;
     result->position_enabled = dw->Position_Loop_EN != 0;
     result->speed_pi_reset = result->speed_ran && dw->PI_Reset_EN;
+    _Static_assert(sizeof(dw->probe) == 26 * sizeof(double), "R3 chart evidence");
+    result->probe = dw->probe;
+    result->probe_frame = dw->k0 >= 1 && dw->k0 <= MC_ALIGN_N ? (uint32_t)dw->k0 : 0;
     result->loop_observation = y->loop_observation;
     result->loop_q = dw->PI_Reset_Output;
     result->loop_delta = dw->UnitDelay_DSTATE;

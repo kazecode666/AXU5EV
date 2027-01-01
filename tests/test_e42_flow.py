@@ -687,7 +687,7 @@ class Flow(unittest.TestCase):
             until(lambda: w.latest["e4"]["state"] == 11)
             self.assertEqual(w.latest["e4"]["first_detail"], 12)
             self.assertFalse(a.applied or a.bus.draft or list((w.library.root / "CH5标定").glob("*.json")))
-            print("PASS app23 rejected G24+1, unsaved", flush=True)
+            print("PASS", w.profile_badge.text(), "rejected G24+1, unsaved", flush=True)
             return
         until(lambda: not a.operation and a.applied and a.applied.mask == 23)
         samples(2)
@@ -721,7 +721,7 @@ class Flow(unittest.TestCase):
         w.identity = current
         e.refresh()
         self.assertTrue(w.actions[Action.PREPARE].isEnabled())
-        print("PASS app23", case, f"mask=23 version=3 G24={gain} B16={bias} PREPARE ready", flush=True)
+        print("PASS", w.profile_badge.text(), case, f"mask=23 version=3 G24={gain} B16={bias} PREPARE ready", flush=True)
         if case not in ("correct", "modes", "fault", "motion", "servo"):
             return
         confirm(w.actions[Action.PREPARE])
@@ -914,10 +914,10 @@ class Flow(unittest.TestCase):
         print("Output", root, flush=True)
         # Use the actual dual build identity only with its exact firmware sources.
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5/motor_control", "firmware/r5/ethernet", "generated/experiment/e4_04"], cwd=ROOT, check=True)
+                        "firmware/r5/motor_control", "firmware/r5/ethernet", "generated/experiment/e4_11"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23")))
+                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package28")))
         if delivery:
             target = root / "records/CH5标定/待下发/P3.json"
             target.parent.mkdir(parents=True)
@@ -1077,9 +1077,9 @@ class Flow(unittest.TestCase):
                 if source:
                     self.prepare_sources(w, target, source)
                 boots = w.identity["boot"], w.identity["net_boot"]
-                self.assertEqual(w.identity["application_id"], 0x45344109)
+                self.assertEqual(w.identity["application_id"], 0x4534410a)
                 self.assertEqual(w.identity["pl_interface_id"], 0x45345006)
-                self.assertEqual(w.identity["e4_schema"], 9)
+                self.assertEqual(w.identity["e4_schema"], 10)
                 self.assertTrue(w.identity["trip_ready"])
                 self.assertNotIn(Action.PRECHARGE, w.actions)
                 w.library.name.setText("电压开环单相保护" if delivery == "fault" else

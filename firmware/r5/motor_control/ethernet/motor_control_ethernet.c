@@ -996,7 +996,7 @@ static const char *dispatch_control(Response *response, const char *verb, const 
 #ifdef E4_CONTROL
         append(response, ",\"firmware_commit\":\"" E4_COMMIT "\",\"a53_commit\":\"" E4_COMMIT
             "\",\"r5_commit\":\"%s\",\"u_q24\":%u,\"e4_abi\":%u", view.r5_commit, MC_U_Q24, RO_ABI);
-        append(response, ",\"e4_schema\":9,\"trip_ready\":%s,\"trip_q24\":%u,"
+        append(response, ",\"e4_schema\":10,\"trip_ready\":%s,\"trip_q24\":%u,"
             "\"protection_source\":\"" MC_PROTECTION_SOURCE "\","
             "\"protection_record\":\"" MC_PROTECTION_RECORD "\"",
             MC_TRIP_READY ? "true" : "false", MC_TRIP_Q24);
@@ -1258,6 +1258,19 @@ static const char *dispatch(Response *response, const char *verb, const char *ar
     else
         write_task(response, e);
     if (!brief) write_evidence(response, e);
+    if (strcmp(verb, "drive-heartbeat") && (e->align_frames || e->probe.error)) {
+        const E4Probe *p = &e->probe;
+        append(response, ",\"probe\":{\"seen\":%u,\"error\":%u,\"low\":%" PRId32
+            ",\"high\":%" PRId32 ",\"path\":%" PRId32, (unsigned)p->seen, (unsigned)p->error,
+            p->low, p->high, p->path);
+        REAL_FIELD(p, theta);
+        REAL_FIELD(p, bias);
+        append(response, ",\"windows\":[");
+        for (unsigned i=0; i<6; ++i)
+            append(response, "%s[%" PRId32 ",%" PRId32 ",%" PRIu32 ",%" PRIu32 "]",
+                i ? "," : "", p->count[i], p->response[i], p->sample[i], p->version[i]);
+        append(response, "]}");
+    }
     append(response, "}");
 #endif
     if (view.result.pc == pc_id)

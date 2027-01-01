@@ -15,7 +15,7 @@ def measurement_profile(identity, chain):
     if not isinstance(chain, str):
         raise ValueError("测量链标识无效")
     if (not isinstance(identity, dict) or identity.get("build_id") != E4_BUILD
-            or identity.get("application_id") != {8: APP22_ID, 9: E4_APP}.get(identity.get("e4_schema")) or identity.get("pl_interface_id") != E4_PL
+            or identity.get("application_id") != {8: APP22_ID, 10: E4_APP}.get(identity.get("e4_schema")) or identity.get("pl_interface_id") != E4_PL
             or not matched(identity)):
         raise ValueError("请先核对当前配套工程")
     keys = ("application_id", "pl_interface_id", "e4_abi", "e4_schema", "pl_hash", "params", "firmware_commit")

@@ -1,0 +1,99 @@
+E4 host, package23, GCC 14.2.0, tests/test_e4_control.py exit=0
+cases current cycle drop- drop+ exit-speed- exit-speed five-modes guard-0-current guard-0-disconnect guard-0-feedback guard-0-p0 guard-0-reset guard-0-stop guard-0-travel guard-1-current guard-1-disconnect guard-1-feedback guard-1-p0 guard-1-reset guard-1-stop guard-1-travel guard-2-current guard-2-disconnect guard-2-feedback guard-2-p0 guard-2-reset guard-2-stop guard-2-travel guard-3-current guard-3-disconnect guard-3-feedback guard-3-p0 guard-3-reset guard-3-stop guard-3-travel hard- hard+ hold- hold+ invalid lost ptp-fault ptp-loss ptp-stop r5-current reset-loss reset-stop reset-timeout rise- rise+ servo-abort servo-cold+500 servo-current servo-handoff- servo-handoff+ servo-invalid servo-pause servo-position servo-ready-500 servo-reentry servo-speed speed-over- speed-over+ speed-run speed-run+ stage stop switch- switch+ trace travel trip-stop
+guard-0-stop n=10 first=0 armed=0 io=0 aligned=0
+guard-0-disconnect n=10 first=0 armed=0 io=0 aligned=0
+guard-0-feedback n=10 first=15 armed=0 io=0 aligned=0
+guard-0-travel n=10 first=12 armed=0 io=0 aligned=0
+guard-0-current n=10 first=13 armed=0 io=0 aligned=0
+guard-0-p0 n=10 first=18 armed=0 io=0 aligned=0
+guard-0-reset n=10 first=6 armed=0 io=0 aligned=0
+guard-1-stop n=39990 first=0 armed=0 io=0 aligned=0
+guard-1-disconnect n=39990 first=0 armed=0 io=0 aligned=0
+guard-1-feedback n=39990 first=15 armed=0 io=0 aligned=0
+guard-1-travel n=39990 first=12 armed=0 io=0 aligned=0
+guard-1-current n=39990 first=13 armed=0 io=0 aligned=0
+guard-1-p0 n=39990 first=18 armed=0 io=0 aligned=0
+guard-1-reset n=39990 first=6 armed=0 io=0 aligned=0
+guard-2-stop n=41000 first=0 armed=0 io=0 aligned=0
+guard-2-disconnect n=41000 first=0 armed=0 io=0 aligned=0
+guard-2-feedback n=41000 first=15 armed=0 io=0 aligned=0
+guard-2-travel n=41000 first=12 armed=0 io=0 aligned=0
+guard-2-current n=41000 first=13 armed=0 io=0 aligned=0
+guard-2-p0 n=41000 first=18 armed=0 io=0 aligned=0
+guard-2-reset n=41000 first=6 armed=0 io=0 aligned=0
+guard-3-stop n=41999 first=0 armed=0 io=0 aligned=0
+guard-3-disconnect n=41999 first=0 armed=0 io=0 aligned=0
+guard-3-feedback n=41999 first=15 armed=0 io=0 aligned=0
+guard-3-travel n=41999 first=12 armed=0 io=0 aligned=0
+guard-3-current n=41999 first=13 armed=0 io=0 aligned=0
+guard-3-p0 n=41999 first=18 armed=0 io=0 aligned=0
+guard-3-reset n=41999 first=6 armed=0 io=0 aligned=0
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=1 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=1 sent=1 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=1 sent=1 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=1 sent=1 flags=3a ref=0/0
+PASS servo-current 7->3->7->0
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=2 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=2 sent=2 flags=3a ref=0/0
+PASS servo-speed 7->3->7->0
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=3 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+PASS servo-position 7->3->7->0
+PASS servo-cold+500 state=7 PWM=63 reason=0
+PASS servo-ready-500 state=9 PWM=63 reason=0
+PASS servo-handoff+ first RUN=21633500 speed=100000
+PASS servo-handoff- first RUN=21633500 speed=-100000
+handoff 0 frame=42000 state=7 stage=15 adopted=4 sent=4 flags=3a ref=0/0
+handoff 1 frame=42000 state=7 stage=15 adopted=4 sent=3 flags=3a ref=0/0
+handoff 2 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+handoff 3 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+handoff 4 frame=42000 state=9 stage=15 adopted=3 sent=3 flags=3a ref=0/0
+PASS position reentry, x=0.140 v_ref=-0.100
+PASS five-modes frames=72724 ACK=72724 commits=71364 fault=0
+PASS reset-timeout writes=1 toggle=1 reason=23 fault=13 sample=2556500 outputs=0
+PASS reset-stop writes=1 toggle=1 reason=0 fault=0 sample=0 outputs=0
+PASS reset-loss writes=1 toggle=1 reason=23 fault=0 sample=56500 outputs=0
+PASS Trace count=256 valid=256 missed=0 span=1275000 ticks
+ALIGN frame=1265 state=1 Id_ref=0 Iq_ref=0 fixed_angle=1 offered=13 applied=12
+ALIGN frame=11265 state=2 Id_ref=0.5 Iq_ref=0 fixed_angle=1 offered=10013 applied=10012
+ALIGN frame=41265 state=3 Id_ref=0.5 Iq_ref=0 fixed_angle=1 offered=40013 applied=40012
+ALIGN frame=42266 state=3 Id_ref=0.24975 Iq_ref=0 fixed_angle=1 offered=41014 applied=41013
+ALIGN frame=43265 state=4 Id_ref=0 Iq_ref=0 fixed_angle=0 offered=42013 applied=42012
+PASS cycle state=0 reason=0 frame=52583
+PASS lost 5000 frames
+PASS stop state=0 reason=0 frame=44970
+PASS stage state=11 reason=18 frame=1268
+PASS invalid state=11 reason=19 frame=1268
+PASS rise+ state=7 reason=0 frame=1270
+PASS rise- state=7 reason=0 frame=1270
+PASS hold+ state=7 reason=0 frame=11270
+PASS hold- state=7 reason=0 frame=11270
+PASS drop+ state=7 reason=0 frame=41270
+PASS drop- state=7 reason=0 frame=41270
+PASS switch+ state=7 step=4 peak=100000 sample=21633000 trip=0
+PASS switch+ state=10 reason=0 frame=43266
+PASS switch- state=7 step=4 peak=-100000 sample=21633000 trip=0
+PASS switch- state=10 reason=0 frame=43266
+PASS exit-speed state=10 step=2 peak=100000 sample=634000 trip=1
+PASS exit-speed state=11 reason=14 frame=1268
+PASS exit-speed- state=10 step=2 peak=-100000 sample=634000 trip=1
+PASS exit-speed- state=11 reason=14 frame=1268
+PASS speed-over+ speed 99.8, trip=100200 um/s sample=22386000
+PASS speed-over- speed 99.8, trip=-100200 um/s sample=22386000
+PASS trip-stop state=0 reason=0 frame=1267
+PASS speed-run trip=-100000 um/s
+PASS speed-run+ trip=100000 um/s
+PASS travel state=11 reason=12 frame=1269
+PASS ptp-stop phase=4 cycles=0 reason=0
+PASS ptp-fault phase=4 cycles=0 reason=13
+PASS ptp-loss phase=4 cycles=0 reason=11
+PASS current state=0 reason=0 frame=1275
+PASS r5-current state=11 reason=13 frame=1268
+{"seconds": 60, "wall": 3.3945849000001544, "max_host_gap_ms": 6.448999999975058, "max_irq_gap_ms": 83.0, "max_sample_gap_ms": 103.0, "drive-heartbeat": {"count": 750, "bytes": [838, 841], "ms": [0.7571500000267406, 0.9630099998730656, 1.7197000001942797]}, "sample": {"count": 600, "bytes": [5518, 5534], "ms": [1.1537000000316766, 1.355929999908767, 1.6642000000501866]}, "diagnostics": {"count": 60, "bytes": [3844, 3862], "ms": [0.9950999999546184, 1.1848900000131835, 1.3143000001036853]}}

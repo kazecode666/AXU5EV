@@ -6,7 +6,8 @@ from pathlib import Path
 from scripts.motor_control_client import E4_BUILD, E4_PREVIOUS, e4_firmware_matches
 
 APP22_ID = 0x45344108
-E4_APP = 0x45344109
+APP23_ID = 0x45344109
+E4_APP = 0x4534410a
 E4_PL = 0x45345006
 D5_FIRMWARE = "2503e940db4b74a96966135b581ac57afabb230a"
 APP17 = "090ed6fa8052e39fbe80bfa543312b73a9924d12"
@@ -15,10 +16,18 @@ APP19 = "d88ea3505d60251519f0230f2ca9dc41d243da0a"
 APP20 = "0aa9b1a9f260bcc5fd472bfcfe270356020a4e67"
 APP21 = "ea188a7eef1a9214c0ab398f3c9712e212ff87b1"
 APP23_PR122 = "72feabbfedeeb6673bf7cc138ebde0d4a9fd70a3"
-ALIGNMENT_FIRMWARE = "ae7901f72908a1dfedb86450e78908234f4e22a1"
+APP24 = "a1f048262163b389c04797ef97283f09e3eb2ac8"
+APP24B = "709bf5f0c4a33bf40860f6ad9aa734266adbcf12"
+APP25 = "ff7b20d84c876bdec1fab5e03aa20cbfe7162e38"
+ALIGNMENT_FIRMWARE = "ae70aeceda58f8514a8bcae6d40e9547e5ceaae5"
+APP27B = "bac1925077324e89b62eb72f7aa95d12ac3bff52"
+APP27 = "5fe7d089fce08040ecf506d8cbb459a439322618"
+APP26 = "e355b940b737e134613129c94f97719f321dc3e8"
+APP25B = "ed4d41f20b35207669e7789373edcdacd4e124a8"
+APP23 = "ae7901f72908a1dfedb86450e78908234f4e22a1"
 APP22 = "53cdaa9f03974b63a6258ed91cf9253118076722"
 APP23_PR121 = "f8252c01d4f4b9c0d714dbf6dc955e1fb61c1761"
-EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, APP23_PR121, APP23_PR122, ALIGNMENT_FIRMWARE)
+EXIT_WARNING_FIRMWARE = (APP19, APP20, APP21, APP22, APP23_PR121, APP23_PR122, APP23, APP24, APP24B, APP25, APP25B, APP26, APP27, APP27B, ALIGNMENT_FIRMWARE)
 
 
 def load_config(path=Path(__file__).with_name("motor.json")):
@@ -34,6 +43,13 @@ CONFIG = load_config()
 
 
 E4_CONFIG = None
+APP27B_CONFIG = load_config(Path(__file__).with_name("e4_motor_app27b.json"))
+APP27_CONFIG = load_config(Path(__file__).with_name("e4_motor_app27.json"))
+APP26_CONFIG = load_config(Path(__file__).with_name("e4_motor_app26.json"))
+APP25B_CONFIG = load_config(Path(__file__).with_name("e4_motor_app25b.json"))
+APP25_CONFIG = load_config(Path(__file__).with_name("e4_motor_app25.json"))
+APP24_CONFIG = load_config(Path(__file__).with_name("e4_motor_app24b.json"))
+APP23_CONFIG = load_config(Path(__file__).with_name("e4_motor_app23.json"))
 APP22_CONFIG = load_config(Path(__file__).with_name("e4_motor_app22.json"))
 D5_CONFIG = load_config(Path(__file__).with_name("e4_motor_d5.json"))
 D4_CONFIG = load_config(Path(__file__).with_name("e4_motor_d4.json"))
@@ -47,9 +63,30 @@ def config_for(info):
         return CONFIG
     if info.get("e4_schema") == 8:
         return APP22_CONFIG
+    if info.get("e4_schema") == 9:
+        return APP23_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") in (APP24, APP24B):
+        return APP24_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP25:
+        return APP25_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP25B:
+        return APP25B_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP26:
+        return APP26_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP27:
+        return APP27_CONFIG
+    if info.get("e4_schema") == 10 and info.get("firmware_commit") == APP27B:
+        return APP27B_CONFIG
     if E4_CONFIG is None:
         E4_CONFIG = load_config(Path(__file__).with_name("e4_motor.json"))
     return E4_CONFIG
+
+
+def alignment_timing(commit):
+    if commit == ALIGNMENT_FIRMWARE:
+        return config_for(dict(build_id=E4_BUILD, e4_schema=10))["values"]["probe_timing"]
+    # Archived schema 10 uses the old chart boundaries, including app27b.
+    return dict(period=10000, latch=30000, done=42000)
 
 
 def matched(info):
@@ -66,8 +103,21 @@ def matched(info):
     return all(info.get(k) == cfg[v] for k, v in (("params", "fingerprint"), ("pl_hash", "pl_hash")))
 
 
+def build_label(info):
+    # A readable archived pair does not confer PREPARE authority.
+    names = {(8, APP22_ID, APP22): "app22", (9, APP23_ID, APP23): "app23",
+             (10, E4_APP, APP24): "app24（中间版）", (10, E4_APP, APP24B): "app24b",
+             (10, E4_APP, APP25): "app25（中间版）", (10, E4_APP, APP25B): "app25b",
+             (10, E4_APP, APP26): "app26", (10, E4_APP, APP27): "app27（中间版）",
+             (10, E4_APP, APP27B): "app27b", (10, E4_APP, ALIGNMENT_FIRMWARE): "app28"}
+    key = (info.get("e4_schema"), info.get("application_id"), info.get("firmware_commit"))
+    if info.get("build_id") == E4_BUILD and info.get("pl_interface_id") == E4_PL and matched(info):
+        return names.get(key, "E4 未知版本")
+    return "E4 配套未核实"
+
+
 def power_ready(info):
-    pair = {8: (APP22_ID, APP22), 9: (E4_APP, ALIGNMENT_FIRMWARE)}
+    pair = {8: (APP22_ID, APP22), 10: (E4_APP, ALIGNMENT_FIRMWARE)}
     return (info.get("build_id") == E4_BUILD
             and (info.get("application_id"), info.get("firmware_commit")) == pair.get(info.get("e4_schema"))
             and info.get("pl_interface_id") == E4_PL and info.get("trip_ready") is True
@@ -95,6 +145,9 @@ def describe(confirmed, cfg=CONFIG):
              "simulation/MotorControl/init_params.m  ·  电流按峰值标示",
              "增益是名义值，实际通道和零偏请查设备状态。", cfg["fingerprint"]]
     values = cfg["values"]
+    if timing := values.get("probe_timing"):
+        lines.append(f"四方向微动 · 每窗 {timing['period']} 拍 · 锁角 {timing['latch']} 拍 · 共 {timing['done']} 拍")
+        lines.append("rise_n、hold_n、fall_n 分别为首窗、其余辨识窗和校验段的拍数。")
     if values.get("protection_source") == "e4-design-v1":
         lines.append("simulation/MotorControl/e4.json · 工程初值，预充由操作者现场判断")
         if "v_max" in values:

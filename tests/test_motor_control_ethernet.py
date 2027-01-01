@@ -25,7 +25,7 @@ from run_r5_runtime_test import BSP, local_main
 def fixture_commit():
     # Mirror the firmware build identity independently of Qt/documentation commits.
     inputs = ["firmware/a53_ro", "firmware/r5/motor_control", "firmware/r5/ethernet",
-              "generated/experiment/e4_04", "scripts/a53_ro.py", "scripts/e4_pair.py",
+              "generated/experiment/e4_11", "scripts/a53_ro.py", "scripts/e4_pair.py",
               "scripts/e4_params.py", "scripts/motor_control_build.py", "simulation/MotorControl/params.py"]
     commit = subprocess.check_output(["git", "log", "-1", "--format=%H", "--", *inputs],
                                      cwd=ROOT, text=True).strip()
@@ -84,7 +84,7 @@ def build_fixture(compiler, output, mode, timing=False, *, qep=False, nominal=Fa
                     f"-DAX04B_BUILD_MODE={mode}",
                     *([f"-DE3_PROFILE={e3}"] if e3 else []),
                     *(["-DE4_CONTROL=1", "-DE4_SOURCE_GIT=" + fixture_commit()] if e4 else []),
-                    f"-DAX04B_APPLICATION_ID={0x45344109 if e4 else 0x45334100 + e3 if e3 else 0x4158520d if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
+                    f"-DAX04B_APPLICATION_ID={0x4534410a if e4 else 0x45334100 + e3 if e3 else 0x4158520d if mbdl4 else 0x41585208 if preview else 0x41585207 if unified else 0x41585206 if nominal else 0x41585205}u",
                     "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                     "-fno-fast-math", "-ffp-contract=off", "-shared", *exports,
                     *(f"-I{folder}" for folder in (output, firmware, service, transport, generated,

@@ -308,7 +308,7 @@ class PositionPage(QWidget):
 
     def refresh(self):
         w = self.w
-        active = w.identity.get("e4_schema") in (8, 9)
+        active = w.identity.get("e4_schema") in (8, 9, 10)
         status = w.fresh_status() if active else {}
         sample = w.e4.fresh_sample() if active else {}
         e = status.get("e4", {})

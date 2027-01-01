@@ -122,7 +122,7 @@ class LoopTuning(QWidget):
         identity = self.w.identity
         self.note = ""
         self.populate(self.defaults)
-        if identity.get("e4_schema") != 9 or identity.get("read_only") or not power_ready(identity):
+        if identity.get("e4_schema") != 10 or identity.get("read_only") or not power_ready(identity):
             return
         self.update_key()
 

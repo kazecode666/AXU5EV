@@ -1,0 +1,20 @@
+Shutting down Vitis server running on port '13031'
+E4 FOC inputs 28/28 plus d5 connections and both IP synthesis defines match E4_CONTROL E4_I_TRIP_Q24=25165824 E4_U_Q24=51200 MC_HASH=968149401 MC_ID=8388608 MC_IQ=20132659
+E4 ADC trip + CH5 323-bit frame, relay path, manual PS permit (no external precharge input)
+E4 ADC and bus skew slack (ns) {'adc_input_max': 9.648, 'adc_input_min': 18.547, 'adc_output_max': 1.495, 'adc_output_min': 3.226, 'bus_skew': 9.163}
+E4 hardware, J15 25/25 J16 16/16 {'WNS': 0.68, 'WHS': 0.009, 'WPWS': 4.0} {'bit': 'c533ea12495f9c11de03d20766d125409d667576b836e4f41a1148154a504c84', 'xsa': '29b21c1a85d10cbed094b4a4ce2b0e79fe57baefdbe6ef089d504c44ba30329d', 'ltx': 'e2728aee33dd5be23f3b9c306cb2cd8b7bfb4a4ea3d748b6e48c9855a9e5a051'}
+E4 Auto + Manual, matched BIT, FSBL and ELF paths
+E4 firmware source ae70aeceda58f8514a8bcae6d40e9547e5ceaae5
+E4 imports verified network 4 compilation units
+E4 imports verified control 8 compilation units
+E4 identity 65ca771ac41125301a2c9085541b1dcd8b8fa8ee3bc0aa12731bd6d6c78ea49e PL 968149401 trip_ready True
+network 0x10000000 0x100369c0
+network 0x10200000 0x10851380
+network loaded commit ae70aeceda58f8514a8bcae6d40e9547e5ceaae5
+AArch64 0x10000000 f8b1563d0d961422667b23062c2b9bc4e71cf5a723c23838a516a034e499025b
+control 0x0 0x7d8
+control 0x100000 0x1ba530
+control loaded commit ae70aeceda58f8514a8bcae6d40e9547e5ceaae5
+ARM 0x3c 3f091a1d844529fa0bd5d5689f0620e01ff276f0145841a3160a2d7712bc4ae3
+E4 manifest D:\Project\AXU5EV\.runtime\e4\d6\app28\manifest.json 5ed3b7ecf310fe6742fa60da62dac37356d99abcda53699cdf85be97fd09e516
+PASS

@@ -1,0 +1,12 @@
+{
+  "period": 1200,
+  "ramp": 20,
+  "width": 95,
+  "observe": 205,
+  "half": 10,
+  "quiet": 120,
+  "p0": 236,
+  "finish": 451,
+  "latch": 4800,
+  "done": 7200
+}

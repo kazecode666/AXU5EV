@@ -151,7 +151,7 @@ class Handshake(unittest.TestCase):
         root = ROOT / ".runtime/pr120" / uuid.uuid4().hex
         root.mkdir(parents=True)
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5", "generated/experiment/e4_04"], cwd=ROOT, check=True)
+                        "firmware/r5", "generated/experiment/e4_11"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
                                 run=Path(os.environ["E4_PACKAGE"]))
@@ -206,10 +206,10 @@ class Handshake(unittest.TestCase):
         print("Output", root, flush=True)
         from scripts.motor_control_studio.parameters import ALIGNMENT_FIRMWARE, power_ready
         subprocess.run(["git", "diff", "--exit-code", ALIGNMENT_FIRMWARE, "--", "firmware/a53_ro",
-                        "firmware/r5", "generated/experiment/e4_04"], cwd=ROOT, check=True)
+                        "firmware/r5", "generated/experiment/e4_11"], cwd=ROOT, check=True)
         with patch("test_motor_control_ethernet.fixture_commit", return_value=ALIGNMENT_FIRMWARE):
             lib = build_fixture(native_compiler(), root, 3, unified=True, mbdl4=True, e2=True, e4=True,
-                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23")))
+                                run=Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package28")))
         settings = QSettings(str(root / "isolated.ini"), QSettings.Format.IniFormat)
         settings.setValue("experimentRoot", str(root / "records"))
         replies = []

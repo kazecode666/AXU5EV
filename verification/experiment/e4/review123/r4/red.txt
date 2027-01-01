@@ -1,0 +1,340 @@
+group N candidate NC unknown scored TP FP TN FN reverse accepted/N
+normal 228 228 0 0 228 228 0 0 0 0 228/228
+abs_deg_p50_p95_max 4.590010993565 11.7324969627 13.1048640951 min_cos 0.973956722326 offset_span_path_vmax_imax_exit_coast 2.72940616 3.35453718 3.98653037 29.2381973 0.5 0.0 4.1142647
+stress 608 24 584 24 0 0 0 0 0 0 0/608
+fault0 12 12 0 0 12 12 0 0 0 0 12/12
+abs_deg_p50_p95_max 1.88776996619 1.98587144318 1.98587144318 min_cos 0.999399402495 offset_span_path_vmax_imax_exit_coast 0.67584405 0.98960206 1.30336007 15.514883 0.5 0.0 0.7255513
+fault1 8 8 0 0 8 0 0 8 0 0 0/8
+fault2 8 8 0 0 8 0 0 8 0 0 0/8
+fault3 8 0 8 0 0 0 0 0 0 0 0/8
+fault4 844 260 584 0 260 0 0 260 0 0 0/844
+fault5 8 0 8 0 0 0 0 0 0 0 0/8
+fault6 844 260 584 0 260 0 0 260 0 0 0/844
+fault7 8 8 0 8 0 0 0 0 0 0 0/8
+fault8 8 8 0 0 8 8 0 0 0 0 8/8
+abs_deg_p50_p95_max 1.3109004303735001 1.83490116679 1.83490116679 min_cos 0.999487241374 offset_span_path_vmax_imax_exit_coast 0.64792683 0.95318547 1.2584441 15.2855462 0.5 0.0 0.6946921
+fault9 8 8 0 6 2 2 0 0 0 0 2/8
+abs_deg_p50_p95_max 0.4684103600869 0.918377294902 0.918377294902 min_cos 0.999871543017 offset_span_path_vmax_imax_exit_coast 0.20934586 0.24730739 0.60158877 9.8858439 0.5 0.0 0.2245864
+fault10 8 8 0 0 8 8 0 0 0 0 8/8
+abs_deg_p50_p95_max 1.4004699725999998 4.29881217204 4.29881217204 min_cos 0.997186687733 offset_span_path_vmax_imax_exit_coast 1.93431686 1.96553489 2.26523639 18.8039382 0.5 0.0 1.9343169
+fault11 8 8 0 8 0 0 0 0 0 0 0/8
+fault12 8 8 0 0 8 8 0 0 0 0 8/8
+abs_deg_p50_p95_max 4.342855153485 7.50976933077 7.50976933077 min_cos 0.991422591334 offset_span_path_vmax_imax_exit_coast 0.68200271 0.99576748 1.30953224 15.5147201 0.5 0.0 0.7335352
+fault13 8 8 0 0 8 8 0 0 0 0 8/8
+abs_deg_p50_p95_max 1.2474603180194999 1.88325367379 1.88325367379 min_cos 0.999459863799 offset_span_path_vmax_imax_exit_coast 0.67306219 0.98682696 1.30059173 15.5147201 0.5 0.0 0.7223315
+fault14 8 0 8 0 0 0 0 0 0 0 0/8
+fault15 8 8 0 0 8 0 0 8 0 0 0/8
+fault16 16 16 0 0 16 16 0 0 0 0 16/16
+abs_deg_p50_p95_max 1.211445741553 1.88846981107 1.88846981107 min_cos 0.999456867844 offset_span_path_vmax_imax_exit_coast 0.67362752 0.98739229 1.30115705 15.5147201 0.5 0.0 0.7229902
+fault17 16 16 0 0 16 16 0 0 0 0 16/16
+abs_deg_p50_p95_max 1.211445741553 1.88846981107 1.88846981107 min_cos 0.999456867844 offset_span_path_vmax_imax_exit_coast 0.67362752 0.98739229 1.30115705 15.5147201 0.5 0.0 0.7229902
+shift1 395 395 0 29 366 37 0 329 0 0 37/395
+abs_deg_p50_p95_max 9.11909390252 21.1101522565 22.1206917558 min_cos 0.9263927011 offset_span_path_vmax_imax_exit_coast 1.07060902 1.07060902 1.69582418 20.8437852 0.5 0.0 1.1968148
+shift19 395 395 0 33 362 33 0 329 0 0 33/395
+abs_deg_p50_p95_max 8.11193930224 16.8823983583 17.8895901807 min_cos 0.951650230452 offset_span_path_vmax_imax_exit_coast 1.00053415 1.31429892 1.62806369 19.8607016 0.5 0.0 1.1109755
+shift34 395 395 0 32 363 34 0 329 0 0 34/395
+abs_deg_p50_p95_max 8.49852740809 18.1135010672 19.1042127104 min_cos 0.944924850689 offset_span_path_vmax_imax_exit_coast 1.01330006 1.30473103 1.60937705 20.1600342 0.5 0.0 1.1284061
+shift39 395 395 0 33 362 33 0 329 0 0 33/395
+abs_deg_p50_p95_max 8.11193929488 16.8823983555 17.8895901779 min_cos 0.951650230467 offset_span_path_vmax_imax_exit_coast 1.00053415 1.31429892 1.62806369 19.8607016 0.5 0.0 1.1109755
+shift59 395 395 0 29 366 37 0 329 0 0 37/395
+abs_deg_p50_p95_max 9.11909390474 21.1101522588 22.1206917582 min_cos 0.926392701085 offset_span_path_vmax_imax_exit_coast 1.07060902 1.07060902 1.69582418 20.8437852 0.5 0.0 1.1968148
+extra9 1 1 0 0 1 0 0 1 0 0 0/1
+outer 456 456 0 0 456 0 0 456 0 0 0/456
+dense-normal 3600 3600 0 2 3598 3598 0 0 0 0 3598/3600
+abs_deg_p50_p95_max 6.62542399022 12.767572275 13.7016303007 min_cos 0.971542380585 offset_span_path_vmax_imax_exit_coast 0.91786414 1.21739444 1.51785025 18.7471662 0.5 0.0 1.0119693
+dense-light 3600 3600 0 0 3600 3600 0 0 0 0 3600/3600
+abs_deg_p50_p95_max 1.970893059125 9.87186409502 11.5150086264 min_cos 0.979872446581 offset_span_path_vmax_imax_exit_coast 2.72986965 3.35588565 3.98796978 29.2381973 0.5 0.0 4.1147143
+dense-heavy 3600 3600 0 14 3586 3586 0 0 0 0 3586/3600
+abs_deg_p50_p95_max 6.73930765427 11.7309120876 12.9704630245 min_cos 0.974485901506 offset_span_path_vmax_imax_exit_coast 0.47678579 0.70509757 0.93493219 11.3930491 0.5 0.0 0.5892192
+appendix 6 6 0 2 4 0 4 0 0 1 4/6
+abs_deg_p50_p95_max 18.08744535161 171.135701842 171.135701842 min_cos -0.98805607628 offset_span_path_vmax_imax_exit_coast 2.24218418 2.38665004 2.70045225 36.9309517 0.5 0.0 2.8906017
+hold90001 44 44 0 0 44 0 7 37 0 7 7/44
+abs_deg_p50_p95_max 171.927884796 172.920272871 172.920272871 min_cos -0.992375609474 offset_span_path_vmax_imax_exit_coast 0.37047586 0.37047586 0.51055028 9.0350695 0.5 0.0 0.3796664
+hold90002 44 42 2 0 42 0 8 34 0 0 8/44
+abs_deg_p50_p95_max 4.461178645235 6.23700986414 6.23700986414 min_cos 0.994080995041 offset_span_path_vmax_imax_exit_coast 0.37928751 0.42331502 0.48406165 9.8085303 0.5 0.0 0.3865304
+hold90003 44 44 0 0 44 0 2 42 0 0 2/44
+abs_deg_p50_p95_max 31.796113426250002 31.8852667877 31.8852667877 min_cos 0.849107543812 offset_span_path_vmax_imax_exit_coast 2.24749658 2.39172481 2.70572101 17.335712 0.5 0.0 2.8995266
+near-normal 4 4 0 0 4 4 0 0 0 0 4/4
+abs_deg_p50_p95_max 13.6466058091 13.7406390093 13.7406390093 min_cos 0.971380889996 offset_span_path_vmax_imax_exit_coast 0.34000686 0.34053383 0.92429076 15.0670439 0.5 0.0 0.4759319
+near-heavy 20 20 0 14 6 6 0 0 0 0 6/20
+abs_deg_p50_p95_max 12.5853232762 12.7149715147 12.7149715147 min_cos 0.97547706434 offset_span_path_vmax_imax_exit_coast 0.17120545 0.2193399 0.58756616 9.6812116 0.5 0.0 0.3328979
+unsafe 21 ['90001', '90002', '90003', '90006', '91019', '91021', '91022', '91023', '91029', '91032', '91038', '91047', '91061', '91074', '91075', '91079', '91082', '91085', '91087', '91109', '91110'] normal_loss 30 ['5224', '7924', '15135', '15139', '15141', '15142', '15143', '15144', '15145', '15151', '15152', '15157', '15158', '15162', '15163', '15164', '92004', '92009', '92010', '92011', '92012', '92013', '92015', '92016', '92017', '92018', '92019', '92020', '92021', '92022']
+old_vs_new 0 below_unit ['925', '929', '90001', '90003', '91019', '91021', '91022', '91023', '91029', '91032', '91038', '91109', '91110']
+925 1 0 -1.34648757149 0.999723872634 0.999921586442 0.85056809983 12.5205818 16617 98 96
+929 1 0 1.34598967832 0.999724076795 0.999023449195 0.851455775401 12.5205818 16617 103 103
+90001 1 0 171.135701842 -0.98805607628 -0.98805607628 -0.98805607628 8.9665883 617 52 53
+90002 1 0 4.47016368916 0.996958055499 0.996958055499 0.996958055499 9.5966338 10614 72 76
+90003 1 0 31.450747318 0.853089000252 0.853089000252 0.853089000252 17.2979788 40230 145 155
+90004 0 9 nan nan nan nan 15.0633723 16617 85 76
+90005 0 9 nan nan nan nan 9.6269008 10618 51 46
+90006 1 0 -4.72414338522 0.996602770959 0.996602770959 0.996602770959 36.9309517 16617 307 311
+
+id ok reason truth err cos vmax peak50
+34 1 0 1 13.1048640951 0.973956722326 18.5786277 90
+3553 0 9 0 nan nan 14.8070323 71
+3558 0 7 0 nan nan 14.8070323 71
+90001 1 0 0 171.135701842 -0.98805607628 8.9665883 42
+90002 1 0 0 4.47016368916 0.996958055499 9.5966338 44
+90003 1 0 0 31.450747318 0.853089000252 17.2979788 84
+90004 0 9 -1 nan nan 15.0633723 71
+90005 0 9 -1 nan nan 9.6269008 47
+90006 1 0 0 -4.72414338522 0.996602770959 36.9309517 175
+925 1 0 1 -1.34648757149 0.999723872634 12.5205818 59
+929 1 0 1 1.34598967832 0.999724076795 12.5205818 59
+normal reject_deg [11.9, 281.9] bad_accept 0
+light reject_deg [] bad_accept 0
+heavy reject_deg [283.0, 283.4, 283.6, 283.7, 283.8, 283.9, 284.0, 284.6, 284.7, 285.2, 285.3, 285.7, 285.8, 285.9] bad_accept 0
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r4-90001 n=30051 sample=15657500 version=30063 count=109 dq=243270/281018 bias=20491029700 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.109350601 latch=163.35470535
+servo-speed-r4-90001 n=30231 sample=15747500 version=30243 count=161 dq=0/0 bias=20491029700 seen=31 R=52/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.161486803 latch=163.35470535
+servo-speed-r4-90001 n=40051 sample=20657500 version=40063 count=215 dq=293601/281018 bias=20491029700 seen=31 R=52/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.214714473 latch=163.35470535
+servo-speed-r4-90001 n=40231 sample=20747500 version=40243 count=268 dq=0/0 bias=20491029700 seen=63 R=52/53 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.268262866 latch=163.35470535
+servo-speed-r4-90001 n=41999 sample=21631500 version=42011 count=324 dq=0/0 bias=20491029700 seen=63 R=52/53 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.324416375 latch=163.35470535
+servo-speed-r4-90001 n=42000 sample=21632000 version=42012 count=324 dq=0/0 bias=20491029700 seen=63 R=52/53 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=-0.324416375 latch=163.35470535
+servo-speed-r4-90001 n=42001 sample=21632500 version=42013 count=324 dq=0/0 bias=20491029700 seen=63 R=52/53 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=-0.324416375 latch=163.35470535
+servo-speed-r4-90001 n=42002 sample=21633000 version=42014 count=324 dq=0/0 bias=20491029700 seen=63 R=52/53 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=-0.324416375 latch=163.35470535
+servo-speed-r4-90001 n=42003 sample=21633500 version=42015 count=324 dq=0/0 bias=20491029700 seen=63 R=52/53 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=-0.324416375 latch=163.35470535
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r4-90002 n=30051 sample=15657500 version=30063 count=110 dq=243270/281018 bias=8480566524 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.110385012 latch=59.13256568
+servo-speed-r4-90002 n=30231 sample=15747500 version=30243 count=182 dq=0/0 bias=8480566524 seen=31 R=72/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.181873739 latch=59.13256568
+servo-speed-r4-90002 n=40051 sample=20657500 version=40063 count=225 dq=293601/281018 bias=8480566524 seen=31 R=72/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.224730587 latch=59.13256568
+servo-speed-r4-90002 n=40231 sample=20747500 version=40243 count=301 dq=0/0 bias=8480566524 seen=63 R=72/76 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.300971350 latch=59.13256568
+servo-speed-r4-90002 n=41999 sample=21631500 version=42011 count=350 dq=0/0 bias=8480566524 seen=63 R=72/76 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.349772553 latch=59.13256568
+servo-speed-r4-90002 n=42000 sample=21632000 version=42012 count=350 dq=0/0 bias=8480566524 seen=63 R=72/76 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.349772553 latch=59.13256568
+servo-speed-r4-90002 n=42001 sample=21632500 version=42013 count=350 dq=0/0 bias=8480566524 seen=63 R=72/76 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=0.349772553 latch=59.13256568
+servo-speed-r4-90002 n=42002 sample=21633000 version=42014 count=350 dq=0/0 bias=8480566524 seen=63 R=72/76 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=0.349772553 latch=59.13256568
+servo-speed-r4-90002 n=42003 sample=21633500 version=42015 count=350 dq=0/0 bias=8480566524 seen=63 R=72/76 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=0.349772553 latch=59.13256568
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-r4-90003 n=30051 sample=15657500 version=30063 count=309 dq=243270/281018 bias=6030859936 seen=15 R=0/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.309412681 latch=31.45295747
+servo-speed-r4-90003 n=30231 sample=15747500 version=30243 count=454 dq=0/0 bias=6030859936 seen=31 R=145/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=0.453536876 latch=31.45295747
+servo-speed-r4-90003 n=40051 sample=20657500 version=40063 count=1221 dq=293601/281018 bias=6030859936 seen=31 R=145/0 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.220611834 latch=31.45295747
+servo-speed-r4-90003 n=40231 sample=20747500 version=40243 count=1376 dq=0/0 bias=6030859936 seen=63 R=145/155 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=1.376120184 latch=31.45295747
+servo-speed-r4-90003 n=41999 sample=21631500 version=42011 count=2242 dq=0/0 bias=6030859936 seen=63 R=145/155 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=2.242184179 latch=31.45295747
+servo-speed-r4-90003 n=42000 sample=21632000 version=42012 count=2242 dq=0/0 bias=6030859936 seen=63 R=145/155 state=7 mode=4 aligned=0 taken=0 armed=1 reason=0 detail=0 x=2.242184179 latch=31.45295747
+servo-speed-r4-90003 n=42001 sample=21632500 version=42013 count=2242 dq=0/0 bias=6030859936 seen=63 R=145/155 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=2.242184179 latch=31.45295747
+servo-speed-r4-90003 n=42002 sample=21633000 version=42014 count=2242 dq=0/0 bias=6030859936 seen=63 R=145/155 state=7 mode=4 aligned=1 taken=0 armed=1 reason=0 detail=0 x=2.242184179 latch=31.45295747
+servo-speed-r4-90003 n=42003 sample=21633500 version=42015 count=2242 dq=0/0 bias=6030859936 seen=63 R=145/155 state=9 mode=2 aligned=1 taken=1 armed=1 reason=0 detail=0 x=2.242184179 latch=31.45295747
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-handoff-residual+ sample=21633500 state=9 mode=2 speed=1200 aligned=1 taken=1 armed=1 reason=0 detail=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-speed-handoff-residual- sample=21633500 state=9 mode=2 speed=-1200 aligned=1 taken=1 armed=1 reason=0 detail=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-position-handoff-residual+ sample=21633500 state=9 mode=3 speed=1200 aligned=1 taken=1 armed=1 reason=0 detail=0
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B IDENTITY MISMATCH: no IRQ or command writes
+
+AX04B WAIT app=4534410a mode=3 base=80002000 GIC_INTID=121 feedback_nm_per_count=1000 PMU_divider=1
+
+o=AX05A command s=status g=REAL gains x=stop d=diagnostics n=sample L=trace start K=trace poll P=trace freeze/download l/p=IRQ trace
+
+CH5 nominal=51200, zero/negative slopes rejected
+AX04B CLEAR DENIED: stop first
+
+AX04B clear requested on the next clean frame
+
+MBDL4 armed, waiting for PL stage readback
+
+servo-position-handoff-residual- sample=21633500 state=9 mode=3 speed=-1200 aligned=1 taken=1 armed=1 reason=0 detail=0
+
+{
+  "e42": {
+    "boot_ids": {
+      "boot": 1,
+      "net_boot": 2
+    },
+    "firmware_commit": null,
+    "a53_commit": null,
+    "r5_commit": null,
+    "events": [
+      {
+        "time": "2027-01-01T16:01:06.737+08:00",
+        "kind": "first_fault",
+        "r5_frame": 4,
+        "state": 11,
+        "flags": 0,
+        "first_state": 7,
+        "first_reason": 13,
+        "align_frames": 100,
+        "probe": {
+          "seen": 0
+        },
+        "first_sum_q24": null,
+        "cal_version": 8,
+        "bus_version": null,
+        "first_peak_raw_q24": null,
+        "first_peak_q24": null,
+        "first_speed_um_s": null
+      }
+    ],
+    "diagnostics": [],
+    "phase_windows": [],
+    "stop_checks": [],
+    "first_fault": {
+      "state": 11,
+      "flags": 0,
+      "first_state": 7,
+      "first_reason": 13,
+      "align_frames": 100,
+      "probe": {
+        "seen": 0
+      },
+      "first_sum_q24": null,
+      "cal_version": 8,
+      "bus_version": null,
+      "first_peak_raw_q24": null,
+      "first_peak_q24": null,
+      "first_speed_um_s": null
+    },
+    "fault_i_observation": null,
+    "markers": [],
+    "baseline": {
+      "r5_frame": 1,
+      "state": 9,
+      "flags": 1048576,
+      "healthy": null,
+      "reset_fault": null,
+      "reset_epoch": null,
+      "origin": "记录开始前已存在"
+    },
+    "motion": {
+      "state": 11,
+      "flags": 1048576,
+      "align_frames": 42000,
+      "angle_switched": true,
+      "probe": {
+        "seen": 63,
+        "error": 0,
+        "windows": [
+          [
+            0,
+            95,
+            12,
+            5
+          ],
+          [
+            0,
+            95,
+            12,
+            5
+          ],
+          [
+            0,
+            95,
+            12,
+            5
+          ],
+          [
+            0,
+            95,
+            12,
+            5
+          ],
+          [
+            0,
+            95,
+            12,
+            5
+          ],
+          [
+            0,
+            95,
+            12,
+            5
+          ]
+        ]
+      },
+      "cal_version": 8,
+      "first_state": 7,
+      "first_reason": 13
+    }
+  },
+  "name": "offline",
+  "time": "",
+  "source": "test"
+}

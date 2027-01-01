@@ -55,6 +55,7 @@ typedef struct {
 } ModelProgress;
 
 static ModelProgress progress_before_receipt;
+static uint32_t fixture_overruns;
 
 static ModelProgress model_progress(void)
 {
@@ -92,6 +93,70 @@ static struct {
     uint32_t ch5, permission_writes, permission_read, relay_writes, deny_permission;
     uint32_t active_gain, gain_error;
 } simulated_e4;
+
+static bool fixture_locked;
+static double fixture_phase;
+static int fixture_case;
+static double fixture_x;
+#ifdef MC_PROBE_PERIOD
+/* Match ax04_probe_counts.m. Only the counter input is scripted.
+ * No plant, candidate injection or synthetic receipts. */
+static void fixture_probe_motion(void)
+{
+    static const int steps[] = {0, 0, -92, 92, 100, 100};
+    if (drive.sent_mode != AX05A_ALIGNMENT || drive.sent != 7 || fixture_locked) return;
+    const unsigned n = (unsigned)AXU5EV_Motor_Control_System_DW.k0;
+    const unsigned slot = n / MC_PROBE_PERIOD, t = n % MC_PROBE_PERIOD;
+    if (slot < 6 && t > MC_PROBE_P0 && t <= MC_PROBE_P0 + (unsigned)abs(steps[slot]))
+        pl.feedback.raw_count += steps[slot] < 0 ? -1 : 1;
+    assert(hypot((int32_t)pl.shadow[0], (int32_t)pl.shadow[1]) <= .5000001 * 0x1p24);
+    assert(!(pl.shadow[6] & E4_TEST_ANGLE));
+    (void)fixture_phase;
+    (void)fixture_x;
+    (void)fixture_case;
+}
+#else
+/* Historical package only. */
+static void fixture_probe_motion(void)
+{
+    static double x, v, alpha, beta, target_a, target_b;
+    if (drive.sent_mode != AX05A_ALIGNMENT || drive.sent != 7 || fixture_locked) return;
+    if (drive.adopted != 7) x = v = alpha = beta = target_a = target_b = 0;
+    const double phi = fixture_phase + x * (6.283185307179586 / 30.0);
+    const double bias = ax04b_join_words(pl.shadow[4], pl.shadow[5]) * 0x1p-32;
+    const double d = (int32_t)pl.shadow[0] * 0x1p-24, q = (int32_t)pl.shadow[1] * 0x1p-24;
+    assert(hypot(d,q) <= .5000001 && !(pl.shadow[6] & E4_TEST_ANGLE));
+    /* Integrate the preceding P0 interval BEFORE sampling the count
+     * and applying this new packet. */
+    alpha += (target_a-alpha)*.3934693402873666;
+    beta += (target_b-beta)*.3934693402873666;
+    const double kf = 30.4/sqrt(2.0);
+    const double mass = fixture_case == 95004 ? 2.1 : fixture_case == 95003 ? 6 :
+                        fixture_case == 90001 || fixture_case == 90003 ? 8 : 5;
+    const double drag = fixture_case == 95004 ? .12 : fixture_case == 95003 ? .08 :
+                        fixture_case >= 95001 ? .16 : fixture_case == 90001 ? .15 : fixture_case == 90002 ? .19 :
+                        fixture_case == 90003 ? .06 : .10;
+    const double load = fixture_case == 95004 ? 1 : fixture_case == 95003 ? .75 :
+                        fixture_case == 90001 ? -1 : fixture_case == 90002 ? 1 : fixture_case == 90003 ? .5 : 0;
+    const double visc = fixture_case == 90001 || fixture_case == 90002 ? 70 : 55;
+    const double cog = fixture_case == 95004 ? .5 : fixture_case == 95003 ? 1 : 0;
+    const double speed = v + (kf*(beta*cos(phi)-alpha*sin(phi))+load+cog*sin(x*6.283185307179586/5)-visc*v*.001)*.1/mass;
+    const double next = copysign(fmax(0,fabs(speed)-kf*drag*.1/mass),speed);
+    const int before = (int)round(1000*x);
+    x += (next+v)*.00005;
+    v = next;
+    fixture_x = x;
+    const int dx = (int)round(1000*x)-before;
+    pl.feedback.raw_count += (uint32_t)(fixture_case == 90001 || fixture_case == 95001 ? -dx : dx);
+    const int count = (int32_t)(pl.feedback.raw_count - simulated_zero);
+    const int phase = ((count % 30000) + 30000) % 30000;
+    const int64_t encoder = ((int64_t)phase * 943231700270LL + 524288) >> 20;
+    const double theta = pl.shadow[6] & AX04B_FIXED_ANGLE ? 0 : bias + encoder*0x1p-32;
+    target_a = d*cos(theta)-q*sin(theta);
+    target_b = (fixture_case == 90002 || fixture_case == 95002 ? -1 : 1)*(d*sin(theta)+q*cos(theta));
+}
+
+#endif
 
 /* The host verifies the actual R5 references. Real pin-level behavior,
  * including the first delayed PWM enable, is verified separately in RTL. */
@@ -223,7 +288,7 @@ uint32_t Xil_In32(UINTPTR address)
     case AX04B_SCALE: return AX04B_NM_PER_COUNT;
     case AX04B_STATUS: return pl.status;
     case AX04B_PENDING_SEQ: return pl.feedback.sequence;
-    case AX04B_OVERRUN_COUNT: return 0u;
+    case AX04B_OVERRUN_COUNT: return fixture_overruns;
     case AX04B_ACCEPTED_VERSION: return pl.version;
     case AX04B_ACCEPTED_TARGET:
         if (pl.drop_on_receipt) {
@@ -568,6 +633,9 @@ static uint32_t frame(bool new_identity)
         if (pl.status & AX04B_REF_QUEUED) {
             assert(pl.accepted_target == pl.feedback.id);
 #ifdef MBDL4_CONTROL
+#ifdef E4_CONTROL
+            fixture_probe_motion();
+#endif
             capture_packet();
 #ifdef E4_CONTROL
             e4_adopt_reference();

@@ -9,9 +9,9 @@ import subprocess
 from time import monotonic
 
 from .ch5 import CH5_MODE
-from .parameters import EXIT_WARNING_FIRMWARE
+from .parameters import EXIT_WARNING_FIRMWARE, build_label
 from .e42_stop import RESULTS, observe_stop
-from .diagnostic_values import COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, exit_text, exit_warning, MODES
+from .diagnostic_values import alignment_complete, archived_motion, COUNTERS, counter_deltas, first_cause, EXIT_EVIDENCE, TAKEN_OVER, alignment_text, exit_text, exit_warning, MODES
 from .telemetry import (SERIES, TICK_MASK, TICK_HZ, TREND_GAP, frame_match, adc_value, bus_valid,
                         first_peak_q24, first_peak_text, first_speed_um_s, first_sum_q24, first_sum_text,
                         foc_bus_valid, measured)
@@ -166,6 +166,10 @@ def summary(data):
     out.append(report.get("fault_i_observation") or "现场 Fault_I 灯态 · 未知")
     for core in ("a53", "r5"):
         out.append(("A53" if core == "a53" else "R5F") + " 固件提交 · " + (report.get(core + "_commit") or "未知"))
+    if report.get("build_label"):
+        out.append("配套版本 · " + report["build_label"])
+    if motion := archived_motion(data):
+        out.append(alignment_text(motion, {}, history=True))
     if fault := report.get("first_fault"):
         out.append(f"首故障 #{fault.get('first_sample', '未知')} · {first_cause(fault)}"
                    f" · 三相代数和 {first_sum_text(fault)} · 单相电流峰值 {first_peak_text(fault)} A")
@@ -277,6 +281,9 @@ class Evidence:
                            a53_commit=identity.get("a53_commit"), r5_commit=identity.get("r5_commit"),
                            events=[], diagnostics=[], phase_windows=[], stop_checks=[], first_fault=None,
                            fault_i_observation=None)
+        if identity.get("e4_schema"):
+            self.report["e4_schema"] = identity["e4_schema"]
+            self.report["build_label"] = build_label(identity)
         self.pending = []
         self.loop_events = {}
         self.loop_start = None
@@ -354,6 +361,7 @@ class Evidence:
         self.frame = frame
         if not zero_feedback(e):
             self.window = None
+        self.capture_motion(e)
         if e.get("first_reason") and not self.report["first_fault"] and not self.prior_latch(e):
             fault = {k: v for k, v in e.items() if k.startswith("first_") or k in EXIT_EVIDENCE}
             fault["first_sum_q24"] = first_sum_q24(e)
@@ -613,8 +621,69 @@ class Evidence:
         if phase != previous and phase in (0, 8, 11):
             mark({0: "已停止", 8: "READY", 11: "首故障"}[phase], sample=e.get("first_sample") if phase == 11 else None)
         self.motion = phase, adopted, arrived, exit_id
-        if e.get("angle_switched") or e.get("speed_peaks"):
-            self.report["motion"] = {k: e[k] for k in EXIT_EVIDENCE if k in e}
+        # Full stamped replies already passed the monotonic frame gate in status().
+        if paired and "r5_frame" not in s:
+            self.capture_motion(e)
+
+    def capture_motion(self, e):
+        # Evidence already belongs to one boot pair. Within it the first
+        # sampled P0 (sample, version) identifies a probe, even across wrap.
+        def first_p0(p):
+            rows = p.get("windows")
+            return rows[0][2:4] if rows and p.get("seen", 0) & 1 else None
+
+        probe = e.get("probe") or {}
+        frames = e.get("align_frames") or 0
+        prior = self.report.get("motion", {})
+        prev = prior.get("probe") or {}
+        old, new = first_p0(prev), first_p0(probe)
+        active = e.get("state") == 7
+        # The same latched failure can be read many times (including
+        # lean heartbeats). A new frame alone never starts a new probe.
+        fault = self.report["first_fault"] or {}
+        changed = (old and new and old != new) or (
+            "cal_version" in e and "cal_version" in prior and e["cal_version"] != prior["cal_version"])
+        latched = e.get("state") == 11 and e.get("first_reason")
+        same = latched and fault and not changed and all(
+            e[k] == fault[k] for k in ("first_sample", "first_reason", "first_detail")
+            if k in e and k in fault)
+        # The PWM receipt can fail before ALIGNMENT is visible to the PC.
+        failed = latched and (e.get("first_state") == 7 or (
+            e.get("first_state") == 6 and e.get("first_target") == 7))
+        # A failed first PWM receipt can still report stage 3. A later
+        # failure on the same stamped probe cannot start another round.
+        if old and new:
+            restart = changed
+        else:
+            restart = (active or failed) and (
+                changed or fault or prior.get("flags", 0) & TAKEN_OVER or prior.get("alignment_exit_ok")
+                or ("align_frames" in e and frames < prior.get("align_frames", 0)))
+        if prior and restart and not same:
+            # Keep previous observations (including the captured sample)
+            # with their own transaction, never in the new motion summary.
+            self.report.setdefault("prior_rounds", []).append(dict(
+                motion=prior, first_fault=self.report["first_fault"],
+                fault_sample=self.report.pop("fault_sample", None)))
+            self.report["first_fault"] = None
+            prior = {}
+            prev = {}
+        if not (active or failed or frames or probe.get("seen") or e.get("angle_switched") or e.get("speed_peaks")):
+            return
+        if prior and not active and not failed and not frames and not new:
+            return  # A cleared STOP/unlock snapshot proves no new outcome.
+        row = {k: e[k] for k in (*EXIT_EVIDENCE, "cal_version") if e.get(k) is not None}
+        if not probe or probe.get("seen", 0) < prev.get("seen", 0):
+            row.pop("probe", None)
+        if prior.get("first_reason"):
+            row.update({k: v for k, v in prior.items() if k.startswith("first_")})
+        for k in ("flags", "first_flags"):
+            if prior.get(k, 0) & TAKEN_OVER:
+                row[k] = row.get(k, 0) | TAKEN_OVER
+        if prior.get("angle_switched") and alignment_complete(prior, self.report["firmware_commit"]):
+            row.update(angle_switched=True, align_frames=prior["align_frames"])
+        if prior.get("alignment_exit_ok"):
+            row["alignment_exit_ok"] = True
+        self.report["motion"] = prior | row
 
     def phase(self, sample, applied):
         # Include the very first matching readback, even if STOP is next.

@@ -22,7 +22,7 @@ from scripts.motor_control_studio.charts import event_marker
 from scripts.motor_control_studio.telemetry import TrendCsv, export_trend
 from scripts.motor_control_studio.trend_reader import PageStart, read_page
 
-RUN = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package23"))
+RUN = Path(os.environ.get("E4_PACKAGE", "D:/Project/AXU5EV/.runtime/e4/d6/package28"))
 D = (.03, .15, .6, 1, .1)
 A = (.03, .10, .4, 0, 0)
 DEFAULT = (.03, .05, .2, 0, 0)

@@ -9,7 +9,7 @@ from PySide6.QtCore import QThread, Signal
 from scripts.motor_control_client import e4_firmware_matches, Action, Mode, MotorControlClient, RequestError
 from .ch5 import CH5_MODE
 from .e3_session import BUILD, E3Session, validate_identity
-from .parameters import APP22_ID, E4_APP, E4_BUILD, E4_PREVIOUS, E4_PL, config_for, matched
+from .parameters import APP22_ID, APP23_ID, E4_APP, E4_BUILD, E4_PREVIOUS, E4_PL, config_for, matched
 
 
 RO_ID = dict(transport_core="A53_0", control_core="R5F_0", read_only=True, build_id="mbdl4-ro-1")
@@ -52,7 +52,7 @@ def candidate(info):
         raise RequestError("A53 构建身份不匹配")
     if info.get("data_valid") is False:
         return True
-    if e4 and not previous_e4(info) and (info.get("build_id") != E4_BUILD or (info.get("e4_schema"), info.get("application_id")) not in ((8, APP22_ID), (9, E4_APP))
+    if e4 and not previous_e4(info) and (info.get("build_id") != E4_BUILD or (info.get("e4_schema"), info.get("application_id")) not in ((8, APP22_ID), (9, APP23_ID), (10, E4_APP))
                or info.get("pl_interface_id") != E4_PL or info.get("hardware_profile") != 3):
         raise RequestError("E4 协议或 PL 身份不匹配")
     outputs = not readonly
@@ -203,7 +203,7 @@ class Connection(QThread):
                         raise RequestError("MBDL4 驱动输出或 PL 版本不匹配")
                     if not matched(identity):
                         raise RequestError("本地参数与控制器版本不匹配")
-                    expected_app = (APP22_ID if identity.get("e4_schema") == 8 else E4_APP) if e4 else 0x4158520d
+                    expected_app = {8: APP22_ID, 9: APP23_ID, 10: E4_APP}[identity["e4_schema"]] if e4 else 0x4158520d
                     client.timeout = 0.35
                 elif identity.get("external_outputs") or identity.get("pl_interface_id") == 0x41584205:
                     raise RequestError("未识别的驱动输出工程")

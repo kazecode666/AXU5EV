@@ -16,7 +16,7 @@ from .ch5 import CH5_MODE
 from .diagnostic_values import stop_reason, alignment_text, PEAK_CAPTION, peak_rows
 from .telemetry import adc_value, bus_valid, foc_bus_valid
 from .e3_variables import values as e3_values
-from .parameters import config_for, matched, version_matches
+from .parameters import build_label, config_for, matched, version_matches
 from .panels import button, label, rows, table
 from .style import set_alert
 
@@ -182,9 +182,13 @@ class Device(QSplitter):
                             if info else "连接后可核对设备身份、故障输入和版本。")
         revision = "版本匹配" if version_matches(info) else "版本不匹配，请核对工作区" if "params" in info else "未核对"
         power = ("禁止驱动 · trip_ready = false" if info.get("trip_ready") is False else
+                 "配套未核实" if w.e4.active and not version_matches(info) else
                  "保护已配置 · trip_ready = true" if info.get("trip_ready") else
                  "只读" if info.get("read_only") else "—")
-        fields = (info.get("build_id", "—"), *[f"0x{info[k]:08X}" if k in info else "—"
+        build = info.get("build_id", "—")
+        if w.e4.active:
+            build = f"{build_label(info)} · {build}"
+        fields = (build, *[f"0x{info[k]:08X}" if k in info else "—"
                   for k in ("application_id", "pl_interface_id")], revision, power,
                   "  /  ".join(str(info.get(k, "—")) for k in ("transport_core", "control_core")),
                   "控制 10 kHz · 发布约 1 kHz · PC 趋势约 10 Hz" if w.e4.active else "—")
@@ -521,10 +525,13 @@ class Device(QSplitter):
         # The session's fresh sample can supply measurements, never control state.
         if control.get("heartbeat_reply") and "speed_peaks" not in evidence:
             measured = sample.get("e4", {})
-            if all(measured.get(k) == evidence.get(k) for k in ("cal_version", "angle_switched")):
-                fields = ("speed_peaks", "hold_count", "drop_count", "hold_position_mm",
+            if (all(measured.get(k) == evidence.get(k) for k in ("cal_version", "angle_switched"))
+                    and measured.get("align_frames", 0) <= evidence.get("align_frames", 0)):
+                fields = ("probe", "speed_peaks", "hold_count", "drop_count", "hold_position_mm",
                           "drop_position_mm", "hold_speed_um_s", "drop_speed_um_s")
                 evidence = {k: measured[k] for k in fields if k in measured} | evidence
+        if w.identity.get("e4_schema") == 10:
+            evidence = {"probe": None, **evidence}
         peaks = evidence.get("speed_peaks")
         self.peak_info.setVisible(bool(peaks))
         self.peak_table.setVisible(bool(peaks))
@@ -534,7 +541,8 @@ class Device(QSplitter):
             self.peak_table.setMinimumHeight(min(440, 44 + 25 * self.peak_table.rowCount()))
         self.alignment_evidence.setVisible(w.e4.active)
         if w.e4.active:
-            self.alignment_evidence.setText(alignment_text(evidence, sample))
+            self.alignment_evidence.setText(alignment_text(
+                dict(evidence, firmware_commit=w.identity.get("firmware_commit")), sample))
         self.travel.setText(f"行程零点  {zero}      初始对齐  {align}\n{travel}")
         self.capabilities.setText("驱动 F_Reset 与软件清锁存独立，见实时控制。微调不可用。" if w.e4.active else
                                   "当前配置不支持驱动复位和手动相位微调。" if drive or readonly else "仅可使用当前工程允许的工具。")

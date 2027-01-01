@@ -1,0 +1,7 @@
+shift_deg  R1_um  R2_um  gap_um  R2_windows  error_deg  q_projection
+        0    177    177     508        True    13.1110      0.973932
+       90     88     87     179        True   103.1022     -0.226688
+       95     67     67     120        True   108.1091     -0.310828
+tail_um 0 -9 0 v5_mm_s 1.8
+#861 model only: reason=9 R1=145 R2=173. Verify R5F separately.
+R2 stress (00/01 retain R2 labels) {'00': 16, '01': 8, 'no_candidate': 584}

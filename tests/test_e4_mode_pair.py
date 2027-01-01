@@ -178,12 +178,13 @@ class Modes(E4):
         self.command(Action.ENABLE)
         self.arm_window(47)
         self.command(Action.ALIGN_START)
-        self.run_frames(10000)
+        timing = json.loads((run / "motor.json").read_bytes())["values"]["probe_timing"]
+        self.run_frames(timing["period"])
         assert not self.request("trace-status")["triggered"]
-        self.run_frames(33000)
+        self.run_frames(timing["done"] - timing["period"] + 1000)
         trace = self.request("trace-status")
         e = trace["e4"]
-        assert e["alignment_exit_ok"] == e["angle_switched"] == 1 and e["align_frames"] == 42000
+        assert e["alignment_exit_ok"] == e["angle_switched"] == 1 and e["align_frames"] == timing["done"]
         assert e["state"] == 8 and e["cal_version"] == 25 and e["bus_version"] == 28 and e["flags"] & 128
         assert trace["triggered"] and trace["unload_trigger"] and trace["ended_early"]
         assert trace["trigger_id"] == e["exit_sample"] + 500 and e["pwm_off_sample"] < e["en_off_sample"]

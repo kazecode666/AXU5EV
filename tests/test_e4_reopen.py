@@ -24,7 +24,7 @@ def exercise(board, profile, phase):
         board.cmd(14)
         c.fixture_advance(10, 0)
         board.cmd(6)
-        left = 42500
+        left = json.loads((profile / "motor.json").read_bytes())["values"]["align_n"] + 500
         while left:
             board.request("drive-heartbeat")
             step = min(left, 800)
@@ -76,7 +76,10 @@ def exercise(board, profile, phase):
     assert ready["healthy"] == 100 and not ready["flags"] & 8192
     board.cmd(23)
     c.fixture_e2_stream(1)
-    board.request("an706-config", 33, 7, "nominal", *(0, 58182)*3, 0, 0, 0, 0)
+    # As at setup, d6 requires the signed phase gains from the package.
+    cfg = json.loads((profile / "motor.json").read_bytes())["values"]
+    phases = [item for sign in cfg["phase_sign"] for item in (0, sign * int(cfg["i_q24"]))]
+    board.request("an706-config", 33, 7, "nominal", *phases, 0, 0, 0, 0)
     latest = board.request("sample")
     assert latest["e4"]["flags"] & 8192
     assert all(x["active_version"] == x["sample_version"] == 33 for x in latest["sample"]["adc_lanes"][:3])

@@ -66,7 +66,7 @@ def check(name, tool, machine, entry, regions, required, forbidden):
         assert not any(n.startswith(('XEmacPs_', 'lwip_', 'tcp_')) for n in names)
         if e3 or e4:
             address = int(re.search(r'^(\w+) 0*4 R ax04b_application_id$', symbols, re.M)[1], 16)
-            app_bytes = (0x45344109 if e4 else 0x45334100 + profile).to_bytes(4, 'little')
+            app_bytes = (0x4534410a if e4 else 0x45334100 + profile).to_bytes(4, 'little')
             found = False
             for segment in loads:
                 off, va, _, size = (int(value, 16) for value in segment[1:5])
@@ -140,7 +140,7 @@ if e2:
         assert sha256(fsbl.read_bytes()).hexdigest() == 'd691478b5852c6ff559ff7e6dc65ef267e6ad997d3f11dc1f13e1be60d15d64b'
         assert b'mbdl4-e2-1' in (run/'network/build/network.elf').read_bytes()
     if e4:
-        params = (base/'package23/motor_params.h').read_bytes()
+        params = (base/'package28/motor_params.h').read_bytes()
     else:
         params = (root/'generated/experiment/MotorControl/r5/motor_params.h').read_bytes()
         assert b'#define MC_TRIP_READY 0' in params

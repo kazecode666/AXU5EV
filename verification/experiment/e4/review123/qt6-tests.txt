@@ -1,0 +1,60 @@
+Python 3.14.6 / PySide6 6.12.0 / Qt 6.12.0. Excerpts without local paths.
+
+QT_QPA_PLATFORM=windows, isolated test settings, simulated transport
+stats parent Charts
+4 -> 3 -> 2 (3, 2, 12, 1)
+reopen 10, toggles 20
+test_menus (test_e4_layout.Layout.test_menus) ... ok
+mode (3, 2, 12) iq restored
+button (3, 2, 12) iq restored
+menu (3, 2, 12) iq restored
+test_speed (test_e4_layout.Layout.test_speed) ... ok
+test_restore (test_e4_layout.Layout.test_restore) ... ok
+test_archive (test_e4_layout.Layout.test_archive) ... ok
+test_local_layout (test_e4_layout.Layout.test_local_layout) ... ok
+----------------------------------------------------------------------
+Ran 5 tests in 119.349s
+OK
+
+Existing pagination assertion on Studio 85f286e before test correction
+test_csv_review_pages_and_png (test_motor_control_studio.StudioTests.test_csv_review_pages_and_png) ... FAIL
+AssertionError: '时间段 2' not found in '整次实验 · 第 3 页'
+FAILED (failures=1)
+
+QT_QPA_PLATFORM=offscreen, combined run after correction
+test_archive (test_e4_layout.Layout.test_archive) ... ok
+test_local_layout (test_e4_layout.Layout.test_local_layout) ... ok
+stats parent Charts
+4 -> 3 -> 2 (3, 2, 12, 1)
+reopen 10, toggles 20
+test_menus (test_e4_layout.Layout.test_menus) ... ok
+test_replay_signals (test_e4_layout.Layout.test_replay_signals) ... ok
+test_restore (test_e4_layout.Layout.test_restore) ... ok
+mode (3, 2, 12) iq restored
+button (3, 2, 12) iq restored
+menu (3, 2, 12) iq restored
+test_speed (test_e4_layout.Layout.test_speed) ... ok
+test_live (test_e46_scope.Scope.test_live) ... ok
+test_archives (test_e46_scope.Scope.test_archives) ... ok
+test_csv_review_pages_and_png (test_motor_control_studio.StudioTests.test_csv_review_pages_and_png) ... ok
+test_alignment_heartbeat_phase (test_e4_studio.E4Studio.test_alignment_heartbeat_phase) ... ok
+test_short_exit_warning (test_e4_studio.E4Studio.test_short_exit_warning) ... ok
+PASS alignment status 9->10, latch edge, expiry, full status and new session
+PASS signed exit speed, either order, exact frame, no duplicate, live/position/history
+Operator STOP 11
+Operator ACK_FAULT 11
+test_fault_and_stop_preemption (test_e4_studio.E4Studio.test_fault_and_stop_preemption) ... ok
+----------------------------------------------------------------------
+Ran 12 tests in 287.495s
+OK
+
+Flow.test_servo / localhost C fixture only / no hardware (download refers to simulated trace)
+LOAD speed 4.142 38 samples 90 requests 0 errors {'panel': [88, 1.845, 2.403, 3.252], 'table': [38, 0.741, 2.227, 2.595], 'shared': [38, 4.498, 6.013, 6.955], 'paint': [50, 12.128, 19.12, 21.006], 'chart': [18, 25.561, 32.236, 34.362], '10ms_timer': [53, 66.907, 119.214, 248.248]}
+WIRE speed drive-heartbeat [50, 845, 845, 845] roundtrip [50, 0.851, 6.231, 40.654] queue [50, 1.71, 7.665, 14.692] gap [49, 81.721, 88.128, 94.598]
+WIRE speed sample [37, 5612, 5612, 5612] roundtrip [37, 3.334, 10.437, 40.917] queue [37, 1.371, 6.021, 6.863] gap [36, 106.977, 118.268, 143.085]
+WIRE speed diagnostics [3, 3925, 3925, 3927] roundtrip [3, 4.691, 4.691, 5.312] queue [3, 5.157, 5.157, 11.269] gap [2, 1258.528, 1258.528, 1494.988]
+PASS Qt keyboard + paste, dual config, same-tick readback, record and export 11
+PASS selection, .125 adoption, current, download, speed, position, HALT, PAUSE, restart, END
+test_servo (test_e42_flow.Flow.test_servo) ... ok
+Ran 1 test in 97.958s
+OK
