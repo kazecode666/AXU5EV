@@ -39,6 +39,7 @@ run("appendix",replay,out/"seed/plant.exe",out/"replay.csv","--grid",expected=1)
 run("old_noise",here/"sensitivity.py",out/"point","e4_09",expected=1)
 assert (out/"point/perturbed.csv").read_bytes()==(here/"app27_failure.csv").read_bytes()
 run("new_noise",here/"sensitivity.py",out/"mean","e4_10")
+assert (out/"mean/perturbed.csv").read_bytes()==(here/"app27b_noise.csv").read_bytes()
 run("design",here/"directions.py",out/"vectors")
 run("green",here/"run.py",out/"green","--trace","34")
 assert (out/"green/alignment.csv").read_bytes()==(here/"angle34.csv").read_bytes()
@@ -51,6 +52,7 @@ run("pair","tests/test_e4_pair.py","--profiles",package,"--output",out/"pair","-
 run("probes",here/"receipts.py",out/"pair",out/"probes")
 run("rtl",here.parent/"r2/rtl.py",out/"green",options.vivado)
 run("mixed",here.parents[1]/"review122/mixed.py",out/"loopback","120")
+run("loops","-m","unittest","-v","test_e4_loops")
 qt=here.parent/"r4/qt.py"
 run("qt",qt,"test_e4_r3","test_e4_studio","test_e4_layout","test_ch5","test_e4_handshake",
     "test_e4_r4","test_e4_r5","test_e42_flow.Flow.test_servo")

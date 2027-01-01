@@ -31,17 +31,15 @@ def sample_bound(p):
     real.add("v_trip")
 
     def expand(obj):
-        for k, x in obj.items():
-            if isinstance(x, dict):
+        # probe.windows carries six arrays of four 32-bit integers.
+        for k, x in (obj.items() if isinstance(obj, dict) else enumerate(obj)):
+            if isinstance(x, (dict, list)):
                 expand(x)
-            elif isinstance(x, list):
-                for row in x:
-                    expand(row)
             elif isinstance(x, bool):
                 obj[k] = False
             elif not isinstance(x, str):
                 assert not isinstance(x, float) or k in real, k
-                obj[k] = 10**(23 if k in real else 19 if k.endswith("tick") else 10)
+                obj[k] = 10**(23 if k in real else 19 if isinstance(k, str) and k.endswith("tick") else 10)
     expand(msg)
     return len(json.dumps(msg, separators=(",", ":")))+1
 
