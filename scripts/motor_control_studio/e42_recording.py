@@ -649,11 +649,16 @@ class Evidence:
             if k in e and k in fault)
         # The PWM receipt can fail before ALIGNMENT is visible to the PC.
         failed = latched and (e.get("first_state") == 7 or (
-            e.get("first_state") == 6 and e.get("first_target") == e.get("first_stage") == 7))
-        started = (active or failed) and (
-            changed or fault or prior.get("angle_switched") or
-            ("align_frames" in e and frames < prior.get("align_frames", 0)))
-        if prior and not same and (started or (old and new and old != new)):
+            e.get("first_state") == 6 and e.get("first_target") == 7))
+        # A failed first PWM receipt can still report stage 3. A later
+        # failure on the same stamped probe cannot start another round.
+        if old and new:
+            restart = changed
+        else:
+            restart = (active or failed) and (
+                changed or fault or prior.get("flags", 0) & TAKEN_OVER or prior.get("alignment_exit_ok")
+                or ("align_frames" in e and frames < prior.get("align_frames", 0)))
+        if prior and restart and not same:
             # Keep previous observations (including the captured sample)
             # with their own transaction, never in the new motion summary.
             self.report.setdefault("prior_rounds", []).append(dict(

@@ -169,7 +169,8 @@ def alignment_text(e, sample, *, history=False):
         error = p.get("error")
         if error:
             status = "失败 · " + FAULT_DETAILS.get(20 + error, "未知")
-        elif e.get("first_reason") and e.get("first_state") == 7:
+        elif e.get("first_reason") and (e.get("first_state") == 7 or
+                                      e.get("first_state") == 6 and e.get("first_target") == 7):
             status = "失败 · " + first_cause(e)
         elif complete:
             status = "本次已验证" if history or available else "已完成校验 · 当前不可用"
