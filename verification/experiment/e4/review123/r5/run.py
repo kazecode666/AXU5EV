@@ -1,6 +1,7 @@
 """Run the R5 design. Use --prototype with the local MATLAB Coder export."""
 import argparse
 import csv
+import math
 from pathlib import Path
 from itertools import groupby
 import subprocess

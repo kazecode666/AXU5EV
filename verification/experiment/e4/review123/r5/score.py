@@ -91,7 +91,7 @@ def audit(rows,cases,out,formal,new):
     if new:
         extra=[x for x in rows if x["profile"]=="newOuter"]
         assert len(extra)==456 and all(abs(abs(float(x["latch_error"]))-30.01)<1e-5 for x in extra)
-    assert len(rows)==(21964 if new else 21312)
+    assert len(rows)==(22252 if new else 21600)
     assert all(by[95006][k]==by[95007][k] for k in "frames ok peak path revoke_x revoke_v bound after700 stop upper".split())
     with (out/"errors.csv").open("w",newline="") as fp:
         csv.writer(fp,lineterminator="\n").writerows(errors)

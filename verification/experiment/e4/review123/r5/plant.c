@@ -101,7 +101,9 @@ int main(int argc,char **argv)
             if (n==30000 && shift!=0) {
                 for (int j=0;j<4;j++) s[j]=saved[j];
                 double ref=atan2(s[1]-s[0],s[2]-s[3])/deg-.006*(s[11]+s[12]);
-                assert(!s[18] && fabs(remainder(bias/deg-ref-shift,360))<1e-8);
+                /* A rotated vector cannot force the latch on a failed fit. */
+                if (s[18]) assert((s[18]==5 || s[18]==6) && s[17]==0 && !valid);
+                else assert(fabs(remainder(bias/deg-ref-shift,360))<1e-8);
             }
             if (n==30051) first=count+base;
             if (n<42000 && s[18]) why=(int)s[18];

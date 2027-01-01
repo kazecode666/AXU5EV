@@ -84,6 +84,16 @@ for j in range(48):
                           mass,drag,b,load,cog,v,0,0,0 if k==2 else (4,6)[h],1,
                           (-34,34)[h] if k==2 else 0,"blind"+str(k)))
 assert len(cases)==21312
+# Fresh independent check after the initial holdout exposed a common-mode error.
+for j in range(48):
+    for k,(mass,drag,b,load,cog,v) in enumerate(((4.95,.154,57,.08,.09,-.45),
+                                               (5.15,.166,53,-.14,.12,.7),
+                                               (6.25,.082,56,.71,.97,-.25))):
+        for h in range(2):
+            cases.append((125000+6*j+2*k+h,round((2.413+j*97.71357+3.619*k)%360,6),
+                          mass,drag,b,load,cog,v,0,0,0 if k==2 else (4,6)[h],1,
+                          (-34,34)[h] if k==2 else 0,"fresh"+str(k)))
+assert len(cases)==21600
 if __name__=="__main__":
     print("id angle mass drag damping load cog v0 x0 jam fault sign shift group")
     for c in cases:print(*c)
