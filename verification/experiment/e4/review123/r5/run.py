@@ -17,7 +17,7 @@ args.add_argument("--jobs",type=int,default=10)
 opts=args.parse_args()
 out=opts.out.resolve()
 out.mkdir(exist_ok=True,parents=True)
-gen=opts.prototype or Path("generated/experiment","e4_08" if opts.baseline else "e4_09","r5")
+gen=opts.prototype or Path("generated/experiment","e4_08" if opts.baseline else "e4_10","r5")
 exe=out/"plant.exe"
 sources=[] if opts.prototype else ["-DSIL","-DONLINE",here/"../../review120/entry.c"]
 subprocess.run(["gcc","-std=c11","-Wall","-Wextra","-O2","-fno-fast-math","-ffp-contract=off",

@@ -3,7 +3,7 @@ function [s,d,q] = microstep(s,n,x)
 % Signed counts. s(1:5) responses, (6:10) P0 counts, (11:13) origin/min/max,
 % (14:16) previous/50-tick/peak, (17) pre-window, (18) bias, (19) failure,
 % (20) candidate at latch, (21) signed check, (22) latch count, (23) path.
-% (24) first validation P0, (25:26) final quiet-window extrema.
+% (24) first validation P0, (25) coast sum, (25:26) final quiet extrema.
 d=0; q=0;
 p=round(1000*x);
 if n==0
@@ -47,6 +47,13 @@ end
 width=95; observe=205;
 if k==5
     width=160; observe=210;
+    % Measure one displacement per window. Average a symmetric 2 ms
+    % segment of unpowered coast to suppress endpoint quantization.
+    if t==1
+        s(25)=0;
+    elseif abs(t-1-observe)<=10
+        s(25)=s(25)+p-s(10);
+    end
 end
 if t==1-observe
     s(17)=p;
@@ -59,27 +66,27 @@ elseif t==1
         s(19)=4;
         return
     end
-elseif t==1+observe
+elseif k<5 && t==1+observe
     s(k)=p-2*s(5+k)+s(17);
-    if k==5
-        if s(5)<40
-            s(19)=7;
-        elseif n<39000
-            s(21)=s(5);
-        else
-            % Equal q, progressively more negative d. Compare the two
-            % measured components to the independent four-pulse scale.
-            % Penalize lost or excess forward response AND transverse
-            % response with one squared residual (counts squared).
-            transverse=4*(s(5)-s(21));
-            amp=0.5*hypot(s(1)-s(2),s(3)-s(4));
-            % Opposite probes cancel a shared translation in the fit.
-            % Remove its measured mean from the forward validation too.
-            common=(s(1)+s(2)+s(3)+s(4))*0.25;
-            residual=s(21)-common-transverse-(4/3)*amp;
-            if s(10)-s(24)<100 || 6*(residual*residual+transverse*transverse)>amp*amp
-                s(19)=9;
-            end
+elseif k==5 && t==11+observe
+    s(5)=s(25)/21-(s(10)-s(17));
+    if s(5)<40
+        s(19)=7;
+    elseif n<39000
+        s(21)=s(5);
+    else
+        % Equal q, progressively more negative d. Compare the two
+        % measured components to the independent four-pulse scale.
+        % Penalize lost or excess forward response AND transverse
+        % response with one squared residual (counts squared).
+        transverse=4*(s(5)-s(21));
+        amp=0.5*hypot(s(1)-s(2),s(3)-s(4));
+        % Opposite probes cancel a shared translation in the fit.
+        % Remove its measured mean from the forward validation too.
+        common=(s(1)+s(2)+s(3)+s(4))*0.25;
+        residual=s(21)-common-transverse-(4/3)*amp;
+        if s(10)-s(24)<100 || 6*(residual*residual+transverse*transverse)>amp*amp
+            s(19)=9;
         end
     end
 end
