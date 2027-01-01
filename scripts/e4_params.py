@@ -79,7 +79,7 @@ def design():
     return c, validate_timing(p)
 
 
-ERT = ROOT / "generated/experiment/e4_05/r5"
+ERT = ROOT / "generated/experiment/e4_06/r5"
 MODEL = ROOT / "simulation/experiment/AXU5EV_Motor_Control_System.slx"
 INPUTS = (MODEL, *sorted((ROOT / "verification/experiment").glob("ax04_control_*.[ch]")), SPEC_SOURCE / "init_params.m", SPEC_SOURCE / "motor_config.m", SPEC,
           MODEL.parent / "parameters/axu5ev_experiment_parameters.m",

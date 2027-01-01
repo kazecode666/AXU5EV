@@ -20,6 +20,8 @@ static StopReason fixture_measure(const Ax04bModelResult *result, StopReason tri
 {
     if (!injected) return e4_measure(result, trip);
     Ax04bModelResult row = *result;
+    if (injected & 32) row.speed_mm_s = (injected & 64 ? -1 : 1) * (injected & 128 ? 1.2 : 1);
+    if (injected & 256) row.speed_valid = false;
     if (injected & 2) row.speed_mm_s = -1.2;
     if (injected & 4) row.speed_ref_mm_s = 1.3;
     if (injected & 8) row.value[0] = 0.125;
@@ -887,7 +889,7 @@ static void angle_case(int degrees)
     /* Independently check every adopted word including all zero slots.
      * First PWM receipt carries chart n=0. DONE follows its 42000 slots. */
     const unsigned start[] = {500,10500,16500,22500,30050,40050};
-    const double ud[] = {1,-1,0,0,.7,.7}, uq[] = {0,0,1,-1,.7,.7};
+    const double ud[] = {1,-1,0,0,.58,.7}, uq[] = {0,0,1,-1,.67,.67};
     const unsigned zero = p->version[0] - packets[0][10] - start[0];
     printf("P0 packets=%u origin=%u\n", packet_count, zero);
     assert(zero == 0 && packet_count > MC_ALIGN_N);
@@ -1704,6 +1706,40 @@ int main(int argc, char **argv)
         advance_frames(20);
         assert(!aligned && !safety.armed && !referenced);
         printf("PASS %s 5000 frames reason=%u\n", name, e4.first_reason);
+        return 0;
+    }
+    if (!strncmp(name, "done-", 5)) {
+        startup();
+        const bool receipt = name[5] == '1';
+        const bool invalid = name[7] == 'x';
+        const bool fast = name[7] == '6';
+        advance_frames(MC_ALIGN_N - 2 + receipt - e4.align_frames);
+        assert(pending_done == receipt && !aligned);
+        injected = 32 | (name[6] == '-' ? 64 : 0) | (fast ? 128 : 0) | (invalid ? 256 : 0);
+        advance_frames(1);
+        injected = 0;
+        if (invalid || fast) {
+            assert(!safety.armed && !pl.io_enable && !aligned);
+            assert(invalid ? e4.first_reason == AX04B_STOP_MEASUREMENT :
+                   e4.first_reason == AX04B_STOP_STAGE && e4.first_detail == 28);
+        } else {
+            if (!receipt) advance_frames(1);
+            assert(aligned && !e4.first_reason);
+        }
+        printf("PASS %s first=%u detail=%u\n",name,e4.first_reason,e4.first_detail);
+        return 0;
+    }
+    if (!strncmp(name, "tail-", 5)) {
+        startup();
+        advance_frames(MC_ALIGN_N - 123 - e4.align_frames);
+        const uint32_t rest = pl.feedback.raw_count;
+        for (int j=0; j<=120 && safety.armed; ++j) {
+            pl.feedback.raw_count = rest + (name[5]=='+' ? 1 : -1) * lround(.0025*j*(120-j));
+            advance_frames(1);
+        }
+        advance_frames(3);
+        assert(!aligned && !safety.armed && e4.first_reason==AX04B_STOP_STAGE && e4.first_detail==28);
+        printf("PASS %s first=%u detail=%u\n",name,e4.first_reason,e4.first_detail);
         return 0;
     }
     if (!strcmp(name, "blocked") || !strcmp(name, "bias-corrupt")) {

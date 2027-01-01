@@ -611,7 +611,10 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
     p->low = (int32_t)s[11];
     p->high = (int32_t)s[12];
     p->path = (int32_t)s[22];
-    if (s[18] != 0) {
+    /* 7 and 9 are verdicts on a complete window. Preserve that
+     * observation before reporting the fault on this same IRQ. */
+    const bool rejected = s[18] == 7 || s[18] == 9;
+    if (s[18] != 0 && !rejected) {
         p->error = (uint16_t)s[18];
         return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
     }
@@ -638,6 +641,10 @@ static StopReason e4_probe_sample(const Ax04bModelResult *r)
             p->response[i] = (int32_t)response;
             p->seen |= 1u << i;
         }
+    }
+    if (rejected) {
+        p->error = (uint16_t)s[18];
+        return e4_issue(AX04B_STOP_STAGE, 20u + p->error);
     }
     return AX04B_STOP_NONE;
 }
@@ -666,7 +673,8 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
     /* DONE request and its P0 are outside the last chart evaluation.
      * Keep the 2-count settle band until actual takeover. */
     if (e4.state == E4_ALIGNMENT && r->alignment_done &&
-        (!r->probe || !(fabs(r->position_mm*1000.0 - r->probe[13]) <= 2.000001)))
+        (!r->probe || fabs(drive.speed)*1000.0 > MC_ZERO_UM_S ||
+         !(fabs(r->position_mm*1000.0 - r->probe[13]) <= 2.000001)))
         return e4_issue(AX04B_STOP_STAGE, 28);
     if (e4.state == E4_READY && aligned != r->alignment_done) return AX04B_STOP_LIVE;
     if (r->speed_pi_reset) drive.speed_reset_pending = false;
@@ -689,7 +697,7 @@ static StopReason e4_measure(const Ax04bModelResult *r, StopReason trip)
         e4.wait = 1;
     }
     if (e4.state != E4_STOPPING) return AX04B_STOP_NONE;
-    /* The paired e4_05 speed limiter takes 0.01 mm/s off the reference
+    /* The paired e4_06 speed limiter takes 0.01 mm/s off the reference
      * per 100 us frame. Follow that ramp, never extend it on residuals.
      * During deceleration the speed loop owns Iq, including HALT. */
     if (e4.step == E4_DECEL && r->speed_ref_mm_s &&
